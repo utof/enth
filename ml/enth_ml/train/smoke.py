@@ -48,12 +48,11 @@ def smoke(config: str, dev_dirs: list[str], out: str | pathlib.Path, device: str
     import torch
 
     from ..export import propose as P
-    from ..model.net import ProposeV0, audit_ops, count_flops, exported_parameter_count
     from . import schedule as S
+    from . import seam
     from .config import TrainConfig
     from .data import DevSet, compute_standardisation
     from .loop import _param_groups, environment
-    from .loss import ProposeLoss
     from .shards import open_dataset
 
     t_all = time.perf_counter()
@@ -75,9 +74,13 @@ def smoke(config: str, dev_dirs: list[str], out: str | pathlib.Path, device: str
 
     # 1. Budgets.
     t0 = time.perf_counter()
-    model = ProposeV0(cfg.model)
-    params, flops, ops = exported_parameter_count(model), count_flops(model), audit_ops(model)
+    model = seam.build_model(cfg)
+    params, flops, ops = seam.exported_parameter_count(model), seam.count_flops(model), seam.audit_ops(model)
     largest = max(p.numel() for p in model.parameters())
+    if params is None or flops is None or ops is None:
+        # A class that is not a ProposeV0 and counts nothing itself (seam.py): the budgets cannot be checked, so they fail.
+        ops = list(ops or []) + [f"{type(model).__name__} does not report its exported parameters, FLOPs and op audit"]
+        params, flops = params or 0, flops or 0
     checks["budgets"] = {
         "pass": params <= MAX_PARAMETERS and flops <= MAX_FLOPS and largest <= MAX_PARAMETERS and not ops,
         "parameters": params,
@@ -102,7 +105,7 @@ def smoke(config: str, dev_dirs: list[str], out: str | pathlib.Path, device: str
     stats = compute_standardisation(covering, len(covering), seed)
     model.set_standardisation(*(torch.as_tensor(stats[k]) for k in ("mel_mean", "mel_std", "ctx_mean", "ctx_std")))
     model.to(device_t)
-    loss_fn = ProposeLoss(ds.jnd_table, ds.jnd_scale, cfg.loss).to(device_t)
+    loss_fn = seam.build_loss(cfg, ds.jnd_table, ds.jnd_scale).to(device_t)
     opt = torch.optim.AdamW(_param_groups(model, S.weight_decay(cfg)), lr=cfg.lr, betas=(0.9, cfg.beta2))
     use_amp = cfg.amp and device_t.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)

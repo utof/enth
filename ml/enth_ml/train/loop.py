@@ -48,14 +48,14 @@ import torch
 from torch.utils.data import DataLoader
 
 from ..model import layout as L
-from ..model.net import ProposeV0, count_flops, count_parameters, exported_parameter_count
+from ..model.net import ProposeV0, count_parameters
 from .ckpt import CheckpointStore, atomic_write_json
 from .config import TrainConfig
 from . import schedule as S
 from .control import StopFlag, write_status
 from .data import DevSet, EpochPlan, RamSlice, batches_from, batches_from_ram, compute_standardisation
+from . import seam
 from .loss import ProposeLoss
-from .metrics import DevMetrics
 from .shards import Dataset, open_dataset, streams_disjoint
 
 RUN_SCHEMA = "enth.train-run/1"
@@ -157,7 +157,7 @@ def evaluate(model: ProposeV0, loss_fn: ProposeLoss, dev: DevSet, device: torch.
     dev set's ``source`` and ``index``."""
     model.eval()
     loss_fn.eval()
-    m = DevMetrics(loss_fn, cfg.model.hypotheses, persample=persample)
+    m = seam.build_metrics(cfg, loss_fn, cfg.model.hypotheses, persample=persample)
     t0 = time.perf_counter()
     for b in dev.batches(cfg.dev_batch, mel_dtype=mel_dtype):
         mel = b["mel"].to(device, non_blocking=True).float()
@@ -379,7 +379,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     if train_ds.jnd_table.tolist() != dev_ds.jnd_table.tolist():
         raise ValueError("train and dev disagree on the JND table")
 
-    model = ProposeV0(cfg.model)
+    model = seam.build_model(cfg)
     if state is not None:
         stats = {k: np.asarray(v) for k, v in state["stats"].items()}
     else:
@@ -394,7 +394,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     model.to(device_t)
     if cfg.channels_last:
         model = model.to(memory_format=torch.channels_last)
-    loss_fn = ProposeLoss(train_ds.jnd_table, train_ds.jnd_scale, cfg.loss).to(device_t)
+    loss_fn = seam.build_loss(cfg, train_ds.jnd_table, train_ds.jnd_scale).to(device_t)
     opt = torch.optim.AdamW(_param_groups(model, S.weight_decay(cfg)), lr=cfg.lr, betas=(0.9, cfg.beta2), fused=device_t.type == "cuda")
     use_amp = cfg.amp and device_t.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
@@ -447,10 +447,11 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         "feature_set": {"id": L.FEATURE_SET_ID, "name": L.FEATURE_SET_NAME},
         "model": {
             "parameters_trainable": count_parameters(model),
-            "parameters_exported": exported_parameter_count(model),
-            "flops_per_inference": count_flops(model),
+            "parameters_exported": seam.exported_parameter_count(model),
+            "flops_per_inference": seam.count_flops(model),
             "trunk_shape": list(model.trunk_shape),
-        },
+        }
+        | ({} if seam.is_default(cfg) else {"classes": seam.class_names(cfg)}),
         "standardisation_sha256": _sha256_bytes(b"".join(np.ascontiguousarray(stats[k]).tobytes() for k in ("mel_mean", "mel_std", "ctx_mean", "ctx_std"))),
         "schedule_steps": schedule_steps,
         "schedule": {
@@ -864,12 +865,12 @@ def evaluate_checkpoint(path: str | pathlib.Path, dev_dirs: list[str] | None = N
     cfg = TrainConfig.from_dict(state["config"])
     device_t = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     dev_ds = open_dataset(dev_dirs or cfg.dev_dirs, "dev")
-    model = ProposeV0(cfg.model)
+    model = seam.build_model(cfg)
     model.load_state_dict(state["model"])
     model.to(device_t)
     if cfg.channels_last:
         model = model.to(memory_format=torch.channels_last)
-    loss_fn = ProposeLoss(dev_ds.jnd_table, dev_ds.jnd_scale, cfg.loss).to(device_t)
+    loss_fn = seam.build_loss(cfg, dev_ds.jnd_table, dev_ds.jnd_scale).to(device_t)
     dev = DevSet(dev_ds.shards, cfg.dev_limit)
     res = evaluate(model, loss_fn, dev, device_t, cfg, mel_dtype=mel_dtype, persample=persample_out is not None)
     if persample_out is not None:

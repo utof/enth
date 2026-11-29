@@ -91,6 +91,13 @@ class TrainConfig:
     # cut batches from there: no loader workers, no disk reads. The same samples in the same order as from disk.
     train_in_ram: bool = False
     train_in_ram_max_gb: float = 14.0  # refuse to start when the slice needs more (or more than 85 % of MemAvailable)
+    # -- lane MLW (S2b): the seam (seam.py). "" builds what every run before it built; a key at its default is left out
+    # of config.json and run.json, so an old config's files are unchanged.
+    model_class: str = ""  # "package.module:Class" ("": enth_ml.model.net:ProposeV0)
+    loss_class: str = ""  # "": enth_ml.train.loss:ProposeLoss
+    metrics_class: str = ""  # "": enth_ml.train.metrics:DevMetrics
+    model_args: dict = field(default_factory=dict)  # free keywords for the model class
+    loss_args: dict = field(default_factory=dict)  # free keywords for the loss class
     model: ModelConfig = field(default_factory=ModelConfig)
     loss: LossConfig = field(default_factory=LossConfig)
 
@@ -103,8 +110,15 @@ class TrainConfig:
         "ckpt_keep_every_steps", "persample_evals", "train_in_ram", "train_in_ram_max_gb",
     )
 
+    # Keys added after v0-b that are left out of the saved config while at their default (the value follows): a config
+    # that uses none of them writes the config.json it always wrote, and older code still reads it.
+    OMIT_AT_DEFAULT = {"model_class": "", "loss_class": "", "metrics_class": "", "model_args": {}, "loss_args": {}}
+
     def to_dict(self) -> dict:
         d = asdict(self)
+        for k, default in self.OMIT_AT_DEFAULT.items():
+            if d.get(k) == default:
+                d.pop(k, None)
         return d
 
     def identity_diff(self, other: dict) -> list[str]:

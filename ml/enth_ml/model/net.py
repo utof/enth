@@ -101,10 +101,11 @@ class ProposeV0(nn.Module):
     embedding the heads read (for retrieval later).
     """
 
-    def __init__(self, cfg: ModelConfig | None = None) -> None:
+    def __init__(self, cfg: ModelConfig | None = None, layout=None) -> None:
         super().__init__()
         cfg = cfg or ModelConfig()
         self.cfg = cfg
+        self.layout = layout  # the seam's keyword (train/seam.py); None is layout 1
         res, t, f = cfg.mel_shape
         if len(cfg.widths) != len(cfg.blocks):
             raise ValueError("widths and blocks must have the same length")

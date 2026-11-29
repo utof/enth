@@ -83,9 +83,10 @@ def huber(e: torch.Tensor, delta: float) -> torch.Tensor:
 class ProposeLoss(nn.Module):
     """Per-hypothesis losses, the WTA weighting and the confidence loss."""
 
-    def __init__(self, jnd_table, jnd_scale, cfg: LossConfig | None = None) -> None:
+    def __init__(self, jnd_table, jnd_scale, cfg: LossConfig | None = None, layout=None) -> None:
         super().__init__()
         self.cfg = cfg or LossConfig()
+        self.layout = layout  # the seam's keyword (train/seam.py); None is layout 1
         table = torch.as_tensor(jnd_table, dtype=torch.float32)
         scale = torch.as_tensor(jnd_scale, dtype=torch.float32)
         if table.shape != (L.CONTINUOUS[1], 17) or scale.shape != (L.WIDTH,):
