@@ -79,7 +79,21 @@ Create's objective overshoots `sound/1` on some S2a targets (TPL): **open decisi
 
 ## S2a ships
 
-GATE_ROWS
+Run on lane INT-S2a's branch at `ee2b87b` (the last code commit; only docs changed after it). The heavy runs went to the rebuilt remote runner (isaac, 16 threads); REAPER, the instruction benches and the wasm goldens ran on the laptop under `flock -s`, which was loaded by another project's job (load 6–10). Every row is judged by its exit status.
+
+| # | Check | Status | Source |
+| --- | --- | --- | --- |
+| S1 | **The full gate** | **passed**: `scripts/gate.sh full .` **exit 0**, "GATE PASSED (full) @ ee2b87bd6256" in 826 s: fmt, check-layers, workspace clippy, wasm-check, deny, golden, **3,743 tests passed, 0 failed**, `host-render` (with `cli-equal`) and `validate`. Two earlier runs failed in the test step, each on one test that compared a file whole across the engine stamp (`pre_f1m`, the preset promotion test); both tests now compare everything but the stamp | isaac |
+| S2 | **The feature tests and CI's clippy line** | **passed**: the clippy line for `enth-ui` and `enth-plugin` with every editor feature **exit 0**; `cargo test -p enth-ui --features learn,create,recreate,presets,add-module,ear,duel` **exit 0** (233 tests); `cargo test -p enth-plugin --features create,ear,duel` **exit 0** (183 tests) | isaac |
+| S3 | **`validate` and `host-render`** on `enth-plugin` | **passed**, inside the full gate (48 s and 3 s) | isaac |
+| S4 | **The leak gate** | **passed**: `cargo xtask leak-test` **exit 0, 5 checks**: the editor grows **14.37 KB per cycle** over its baseline (slopes 14.57 and 10.21; limit 26), 3 threads after every close, 200 of 200 first frames in both runs, (200, 200) builds and `editor_closed`; churn 0.32 KB per cycle (limit 1.0), +0 threads and descriptors. isaac reads about 2 KB per cycle above the laptop ([plugin.md](plugin.md#leak-gates)) | isaac |
+| S5 | **REAPER**, the default bundle and `--features duel` | **passed**: `xvfb-run … cargo xtask reaper-test --package enth-plugin` **exit 0, 364 checks**; with `--features duel` **exit 0, 400 checks** (the `duel` scenario 18 of 18 on CLAP and VST3). Debug bundles, headless REAPER 7.82 under Xvfb, `flock -s` | the laptop |
+| S6 | **Lessons** | **passed**: rows L1 to L4 | the laptop |
+| S7 | **`agent-eval audit --cross --require-discoverable`** | **passed**: exit 0, 41 goals, every required kind in `enth modules`. No paid run | the laptop |
+| S8 | **`cargo xtask golden --wasm`** | **passed**: exit 0, 197 cases under wasmtime 51.0.0 | the laptop |
+| S9 | **The G1 and G2 benches** | **passed**: `cargo bench -p enth-engine --bench g1` exit 0 (603,310,623) and `--bench g2` exit 0 (21 benches, none over its limit); rows N7 and R1 | the laptop |
+| S10 | **`release.yml`** with the `bass` pack | **edited, not run**: `bass` added to the three `cargo xtask pack` lines; `actionlint` 1.7.12 exit 0. The workflow runs on your word | INT-S2a |
+| S11 | **The friend build** | **pending owner** ([owner sheet 8, step 5](s2a-owner.md#5-the-friend-build-2-min-plus-runner-time)) | You |
 
 ## Discovery (lane EV5's findings)
 
