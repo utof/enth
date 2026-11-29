@@ -174,7 +174,7 @@ pub fn templates() -> (Patch, Vec<Template>) {
     });
     let init = all.next().map_or_else(Patch::init, |t| t.patch);
     let mut rest: Vec<Template> = all.collect();
-    // The S2a templates (lane TPL): none while their kinds are hidden, so today's starts are unchanged.
+    // The S2a templates (lane TPL): all four since lane INT-S2a listed their kinds (none while they were hidden).
     rest.extend(enth_solver::create::s2a::enabled_s2a_templates());
     (init, rest)
 }

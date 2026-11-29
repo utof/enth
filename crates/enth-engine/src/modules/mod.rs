@@ -1,38 +1,39 @@
 //! One file per module kind, and the enum dispatch by role.
 //!
 //! [`ModuleImpl::new`] is an exhaustive `match` on [`ModuleKind`], so a catalogue kind without an implementation is a
-//! compile error, not a failing test (architecture.md, rule 4). Each kind's file is owned by the lane that writes
-//! its DSP; S2a left a clearly marked stub in each:
+//! compile error, not a failing test (architecture.md, rule 4). Each kind's file is owned by the lane that wrote
+//! its DSP. Every kind started as a clearly marked stub (pass-through, silent or outputting 0) with its dispatch arms
+//! written, and its lane replaced the stub:
 //!
-//! | Kind | File | Role | S2a stub | Lane |
+//! | Kind | File | Role | Status | Lane |
 //! | --- | --- | --- | --- | --- |
-//! | `osc` | `osc.rs` | voice processor (generator) | reference polyBLEP saw; other waves silent | D1 |
-//! | `noise` | `noise.rs` | voice processor (generator) | silent | D1 |
-//! | `svf` | `svf.rs` | voice processor (per-voice effect) | pass-through | D2 |
-//! | `adsr` | `adsr.rs` | voice modulator | reference envelope (it is every patch's amp env) | D2 |
-//! | `lfo` | `lfo.rs` | voice or global modulator (`scope`) | outputs 0 | D2 |
-//! | `reverb` | `reverb.rs` | global processor | pass-through | FX1 |
-//! | `comp` | `comp.rs` | global processor | pass-through | FX2 |
+//! | `osc` | `osc.rs` | voice processor (generator) | built (P1) | D1 |
+//! | `noise` | `noise.rs` | voice processor (generator) | built (P1) | D1 |
+//! | `svf` | `svf.rs` | voice processor (per-voice effect) | built (P1) | D2 |
+//! | `adsr` | `adsr.rs` | voice modulator | built (P1) | D2 |
+//! | `lfo` | `lfo.rs` | voice or global modulator (`scope`) | built (P1; tempo sync in S2a, lane TMP) | D2 |
+//! | `reverb` | `reverb.rs` | global processor | built (P1) | FX1 |
+//! | `comp` | `comp.rs` | global processor | built (P1) | FX2 |
 //!
-//! S2a's reserved kinds (docs/phase-s2.md) got the same treatment from lane S0d (freeze F0m): a stub file each, with
-//! every dispatch arm below already written, so a module lane edits only its own file. They are hidden from the Add
-//! menu, `enth modules` and the generator until lane INT-S2a clears the flag.
+//! S2a's kinds (docs/phase-s2.md) got the same treatment from lane S0d (freeze F0m): a stub file each, with every
+//! dispatch arm below already written, so a module lane edited only its own file. They were hidden from the Add menu,
+//! `enth modules` and the generator until lane INT-S2a cleared the flag (2026-11-29, engine 0.4.0).
 //!
-//! | Kind | File | Role | S0d stub | Lane |
+//! | Kind | File | Role | Status | Lane |
 //! | --- | --- | --- | --- | --- |
-//! | `dist` | `dist.rs` | voice processor (per-voice effect) | pass-through | DST |
-//! | `wt` | `wt.rs` | voice processor (generator) | silent | WT (then UNI) |
-//! | `ott` | `ott.rs` | global processor | pass-through | OTT |
-//! | `comb` | `comb.rs` | voice processor (per-voice effect) | pass-through | FLT |
-//! | `formant` | `formant.rs` | voice processor (per-voice effect) | pass-through | FLT |
-//! | `mseg` | `mseg.rs` | voice or global modulator (`scope`) | outputs 0 (S2a: built) | MSEG |
-//! | `chorus` | `chorus.rs` | global processor | pass-through | MOD |
-//! | `phaser` | `phaser.rs` | global processor | pass-through | MOD |
-//! | `eq` | `eq.rs` | global processor | pass-through | EQ |
-//! | `delay` | `delay.rs` | global processor | pass-through | DLY |
-//! | `ladder` | `ladder.rs` | voice processor (per-voice effect) | pass-through | FLT |
+//! | `dist` | `dist.rs` | voice processor (per-voice effect) | built (S2a) | DST |
+//! | `wt` | `wt.rs` | voice processor (generator) | built (S2a), unison included | WT, then UNI |
+//! | `ott` | `ott.rs` | global processor | built (S2a) | OTT |
+//! | `comb` | `comb.rs` | voice processor (per-voice effect) | built (S2a) | FLT |
+//! | `formant` | `formant.rs` | voice processor (per-voice effect) | built (S2a) | FLT |
+//! | `mseg` | `mseg.rs` | voice or global modulator (`scope`) | built (S2a) | MSEG |
+//! | `chorus` | `chorus.rs` | global processor | built (S2a) | MOD |
+//! | `phaser` | `phaser.rs` | global processor | built (S2a) | MOD |
+//! | `eq` | `eq.rs` | global processor | built (S2a) | EQ |
+//! | `delay` | `delay.rs` | global processor | built (S2a) | DLY |
+//! | `ladder` | `ladder.rs` | voice processor (per-voice effect) | built (S2a) | FLT |
 //!
-//! A lane replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
+//! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
 //! the engine changes when a module lands.
 

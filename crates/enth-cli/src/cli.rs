@@ -140,8 +140,9 @@ pub enum Cmd {
         /// The render seed (default: the fixed default seed).
         #[arg(long, value_name = "SEED")]
         seed: Option<u64>,
-        /// The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo with sync on) follows; a
-        /// beat is a quarter note. A patch with no synced module renders the same at every tempo.
+        /// The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or
+        /// delay with sync on) follows; a beat is a quarter note. A patch with no synced module renders the same at
+        /// every tempo.
         #[arg(long, value_name = "BPM", default_value = "140")]
         bpm: String,
     },
@@ -154,6 +155,10 @@ pub enum Cmd {
         /// The render seed, for a patch.
         #[arg(long, value_name = "SEED")]
         seed: Option<u64>,
+        /// The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or
+        /// delay with sync on) follows when the patch is rendered; a beat is a quarter note. A WAV ignores it.
+        #[arg(long, value_name = "BPM", default_value = "140")]
+        bpm: String,
     },
     /// Judge a patch or WAV against expectations: pass/fail, margin, noise. Exit 1 if any item fails.
     Check {
@@ -169,6 +174,10 @@ pub enum Cmd {
         /// The judged render seed, for a patch.
         #[arg(long, value_name = "SEED")]
         seed: Option<u64>,
+        /// The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or
+        /// delay with sync on) follows when the patch is rendered; a beat is a quarter note. A WAV ignores it.
+        #[arg(long, value_name = "BPM", default_value = "140")]
+        bpm: String,
     },
     /// Apply, render, describe and check in one call.
     Step {
@@ -195,6 +204,10 @@ pub enum Cmd {
         /// The judged render seed.
         #[arg(long, value_name = "SEED")]
         seed: Option<u64>,
+        /// The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or
+        /// delay with sync on) follows in the render and the judged reading; a beat is a quarter note.
+        #[arg(long, value_name = "BPM", default_value = "140")]
+        bpm: String,
     },
     /// Engine speed (wall-clock, information only).
     Bench {

@@ -9,8 +9,8 @@ exit: 0
     {
       "challenge": "1080-1000-0002-D9",
       "combined": 100,
-      "engine": "0.3.0",
-      "engine_here": "0.3.0",
+      "engine": "0.4.0",
+      "engine_here": "0.4.0",
       "lines": [
         "enth duel · Level 2 · 1080-1000-0002-D9",
         "100.0 % in 2:41 · 3 submits · 1 hint"
@@ -61,7 +61,7 @@ exit: 0
       "kind": "challenge"
     },
     {
-      "code": "F120-8010-0000-02D0-01G0-0FT7-T430-S510-WBB6-72FV-VZ80-XMST-MZ5",
+      "code": "F120-8010-0000-02D0-0200-0FT7-T430-S510-WBB6-72FV-VZ80-V611-T7J",
       "kind": "scorecard"
     },
     {

@@ -4,7 +4,9 @@
 
 Size: **about 35–63 agent-hours** (report 06 §5's 34–57 plus the unison split and the MSEG lane; its own rows add to 34–59). Critical path: S0d → RTE + CAT → F1M → WT → SKS → EDS → INT-S2a, about 11–20 agent-hours; R2 took about twice its plan in wall time, so expect **about 22–40 h of wall time**. Most lanes are light builds (dsp, engine, patch), so they fit beside R4 and R5; only S0d, SKS, EDS and INT-S2a are heavy.
 
-**Status (2026-10-25): planned; nothing is built.** The research session is done, and its decisions are provisional until you steer; work proceeds on the defaults meanwhile: [`_local/sessions/2026-10-25-s2-depth-and-fast-training/`](../_local/sessions/2026-10-25-s2-depth-and-fast-training/summary.md) (the summary wins where it corrects a report; [report 06 §5](../_local/sessions/2026-10-25-s2-depth-and-fast-training/06-architecture-impact.md#5-s2a-lane-plan) is the lane plan this page adapts). [roadmap.md](roadmap.md) and [README.md](README.md) were updated the same day (lane DOCS-S2), and [phase-4.md](phase-4.md)'s open checks gained one row on the answer code. The faster R3b training loop (lane FTL) is separate: it updates [r3.md](r3.md) and `ml/README.md` when it lands, S2a does not wait for it, and **no full training run starts before layout 2** ([S2b](#s2b-outline)).
+**Status (2026-11-29, lane INT-S2a): every S2a lane is built and merged, the eleven kinds are listed, and the engine is 0.4.0; what is left is yours.** All eleven kinds (`dist`, `wt`, `ott`, `comb`, `formant`, `mseg`, `chorus`, `phaser`, `eq`, `delay`, `ladder`) are in the Add menus, `enth modules`, lesson coverage and suggestions; the four create templates and the `bass` lesson pack are on; `release.yml` packs `bass` with the other packs. The table of record is [s2a-gates.md](s2a-gates.md), and your steps (owner build 7, the four sounds, the open decisions, the friend build) are in [owner sheet 8](s2a-owner.md). No friend build has been cut: `release.yml` runs on your word. The plan below is kept as written on 2026-10-25, with done marks on its rows.
+
+**Status at the start (2026-10-25): planned; nothing was built.** The research session is done, and its decisions are provisional until you steer; work proceeds on the defaults meanwhile: [`_local/sessions/2026-10-25-s2-depth-and-fast-training/`](../_local/sessions/2026-10-25-s2-depth-and-fast-training/summary.md) (the summary wins where it corrects a report; [report 06 §5](../_local/sessions/2026-10-25-s2-depth-and-fast-training/06-architecture-impact.md#5-s2a-lane-plan) is the lane plan this page adapts). [roadmap.md](roadmap.md) and [README.md](README.md) were updated the same day (lane DOCS-S2), and [phase-4.md](phase-4.md)'s open checks gained one row on the answer code. The faster R3b training loop (lane FTL) is separate: it updates [r3.md](r3.md) and `ml/README.md` when it lands, S2a does not wait for it, and **no full training run starts before layout 2** ([S2b](#s2b-outline)).
 
 New in S2a: reserved module kinds in `enth-patch`'s catalogue, their `enth-dsp` cores and `enth-engine` modules; **three changes to the engine's fixed shape** (per-generator audio buffers in a topological order for FM, AM and RM; a stereo voice bus for unison spread; tempo as a render input); `wide` (the first SIMD dependency); and content in `enth-learn`, `enth-solver`, `enth-ui`, `enth-plugin` and `enth-cli`. No new crate, so no layer change. Nothing that exists changes: no hash, golden, challenge code, fixture or model, and ADR-0006 stands.
 
@@ -116,7 +118,7 @@ Sizes are agent-hours (report 06 §5's; sizes this plan changed or added are mar
 | **TPL** Templates | Create templates: growl, reese, wobble and FM bass | WT, DST, FLT | 1–2 | L |
 | **LS2** Lessons | A lesson per user-facing kind | Each kind | 4–8 | L, Opus |
 | **EV5** Agent evals | Agent-eval families (eval version 4) | SKS | 1–1.5 | L |
-| **INT-S2a** S2a ships | The full gate, the GS2a table, owner sheet 8, a friend build, the hide flag cleared per kind, and **one `ENGINE_VERSION` bump for all of S2a** (both constants, `enth-engine` and `enth-patch::file`; module lanes don't bump it, because the kinds stay hidden and no existing render changes until the flag clears) | Everything | 2–3 | **H** |
+| **INT-S2a** S2a ships | The full gate, the GS2a table, owner sheet 8, a friend build, the hide flag cleared per kind, and **one `ENGINE_VERSION` bump for all of S2a** (both constants, `enth-engine` and `enth-patch::file`; module lanes don't bump it, because the kinds stay hidden and no existing render changes until the flag clears). **Done 2026-11-29** (branch `s2/int-s2a`): the flags cleared for all eleven at once, engine 0.3.0 → 0.4.0, the templates and the `bass` pack on, the CLI's discovery items closed, [s2a-gates.md](s2a-gates.md) and [owner sheet 8](s2a-owner.md) written; the friend build waits for your word | Everything | 2–3 | **H** |
 
 **Totals:** about 35–63 agent-hours: the spine 7.5–14.5, the modules 14.5–24.5, integration 13.5–24 (V1F, if chosen, adds 1–2).
 
@@ -173,11 +175,11 @@ Each lane stops at its own criteria and reports against them.
 | **TPL** | Each template beats `init` on its genre's dev targets in create |
 | **LS2** | `lesson-check --cross --solve` green; no coverage hole for an S2a kind |
 | **EV5** | The new families recorded with model, date and cost (paid runs only with your OK) |
-| **INT-S2a** | The full gate; the GS2a table filled; owner sheet 8 written |
+| **INT-S2a** | The full gate; the GS2a table filled; owner sheet 8 written. **Done 2026-11-29**: [s2a-gates.md](s2a-gates.md) |
 
 ## The GS2a checks
 
-The table of record will be `docs/s2a-gates.md` (INT-S2a), planned. Proposed; you set the criteria.
+The table of record is [s2a-gates.md](s2a-gates.md) (INT-S2a, 2026-11-29), which says what each check measured. The checks as proposed (you set the criteria):
 
 | Check | How | Who | When |
 | --- | --- | --- | --- |
@@ -273,6 +275,6 @@ Not settled by the research; each is owned by a lane, by you or by a later miles
 | `wide`'s determinism: the bans and a six-target golden, and an arm runner's hash run before SIMD lands | S0d, UNI | F0m; UNI |
 | OTT's defaults come from one or two blogs: read Ableton's preset or measure Xfer's | OTT, CAT | F1m |
 | Per-file licences of each port (Dexed MSFA, Faust functions, Mutable Instruments files) | Each module lane | NOTICE entries, as for the reverb |
-| Who clears each kind's hide flag, and when against GR2 | INT-S2a | Wave 6 |
+| Who clears each kind's hide flag, and when against GR2 | INT-S2a | Wave 6. **Done 2026-11-29:** all eleven at once, each with its lesson in the `bass` pack, so `lesson-coverage` reports no hole |
 | T1's seed noise and agreement with T2 (training, not S2a) | Lane FTL, then the first idle GPU | Not S2a's |
 | The ten D defaults; silence means the defaults | You | Any time |

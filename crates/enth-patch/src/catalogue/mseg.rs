@@ -3,9 +3,9 @@
 //! It is also enth's envelope for times above 10 s (decision 2). Lane MSEG owns its DSP, `docs/dsp/mseg.md` and its
 //! golden cases (docs/phase-s2.md).
 //!
-//! **A reserved S2a kind** (lane S0d, freeze F0m): its key, id prefix, section and discriminant (12) are fixed and
-//! persisted; it is hidden ([`ModuleSpec::hidden`](super::ModuleSpec::hidden)) from the Add menu, `enth modules` and
-//! the generator until lane INT-S2a clears the flag. **The parameter table below is lane CAT's F1m table**: after F1m
+//! **An S2a kind** (lane S0d, freeze F0m): its key, id prefix, section and discriminant (12) are fixed and
+//! persisted. It was hidden ([`ModuleSpec::hidden`](super::ModuleSpec::hidden)) until lane INT-S2a listed it with
+//! engine 0.4.0 (2026-11-29). **The parameter table below is lane CAT's F1m table**: after F1m
 //! its keys, units, ranges, scales, defaults and flags change only through the coordinator (docs/dsp/catalogue.md,
 //! "S2a decisions": why 16 points, why the MSEG covers long envelopes).
 //!

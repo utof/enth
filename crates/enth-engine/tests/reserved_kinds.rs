@@ -1,4 +1,5 @@
-//! S2a's reserved kinds (lane S0d, freeze F0m) through the plan compiler and the segment loop: each compiles in its
+//! S2a's kinds (lane S0d, freeze F0m; reserved and hidden until INT-S2a listed them) through the plan compiler and
+//! the segment loop: each compiles in its
 //! section beside `Patch::init()` and renders finite samples without allocating in `process`, so the dispatch arms
 //! the module lanes inherit are exercised end to end (the registry test in `modules/mod.rs` covers the roles, and
 //! `tests/swap.rs` the state carry, for every kind). This holds whatever a lane puts in its stub.
@@ -16,13 +17,7 @@ static ALLOCATOR: AllocDisabler = AllocDisabler;
 
 #[test]
 fn every_reserved_kind_compiles_and_renders_without_allocating() {
-    let reserved: Vec<ModuleKind> = ModuleKind::ALL
-        .iter()
-        .copied()
-        .filter(|k| k.is_hidden())
-        .collect();
-    assert_eq!(reserved.len(), 11);
-    for kind in reserved {
+    for kind in ModuleKind::S2A {
         let mut p = Patch::init();
         let m = ModuleInstance::new(id(&format!("{}1", kind.spec().id_prefix)), kind);
         p.section_mut(kind.section()).push(m);

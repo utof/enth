@@ -133,7 +133,8 @@ fn the_tap_carries_the_modulated_values_of_the_display_voice() {
         .map(ToString::to_string)
         .collect();
     assert_eq!(ids.len(), 7, "one per routed destination");
-    assert_eq!(mods, ["env1", "lfo1", "lfo2"]);
+    // Voice modulators first (the MSEG joined `every_kind_patch` with INT-S2a), then the global LFO.
+    assert_eq!(mods, ["env1", "lfo1", "mseg1", "lfo2"]);
     assert!(map.addr(ids[0]).is_some());
     let tap = Tap::new(TapCapacity::default());
     tap.set_enabled(true);
@@ -154,7 +155,7 @@ fn the_tap_carries_the_modulated_values_of_the_display_voice() {
             assert_eq!(frame.epoch, 0);
             assert_eq!(frame.voices as usize, e.active_voices().len());
             assert_eq!(frame.params_len, ids.len());
-            assert_eq!(frame.modulators_len, 3);
+            assert_eq!(frame.modulators_len, 4);
             assert_eq!(frame.stats, e.stats());
             let Some(v) = frame.display_voice else { return };
             let v = v as usize;
@@ -216,7 +217,7 @@ fn the_scope_holds_the_newest_mono_samples_and_a_small_ring_keeps_only_the_newes
 
 #[test]
 fn overflow_drops_and_counts_and_never_allocates() {
-    // One parameter and one modulator of room for seven routed parameters and three modulators.
+    // One parameter and one modulator of room for seven routed parameters and four modulators.
     let tap = Tap::new(TapCapacity {
         params: 1,
         modulators: 1,
@@ -233,8 +234,8 @@ fn overflow_drops_and_counts_and_never_allocates() {
     assert_eq!(frame.modulators_len, 1);
     assert_eq!(
         frame.dropped,
-        10 * (6 + 2),
-        "six parameters and two modulators per publish"
+        10 * (6 + 3),
+        "six parameters and three modulators per publish"
     );
     assert_eq!(tap.capacity().scope, 32);
 }
@@ -314,8 +315,8 @@ fn a_plan_swap_changes_the_layout_with_the_epoch() {
             seen.push((frame.epoch, frame.params_len, frame.modulators_len));
         },
     );
-    assert_eq!(seen[9], (0, 7, 3));
-    assert_eq!(seen[10], (1, n1, 4), "published with the new plan's order");
+    assert_eq!(seen[9], (0, 7, 4));
+    assert_eq!(seen[10], (1, n1, 5), "published with the new plan's order");
     assert_eq!(n1, 8);
 }
 

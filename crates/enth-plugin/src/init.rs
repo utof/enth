@@ -45,7 +45,8 @@ mod tests {
             p.engine.is_empty(),
             "a fresh instance stamps its own engine version"
         );
-        for kind in ModuleKind::listed() {
+        // P1's seven kinds; S2a's (listed since INT-S2a) are added from the Add menu, never part of Init.
+        for kind in ModuleKind::listed().filter(|k| !ModuleKind::S2A.contains(k)) {
             assert!(
                 p.modules().any(|(_, m)| m.kind == kind),
                 "{kind:?} is in Init"

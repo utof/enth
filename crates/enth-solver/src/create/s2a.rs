@@ -2,15 +2,15 @@
 //! (`content/templates/s2a/`; docs/s2a-templates.md).
 //!
 //! Create searches only parameter values, so its templates decide which structures it can reach. These four use the
-//! S2a kinds (`wt`, `dist`, `comb`, `formant`, `mseg`, a synced `lfo`, `ott`, `phaser`, `chorus`…), which stay hidden
-//! until INT-S2a clears their flags. So there are two loaders:
+//! S2a kinds (`wt`, `dist`, `comb`, `formant`, `mseg`, a synced `lfo`, `ott`, `phaser`, `chorus`…), which were hidden
+//! until INT-S2a cleared their flags (2026-11-29). So there are two loaders:
 //!
 //! - [`s2a_templates`] returns all four, whatever the flags say: tests and measurements (the GR3 kit's `templates`
 //!   job option) call it;
 //! - [`enabled_s2a_templates`] returns the ones create may propose to users today: a template whose every module kind
-//!   is visible ([`ModuleKind::is_hidden`]). While any of its kinds is hidden a template is left out, so today's
-//!   create gets exactly the starts it had before this module existed (bit for bit), and INT-S2a switches the
-//!   templates on by clearing the flags, with no edit here.
+//!   is visible ([`ModuleKind::is_hidden`]). While any of its kinds was hidden a template was left out, so create
+//!   kept exactly the starts it had before this module existed (bit for bit); INT-S2a switched all four on by
+//!   clearing the flags, with no edit to the loader.
 //!
 //! The callers (`enth create`, the plugin's Create view, the GR3 kit) append [`enabled_s2a_templates`] to the
 //! templates they already pass.
@@ -91,8 +91,8 @@ pub fn all_kinds_visible(patch: &Patch) -> bool {
         .all(|(_, m): (_, &enth_patch::ModuleInstance)| !ModuleKind::is_hidden(m.kind))
 }
 
-/// The S2a templates create may propose today: those whose every module kind is visible. Empty while the S2a kinds
-/// are hidden, which keeps create's starts exactly as they were.
+/// The S2a templates create may propose today: those whose every module kind is visible. All four since INT-S2a
+/// listed the S2a kinds; it was empty while they were hidden, which kept create's starts exactly as they were.
 #[must_use]
 pub fn enabled_s2a_templates() -> Vec<Template> {
     s2a_templates()
@@ -287,34 +287,30 @@ mod tests {
         }
     }
 
-    /// While an S2a kind is hidden no S2a template is enabled, so create's starts do not change. When INT-S2a clears
-    /// the last flag a template uses, this test is the place to change (it then expects those templates).
+    /// A template is enabled exactly when none of its kinds is hidden. While the S2a kinds were hidden none was, so
+    /// create's starts did not change; INT-S2a cleared the flags (2026-11-29), so all four are on, in the order of
+    /// [`S2A_TEMPLATES`], and each still uses at least one S2a kind (otherwise it would not need this loader).
     #[test]
-    fn no_s2a_template_is_enabled_while_its_kinds_are_hidden() {
+    fn every_s2a_template_is_enabled_now_that_its_kinds_are_listed() {
         for t in s2a_templates() {
-            let hidden: Vec<_> = t
+            let s2a: Vec<_> = t
                 .patch
                 .modules()
-                .filter(|(_, m)| m.kind.is_hidden())
+                .filter(|(_, m)| ModuleKind::S2A.contains(&m.kind))
                 .map(|(_, m)| m.kind.key())
                 .collect();
             assert!(
-                !hidden.is_empty(),
+                !s2a.is_empty(),
                 "{} uses no S2a kind: it would not need this loader",
                 t.name
             );
-            assert_eq!(all_kinds_visible(&t.patch), hidden.is_empty());
+            let hidden = t.patch.modules().any(|(_, m)| m.kind.is_hidden());
+            assert_eq!(all_kinds_visible(&t.patch), !hidden);
         }
-        let enabled = enabled_s2a_templates();
-        let expected: Vec<String> = s2a_templates()
+        let enabled: Vec<String> = enabled_s2a_templates()
             .into_iter()
-            .filter(|t| t.patch.modules().all(|(_, m)| !m.kind.is_hidden()))
             .map(|t| t.name)
             .collect();
-        assert_eq!(
-            enabled.iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
-            expected
-        );
-        assert!(enabled.is_empty(), "the S2a kinds are hidden until INT-S2a");
+        assert_eq!(enabled, ["growl", "reese", "wobble", "fm_bass"]);
     }
 }

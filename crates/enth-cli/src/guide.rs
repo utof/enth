@@ -70,6 +70,25 @@ mod tests {
         assert!(page("nope").is_none());
     }
 
+    /// The ops page names every listed kind (lane INT-S2a: it listed P1's seven while S2a's eleven were hidden), says
+    /// what an audio route is, and names the tempo flag.
+    #[test]
+    fn the_ops_page_names_every_listed_kind_and_the_s2a_routes() {
+        for kind in enth_patch::ModuleKind::listed() {
+            assert!(OPS.contains(&format!("`{}`", kind.key())), "{kind}");
+        }
+        for text in [
+            "Audio routes",
+            "wt2 -> wt1.pm",
+            "`sync`",
+            "`beats`",
+            "--bpm",
+            "`mseg`",
+        ] {
+            assert!(OPS.contains(text), "{text}");
+        }
+    }
+
     /// The starting points in the vocabulary table must parse as expectation lists.
     #[test]
     fn the_vocabulary_table_parses() {

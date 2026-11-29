@@ -15,6 +15,9 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
   {"move": "filter2", "to": "voice_fx[0]"},
   {"route": "lfo1 -> filter1.cutoff", "depth": "30%"},
   {"route": "env2 -> filter1.cutoff", "depth": "+2oct"},
+  {"add": "wt", "id": "wt2", "params": {"level": "0%"}},
+  {"route": "wt2 -> wt1.pm", "depth": "100%"},
+  {"set": "lfo1.sync", "to": true},
   {"unroute": "lfo1 -> filter1.cutoff"},
   {"enable": "reverb1", "to": false},
   {"amp_env": "env2"},
@@ -28,7 +31,7 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
 | verb | keys | does |
 |---|---|---|
 | `set` | `to`: number, unit string, enum key or bool | set a parameter, also `voice.*` and `master.*` |
-| `add` | kind; `id`, `at` (`section[i]`), `params`, `enabled`, `label` | add a module; no `id` takes the next free one (`osc2`, `filter1`, `env2`, `lfo1`) |
+| `add` | kind; `id`, `at` (`section[i]`), `params`, `enabled`, `label` | add a module; no `id` takes the next free one (`osc2`, `filter1`, `env2`, `lfo1`, `wt1`) |
 | `remove` | module id | remove it with its routes and slots |
 | `move` | `to`: `section[i]` | reorder within its section |
 | `route` | `"src -> dst"`, `depth`, `index` | add a route or change its depth |
@@ -37,11 +40,26 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
 | `amp_env` | an `adsr` id | choose the amplitude envelope |
 | `macro`, `slot`, `label`, `meta` | see above | knobs, host slots, names |
 
-- Kinds: `osc`, `noise` (in `generators`, at most 4), `svf` (in `voice_fx`, at most 4), `adsr`, `lfo` (in
-  `modulators`, at most 8), `reverb`, `comp` (in `fx`, at most 4). `enth modules` lists them.
-- Route sources: `adsr` and `lfo` modules, `velocity`, `key`, `modwheel`, `macro1`..`macro8`. Destinations must be
-  modulatable (`modulatable: true` in `enth params`). A per-voice source (an envelope, a voice LFO, velocity, key)
-  can only drive per-voice destinations (generators, filters, `voice.pan`).
+- Kinds, by section (`enth modules` lists them, `enth params <kind>` their parameters):
+  - `generators` (at most 4): `osc`, `noise`, `wt` (wavetable; FM, PM, AM, ring mod, unison).
+  - `voice_fx` (at most 4, in order, per voice): `svf`, `ladder`, `comb`, `formant`, `dist`.
+  - `fx` (at most 4, in order, after the voices): `reverb`, `comp`, `ott`, `chorus`, `phaser`, `eq`, `delay`.
+  - `modulators` (at most 8): `adsr`, `lfo`, `mseg` (a drawn envelope of up to 16 points, one-shot or looping).
+- Control routes. Sources: `adsr`, `lfo` and `mseg` modules, `velocity`, `key`, `modwheel`, `macro1`..`macro8`. The
+  destination must be modulatable (`modulatable: true` in `enth params`). A per-voice source (an envelope, a voice
+  LFO or MSEG, velocity, key) can only drive per-voice destinations (generators, voice effects, `voice.pan`); an
+  `lfo` or `mseg` with `scope: global` also drives the `fx` section.
+- Audio routes (FM, PM, AM, ring mod). The source is a generator (`osc1`, `noise1`, `wt2`), the destination an audio
+  input of a `wt` (`audio: true` in `enth params wt`: `wt1.pm`, `wt1.am`). Audio inputs are not modulatable: only a
+  generator drives them, and a generator drives nothing else. The depth is the share of the source's output that
+  arrives; `pm_index` sets how far the phase moves, and `am` at 100 % is AM, at 0 % ring mod. No loops (`wt1 ->
+  wt1.pm` is refused; use `feedback`). Example: `{"route": "wt2 -> wt1.pm", "depth": "100%"}`.
+- Tempo. `lfo`, `mseg`, `chorus`, `phaser` and `delay` have `sync` (on/off) and `beats` (a note value: `quarter`,
+  `eighth`, `eighth_dotted`, `eighth_triplet`, ...; `enth params lfo` lists them). With `sync` on the module follows the render's
+  tempo: `--bpm` on `render`, `describe`, `check` and `step` (default 140; a beat is a quarter note).
+- Recipes: a wobble is a synced `lfo` on `filter1.cutoff`; a reese is a `wt` with `unison` 5-7 and `detune`; an FM
+  bass is `wt2 -> wt1.pm` with `pm_index`; a growl adds an `mseg` on `pm_index` or `position`, then `formant`,
+  `dist` and `ott`.
 - Depth is percent of the destination's range (`30`, `30%`), or a musical interval converted at the destination's
   current value (`+1oct`, `+12st`, `-500ct`). On a cutoff (20 Hz to 20 kHz, log) 10 % is about one octave. The
   patch stores the percentage; `apply` and `step` print a route's `means`: what the depth does at the source's full

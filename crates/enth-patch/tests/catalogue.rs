@@ -119,8 +119,8 @@ fn module_json(m: &ModuleSpec) -> Value {
     })
 }
 
-/// The listed kinds (the hidden S2a ones are in `reserved_kinds`'s snapshot until INT-S2a clears their flag, when a
-/// kind moves from that snapshot to this one).
+/// The listed kinds. A hidden kind is in `reserved_kinds`'s snapshot until its flag clears, when it moves from that
+/// snapshot to this one: S2a's eleven moved here when lane INT-S2a cleared them (2026-11-29).
 fn catalogue_json() -> Value {
     let modules: Vec<Value> = CATALOGUE
         .iter()
@@ -154,8 +154,8 @@ fn catalogue() {
     insta::assert_json_snapshot!(catalogue_json());
 }
 
-/// The reserved S2a kinds (lane S0d, F0m): fixed discriminants, keys, id prefixes and sections; placeholder tables
-/// that lane CAT replaces before F1m (each change shows up here).
+/// The hidden (reserved) kinds. S2a's eleven lived here from F0m until lane INT-S2a listed them (2026-11-29), so the
+/// snapshot is empty today; the next phase's reserved kinds show up here.
 #[test]
 fn reserved_kinds() {
     let reserved: Vec<Value> = CATALOGUE
@@ -344,7 +344,7 @@ fn md_table(title: &str, params: &[ParamSpec]) {
 #[test]
 #[ignore = "prints docs/dsp/catalogue.md's tables; run by hand"]
 fn print_markdown() {
-    // Reserved S2a kinds stay out of docs/dsp/catalogue.md until INT-S2a lists them (lane CAT regenerates it).
+    // A hidden kind stays out of docs/dsp/catalogue.md until its flag clears (S2a's are listed since INT-S2a).
     for m in CATALOGUE.iter().filter(|m| !m.hidden) {
         md_table(
             &format!(
@@ -366,13 +366,13 @@ fn print_markdown() {
     );
 }
 
-/// Prints the reserved S2a kinds' tables, one per kind, for the "Parameters" section of each `docs/dsp/<kind>.md`
+/// Prints the S2a kinds' tables, one per kind, for the "Parameters" section of each `docs/dsp/<kind>.md`
 /// (lane CAT, F1m). Regenerate with `cargo test -p enth-patch --test catalogue -- --ignored --nocapture
 /// print_reserved_markdown`.
 #[test]
-#[ignore = "prints the reserved kinds' tables for docs/dsp/<kind>.md; run by hand"]
+#[ignore = "prints the S2a kinds' tables for docs/dsp/<kind>.md; run by hand"]
 fn print_reserved_markdown() {
-    for m in CATALOGUE.iter().filter(|m| m.hidden) {
+    for m in enth_patch::ModuleKind::S2A.iter().map(|k| k.spec()) {
         md_table(
             &format!(
                 "`{}` — {} ({}, ids `{}1`, `{}2`…; {} parameters)",

@@ -108,7 +108,15 @@ fn a_patch_saved_before_f1m_loads_with_the_new_lfo_keys_at_their_defaults() {
 #[test]
 fn an_old_file_is_the_current_file_and_hashes_like_it() {
     let old = load(&read("pre-f1m/sync-lead.patch.json")).unwrap().patch;
-    let current_text = read("patch/expected/sync-lead.patch.json");
+    // The expected file carries the stamp of the engine that last regenerated it (0.4.0 since lane INT-S2a); the old
+    // file keeps the stamp it was written with, as every loaded file does. So compare under the old file's stamp:
+    // everything but that record must be the same bytes.
+    let stamp = |version: &str| format!(r#""engine": "{version}""#);
+    let current_text = read("patch/expected/sync-lead.patch.json").replace(
+        &stamp(enth_patch::file::ENGINE_VERSION),
+        &stamp(&old.engine),
+    );
+    assert!(current_text.contains(&stamp(&old.engine)));
     let current = load(&current_text).unwrap().patch;
     assert!(identical(&old, &current), "same patch, bit for bit");
     // Writing it back gives the current dense file, so re-saving an old patch is a one-time, lossless rewrite.

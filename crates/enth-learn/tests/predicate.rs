@@ -24,7 +24,7 @@ fn id_for(kind: ModuleKind, n: u8) -> ModuleId {
 /// Every parameter a predicate can name: (address, spec) for module kinds and the built-ins.
 fn params() -> Vec<(ParamAddr, &'static ParamSpec)> {
     let mut out = Vec::new();
-    // The listed kinds: lessons never name a reserved S2a kind (`ModuleSpec::hidden`) until INT-S2a lists it.
+    // The listed kinds: lessons never name a hidden kind (`ModuleSpec::hidden`; none since INT-S2a listed S2a's).
     for m in CATALOGUE.iter().filter(|m| !m.hidden) {
         for spec in m.kind.params() {
             out.push((
@@ -239,19 +239,51 @@ fn forms(spec: &ParamSpec, v: f32) -> Vec<String> {
     out
 }
 
-/// A patch with every listed module kind once, so every parameter address [`params`] names resolves.
-fn full_patch() -> Patch {
+/// `Patch::init()` with one module of each of `kinds` (id [`id_for`]`(kind, 1)`) added where it is missing. One patch
+/// cannot hold every listed kind since INT-S2a listed S2a's: seven are global effects and five voice effects, against
+/// `MAX_FX` and `MAX_VOICE_FX` of 4. So each check builds the patch its addresses need.
+fn patch_with(kinds: &[ModuleKind]) -> Patch {
     let mut p = Patch::init();
-    for m in CATALOGUE.iter().filter(|m| !m.hidden) {
-        let id = id_for(m.kind, 1);
+    for &kind in kinds {
+        let id = id_for(kind, 1);
         if p.find(&id).is_none() {
-            let section = m.kind.section();
+            let section = kind.section();
             let at = enth_patch::Position { section, index: 0 };
-            let module = enth_patch::ModuleInstance::new(id, m.kind);
+            let module = enth_patch::ModuleInstance::new(id, kind);
             enth_patch::apply(&mut p, enth_patch::Op::AddModule { at, module }).unwrap();
         }
     }
     p
+}
+
+/// The patch in which `addr` (one of [`params`]) resolves: the init patch plus the module it names.
+fn patch_for(addr: &ParamAddr) -> Patch {
+    let kinds: Vec<ModuleKind> = CATALOGUE
+        .iter()
+        .filter(|m| !m.hidden && addr.module_id() == Some(&id_for(m.kind, 1)))
+        .map(|m| m.kind)
+        .collect();
+    patch_with(&kinds)
+}
+
+/// No single patch holds every listed kind (see [`patch_with`]): the guard that made the per-address patches needed.
+#[test]
+fn the_listed_kinds_outgrow_one_patch() {
+    for section in enth_patch::Section::ALL {
+        let listed = CATALOGUE
+            .iter()
+            .filter(|m| !m.hidden && m.section == section)
+            .count();
+        println!(
+            "{section:?}: {listed} listed kinds, room for {}",
+            section.max_len()
+        );
+    }
+    let fx = CATALOGUE
+        .iter()
+        .filter(|m| !m.hidden && m.section == enth_patch::Section::Fx)
+        .count();
+    assert!(fx > enth_patch::model::MAX_FX);
 }
 
 /// Acceptance (docs/phase-3.md, PLY): every unit form the CLI accepts parses in a predicate, and the predicate reads
@@ -259,10 +291,10 @@ fn full_patch() -> Patch {
 /// hold and `<` does not.
 #[test]
 fn every_cli_unit_form_parses_in_a_predicate() {
-    let patch = full_patch();
     let none = TouchLog::default();
     let mut checked = 0;
     for (addr, spec) in params() {
+        let patch = patch_for(&addr);
         let mut texts: Vec<String> = Vec::new();
         let items: Vec<_> = (0..64).map_while(|i| spec.enum_item(i as f32)).collect();
         if !items.is_empty() {
@@ -317,7 +349,7 @@ fn every_cli_unit_form_parses_in_a_predicate() {
         }
     }
     // The macro knob.
-    let mut p = patch.clone();
+    let mut p = Patch::init();
     p.macros[0].value = 0.5;
     for text in ["0.5", ".5", "5e-1"] {
         let pred: Predicate = format!("macro1 >= {text}").parse().unwrap();
@@ -329,7 +361,7 @@ fn every_cli_unit_form_parses_in_a_predicate() {
 /// Route depths read as the CLI reads them: percent, or an interval on the destination.
 #[test]
 fn route_depths_read_cli_forms() {
-    let mut p = full_patch();
+    let mut p = patch_with(&[ModuleKind::Lfo, ModuleKind::Svf]);
     let route: RouteAddr = "lfo1 -> filter1.cutoff".parse().unwrap();
     let spec = p.spec(&route.dst).unwrap();
     let base = p.value(&route.dst).unwrap();

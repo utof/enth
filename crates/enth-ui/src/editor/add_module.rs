@@ -111,8 +111,8 @@ pub fn section_of(part: Part) -> Option<Section> {
     }
 }
 
-/// The kinds a section offers, in catalogue order: the listed ones only, so a reserved S2a kind
-/// (`ModuleSpec::hidden`) never appears in an Add menu until INT-S2a clears its flag.
+/// The kinds a section offers, in catalogue order: the listed ones only, so a hidden kind (`ModuleSpec::hidden`)
+/// never appears in an Add menu until its flag clears (S2a's eleven are offered since INT-S2a, 2026-11-29).
 pub fn kinds(section: Section) -> impl Iterator<Item = ModuleKind> {
     ModuleKind::listed().filter(move |k| k.section() == section)
 }
@@ -577,20 +577,25 @@ mod tests {
         }
     }
 
-    /// The hide flag (S2a, F0m): no reserved kind is in any section's Add menu.
+    /// The hide flag (S2a, F0m): no hidden kind is in any section's Add menu, and S2a's eleven, listed since
+    /// INT-S2a, each are: three more voice effects than a strip holds, and seven global effects.
     #[test]
-    fn no_reserved_kind_is_offered() {
-        let hidden: Vec<ModuleKind> = ModuleKind::ALL
-            .iter()
-            .copied()
-            .filter(|k| k.is_hidden())
-            .collect();
-        assert_eq!(hidden.len(), 11);
+    fn no_hidden_kind_is_offered_and_every_s2a_kind_is() {
         for section in Section::ALL {
             for kind in kinds(section) {
                 assert!(!kind.is_hidden(), "{kind} is offered in {section:?}");
             }
         }
+        for kind in ModuleKind::S2A {
+            assert!(!kind.is_hidden(), "{kind} is listed since INT-S2a");
+            assert!(kinds(kind.section()).any(|k| k == kind), "{kind}");
+        }
+        let count = |s: Section| kinds(s).count();
+        assert_eq!(
+            Section::ALL.map(count),
+            [3, 5, 7, 3],
+            "generators, voice effects, effects, modulators"
+        );
     }
 
     #[test]

@@ -275,6 +275,8 @@ The other engine budgets were re-measured on `0f4f29d` with `cargo xtask bench`,
 | --- | --- | --- | --- | --- |
 | `engine` saw_1v / saw_16v | 3,542,811 / 36,884,506 | 3,617,000 / 38,412,000 | **2.1 % / 4.0 %** | +7.7 % / +5.6 % |
 | `g1` g1_16v | 602,344,687 (6,274 per frame) | 650,000,000 | 7.3 % | +2.0 % |
+
+**The G1 figure today (S2a lane INT-S2a, 2026-11-29): 603,310,623 instructions (6,285 per frame), 7.2 % under the 650,000,000 budget.** The 602,344,687 above is `0f4f29d`'s (2026-10-20) and is kept as that row's measurement. Since then the figure went 602,542,415 (`30fad03`, before S2a) → 602,615,188 (S0d: the reserved kinds' dispatch arms) → 603,291,345 (after wave 3) → 603,331,584 (G2B's run) → 603,310,623 (PRF, and unchanged by INT-S2a, which changes no engine code): **+0.16 % over all of S2a**, none of it from a P1 module's own code. `cargo bench -p enth-engine --bench g1` under callgrind, `gungraun-runner` 0.20.0; the count is deterministic.
 | `svf` lp_1v / lp_16v / drive_16v / moving_16v | 4,995,647 / 56,836,437 / 63,077,925 / 73,189,536 | 6,070,000 / 71,722,000 / 78,588,000 / 78,520,000 | 17.7 / 20.8 / 19.7 / 6.8 % | −9.5 / −12.8 / −11.7 / +2.5 % |
 | `reverb` 1v / 16v | 116,957,149 / 150,298,844 | 129,200,000 / 174,200,000 | 9.5 / 13.7 % | −0.4 / −5.1 % |
 | `comp` 1v / 16v | 12,819,819 / 46,166,700 | 14,550,000 / 59,600,000 | 11.9 / 22.5 % | −2.8 / −14.7 % |
