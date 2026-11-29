@@ -7,13 +7,14 @@
 //! kittest frame or a dev window that never sets it draws exactly as before. Colours, sizes, spacing and fonts come from
 //! the theme's tokens.
 //!
-//! **Inert.** The button does nothing when clicked. Lane SKE turns the click into an `Intent::Ear(EarIntent::Toggle)`
-//! that opens its minimal panel (F2e), as lane SK3 did for Create; lane EUI's view opens from here the same way.
+//! **Lane SKE** (F2e) made the click toggle its minimal Ear panel (`Intent::Ear(EarIntent::Toggle)`), as lane SK3 did
+//! for Create; lane EUI's view opens from here the same way.
 
 use egui::{Button, Rect, RichText, Ui};
 
+use super::EarIntent;
 use crate::Theme;
-use crate::editor::cards::Intents;
+use crate::editor::cards::{Intent, Intents};
 use crate::editor::regions::HeaderView;
 
 /// What the header's Ear hook shows (part of [`HeaderView`](crate::editor::regions::HeaderView)).
@@ -25,22 +26,25 @@ pub struct HeaderEar {
 }
 
 /// The header's Ear hook point (feature `ear`): called by the header with its right-hand row (laid out right to left,
-/// after Create) and its inner rectangle. Draws the **Ear** entry when the games are available; inert.
+/// after Create) and its inner rectangle. Draws the **Ear** entry when the games are available; a click toggles the Ear
+/// panel.
 pub(crate) fn header(
     ui: &mut Ui,
     theme: &Theme,
     _rect: Rect,
     view: &HeaderView,
-    _out: &mut Intents,
+    out: &mut Intents,
 ) {
     if !view.ear.available {
         return;
     }
     ui.add_space(theme.space.section);
-    // Inert: the response is dropped, so a click changes nothing. SKE reads it and pushes an intent.
-    let _ = ui
+    let response = ui
         .add(Button::new(
             RichText::new("Ear").font(theme.text.body.clone()),
         ))
         .on_hover_text("Ear training games");
+    if response.clicked() {
+        out.push(Intent::Ear(EarIntent::Toggle));
+    }
 }

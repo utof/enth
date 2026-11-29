@@ -111,6 +111,10 @@ pub struct Editor {
     /// shell's codes, the paste box, the card and the intents waiting for the session.
     #[cfg(feature = "duel")]
     duel: super::duel::Duel,
+    /// The Ear panel's state (lane SKE's minimal panel, F2e; lane EUI's view): the session's ear run, the level, the
+    /// queued intents.
+    #[cfg(feature = "ear")]
+    ear: super::ear::Ear,
 }
 
 impl std::fmt::Debug for Editor {
@@ -162,6 +166,8 @@ impl Editor {
             create: super::create::Create::default(),
             #[cfg(feature = "duel")]
             duel: super::duel::Duel::default(),
+            #[cfg(feature = "ear")]
+            ear: super::ear::Ear::default(),
         }
     }
 
@@ -415,6 +421,46 @@ impl Editor {
         &self.duel
     }
 
+    /// Before a frame (lane SKE, F2e): the session's ear run (`EarEdit::ear()`) and what the shell offers, as
+    /// `set_create` hands over a create job. A shell that calls it says the ear games are available: the header shows
+    /// **Ear**.
+    #[cfg(feature = "ear")]
+    pub fn set_ear(
+        &mut self,
+        view: Option<enth_session::ear::EarView>,
+        shell: super::ear::ShellEar,
+    ) {
+        self.ear.set_ear(view, shell);
+    }
+
+    /// After a frame (lane SKE): the Ear panel's intents, applied to the session's `EarEdit`. `now_ms` is the shell's
+    /// clock (an answer's time) and `seed` a fresh seed for a run that starts.
+    #[cfg(feature = "ear")]
+    pub fn apply_ear(
+        &mut self,
+        session: &mut dyn enth_session::ear::EarEdit,
+        now_ms: u64,
+        seed: u64,
+    ) {
+        self.ear.apply(session, now_ms, seed);
+    }
+
+    /// The Ear panel's state (tests and the dev window).
+    #[cfg(feature = "ear")]
+    pub fn ear(&self) -> &super::ear::Ear {
+        &self.ear
+    }
+
+    /// The Ear panel's column (lane SKE, F2e): while it is open, its left edge, `size.ear.pane` from the window's right
+    /// edge as the layouts' margin insets their regions (the Create panel's rule).
+    #[cfg(feature = "ear")]
+    fn ear_column(&self, t: &Theme, rect: Rect) -> Option<f32> {
+        self.ear.panel_open().then(|| {
+            let right = (rect.right() - t.space.gap).max(rect.left());
+            (right - t.size.ear.pane).max(rect.left())
+        })
+    }
+
     /// The duel card's column (lane SKD, F2d): while it is open, its left edge, `size.duel.pane` from the window's
     /// right edge as the layouts' margin insets their regions (the Create panel's rule).
     #[cfg(feature = "duel")]
@@ -599,6 +645,19 @@ impl Editor {
         let column = create_split;
         #[cfg(all(feature = "duel", not(feature = "create")))]
         let column = duel_split;
+        // The Ear panel takes the same column while it is open (lane SKE, F2e): under the duel card, and instead of the
+        // Create panel (the Ear and Create columns are exclusive: opening one closes the other, in `apply`).
+        #[cfg(feature = "ear")]
+        let ear_split = {
+            let split = self.ear_column(t, rect);
+            #[cfg(feature = "duel")]
+            let split = split.filter(|_| duel_split.is_none());
+            split
+        };
+        #[cfg(all(feature = "ear", any(feature = "create", feature = "duel")))]
+        let column = ear_split.or(column);
+        #[cfg(all(feature = "ear", not(any(feature = "create", feature = "duel"))))]
+        let column = ear_split;
         // Layout 1 gives way to the dense layout for a patch of S2a's kinds, where the shell turned that on (lane EDS).
         let base = if self.auto_dense
             && self.layout.name() == super::layout::DEFAULT
@@ -609,7 +668,7 @@ impl Editor {
             &self.layout
         };
         let place = |layout: &Layout| {
-            #[cfg(any(feature = "create", feature = "duel"))]
+            #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
             if let Some(split) = column {
                 return beside(layout, rect, split);
             }
@@ -629,13 +688,19 @@ impl Editor {
         #[cfg(not(feature = "learn"))]
         let (regions, layout) = (place(base), base);
         #[cfg(feature = "duel")]
-        let duel_pane = duel_split.map(|split| create_pane(&regions, rect, split, t.space.gap));
+        let duel_pane =
+            duel_split.map(|split| create_pane_rect(&regions, rect, split, t.space.gap));
         #[cfg(all(feature = "create", not(feature = "duel")))]
-        let create_pane = create_split.map(|split| create_pane(&regions, rect, split, t.space.gap));
+        let create_pane =
+            create_split.map(|split| create_pane_rect(&regions, rect, split, t.space.gap));
         #[cfg(all(feature = "create", feature = "duel"))]
         let create_pane = create_split
             .filter(|_| duel_split.is_none())
-            .map(|split| create_pane(&regions, rect, split, t.space.gap));
+            .map(|split| create_pane_rect(&regions, rect, split, t.space.gap));
+        #[cfg(all(feature = "ear", feature = "create"))]
+        let create_pane = create_pane.filter(|_| ear_split.is_none());
+        #[cfg(feature = "ear")]
+        let ear_pane = ear_split.map(|split| create_pane_rect(&regions, rect, split, t.space.gap));
         // A preset sheet (lane PBU) covers the body: the regions under it are not drawn at all.
         let body = browser::body(&regions);
         #[cfg(feature = "recreate")]
@@ -688,9 +753,9 @@ impl Editor {
                             // Lane SK3 (F2s): available once the shell hands the editor a create read model.
                             #[cfg(feature = "create")]
                             create: self.create.header(),
-                            // Lane S0e (R4): the ear games are not available until lane SKE hands the editor an Ear state.
+                            // Lane SKE (F2e): available once the shell hands the editor an ear read model.
                             #[cfg(feature = "ear")]
-                            ear: super::ear::HeaderEar::default(),
+                            ear: self.ear.header(),
                         };
                         let knobs: Vec<CardView> = layout
                             .parts_in(Region::Header)
@@ -804,6 +869,12 @@ impl Editor {
                 let over = super::duel::card::show(&mut self.duel, ui, t, p, &mut out);
                 overflow.push(("duel", over));
             }
+            // The Ear panel (lane SKE), in the same column.
+            #[cfg(feature = "ear")]
+            if let Some(p) = ear_pane {
+                let over = super::ear::panel::show(&mut self.ear, ui, t, p, &mut out);
+                overflow.push(("ear", over));
+            }
             #[cfg(feature = "duel")]
             if let Some(o) = regions
                 .iter()
@@ -881,6 +952,11 @@ impl Editor {
         if self.duel.has_queued() {
             ctx.request_repaint();
         }
+        // And the Ear panel's (lane SKE), the same way: only after a click.
+        #[cfg(feature = "ear")]
+        if self.ear.has_queued() {
+            ctx.request_repaint();
+        }
     }
 
     /// Apply a frame's intents in order: `Begin` opens a gesture, edits inside it merge into one undo step and one
@@ -903,9 +979,24 @@ impl Editor {
                 #[cfg(feature = "learn")]
                 Intent::Learn(l) => self.learn.push(l.clone()),
                 #[cfg(feature = "create")]
-                Intent::Create(c) => self.create.push(c.clone()),
+                Intent::Create(c) => {
+                    self.create.push(c.clone());
+                    // The Ear and Create columns are exclusive (lane SKE): the one that opens closes the other.
+                    #[cfg(feature = "ear")]
+                    if self.create.panel_open() {
+                        self.ear.close_panel();
+                    }
+                }
                 #[cfg(feature = "duel")]
                 Intent::Duel(d) => self.duel.push(d.clone()),
+                #[cfg(feature = "ear")]
+                Intent::Ear(e) => {
+                    self.ear.push(e.clone());
+                    #[cfg(feature = "create")]
+                    if self.ear.panel_open() && self.create.panel_open() {
+                        self.create.push(super::create::CreateIntent::Toggle);
+                    }
+                }
                 Intent::Begin(_) => self.gesture = Some(session.begin_gesture()),
                 Intent::End(_) => {
                     session.end_gesture();
@@ -970,7 +1061,7 @@ fn mark_cards(ctx: &Context, cards: &[CardView], fingerprint: &mut Fingerprint) 
 /// regions of the row the header starts (the header and the output region in both built-ins) keep the window's width,
 /// and the rest are placed left of `split`. A layout whose header is not in its top row, or whose regions would
 /// overlap that way (a custom one), is placed left of `split` whole, beside a column the window's height.
-#[cfg(any(feature = "create", feature = "duel"))]
+#[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
 fn beside(layout: &Layout, rect: Rect, split: f32) -> Vec<Placed> {
     let narrow = layout.regions(Rect::from_min_max(
         rect.min,
@@ -1011,8 +1102,8 @@ fn beside(layout: &Layout, rect: Rect, split: f32) -> Vec<Placed> {
 /// The Create panel's rectangle beside `regions` ([`beside`]): from `split` to `gap` in from `rect`'s right edge, and
 /// from under the regions that reach past `split` (the layout's top row) to `gap` above the bottom edge, as the
 /// layouts' margin insets their regions.
-#[cfg(any(feature = "create", feature = "duel"))]
-fn create_pane(regions: &[Placed], rect: Rect, split: f32, gap: f32) -> Rect {
+#[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
+fn create_pane_rect(regions: &[Placed], rect: Rect, split: f32, gap: f32) -> Rect {
     let top = regions
         .iter()
         .filter(|p| p.rect.right() > split + 0.5)

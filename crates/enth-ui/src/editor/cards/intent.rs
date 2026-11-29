@@ -57,6 +57,10 @@ pub enum Intent {
     /// applies it to the session's `DuelEdit` after the frame (`Editor::apply_duel`); **Share** goes to the shell.
     #[cfg(feature = "duel")]
     Duel(crate::editor::duel::DuelIntent),
+    /// The Ear panel (lane SKE's minimal panel, F2e; lane EUI's view): the editor hands it to its Ear state, which
+    /// applies it to the session's `EarEdit` after the frame (`Editor::apply_ear`).
+    #[cfg(feature = "ear")]
+    Ear(crate::editor::ear::EarIntent),
     /// A drag started on a control: the edits up to the matching `End` are one gesture (one undo step).
     Begin(Grip),
     /// A parameter's new plain value, in real units and valid for its spec.
@@ -148,6 +152,13 @@ impl Intent {
                 reason = "lane SKD's arm stays apart from the shared one, so concurrent lanes add arms without a conflict"
             )]
             Intent::Duel(_) => Vec::new(),
+            // The Ear panel's intents go to the session's `EarEdit`, never through ops (lane SKE).
+            #[cfg(feature = "ear")]
+            #[allow(
+                clippy::match_same_arms,
+                reason = "lane SKE's arm stays apart from the shared one, so concurrent lanes add arms without a conflict"
+            )]
+            Intent::Ear(_) => Vec::new(),
             Intent::Set { addr, value } => vec![Op::SetParam {
                 addr: addr.clone(),
                 value: *value,

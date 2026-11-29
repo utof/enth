@@ -374,6 +374,13 @@ impl Clip {
     /// stimulus with a peak or shelf band is rendered by the engine without it and then filtered by `enth-dsp`'s
     /// offline biquad, one section per channel (a band-pass band is already in the timbre's filter).
     pub fn render(&self) -> Result<RenderOutput, StimulusError> {
+        self.render_at(SCORING_SAMPLE_RATE)
+    }
+
+    /// The same render at `sample_rate` (lane SKE, additive): what a shell plays through the Target slot when the
+    /// host runs at another rate than the scored one. The seed is [`SCORING_SEED`]; a peak or shelf band is designed
+    /// at `sample_rate`. At [`SCORING_SAMPLE_RATE`] it is [`Clip::render`] bit for bit.
+    pub fn render_at(&self, sample_rate: u32) -> Result<RenderOutput, StimulusError> {
         let (patch, perf) = match self {
             Clip::Patch { patch, phrase } => {
                 let p = crate::phrases::phrase(*phrase).ok_or_else(|| StimulusError::Notes {
@@ -383,14 +390,11 @@ impl Clip {
             }
             Clip::Stimulus(s) => (s.patch()?, s.performance()),
         };
-        let mut out = enth_render::render(
-            &patch,
-            &perf,
-            &RenderSpec::new(SCORING_SAMPLE_RATE, SCORING_SEED),
-        )
-        .map_err(|e| StimulusError::Render {
-            message: e.to_string(),
-        })?;
+        let mut out =
+            enth_render::render(&patch, &perf, &RenderSpec::new(sample_rate, SCORING_SEED))
+                .map_err(|e| StimulusError::Render {
+                    message: e.to_string(),
+                })?;
         if let Clip::Stimulus(s) = self
             && let Some(band) = s.post()
         {
