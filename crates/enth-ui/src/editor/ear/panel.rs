@@ -64,6 +64,15 @@ fn line(ui: &mut Ui, t: &Theme, text: &str, color: egui::Color32) {
     labeled(&shown, Role::Label, text);
 }
 
+/// A clip button's accessible name: "Play A", "Play B", and "Play clip" for a question's only clip.
+pub fn play_name(label: &str) -> String {
+    if label == "Play" {
+        "Play clip".to_owned()
+    } else {
+        format!("Play {label}")
+    }
+}
+
 /// Draws the panel into `rect` from `ear`. Returns how far its content reached past `rect` (it scrolls; the frame
 /// report lists it as `ear`).
 pub fn show(ear: &mut Ear, ui: &mut Ui, t: &Theme, rect: Rect, out: &mut Intents) -> egui::Vec2 {
@@ -215,7 +224,7 @@ fn run(view: &EarView, ui: &mut Ui, t: &Theme, out: &mut Intents) {
                 ui,
                 t,
                 &format!("{} {}", glyph::PLAY, example.label),
-                &format!("Play {}", example.label),
+                &play_name(&example.label),
                 answered || !example.after_answer,
                 EarIntent::Play(i),
                 out,
