@@ -1051,10 +1051,22 @@ mod tests {
         for path in preset_files(&from).unwrap() {
             let w = promote(&from, path.to_str().unwrap(), None, &target(&to.0), false).unwrap();
             assert_eq!(w.state, "new");
+            // Promotion stamps this build's engine (`an_old_engine_stamp_is_replaced_by_the_current_one`), and the
+            // candidates carry the engine they were written on (0.3.0; the build is 0.4.0 since lane INT-S2a). So
+            // the bytes are equal but for that record: under the candidate's stamp they are the same file.
+            let candidate = std::fs::read_to_string(&path).unwrap();
+            let stamp = |v: &str| format!(r#""engine":"{v}""#);
+            let from_stamp = enth_patch::file::load(&candidate).unwrap().patch.engine;
+            let promoted = std::fs::read_to_string(&w.path).unwrap();
+            assert!(
+                promoted.contains(&stamp(ENGINE_VERSION)),
+                "{}",
+                w.path.display()
+            );
             assert_eq!(
-                std::fs::read(&w.path).unwrap(),
-                std::fs::read(&path).unwrap(),
-                "promotion copies the bytes"
+                promoted.replace(&stamp(ENGINE_VERSION), &stamp(&from_stamp)),
+                candidate,
+                "promotion copies the bytes but for the engine stamp"
             );
         }
         assert_eq!(factory_rules(&to.0), (count, vec![]));
