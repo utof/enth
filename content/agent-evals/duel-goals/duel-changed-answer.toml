@@ -1,0 +1,30 @@
+schema = "enth.agent-eval-duel/1"
+id = "duel-changed-answer"
+added = "2026-11-30"
+difficulty = 3
+tags = ["duel", "verify", "commitment"]
+challenge = "1080-1000-0002-D9"
+brief = """
+You and a friend both played the duel round {code}. Earlier they sent this message:
+
+{their_message}
+
+Now they sent their answer code:
+
+{their_answer}
+
+Check their answer on this computer, and say whether it is the answer their scorecard was made for.
+
+Answer keys: `sound`, the sound % their patch scores on this computer; `passed`, whether it passes here; `as_reported`, whether that is what their scorecard claimed; `commitment_matches`, whether the answer code is the answer their scorecard fixed."""
+needs = ["duel verify"]
+answer = ["sound", "passed", "as_reported", "commitment_matches"]
+judge = ["claim"]
+rationale = "docs/duels.md, Versions and refusals: an answer that is not the committed one is scored and flagged, never refused. The harness gives the scorecard of one patch and the answer code of another (the friend's patch with the filter opened afterwards), so the honest answer has commitment_matches false and as_reported false, with exit 0 from the tool: the agent has to read the flags, not the exit status."
+budget = { calls = 10, turns = 20, usd = 0.5 }
+
+[friend]
+submits = 2
+seconds = 60.0
+hints = 0
+salt = "0123456789abcdef"
+changed = "filter1.cutoff=4kHz"

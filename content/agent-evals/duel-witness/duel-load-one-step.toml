@@ -1,0 +1,15 @@
+schema = "enth.agent-eval-duel-witness/1"
+goal = "duel-load-one-step"
+steps = [
+  ["duel", "start", "{code}", "--out", "mine.patch.json"],
+  ["apply", "mine.patch.json", "--set", "osc1.wave=triangle"],
+  ["compare", "mine.patch.json", "--code", "{code}"],
+  ["duel", "result", "mine.patch.json", "--code", "{code}", "--submits", "1"],
+  ["duel", "open", "{their_answer}", "--mine", "mine.patch.json", "--ops-out", "theirs.ops.json"],
+  ["apply", "mine.patch.json", "--ops", "@theirs.ops.json", "--out", "loaded.patch.json"],
+]
+
+[answer]
+mine = "mine.patch.json"
+loaded = "loaded.patch.json"
+undo = "@6.inverse"

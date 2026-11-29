@@ -1,0 +1,31 @@
+schema = "enth.agent-eval-duel/1"
+id = "duel-mangled-paste"
+added = "2026-11-30"
+difficulty = 2
+tags = ["duel", "verify", "paste"]
+challenge = "1080-1000-0002-D9"
+brief = """
+You and a friend both played a duel round. Their chat app changed the punctuation and broke a line in what they sent. This is the scorecard message as it arrived:
+
+{their_message}
+
+and this is their answer code as it arrived:
+
+{their_answer}
+
+Check their answer on this computer, from the text as it is.
+
+Answer keys: `sound`, the sound % their patch scores on this computer; `passed`, whether it passes here; `as_reported`, whether that is what their scorecard claimed; `commitment_matches`, whether the answer code is the answer their scorecard fixed."""
+needs = ["duel verify"]
+answer = ["sound", "passed", "as_reported", "commitment_matches"]
+judge = ["claim"]
+rationale = "docs/duels.md, Sharing and paste: paste-anything undoes smart dashes, non-breaking spaces and a line break inside a code. The goal asks whether an agent hands the text over whole (one quoted argument, or stdin) instead of repairing it by hand, which is where a symbol gets lost."
+budget = { calls = 10, turns = 20, usd = 0.5 }
+
+[friend]
+set = "filter1.resonance=20"
+submits = 3
+seconds = 95.0
+hints = 0
+salt = "0123456789abcdef"
+mangle = true

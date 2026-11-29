@@ -1,0 +1,13 @@
+schema = "enth.agent-eval-duel-witness/1"
+goal = "duel-share"
+steps = [
+  ["duel", "start", "{code}", "--out", "mine.patch.json"],
+  ["apply", "mine.patch.json", "--set", "osc1.wave=triangle,osc1.semi=12st"],
+  ["compare", "mine.patch.json", "--code", "{code}"],
+  ["duel", "result", "mine.patch.json", "--code", "{code}", "--submits", "1"],
+]
+
+[answer]
+patch = "mine.patch.json"
+scorecard = "@4.scorecard"
+answer_code = "@4.answer"
