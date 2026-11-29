@@ -864,3 +864,49 @@ fn interval_pairs_are_listed_as_not_measured_and_note_naming_is_measured() {
     assert_eq!(m.unmeasured(), 0);
     assert!(m.closest().is_some_and(|d| d >= audibility::MIN_JND));
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lane G2: what `sound/1` cannot measure of Chord quality, Rhythm pattern and Progressions
+
+/// Every pair of a Chord quality, a Rhythm pattern and a Progressions item is listed as not measured, at the first
+/// level and at the last (inversions, near options and swing, the seventh cadence), each with its reason: chords for
+/// the two chord games, and for rhythms either ECK's order-or-timing rule (patterns of one size) or G2's (of two
+/// sizes). The observer is credited, and no distance is invented. The rules take nothing from the games around
+/// them: Frequency finder and note naming stay measured.
+#[test]
+fn chord_rhythm_and_progression_pairs_are_listed_as_not_measured() {
+    let cache = metric::Calibrations::default();
+    let order = "the options differ only in order or timing";
+    for (game, reasons) in [
+        (Game::ChordQuality, vec![audibility::CHORD_REASON]),
+        (Game::Progressions, vec![audibility::CHORD_REASON]),
+        (Game::RhythmPattern, vec![audibility::RHYTHM_REASON, order]),
+    ] {
+        let g = Shipped::Music(game);
+        for level in [1, game.max_level()] {
+            for index in 0..2 {
+                let it = g.item(level, 0x5EED, index).unwrap();
+                let m = audibility::measure(&it, &cache).unwrap();
+                assert!(m.total() > 0);
+                assert_eq!(
+                    m.unmeasured(),
+                    m.total(),
+                    "{game:?} level {level} item {index}"
+                );
+                for p in &m.pairs {
+                    assert!(
+                        p.jnd.is_err_and(|why| reasons.contains(&why)),
+                        "{game:?} level {level} item {index}: {p:?}"
+                    );
+                }
+                assert_eq!(m.closest(), None);
+                assert!((audibility::observer_chance(&m, it.layout) - 1.0).abs() < 1e-12);
+            }
+        }
+    }
+    for game in [Game::FrequencyFinder, Game::NoteNaming] {
+        let it = Shipped::Music(game).item(1, 0x5EED, 0).unwrap();
+        let m = audibility::measure(&it, &cache).unwrap();
+        assert_eq!(m.unmeasured(), 0, "{game:?}");
+    }
+}
