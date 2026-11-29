@@ -444,7 +444,7 @@ fn fixture_fields() -> BTreeMap<String, String> {
     host.plugin.host_params().serialize_fields()
 }
 
-/// Regenerates the fixture. Run it (`cargo test -p enth-plugin --features duel -- --ignored write_the_reaper_duel_fixture`)
+/// Regenerates the fixture. Run it (`cargo test -p enth-plugin -- --ignored write_the_reaper_duel_fixture`)
 /// when `the_reaper_duel_fixture_resumes_a_round_whose_first_submit_passes` fails after a change to the saved state or
 /// the engine; the commit says why.
 #[test]

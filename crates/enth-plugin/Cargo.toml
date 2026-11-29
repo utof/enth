@@ -84,11 +84,12 @@ create-harness = ["create"]
 ear = ["enth-ui/ear", "dep:enth-music"]
 # R5 (lane S0e): the duel jobs (src/duel.rs, lane SKD: the codes, verify and audition on the game worker, the salt from
 # OS randomness; lane DUI the history file) and the editor's duel card (enth-ui/duel), whose clipboard is written on a
-# click and never read (a paste is the platform's Paste into its box). No networking code. Off by default (lane SKD,
-# F2d: lane DUI's card and INT5's friend build decide when it turns on); the session's `duel`, the result codes and
-# `verify` always compile.
+# click and read only on the card's Paste (or the platform's Paste into its box). No networking code. On by default
+# since lane INT5 (R5a ships, 2026-11-29: lane DUI's card is in, and the friend build carries duels); the session's
+# `duel`, the result codes and `verify` always compile, so `--no-default-features` builds still read a duel's codes
+# through the CLI.
 duel = ["enth-ui/duel", "dep:getrandom"]
-default = ["recreate", "learn"]
+default = ["recreate", "learn", "duel"]
 # Lane SKR: the `process-stats --ab` measurement harness (src/game.rs, `harness`): with `ENTH_AB_TOGGLE_MS` set,
 # activation starts a round and `process()` flips Target ▶ and Mine ▶ itself every that many ms of audio. Off by
 # default; for measurement bundles only (docs/plugin.md, "The Recreate round").
