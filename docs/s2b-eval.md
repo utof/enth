@@ -2,7 +2,7 @@
 
 - **Status: a design, with the sets that can exist today written and hashed (lane EVD, 2026-11-30).** Lane EVB builds the kit from this page and adds an "as built" section at its end. Nothing here has been run through create.
 - **What it is for:** every sound-to-patch change of S2b ([phase-s2b.md](phase-s2b.md)) takes one A/B on these sets, read in both create modes (rule 14). The sets, their hashes and the exclusion entries are in [`content/s2b-eval/`](../content/s2b-eval/README.md).
-- **In one line:** 203 dev target runs read flash in 1.7 machine-hours an arm and resolve a 6–9 point pass-rate lift; a 24-target core reads quality in under 4 machine-hours; a sealed 110-target test half is read once, at T3. A step's whole A/B costs about 5.4 machine-hours, against the 60 that [risk 17](phase-s2b.md#rules-for-every-lane) feared.
+- **In one line:** 203 dev target runs read flash in 1.7 machine-hours an arm and resolve a 6–8 point pass-rate lift; a 24-target core reads quality in under 4 machine-hours; a sealed 110-target test half is read once, at T3. A step's whole A/B costs about 5.4 machine-hours, against the 60 that [risk 17](phase-s2b.md#rules-for-every-lane) feared.
 
 Terms used below:
 
@@ -69,13 +69,13 @@ No benchmark for growls, reeses or wobbles exists anywhere ([the report](../_loc
 - **Register:** each base plays its own key, dealt by hash from E1 to G2 (MIDI 28–43), at velocity 100, held 1.5 s of 3 s. No `semi` offset stands in for the key, unlike the sketches.
 - **Split:** by base, by hash, inside each family: 15 bases in dev and 15 in test, and every family is on both sides.
 - **A wet and a dry render are not independent.** Intervals resample the 30 bases. The power table below counts renders, so read the bass rows as an upper bound.
-- **How blind it is:** the recipes were written by an agent that had read TPL's results, before any S2b run. Each file was validated and rendered once to see that it is audible (−28.8 to −11.2 LUFS). None was run through create, scored or listened to. Nobody has heard them: your S2a sitting, or decision 21, is the first chance.
+- **How blind it is:** the recipes were written by an agent that had read TPL's results, before any S2b run. Each file was validated and rendered once to see that it is audible (−28.8 to −11.2 LUFS). None was run through create, scored or listened to. Nobody has heard them; the bass sitting ([Listening](#listening-design-only-nothing-is-run)) would be the first time.
 - **The slot for real one-shots** is `real-01` … `real-20`, test only, empty. A clip there has no target patch, so it is judged by the held-out families and by ear.
 
 ### The synthetic targets
 
 - **The generator half is written:** 100 generator-v1 codes of levels 2–5, one held note each, with the selection rule of GR3 (not silent, no fingerprint twice, nothing within one minimum step of another target here or in GR3). Their seeds sit in two unused parts of GR3's own seed block, so `ds1` and the v1 bank never drew them.
-- **Weighted to the hard levels.** Levels 4 and 5 hold 70 %. Levels 1–3 pass by 1,000 renders ([gr3.md](gr3.md#dev-tuning-arm-a)); they are kept to catch harm.
+- **Weighted to the hard levels.** Levels 4 and 5 hold 70 %. Levels 2 and 3 pass early (levels 1–3: 11 of 11 by 1,000 renders, [gr3.md](gr3.md#dev-tuning-arm-a)); they are kept to catch harm.
 - **The ds2 half is a rule and a tool.** 60 dev and 40 test targets from the streams `s2/eval/dev` and `s2/eval/test`, which lane DS2 reserves. A target is a `ds2` sample with at least one S2a kind on and audible, half of them in the bass register. The rule is in `sets.toml`; the amendment fills it after F3m.
 - **A random preset flatters a system.** One published encoder lost 85.8 % of its retrieval score on hand-made presets. So the synthetic sets are read beside the bass set, never instead of it, and the report prints them apart.
 
@@ -110,7 +110,7 @@ The tests are `gr3-report`'s ([gr3.md](gr3.md#the-statistics)): the exact one-si
 | **All test** | **110** | **9, 11** | **63 %, 68 %** | **6.8, 2.3** |
 
 - **The report was right about 30 targets.** GR3 dev alone needs a 26–29 point lift, which is 8 or 9 targets changing sides. With no noise at all, the least that can reach p < 0.05 is five targets flipping one way and none the other.
-- **The flash tier is seven times the targets and resolves a third of the difference.**
+- **The flash tier is seven times the targets and resolves about a quarter of the difference.**
 - **The quality cores only see large effects:** an overshoot repaired, a structure reached. That is what a long budget is for. A small quality gain is adopted through the carry rule ([below](#the-decision-rule-fixed-in-advance)).
 - The sign-test figures are a floor for the Wilcoxon test. `power.py` needs 76 untied targets for a 65 % win rate where [gr3.md](gr3.md#the-statistics) says 69: it asks that the power stay at 80 % from that size on, and the exact test's power is not monotone.
 
@@ -213,7 +213,7 @@ Per arm, on the reference machine:
 - **Only the new arm is run.** A step's baseline is the arm adopted before it, whose records exist. The first A/B also runs `base0`, once, at the gate's tier.
 - **Against risk 17's 60 machine-hours:** that figure was 40 targets × 3 seeds × 2 arms × 15 minutes. One seed, one arm, a 24-target core and the 10-minute reading make it 5.4, flash included.
 - **S2b as a whole is about 165 machine-hours** if every step takes its full A/B: `base0` 13, about twelve ordinary steps 65, about five quality-only steps 46, two gate arms 27, the sealed read of two arms 14. That is CPU, at any load, on any machine; it needs no GPU and no quiet lock.
-- **Three levers, if that is too much** (the coordinator's call): run the quick look first and drop a clear loser for 0.8 hours; skip the quality tier for a change that is read at 250 and 500 only (the joint decode, a T1 arm); cut Q24 to its first 16 targets, which costs about 7 points of detectable lift.
+- **Three levers, if that is too much** (the coordinator's call): run the quick look first and drop a clear loser for 0.8 hours; skip the quality tier for a change that is read at 250 and 500 only (the joint decode, a T1 arm); cut Q24 to its first 16 targets, which raises the lift it can detect from 31–35 points to 43–48.
 - **Equal renders are not equal time.** Every report prints each arm's CPU per render against the baseline's. When the ratio leaves 0.95–1.05, the verdict is read again at equal CPU, at the mark at or below the baseline's CPU budget, as [gr3.md](gr3.md#dev-tuning-arm-a) did for the window variants.
 
 ## The protocol of an A/B
@@ -293,7 +293,7 @@ One row per adopted change. Lane EVB's kit prints the row; the lane that adopts 
 | Arms | Three T1 runs that differ only in how many distinct `ds2` samples the loader may draw: the first 250 k, 500 k and 1.0 M of `ds2` train in part order, so each set contains the one before |
 | Held equal | The recipe (T1's winner, or the warm default), the steps (T1's 12,500), the `ds1` parts, and the `ds1` share of samples seen. So every arm takes the same number of `ds2` draws (1.6 M at a 50 % share), and only the repeats differ: 6.4, 3.2 and 1.6 passes over its `ds2` samples |
 | Seeds | Two per arm, paired |
-| Read | New-dev best-of-8 and the discrete metrics of the appended segments. Old-dev is the control and must not move |
+| Read | New-dev best-of-8 and the discrete metrics of the appended segments. Old-dev is the control: its data is the same in every arm |
 | Cost | Six runs of about 11 minutes: 66 GPU-minutes |
 
 With `τ` = `train compare`'s threshold ([ml/README.md](../ml/README.md#fast-loop-minutes-to-an-hour-not-hours-lane-ftl)), `Δ1 = L(250 k) − L(500 k)` and `Δ2 = L(500 k) − L(1.0 M)`:
@@ -303,7 +303,7 @@ With `τ` = `train compare`'s threshold ([ml/README.md](../ml/README.md#fast-loo
 | `Δ2 > τ` in both seeds and `Δ2 ≥ Δ1 / 2` | **Render a second night.** The last doubling still bought a gap that counts, and the curve has not bent |
 | `Δ2 > τ` and `Δ2 < Δ1 / 2` | Bending. Confirm at T2 with 500 k against 1.0 M (two runs of 51 minutes) before spending a night |
 | `Δ2 ≤ τ` | **No second night.** Data is not the limit at this size; spend the GPU on recipe arms |
-| Old-dev moves by more than `τ` | The arms are not comparable; the loader's share is wrong |
+| Old-dev differs by more than `τ` between arms | The arms may differ in more than `ds2`'s size. Check the loader's recorded share before reading the curve |
 
 - **T1 is a screen here.** [ml/README.md](../ml/README.md#fast-loop-minutes-to-an-hour-not-hours-lane-ftl) sends data-size effects to T2, because a short run repeats samples less. A flat curve at T1 is therefore weak evidence, and the T2 pair settles a "bending" or a surprising "no".
 - **New-dev loss gates nothing** ([phase-s2b.md](phase-s2b.md#the-data)). The curve decides a render night, never a ship.
