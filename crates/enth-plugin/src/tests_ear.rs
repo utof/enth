@@ -179,7 +179,7 @@ fn play_a_run(game: u8, level: u8, clips: usize) {
         assert!((2..=12).contains(&q.options.len()));
         assert_eq!(q.examples.len(), clips);
         assert!(q.key.is_none(), "the key is hidden until the answer");
-        assert!(!q.skill.is_empty());
+        assert_ne!(q.skill, "");
         // Play every clip: each is a fresh from-the-top set at the host's rate.
         for example in 0..clips {
             let before = sh.game.ear.newest_set();
@@ -375,7 +375,7 @@ fn a_cancelled_preparation_is_skipped_and_its_post_never_arrives() {
     sh.drain();
     sh.settle();
     assert!(sh.session.ear().is_none());
-    assert!(sh.game.ear.take_posts().is_empty());
+    assert_eq!(sh.game.ear.take_posts().len(), 0);
     assert_eq!(sh.game.ear.kept_questions(), 0);
 }
 

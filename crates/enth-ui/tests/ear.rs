@@ -220,7 +220,7 @@ mod panel {
                                 let _ = app.session.ear_post(job.id, prepare(&job.plan));
                             }
                             EarRequest::Play { item, example, .. } => {
-                                app.plays.push((item, example))
+                                app.plays.push((item, example));
                             }
                             EarRequest::Stop => app.stops += 1,
                             _ => {}

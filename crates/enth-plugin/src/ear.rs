@@ -211,7 +211,7 @@ impl Ear {
     pub fn act(&self, game: &Game, requests: Vec<EarRequest>) {
         for request in requests {
             match request {
-                EarRequest::Prepare(job) => self.prepare(game, job),
+                EarRequest::Prepare(job) => self.prepare(game, &job),
                 EarRequest::Cancel(id) => {
                     let _ = self.inner.wanted.compare_exchange(
                         id.0,
@@ -229,15 +229,16 @@ impl Ear {
     }
 
     /// The questions of a run, on the worker: the generators, then the first question's clips at the host's rate.
-    fn prepare(&self, game: &Game, job: EarPrepare) {
-        self.inner.wanted.store(job.id.0, Ordering::Release);
+    fn prepare(&self, game: &Game, job: &EarPrepare) {
+        let (id, plan) = (job.id, job.plan);
+        self.inner.wanted.store(id.0, Ordering::Release);
         *self.said.lock() = None;
         let inner = Arc::clone(&self.inner);
         game.run_task(WorkerTask(Box::new(move |_runner, rate| {
-            if inner.wanted.load(Ordering::Acquire) != job.id.0 {
+            if inner.wanted.load(Ordering::Acquire) != id.0 {
                 return None;
             }
-            let made = std::panic::catch_unwind(|| prepare_run(job.id, &job.plan, host_rate(rate)))
+            let made = std::panic::catch_unwind(|| prepare_run(id, &plan, host_rate(rate)))
                 .unwrap_or_else(|_| {
                     Err(failure(
                         "worker_panic",
@@ -252,7 +253,7 @@ impl Ear {
                 }
                 Err(post) => post,
             };
-            inner.posts.lock().push((job.id, post));
+            inner.posts.lock().push((id, post));
             None
         })));
     }
