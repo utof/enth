@@ -119,6 +119,8 @@ Without any imitation the bare template (one saw, the default envelope) fails 1 
 | 5 | **`check`, `describe` and `step` have no tempo flag** (only `render --bpm`); a synced `lfo` or `mseg` is judged at the 140 BPM default | The two synced goals are written for 140 BPM and say so in the brief; a different tempo cannot be tried | A `--bpm` on the judge commands, or a `bpm` in the performance |
 | 6 | **`enth params lfo` summarises the kind without the sync** (the `sync` and `beats` parameters say it) | A model learns the tempo option only by reading all parameters | One clause in the kind summary |
 
+**All six are closed (lane INT-S2a, 2026-11-29):** the eleven kinds are listed, so `enth modules` and `unknown_kind` name eighteen and `audit --cross --require-discoverable` exits 0; the ops guide lists the kinds by section, audio routes, `sync`, `beats` and `--bpm`; `fm`, `unison`, `reese` and `growl` resolve to `wt`; `check`, `describe` and `step` take `--bpm`; and `lfo`'s summary says its rate can lock to the tempo ([s2a-gates.md](s2a-gates.md#discovery-lane-ev5s-findings)). The table is kept as the 2026-10-27 record. Still no paid run.
+
 None of these blocks a goal: each witness reaches its sound through `enth apply` and `enth step` with the keys above. They decide how much of the prompt has to say (the briefs name the effect, never the key) and what a first paid run will reveal: a model that fails these goals may be failing at discovery, not at sound design.
 
 ## What makes a goal honest
