@@ -223,8 +223,14 @@ fn cases() -> Vec<(String, String, String)> {
         musical: 70,
         template: 0,
     };
-    let long =
-        ChallengeCode::long(custom, EngineVersion::CURRENT, TargetPrefix(0x0BAD_F00D)).unwrap();
+    // The engine the frozen file was written with (0.3.0, F1e), not this build's: a frozen code never follows a
+    // version bump (INT-S2a's 0.4.0 showed that this entry did).
+    let frozen_engine = EngineVersion {
+        major: 0,
+        minor: 3,
+        patch: 0,
+    };
+    let long = ChallengeCode::long(custom, frozen_engine, TargetPrefix(0x0BAD_F00D)).unwrap();
     push(
         "scorecard, custom settings, every assist",
         "scorecard",
