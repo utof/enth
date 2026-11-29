@@ -205,6 +205,15 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     ("wavetable", ModuleAlias::Kind(ModuleKind::Wt)),
     ("wavetable_osc", ModuleAlias::Kind(ModuleKind::Wt)),
     ("wtosc", ModuleAlias::Kind(ModuleKind::Wt)),
+    // Technique and sound names (lane INT-S2a, from EV5's findings): an agent asked for "an FM growl" or "a reese"
+    // looks these up as modules. Each is made on the wavetable oscillator (FM through its `pm` input, a reese
+    // through `unison` and `detune`), so each names `wt`; `enth guide --topic ops` has the recipes.
+    ("fm", ModuleAlias::Kind(ModuleKind::Wt)),
+    ("fm_osc", ModuleAlias::Kind(ModuleKind::Wt)),
+    ("unison", ModuleAlias::Kind(ModuleKind::Wt)),
+    ("supersaw", ModuleAlias::Kind(ModuleKind::Wt)),
+    ("reese", ModuleAlias::Kind(ModuleKind::Wt)),
+    ("growl", ModuleAlias::Kind(ModuleKind::Wt)),
     ("dist", ModuleAlias::Kind(ModuleKind::Dist)),
     ("distortion", ModuleAlias::Kind(ModuleKind::Dist)),
     ("overdrive", ModuleAlias::Kind(ModuleKind::Dist)),
@@ -394,6 +403,10 @@ mod tests {
             ("breakpoint", ModuleKind::Mseg),
             ("phase_shifter", ModuleKind::Phaser),
             ("delay2", ModuleKind::Delay),
+            ("fm", ModuleKind::Wt),
+            ("unison", ModuleKind::Wt),
+            ("reese", ModuleKind::Wt),
+            ("growl", ModuleKind::Wt),
         ] {
             assert_eq!(kind_for_name(name), Some(kind), "{name}");
         }
@@ -405,6 +418,8 @@ mod tests {
             kind.params().iter().map(|p| p.key).collect()
         };
         assert_eq!(param_keys("fm", &keys(ModuleKind::Wt)), ["pm", "pm_index"]);
+        // `unison` stays a real key of `wt` as a parameter; as a module name it means the wavetable oscillator.
+        assert!(keys(ModuleKind::Wt).contains(&"unison"));
         assert_eq!(param_keys("bit_depth", &keys(ModuleKind::Dist)), ["bits"]);
         assert_eq!(
             param_keys("bit_depth", &keys(ModuleKind::Svf)),

@@ -141,14 +141,20 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
             seed,
             bpm,
         } => sound::render(&patch, &perf, out.as_deref(), bits, seed, &bpm, stdin),
-        Cmd::Describe { input, perf, seed } => sound::describe(&input, &perf, seed, stdin),
+        Cmd::Describe {
+            input,
+            perf,
+            seed,
+            bpm,
+        } => sound::describe(&input, &perf, seed, &bpm, stdin),
         Cmd::Check {
             input,
             expect,
             perf,
             fix,
             seed,
-        } => sound::check(&input, &expect, &perf, &fix, seed, stdin),
+            bpm,
+        } => sound::check(&input, &expect, &perf, &fix, seed, &bpm, stdin),
         Cmd::Step {
             patch,
             edits,
@@ -159,6 +165,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
             full,
             fix,
             seed,
+            bpm,
         } => sound::step(&sound::StepArgs {
             patch: &patch,
             edits: &edits,
@@ -169,6 +176,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
             full,
             fix: &fix,
             seed,
+            bpm: &bpm,
             stdin,
         }),
         Cmd::Bench {
