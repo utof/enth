@@ -62,7 +62,9 @@
 //! Remaining ties go to the lexicographically first assignment (the target's modules in patch order, each taking the
 //! earliest answer module that keeps the optimum), so equal costs keep ids and order. Kinds are paired in a fixed
 //! order: generators twice (levels count as ratios to the target's first generator, whose partner the first round
-//! finds), then the effects, then the modulators twice (a route's destination maps through the pairs found so far).
+//! finds; when the second round moves that partner, every partner is tried pinned and the best reading wins, so the
+//! score never reads levels against a reference the pairing did not price: lane P8F), then the effects, then the
+//! modulators twice (a route's destination maps through the pairs found so far).
 //!
 //! # Kind families: substitutes (lane MTC, S2a)
 //!
@@ -567,22 +569,13 @@ impl Matcher {
             t_present: &t_present,
             a_present: &a_present,
             forced: forced.as_ref(),
+            pinned: None,
             sync: uses_sync(target) || uses_sync(answer),
         };
-        // Generators twice: first with each patch's first generator as its level reference, then with the partner
-        // of the target's.
+        // Generators: levels are ratios to the target's reference generator, so what a pairing costs depends on
+        // which answer generator is the reference's partner. Every partner is tried, pinned (see `pair_generators`).
         let t_ref = level_ref_of(target);
-        let mut a_ref = level_ref_of(answer);
-        for round in 0..2 {
-            job.drop_substitutes(Section::Generators, &mut pairs);
-            for &kind in families::GENERATORS {
-                job.assign(kind, t_ref, a_ref, &mut pairs);
-            }
-            job.substitute(Section::Generators, t_ref, a_ref, &mut pairs);
-            if round == 0 {
-                a_ref = partner_ref(t_ref, &pairs, answer);
-            }
-        }
+        let a_ref = job.pair_generators(t_ref, &mut pairs);
         for &kind in families::EFFECTS {
             job.assign(kind, t_ref, a_ref, &mut pairs);
         }
@@ -626,6 +619,7 @@ impl Matcher {
 }
 
 /// One pairing in progress: the two patches, what is present, and the forced pair.
+#[derive(Clone, Copy)]
 struct Job<'a> {
     matcher: &'a Matcher,
     answer: &'a Patch,
@@ -633,14 +627,188 @@ struct Job<'a> {
     t_present: &'a [&'a ModuleInstance],
     a_present: &'a [&'a ModuleInstance],
     forced: Option<&'a (ModuleId, ModuleId)>,
+    /// The target's reference generator and the partner one trial of [`Job::pair_generators`] gives it (`None`:
+    /// left unpaired). The passes leave both alone, like the forced pair.
+    pinned: Option<(&'a ModuleId, Option<&'a ModuleId>)>,
     sync: bool,
 }
 
-impl Job<'_> {
-    /// Whether `id` is the forced pair's module on `side` (0: the target's, 1: the answer's).
+/// How one trial of [`Job::pair_generators`] ranks, as the passes themselves rank: pairs of one kind before
+/// anything else, then the number of pairs, then the substitutes' credit, then the pairing's cost.
+#[derive(Clone, Copy, Debug)]
+struct Outcome {
+    same_kind: usize,
+    paired: usize,
+    credit: f64,
+    cost: Cost,
+}
+
+impl Outcome {
+    fn better_than(&self, other: &Outcome) -> bool {
+        other
+            .same_kind
+            .cmp(&self.same_kind)
+            .then(other.paired.cmp(&self.paired))
+            .then(other.credit.total_cmp(&self.credit))
+            .then(self.cost.order(&other.cost))
+            == Ordering::Less
+    }
+}
+
+impl<'a> Job<'a> {
+    /// Whether `id` is the forced pair's module on `side` (0: the target's, 1: the answer's), or the pinned one.
     fn is_forced(&self, id: &ModuleId, side: usize) -> bool {
         self.forced
             .is_some_and(|f| if side == 0 { &f.0 == id } else { &f.1 == id })
+            || self
+                .pinned
+                .is_some_and(|(t, a)| if side == 0 { t == id } else { a == Some(id) })
+    }
+
+    /// Pair the generators, and return the answer's level reference: the partner of the target's reference
+    /// generator (level 0 without one).
+    ///
+    /// A generator's level reads as a ratio to its patch's reference, and the answer's reference is whichever
+    /// module pairs with the target's. So the cost of every other pair depends on that one pair.
+    ///
+    /// 1. **Two rounds**, as `structure/1` froze them: the passes against the answer's own first generator, then
+    ///    again against the partner the first round found. When the second round keeps that partner, its costs
+    ///    were read against the reference the score will use, and the pairing stands.
+    /// 2. **When the second round moves the partner**, the score would read the levels against a reference
+    ///    neither round priced, and a third round can move it back, for ever. (The nightly of 2026-11-29, lane P8F:
+    ///    the canonical form of a target whose two oscillators differ by 1.3 cents and 2.1 dB scored 98.8 %. Against
+    ///    either reference the other pairing looked free, 0.7 of a step, and the pairing the score then read was a
+    ///    step and a half off.) So each answer generator that can partner the target's reference (its kind, or a
+    ///    linked one), and no partner at all, is tried in turn: the pair is pinned, the answer's reference is its
+    ///    module, and the passes pair the rest. The best trial wins ([`Outcome`]); ties keep the earliest in the
+    ///    answer's order, no partner last.
+    ///
+    /// Step 2 alone would be the exact method for every answer. It is kept to the answers step 1 reads wrongly
+    /// because it finds a better reading for a few others too, and that moves `structure/1`'s golden
+    /// (`tests/golden/structure/v1.txt`, 2 of 300 restructured answers): a matter for `structure/2`.
+    fn pair_generators(
+        &self,
+        t_ref: LevelRef<'_>,
+        pairs: &mut BTreeMap<ModuleId, ModuleId>,
+    ) -> LevelRef<'a> {
+        let none = LevelRef {
+            id: None,
+            level: 0.0,
+        };
+        let mut rounds = pairs.clone();
+        let first = level_ref_of(self.answer);
+        self.generator_passes(t_ref, first, &mut rounds);
+        let priced = partner_ref(t_ref, &rounds, self.answer);
+        self.drop_substitutes(Section::Generators, &mut rounds);
+        self.generator_passes(t_ref, priced, &mut rounds);
+        let read = partner_ref(t_ref, &rounds, self.answer);
+        let reference = t_ref
+            .id
+            .and_then(|id| self.t_present.iter().copied().find(|m| &m.id == id));
+        let Some(reference) = reference.filter(|_| read.id != priced.id) else {
+            *pairs = rounds;
+            return read;
+        };
+        let partners = self
+            .a_present
+            .iter()
+            .copied()
+            .filter(|a| {
+                a.kind.section() == Section::Generators
+                    && (a.kind == reference.kind
+                        || families::link(reference.kind, a.kind).is_some())
+            })
+            .map(Some)
+            .chain([None]);
+        let mut best: Option<(Outcome, BTreeMap<ModuleId, ModuleId>, LevelRef<'a>)> = None;
+        for partner in partners {
+            let trial = Job {
+                pinned: Some((&reference.id, partner.map(|a| &a.id))),
+                ..*self
+            };
+            let a_ref = partner.map_or(none, |a| LevelRef {
+                id: Some(&a.id),
+                level: a.get("level").unwrap_or(0.0),
+            });
+            let mut trial_pairs = pairs.clone();
+            if let Some(a) = partner {
+                trial_pairs.insert(reference.id.clone(), a.id.clone());
+            }
+            trial.generator_passes(t_ref, a_ref, &mut trial_pairs);
+            let outcome = trial.outcome(t_ref, a_ref, &trial_pairs);
+            if best.as_ref().is_none_or(|(b, _, _)| outcome.better_than(b)) {
+                best = Some((outcome, trial_pairs, a_ref));
+            }
+        }
+        match best {
+            Some((_, found, a_ref)) => {
+                *pairs = found;
+                a_ref
+            }
+            None => none,
+        }
+    }
+
+    /// The generators' passes: each kind, then the family substitutes.
+    fn generator_passes(
+        &self,
+        t_ref: LevelRef<'_>,
+        a_ref: LevelRef<'_>,
+        pairs: &mut BTreeMap<ModuleId, ModuleId>,
+    ) {
+        for &kind in families::GENERATORS {
+            self.assign(kind, t_ref, a_ref, pairs);
+        }
+        self.substitute(Section::Generators, t_ref, a_ref, pairs);
+    }
+
+    /// What the generators' pairs in `pairs` come to, read against `a_ref`.
+    fn outcome(
+        &self,
+        t_ref: LevelRef<'_>,
+        a_ref: LevelRef<'_>,
+        pairs: &BTreeMap<ModuleId, ModuleId>,
+    ) -> Outcome {
+        let t_side = Side {
+            patch: &self.matcher.target,
+            level_ref: t_ref,
+        };
+        let a_side = Side {
+            patch: self.answer,
+            level_ref: a_ref,
+        };
+        let reverse: BTreeMap<&ModuleId, &ModuleId> = pairs.iter().map(|(t, a)| (a, t)).collect();
+        let mut out = Outcome {
+            same_kind: 0,
+            paired: 0,
+            credit: 0.0,
+            cost: Cost::ZERO,
+        };
+        for t in self
+            .t_present
+            .iter()
+            .filter(|m| m.kind.section() == Section::Generators)
+        {
+            let partner = pairs
+                .get(&t.id)
+                .and_then(|id| self.a_present.iter().find(|a| &a.id == id));
+            match partner {
+                Some(a) => {
+                    out.paired += 1;
+                    if a.kind == t.kind {
+                        out.same_kind += 1;
+                    } else {
+                        out.credit +=
+                            families::link(t.kind, a.kind).map_or(0.0, |l| l.tier.credit());
+                    }
+                    out.cost = out
+                        .cost
+                        .plus(self.pair_cost(&t_side, t, &a_side, a, pairs, &reverse));
+                }
+                None => out.cost = out.cost.plus(self.skip_cost(t)),
+            }
+        }
+        out
     }
 
     /// (Re)pair the modules of one kind, with the other kinds' pairs as they stand.

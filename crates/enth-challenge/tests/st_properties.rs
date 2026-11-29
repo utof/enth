@@ -275,6 +275,34 @@ fn value_at(spec: &enth_params::ParamSpec, u: f64) -> f32 {
     }
 }
 
+/// The nightly's failure of 2026-11-29 (lane P8F), kept as a plain test: the target's two oscillators differ by
+/// 1.33 cents (under a step) and 2.1 dB (0.7 of a step), and `canonicalise` puts them in the other order. The
+/// matcher's two generator rounds then disagreed on the partner of the target's first oscillator, and `osc2.level`
+/// was read against a reference neither round had priced: 4.2 dB off, 0.65, structure 98.8 %.
+#[test]
+fn p8_nightly_2026_11_29_canonical_form_scores_100() {
+    let spec = RandomSpec {
+        generator: random::GENERATOR_V1,
+        seed: 8_011_698_535_289_303,
+        difficulty: 81,
+        amounts: [None; Category::COUNT],
+        musical: 47,
+        template: random::TEMPLATE_STARTER,
+    };
+    let round = round(&spec);
+    let target = round.target().clone();
+    for (name, answer) in equivalents(&target) {
+        let s = score(&round, &answer);
+        assert_eq!(s.percent, 100.0, "{name}: {s:?}");
+        assert!(s.modules.is_empty(), "{name}: {:?}", s.modules);
+        assert!(
+            s.params.iter().all(|p| p.verdict == Verdict::Good),
+            "{name}: {:?}",
+            s.params
+        );
+    }
+}
+
 proptest! {
     /// P8: the target scores 100 against itself, and so does every equivalent patch, with every ring good and no
     /// module left over.
