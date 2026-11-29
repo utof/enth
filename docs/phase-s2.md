@@ -253,6 +253,8 @@ Until you say otherwise: **tempo and distortion come first, FM/PM/AM/ring mod ar
 
 ## S2b outline
 
+**The plan is now [phase-s2b.md](phase-s2b.md)** (2026-11-30, a draft until you agree); it replaces this outline.
+
 S2b is the data freeze for the next model and is **not planned here**. It follows F2m and gets its own short plan (with a research note if the module set has moved) when S2a's modules are in. Outline, from the summary and [report 06 §4](../_local/sessions/2026-10-25-s2-depth-and-fast-training/06-architecture-impact.md#4-the-model): generator v2 (or a `ds2` sampler), **template 1** (template 0 plus the S2a modules switched off), mask and label rules for the new segments, and **layout 2 as layout 1's 102 entries plus appended segments**, so the 2 M ds1 clips are relabelled instead of re-rendered, only new structure is rendered (overnight), and v0-b warm-starts the new head; training runs through the tiered loop (T1 proxy, T2 confirm, T3 ship) on the remote GPUs; create keeps working because S2a sounds enter through templates. A kind that wants a variable-length input, an envelope follower and a global distortion twin are S2b candidates.
 
 ## Deferred

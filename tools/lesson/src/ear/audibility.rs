@@ -29,6 +29,19 @@
 //!   both options share (an octave leap against a repeated note: 1.7 JND). Measured in docs/ear.md, "The interval and
 //!   note-naming ladders"; the pair is credited to the ideal observer and listed, and the level's distance is stated
 //!   in semitones (`enth_music::ladder::intervals::closest_semitones`).
+//! - **chords** (lane G2, Chord quality and Progressions): two clips in which every onset is a chord of three notes
+//!   or more. On eleven qualities, five roots and five timbres, `sound/1`'s pooled spectrum puts two qualities on one
+//!   root at most 0.3 JND apart (median), and two of the twelve loops in one key at most 0.4 (the three-chord cadence
+//!   3.3, for its length); the rest of its number is the pitch guard's one pitch per clip, a subharmonic of the
+//!   chord's tones that jumps by octaves with the quality, the root and the timbre (major against minor: 48 JND at
+//!   the median, 0.1 at the least). Measured in docs/ear.md, "The chord, rhythm and progression ladders"; the pair is
+//!   credited to the ideal observer and listed, and the level's distance is stated in tones
+//!   (`enth_music::ladder::chords::closest_tones`) or in chords (`ladder::progressions::closest_chords`).
+//! - **rhythms on the same keys** (lane G2, Rhythm pattern): two clips that play the same one or two keys and differ
+//!   in when or how often. Patterns of one size are already *order or timing only*; between sizes `sound/1` hears
+//!   the share of pattern notes against clicks (2.3 to 4.4 JND at level 1), which is how many onsets and never when,
+//!   and when is what the game asks. Listed, and the level's distance is stated in grid steps
+//!   (`ladder::rhythm::Level::closest_steps`).
 //!
 //! **Cost.** A music item is 19 renders for the calibration and one per other option (about 0.5 s); a parameter game's
 //! clips are calibrated once each (the base is shared). The sample per (game, level) is small and seeded.
@@ -213,6 +226,52 @@ fn interval_on_one_root(a: &Played, b: &Played) -> bool {
         && second(x) != second(y)
 }
 
+/// Why `sound/1` cannot measure a pair of chords or of chord loops (lane G2; the module docs have the numbers).
+pub const CHORD_REASON: &str =
+    "chords (sound/1 reads one pitch per clip and pools its spectrum over it)";
+
+/// Why `sound/1` cannot measure a pair of rhythms on the same keys (lane G2; the module docs have the numbers).
+pub const RHYTHM_REASON: &str = "rhythms on the same keys (sound/1 pools its features over the clip: how many onsets, never when)";
+
+/// Whether every onset of a stimulus is a chord: each start time has three notes or more.
+fn all_chords(s: &enth_challenge::ear::question::Stimulus) -> bool {
+    !s.notes.is_empty()
+        && s.notes
+            .iter()
+            .all(|n| s.notes.iter().filter(|m| m.start_ms == n.start_ms).count() >= 3)
+}
+
+/// Whether two stimuli are chords or chord loops: the same timbre and band, every onset of both a chord of three
+/// notes or more, and not the same notes.
+fn chords(a: &Played, b: &Played) -> bool {
+    let (Played::Stimulus(x), Played::Stimulus(y)) = (a, b) else {
+        return false;
+    };
+    x.timbre == y.timbre && x.band == y.band && all_chords(x) && all_chords(y) && x.notes != y.notes
+}
+
+/// Whether two stimuli are rhythms on the same keys: the same timbre and band, the same one or two keys in both
+/// (the pattern's and the metronome's), more than one onset each, and not the same notes.
+fn rhythms_on_the_same_keys(a: &Played, b: &Played) -> bool {
+    let (Played::Stimulus(x), Played::Stimulus(y)) = (a, b) else {
+        return false;
+    };
+    let keys = |s: &enth_challenge::ear::question::Stimulus| {
+        let mut k: Vec<u8> = s.notes.iter().map(|n| n.key).collect();
+        k.sort_unstable();
+        k.dedup();
+        k
+    };
+    let (kx, ky) = (keys(x), keys(y));
+    x.timbre == y.timbre
+        && x.band == y.band
+        && kx == ky
+        && (1..=2).contains(&kx.len())
+        && x.notes.len() > 1
+        && y.notes.len() > 1
+        && x.notes != y.notes
+}
+
 /// Measure an item's pairs.
 ///
 /// # Errors
@@ -264,9 +323,14 @@ pub fn measure(item: &Item, cache: &Calibrations) -> Result<Measured, String> {
                 // The interval rule first: a repeated note against an octave leap is also "order or timing only".
                 interval_on_one_root(&item.states[x], &item.states[y])
                     .then_some(INTERVAL_REASON)
+                    .or_else(|| chords(&item.states[x], &item.states[y]).then_some(CHORD_REASON))
                     .or_else(|| {
                         order_only(&item.states[x], &item.states[y])
                             .then_some("the options differ only in order or timing")
+                    })
+                    .or_else(|| {
+                        rhythms_on_the_same_keys(&item.states[x], &item.states[y])
+                            .then_some(RHYTHM_REASON)
                     })
             } else {
                 [a, b].iter().find_map(|o| {

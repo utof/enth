@@ -561,4 +561,195 @@ fn the_bands_ladder_goes_one_way() {
             .unwrap();
         assert!(l.gain_cdb.abs() >= boost.gain_cdb, "{l:?}");
     }
+
+/// Lane G2's chord ladder: what the module docs' table says, row by row.
+#[test]
+fn the_chord_ladder_is_what_its_table_says() {
+    use enth_music::theory::{SUS2, SUS4};
+    use ladder::chords::{LEVELS, closest_tones, unshared_tones};
+    let closest = [2, 2, 2, 2, 1, 1, 1];
+    let options = [2, 4, 6, 6, 9, 11, 9];
+    assert_eq!(LEVELS.len(), closest.len());
+    for (i, l) in LEVELS.iter().enumerate() {
+        let level = i as u8 + 1;
+        assert_eq!(closest_tones(level), Some(closest[i]), "level {level}");
+        // The whole pool is listed, in ascending order, so the closest pair is every item's.
+        assert_eq!(l.options, l.pool.len());
+        assert_eq!(l.options, options[i]);
+        assert!(l.pool.windows(2).all(|w| w[0] < w[1]));
+        if i > 0 {
+            assert!(
+                closest[i] <= closest[i - 1],
+                "the closest pair never widens"
+            );
+        }
+        // With inversions a sus4 chord is the sus2 chord a fourth above: such a level asks neither.
+        assert_eq!(l.inversions, level == 7);
+        if l.inversions {
+            assert!(!l.pool.contains(&u32::from(SUS2)) && !l.pool.contains(&u32::from(SUS4)));
+        }
+    }
+    // One tone moved is two unshared tones, one tone added is one.
+    assert_eq!(unshared_tones(0, 1), Some(2));
+    assert_eq!(unshared_tones(0, 6), Some(1));
+    assert_eq!(unshared_tones(0, 0), Some(0));
+    assert_eq!(unshared_tones(0, 99), None);
+    assert_eq!(closest_tones(0), None);
+    assert_eq!(closest_tones(LEVELS.len() as u8 + 1), None);
+    // The ambiguity the top level avoids: G sus4 in first inversion is C sus2 in root position.
+    assert_eq!(
+        enth_music::theory::chord_keys(55, SUS4, 1),
+        enth_music::theory::chord_keys(60, SUS2, 0)
+    );
+}
+
+/// A chord question is its answer's quality on a root in the level's range: in root position below level 7, in any
+/// inversion (each drawn, for triads and sevenths) at level 7; every quality of the pool is asked.
+#[test]
+fn chord_questions_take_the_voicings_their_level_names() {
+    use enth_music::theory::{chord, chord_keys};
+    for (i, l) in ladder::chords::LEVELS.iter().enumerate() {
+        let level = i as u8 + 1;
+        let mut asked = std::collections::BTreeSet::new();
+        let mut inversions = std::collections::BTreeSet::new();
+        for item in 0..1500 {
+            let q = ear::question(Game::ChordQuality, level, 21, item).unwrap();
+            let Answer::Choice(a) = q.answer else {
+                panic!()
+            };
+            assert_eq!(q.options.ids, l.pool);
+            let quality = q.options.ids[usize::from(a)] as u8;
+            asked.insert(quality);
+            let keys: Vec<u8> = q.notes.iter().map(|n| n.key).collect();
+            let size = chord(quality).unwrap().steps.len() as u8;
+            let found = (0..size).find_map(|inv| {
+                (l.root.0..=l.root.1)
+                    .find(|r| chord_keys(*r, quality, inv).as_deref() == Some(&keys[..]))
+                    .map(|_| inv)
+            });
+            let inv = found.unwrap_or_else(|| panic!("level {level} item {item}: {keys:?}"));
+            if !l.inversions {
+                assert_eq!(inv, 0, "level {level} item {item}");
+            }
+            inversions.insert((size, inv));
+            assert!(l.timbres.contains(&q.timbre));
+            assert!(
+                q.notes
+                    .iter()
+                    .all(|n| n.start_ms == 0 && n.hold_ms == l.hold_ms)
+            );
+        }
+        assert_eq!(asked.len(), l.pool.len(), "level {level}");
+        if l.inversions {
+            // An augmented triad and a diminished seventh read as root position on another root; the other
+            // triads show 3 inversions and the other sevenths 4.
+            for want in [(3, 0), (3, 1), (3, 2), (4, 0), (4, 1), (4, 2), (4, 3)] {
+                assert!(inversions.contains(&want), "level {level}: {want:?}");
+            }
+        }
+    }
+}
+
+/// Lane G2's progression ladder: what the module docs' table says, row by row.
+#[test]
+fn the_progression_ladder_is_what_its_table_says() {
+    use ladder::progressions::{LEVELS, closest_chords, differing_chords};
+    let closest = [3, 2, 2, 1, 1, 1, 1];
+    let options = [2, 3, 4, 6, 7, 11, 12];
+    assert_eq!(LEVELS.len(), closest.len());
+    for (i, l) in LEVELS.iter().enumerate() {
+        let level = i as u8 + 1;
+        assert_eq!(closest_chords(level), Some(closest[i]), "level {level}");
+        assert_eq!(l.options, l.pool.len());
+        assert_eq!(l.options, options[i]);
+        assert!(l.pool.windows(2).all(|w| w[0] < w[1]));
+        if i > 0 {
+            // A level never gets easier: it keeps every progression of the level before and adds some.
+            let before = ladder::progressions::LEVELS[i - 1].pool;
+            assert!(before.iter().all(|p| l.pool.contains(p)));
+            assert!(closest[i] <= closest[i - 1] && options[i] > options[i - 1]);
+        }
+        for item in 0..300 {
+            let q = ear::question(Game::Progressions, level, 23, item).unwrap();
+            assert_eq!(q.options.ids, l.pool);
+        }
+    }
+    // I-IV-V-I against I-ii-V-I: one chord. The three-chord cadence against a four-chord loop: every place.
+    assert_eq!(differing_chords(0, 5), Some(1));
+    assert_eq!(differing_chords(0, 11), Some(4));
+    assert_eq!(differing_chords(3, 3), Some(0));
+    assert_eq!(differing_chords(0, 99), None);
+    assert_eq!(closest_chords(0), None);
+    assert_eq!(closest_chords(LEVELS.len() as u8 + 1), None);
+}
+
+/// Lane G2's rhythm ladder: every option of every level meets its row (the grid, the downbeat, the onset count),
+/// options drawn apart meet the rule one after another, near options are the first with one onset moved (so no
+/// draw fell back), no two options are closer than the level says, and the answer is any of the four.
+#[test]
+fn the_rhythm_ladder_is_what_its_table_says() {
+    use ladder::rhythm::{LEVELS, SWING, variants};
+    let apart = [3, 2, 2, 3, 3, 2, 2, 2];
+    assert_eq!(LEVELS.len(), apart.len());
+    for (i, l) in LEVELS.iter().enumerate() {
+        let level = i as u8 + 1;
+        assert_eq!(l.closest_steps(), apart[i], "level {level}");
+        assert_eq!(l.near, level >= 7);
+        assert_eq!(l.swing_pct, if level == 8 { SWING } else { 50 });
+        let mut positions = [0u32; 4];
+        let mut closest = Vec::new();
+        for item in 0..2000 {
+            let q = ear::question(Game::RhythmPattern, level, 29, item).unwrap();
+            assert_eq!(q.options.ids.len(), 4);
+            let p: Vec<Pattern> = q.options.ids.iter().map(|m| Pattern(*m as u16)).collect();
+            for (j, x) in p.iter().enumerate() {
+                assert_eq!(x.0 & !l.rule.allowed, 0, "level {level} item {item}");
+                assert_eq!(x.0 & l.rule.anchor, l.rule.anchor);
+                assert!(
+                    (u32::from(l.rule.density.0)..=u32::from(l.rule.density.1))
+                        .contains(&x.density())
+                );
+                if l.near {
+                    if j == 0 {
+                        assert!(l.rule.accepts(*x, &[]));
+                    } else {
+                        assert!(variants(p[0], &l.rule).contains(x));
+                        assert_eq!(x.distance(p[0]), 2);
+                    }
+                } else {
+                    assert!(
+                        l.rule.accepts(*x, &p[..j]),
+                        "level {level} item {item}: {x}"
+                    );
+                }
+            }
+            let mut least = u32::MAX;
+            for (j, x) in p.iter().enumerate() {
+                for y in &p[j + 1..] {
+                    least = least.min(x.distance(*y));
+                }
+            }
+            assert!(least >= apart[i], "level {level} item {item}");
+            closest.push(least);
+            let Answer::Choice(a) = q.answer else {
+                panic!()
+            };
+            positions[usize::from(a)] += 1;
+            assert!(q.length_ms <= 8300, "{}", q.length_ms);
+        }
+        closest.sort_unstable();
+        println!(
+            "rhythm level {level}: closest pair of an item, in steps: least {} median {} most {}",
+            closest[0],
+            closest[closest.len() / 2],
+            closest[closest.len() - 1]
+        );
+        assert!(
+            positions.iter().all(|n| (400..=600).contains(n)),
+            "level {level}: {positions:?}"
+        );
+    }
+    // Level 8's swing: an off sixteenth sits 180 ms into its pair, an even step where it was.
+    assert_eq!(enth_music::rhythm::onset_ms(1, 150, SWING), 180);
+    assert_eq!(enth_music::rhythm::onset_ms(2, 150, SWING), 300);
 }
