@@ -121,8 +121,27 @@ mod panel {
 
     fn app(ears: bool) -> App {
         let theme = Theme::dark();
+        #[allow(unused_mut, reason = "set up only with the learn feature")]
+        let mut editor = Editor::new(&theme);
+        // As the plugin's glue does at every open (`Glue::set_lessons`): a library with a pack, so the header has its
+        // **Learn** entry where the plugin's has it (the REAPER scenario's Ear point counts on it).
+        #[cfg(feature = "learn")]
+        {
+            let mut store = enth_learn::store::MemStore::new();
+            store.insert(
+                enth_learn::store::Origin::Bundled,
+                "example.enthpack",
+                enth_learn::store::PackSource::Archive(
+                    include_bytes!("../../enth-plugin/packs/example.enthpack").to_vec(),
+                ),
+            );
+            editor.set_library(
+                &enth_learn::store::load_library(&mut store),
+                enth_learn::Progress::new(),
+            );
+        }
         App {
-            editor: Editor::new(&theme),
+            editor,
             theme,
             session: Session::new(super::common::patches::p1_default()),
             now: 0,
@@ -173,6 +192,11 @@ mod panel {
                     let mut root = ui.new_child(UiBuilder::new().max_rect(rect));
                     app.now += 16;
                     app.session.game_tick(app.now, EditorView::Visible);
+                    // As the plugin's glue does: with a round view the header draws the Recreate bar, which is where
+                    // the REAPER scenario finds the header's entries.
+                    #[cfg(feature = "recreate")]
+                    app.editor
+                        .set_round(enth_session::game::GameEdit::round(&app.session));
                     if app.ears {
                         app.editor.set_ear(
                             EarEdit::ear(&app.session),
@@ -407,7 +431,8 @@ mod panel {
     /// `xtask/reaper/ear.lua`'s `POINTS` must change with them.
     #[test]
     fn reaper_points_hit_their_ear_controls() {
-        const EAR: (f32, f32) = (644.0, 28.0);
+        const EAR: (f32, f32) = (490.0, 28.0);
+        const EAR_BESIDE_CREATE: (f32, f32) = (429.0, 28.0);
         const SPOT: (f32, f32) = (900.0, 132.0);
         const STACKS: (f32, f32) = (900.0, 160.0);
         const HARDER: (f32, f32) = (946.0, 104.0);
@@ -424,8 +449,21 @@ mod panel {
                 wrong.push(format!("{label} is at {rect:?}, not under ({x}, {y})"));
             }
         };
+        // With the Create entry in the header too (a bundle built with `create`), Ear sits further left.
+        #[cfg(feature = "create")]
+        {
+            let mut h = harness(app(true));
+            h.state_mut().editor.set_create(None);
+            h.run_steps(3);
+            hits(&h, "Ear", EAR_BESIDE_CREATE);
+            // At 1200 px the header's right-hand row now reaches the preset entries: Ear's left part lies under
+            // **Save** (reported to lanes EUI and INT4). The point is in the part that is Ear's alone.
+            let save = h.get_by_label("Save").rect();
+            assert!(!save.contains(egui::pos2(EAR_BESIDE_CREATE.0, EAR_BESIDE_CREATE.1)));
+        }
         let mut h = harness(app(true));
         h.run_steps(3);
+        assert!(h.query_by_label("Learn").is_some() && h.query_by_label("Recreate").is_some());
         hits(&h, "Ear", EAR);
         click(&mut h, "Ear");
         hits(&h, "Start Spot the change", SPOT);

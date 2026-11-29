@@ -118,8 +118,8 @@ const USAGE: &str = "usage: cargo xtask <command>
               [--format clap|vst3] [--scenario <name>]... [--features <list>]
                                     local gate: the REAPER scenarios (state, patch-roundtrip, slot-automation,
                                     macro-automation, mod-wheel, undo-state-load, two-instances, editor-smoke,
-                                    dirty-flag, starter-project, cross-format, preset-load, round, lesson, duel) on
-                                    CLAP and VST3, headless under Xvfb;
+                                    dirty-flag, starter-project, cross-format, preset-load, round, lesson, duel; and
+                                    ear with --features ear) on CLAP and VST3, headless under Xvfb;
                                     --bundle-dir (or
                                     ENTH_BUNDLE_DIR) runs prebuilt bundles instead of building; --features builds
                                     the bundle with extra cargo features (`create`, say)
