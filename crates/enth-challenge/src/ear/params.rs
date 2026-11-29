@@ -24,12 +24,13 @@
 //! fnv1a64("3/control/l"))`. A bad draw (a control the range stops short of, an unplayable target) draws again at
 //! the next attempt, up to 16, as v2's draws do.
 //!
-//! **Levels are G4's.** This file has level 1 of each game, from docs/ear.md's ladder (Spot the change: two far
-//! options, filter against envelope, 6 steps; Ear check: one control, starting at 8 steps; Dial it in: 6 steps, the
-//! default pass mark), so the games play end to end; lane G4's ladder ([`super::ladder`]) replaces [`level`] with its
-//! full table and its *not measured* list, keeping level 1 or moving it on purpose (the item pins in this file's tests
-//! name the games). The parameter games' generator is version 1 ([`PARAMS_GENERATOR`]): a released level never
-//! changes its items, and a rule change is a new version.
+//! **Levels are G4's** ([`super::ladder`], since 2026-11-29): [`level`] reads its tables. A level names the controls
+//! it may move as [`Move`]s, each with **its own distance** (tenths of a parameter step, up and down apart, or the
+//! values a discrete control may take), because one step of one control is not one step of another under `sound/1`:
+//! the ladder places every move by its measured distance (docs/ear.md, "The parameter games' ladder"). The
+//! parameter games' generator is version 1 ([`PARAMS_GENERATOR`]) and **not yet frozen** (it freezes with ear
+//! generator v1, at INT4's friend build): G4's ladder moved level 1 of each game on purpose (the item pin in this
+//! file's tests). After the freeze a released level never changes its items, and a rule change is a new version.
 
 use core::fmt;
 
@@ -67,66 +68,86 @@ pub fn is_params_game(game: u8) -> bool {
     (SPOT_THE_CHANGE..=EAR_CHECK).contains(&game)
 }
 
+/// One control a level may move, and how far: G4's ladder places each by its measured distance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Move {
+    /// The control, as a parameter address on the base.
+    pub control: &'static str,
+    /// How far it moves up, in tenths of its parameter step ([`crate::priors::jnd`]); 0 when it never moves up.
+    pub up: u16,
+    /// How far it moves down, in tenths of its parameter step; 0 when it never moves down.
+    pub down: u16,
+    /// For a discrete control (a wave, a filter mode): the values it may move to, as the patch file writes them.
+    /// Empty for a number.
+    pub to: &'static [&'static str],
+}
+
+impl Move {
+    /// A number that moves `up` tenths of a step up or `down` tenths down (0: never that way).
+    pub const fn number(control: &'static str, up: u16, down: u16) -> Move {
+        Move {
+            control,
+            up,
+            down,
+            to: &[],
+        }
+    }
+
+    /// A discrete control that moves to one of `to`.
+    pub const fn pick(control: &'static str, to: &'static [&'static str]) -> Move {
+        Move {
+            control,
+            up: 0,
+            down: 0,
+            to,
+        }
+    }
+
+    /// The distance one way, in parameter steps (0 when it never moves that way; 1 for a discrete control).
+    pub fn steps(&self, up: bool) -> f64 {
+        if self.to.is_empty() {
+            f64::from(if up { self.up } else { self.down }) / 10.0
+        } else {
+            DISCRETE_STEPS
+        }
+    }
+}
+
+/// What a discrete control's move counts as, in parameter steps: one (any change of a wave or a mode is a step;
+/// [`crate::priors::Jnd::Any`]).
+pub const DISCRETE_STEPS: f64 = 1.0;
+
 /// One level of a parameter game: what its items may draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParamLevel {
     /// How many option controls Spot the change offers (2 to 6); 1 for Dial it in and Ear check, which move one.
     pub options: u8,
-    /// How far the moved control moves, in its parameter steps ([`crate::priors::jnd`]).
-    pub steps: u8,
-    /// The controls items draw from, as parameter addresses on the base.
-    pub pool: &'static [&'static str],
-    /// Whether Spot the change's options come from different modules (level 1's "filter against envelope").
+    /// The controls items draw from, each with its own distance.
+    pub moves: &'static [Move],
+    /// Whether Spot the change's options come from different modules (level 1's "filter against oscillator").
     pub distinct_modules: bool,
-    /// Dial it in's pass mark (sound %): docs/ear.md's tolerance in JND units, as G4 maps it.
+    /// Dial it in's pass mark (sound %): docs/ear.md's tolerance in JND units, as G4 maps it
+    /// ([`super::ladder::DIAL_TOLERANCE`]).
     pub pass_mark: u8,
 }
 
-/// Level 1's controls: the filter's cutoff and resonance, the amp envelope's decay and release, each heard on the
-/// held note of the starter.
-const LEVEL_1_POOL: &[&str] = &[
-    "filter1.cutoff",
-    "filter1.resonance",
-    "env1.decay",
-    "env1.release",
-];
-
-/// Spot the change, level 1: two far options from different modules (filter against envelope), 6 steps apart.
-pub const SPOT_LEVEL_1: ParamLevel = ParamLevel {
-    options: 2,
-    steps: 6,
-    pool: LEVEL_1_POOL,
-    distinct_modules: true,
-    pass_mark: crate::model::DEFAULT_PASS_MARK,
-};
-
-/// Dial it in, level 1: one control 6 steps off, the default pass mark.
-pub const DIAL_LEVEL_1: ParamLevel = ParamLevel {
-    options: 1,
-    steps: 6,
-    pool: LEVEL_1_POOL,
-    distinct_modules: false,
-    pass_mark: crate::model::DEFAULT_PASS_MARK,
-};
-
-/// Ear check, level 1: one control, the odd interval 8 steps off (the staircase's start).
-pub const CHECK_LEVEL_1: ParamLevel = ParamLevel {
-    options: 1,
-    steps: 8,
-    pool: LEVEL_1_POOL,
-    distinct_modules: false,
-    pass_mark: crate::model::DEFAULT_PASS_MARK,
-};
-
-/// The level `level` of parameter game `game` in this build, or `None` above its top. Level 1 of each game until
-/// G4's ladder lands.
-pub fn level(game: u8, level: u8) -> Option<ParamLevel> {
-    match (game, level) {
-        (SPOT_THE_CHANGE, 1) => Some(SPOT_LEVEL_1),
-        (DIAL_IT_IN, 1) => Some(DIAL_LEVEL_1),
-        (EAR_CHECK, 1) => Some(CHECK_LEVEL_1),
-        _ => None,
+impl ParamLevel {
+    /// The controls the level draws from, as parameter addresses on the base.
+    pub fn pool(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.moves.iter().map(|m| m.control)
     }
+
+    /// The level's move of `control`, if it has one.
+    pub fn move_of(&self, control: &ParamAddr) -> Option<&'static Move> {
+        let text = control.to_string();
+        self.moves.iter().find(|m| m.control == text)
+    }
+}
+
+/// The level `level` of parameter game `game` in this build, or `None` above its top: G4's ladder
+/// ([`super::ladder::level`]).
+pub fn level(game: u8, level: u8) -> Option<ParamLevel> {
+    super::ladder::level(game, level)
 }
 
 /// The top level of parameter game `game` in this build.
@@ -252,16 +273,26 @@ pub fn phrase() -> &'static Phrase {
     crate::phrases::phrase(PARAMS_PHRASE).expect("the held phrase is in the table")
 }
 
-/// Item `index` of `spec` (game 1): Spot the change.
-pub fn spot_the_change(spec: &EarSpec, index: u8) -> Result<SpotItem, ParamError> {
+/// What a Spot the change item drew, before any control moves: the options, the key, the direction and the pick of
+/// a discrete value, with the draw of the key's move.
+struct SpotDraw {
+    options: Vec<&'static Move>,
+    key: u8,
+    up: bool,
+    pick: u64,
+    draw: Draw,
+    steps: f64,
+}
+
+/// The first attempt of item `index` whose key moves.
+fn spot_draw(spec: &EarSpec, index: u8) -> Result<SpotDraw, ParamError> {
     let lvl = checked(spec, SPOT_THE_CHANGE)?;
     let (base, phrase) = (base(), phrase());
     let pool = observable_pool(&lvl, &base, phrase)?;
     let item = item_stream(spec, index);
     for attempt in 0..MAX_ATTEMPTS {
         let bits = derive(derive(item, fnv1a64(b"spot")), u64::from(attempt));
-        let Some(options) = pick_options(&pool, &lvl, &base, derive(bits, fnv1a64(b"options")))
-        else {
+        let Some(options) = pick_options(&pool, &lvl, derive(bits, fnv1a64(b"options"))) else {
             return Err(ParamError::Pool {
                 reason: format!(
                     "Spot the change level {} needs {} options{} from {:?}",
@@ -272,18 +303,20 @@ pub fn spot_the_change(spec: &EarSpec, index: u8) -> Result<SpotItem, ParamError
                     } else {
                         ""
                     },
-                    lvl.pool
+                    lvl.pool().collect::<Vec<_>>()
                 ),
             });
         };
         let key = (derive(bits, fnv1a64(b"key")) % u64::from(lvl.options)) as u8;
         let up = derive(bits, fnv1a64(b"dir")) & 1 == 1;
-        let moved = &options[usize::from(key)];
-        if let Some((draw, steps)) = move_control(&base, phrase, moved, lvl.steps, up, spec.seed) {
-            return Ok(SpotItem {
-                index,
-                options,
+        let pick = derive(bits, fnv1a64(b"to"));
+        let moved = options[usize::from(key)].1;
+        if let Some((draw, steps)) = move_control(&base, phrase, moved, up, pick, spec.seed) {
+            return Ok(SpotDraw {
+                options: options.into_iter().map(|(_, m)| m).collect(),
                 key,
+                up,
+                pick,
                 draw,
                 steps,
             });
@@ -295,6 +328,51 @@ pub fn spot_the_change(spec: &EarSpec, index: u8) -> Result<SpotItem, ParamError
     })
 }
 
+/// A level's move as an address (the ladder's tables parse: tested).
+fn addr_of(m: &Move) -> Result<ParamAddr, ParamError> {
+    m.control.parse().map_err(|e| ParamError::Pool {
+        reason: format!("{}: {e}", m.control),
+    })
+}
+
+/// Item `index` of `spec` (game 1): Spot the change.
+pub fn spot_the_change(spec: &EarSpec, index: u8) -> Result<SpotItem, ParamError> {
+    let d = spot_draw(spec, index)?;
+    Ok(SpotItem {
+        index,
+        options: d
+            .options
+            .iter()
+            .map(|m| addr_of(m))
+            .collect::<Result<_, _>>()?,
+        key: d.key,
+        draw: d.draw,
+        steps: d.steps,
+    })
+}
+
+/// **What item `index` of `spec` (game 1) would have played had option `option` been the one that moved:** the
+/// one-item draw of that option's control, moved by its own distance at this level, the way the item's direction
+/// draw says (the other way when the level never moves it that way, or the range ends first), with the item's own
+/// pick of a discrete value. For the key it is the item's draw. `ear-check` measures every option pair of an item through this, and a
+/// replay "with the answer" can show any option's sound.
+pub fn spot_option_draw(spec: &EarSpec, index: u8, option: u8) -> Result<Draw, ParamError> {
+    let d = spot_draw(spec, index)?;
+    if option == d.key {
+        return Ok(d.draw);
+    }
+    let none = ParamError::NoItem {
+        game: SPOT_THE_CHANGE,
+        index,
+    };
+    let Some(m) = d.options.get(usize::from(option)) else {
+        return Err(none);
+    };
+    move_control(&base(), phrase(), m, d.up, d.pick, spec.seed)
+        .map(|(draw, _)| draw)
+        .ok_or(none)
+}
+
 /// The control an Ear check set of `spec` (game 3) measures: one for the whole set, drawn from the level's observable
 /// pool by `derive(seed, fnv1a64("3/control/level"))`.
 pub fn ear_check_control(spec: &EarSpec) -> Result<ParamAddr, ParamError> {
@@ -304,21 +382,62 @@ pub fn ear_check_control(spec: &EarSpec) -> Result<ParamAddr, ParamError> {
         spec.seed,
         fnv1a64(format!("{EAR_CHECK}/control/{}", spec.level).as_bytes()),
     );
-    Ok(pool[(bits % pool.len() as u64) as usize].clone())
+    Ok(pool[(bits % pool.len() as u64) as usize].0.clone())
 }
 
-/// Trial `index` of an Ear check set of `spec` (game 3) on its control ([`ear_check_control`]).
+/// Trial `index` of an Ear check set of `spec` (game 3) on its control ([`ear_check_control`]), at the level's own
+/// distance for that control: the first rung of the control's staircase ([`super::ladder::check_ladder`]).
 pub fn ear_check(spec: &EarSpec, index: u8) -> Result<OddOneOut, ParamError> {
     let lvl = checked(spec, EAR_CHECK)?;
     let control = ear_check_control(spec)?;
-    ear_check_on(&control, lvl.steps, spec, index)
+    let m = lvl.move_of(&control).ok_or_else(|| ParamError::Pool {
+        reason: format!("{control} is not in the level's pool"),
+    })?;
+    odd_one_out(&control, m, spec, index)
 }
 
-/// An Ear check trial on `control` at `steps` (a staircase's trial: the drill player picks the control and the
-/// distance, and `spec` keys the trial's stream). The control must be observable on the base.
+/// An Ear check trial on `control` at `steps` whole parameter steps, up or down as the seed says (a free trial: the
+/// caller picks the control and the distance, and `spec` keys the trial's stream). The control must be observable on
+/// the base. A staircase on a control's measured ladder is [`ear_check_rung`].
 pub fn ear_check_on(
     control: &ParamAddr,
     steps: u8,
+    spec: &EarSpec,
+    index: u8,
+) -> Result<OddOneOut, ParamError> {
+    let tenths = u16::from(steps) * 10;
+    let m = Move {
+        control: "",
+        up: tenths,
+        down: tenths,
+        to: &[],
+    };
+    odd_one_out(control, &m, spec, index)
+}
+
+/// **A staircase's trial:** Ear check on `control` at rung `rung` (1 is the easiest) of its measured ladder
+/// ([`super::ladder::check_ladder`]), in the ladder's one direction; `spec` keys the trial's stream (the position of
+/// the odd interval). `Pool` when the control has no ladder or the ladder no such rung.
+pub fn ear_check_rung(
+    control: &ParamAddr,
+    rung: u8,
+    spec: &EarSpec,
+    index: u8,
+) -> Result<OddOneOut, ParamError> {
+    let text = control.to_string();
+    let m = super::ladder::check_ladder(&text)
+        .and_then(|l| l.rung_move(rung))
+        .ok_or_else(|| ParamError::Pool {
+            reason: format!("Ear check has no rung {rung} for {text}"),
+        })?;
+    odd_one_out(control, &m, spec, index)
+}
+
+/// An Ear check trial: `control` moved as `m` says (its control name is not read), the odd interval's position from
+/// the trial's stream.
+fn odd_one_out(
+    control: &ParamAddr,
+    m: &Move,
     spec: &EarSpec,
     index: u8,
 ) -> Result<OddOneOut, ParamError> {
@@ -333,7 +452,8 @@ pub fn ear_check_on(
         let bits = derive(derive(item, fnv1a64(b"check")), u64::from(attempt));
         let position = (derive(bits, fnv1a64(b"position")) % u64::from(EAR_CHECK_INTERVALS)) as u8;
         let up = derive(bits, fnv1a64(b"dir")) & 1 == 1;
-        if let Some((draw, measured)) = move_control(&base, phrase, control, steps, up, spec.seed) {
+        let pick = derive(bits, fnv1a64(b"to"));
+        if let Some((draw, measured)) = move_at(&base, phrase, control, m, up, pick, spec.seed) {
             return Ok(OddOneOut {
                 index,
                 control: control.clone(),
@@ -359,9 +479,10 @@ pub fn dial_it_in(spec: &EarSpec, index: u8) -> Result<Challenge, ParamError> {
     let item = item_stream(spec, index);
     for attempt in 0..MAX_ATTEMPTS {
         let bits = derive(derive(item, fnv1a64(b"dial")), u64::from(attempt));
-        let control = &pool[(derive(bits, fnv1a64(b"control")) % pool.len() as u64) as usize];
+        let (control, m) = &pool[(derive(bits, fnv1a64(b"control")) % pool.len() as u64) as usize];
         let up = derive(bits, fnv1a64(b"dir")) & 1 == 1;
-        let Some((draw, _)) = move_control(&base, phrase, control, lvl.steps, up, spec.seed) else {
+        let pick = derive(bits, fnv1a64(b"to"));
+        let Some((draw, _)) = move_at(&base, phrase, control, m, up, pick, spec.seed) else {
             continue;
         };
         let mut scoring = ScoringSpec::recreate(0);
@@ -406,20 +527,18 @@ fn item_stream(spec: &EarSpec, index: u8) -> u64 {
     )
 }
 
-/// The level's pool, as addresses observable on the base through the phrase, in the pool's order.
+/// The level's moves whose controls are observable on the base through the phrase, in the level's order.
 fn observable_pool(
     lvl: &ParamLevel,
     base: &Patch,
     phrase: &Phrase,
-) -> Result<Vec<ParamAddr>, ParamError> {
+) -> Result<Vec<(ParamAddr, &'static Move)>, ParamError> {
     let mask = random::observable(base, phrase);
-    let mut out = Vec::with_capacity(lvl.pool.len());
-    for text in lvl.pool {
-        let addr: ParamAddr = text.parse().map_err(|e| ParamError::Pool {
-            reason: format!("{text}: {e}"),
-        })?;
+    let mut out = Vec::with_capacity(lvl.moves.len());
+    for m in lvl.moves {
+        let addr = addr_of(m)?;
         if base.spec(&addr).is_some() && mask.is_observable(&addr) {
-            out.push(addr);
+            out.push((addr, m));
         }
     }
     if out.len() < usize::from(lvl.options.max(1)) {
@@ -427,7 +546,7 @@ fn observable_pool(
             reason: format!(
                 "{} observable controls in {:?}, {} needed",
                 out.len(),
-                lvl.pool,
+                lvl.pool().collect::<Vec<_>>(),
                 lvl.options
             ),
         });
@@ -438,58 +557,86 @@ fn observable_pool(
 /// `options` controls from the pool, shuffled by `bits` (Fisher-Yates over keyed draws), taking the first from each
 /// module when the level asks for different modules; `None` when the pool cannot give that many.
 fn pick_options(
-    pool: &[ParamAddr],
+    pool: &[(ParamAddr, &'static Move)],
     lvl: &ParamLevel,
-    base: &Patch,
     bits: u64,
-) -> Option<Vec<ParamAddr>> {
-    let mut order: Vec<&ParamAddr> = pool.iter().collect();
+) -> Option<Vec<(ParamAddr, &'static Move)>> {
+    let mut order: Vec<&(ParamAddr, &'static Move)> = pool.iter().collect();
     for i in (1..order.len()).rev() {
         let j = (derive(bits, i as u64) % (i as u64 + 1)) as usize;
         order.swap(i, j);
     }
-    let mut out: Vec<ParamAddr> = Vec::with_capacity(usize::from(lvl.options));
-    for addr in order {
+    let mut out: Vec<(ParamAddr, &'static Move)> = Vec::with_capacity(usize::from(lvl.options));
+    for entry in order {
         if out.len() == usize::from(lvl.options) {
             break;
         }
-        if lvl.distinct_modules && out.iter().any(|o| o.target() == addr.target()) {
+        if lvl.distinct_modules && out.iter().any(|o| o.0.target() == entry.0.target()) {
             continue;
         }
-        let _ = base;
-        out.push(addr.clone());
+        out.push(entry.clone());
     }
     (out.len() == usize::from(lvl.options)).then_some(out)
 }
 
-/// The control moved `steps` of its parameter steps from the base, up or down (the other way when the range stops
-/// it first), quantized; the one-item draw that sets it, and the steps it measures. `None` when neither way reaches
-/// the distance or the moved patch is unplayable through the phrase.
+/// [`move_at`] on the move's own control.
 fn move_control(
     base: &Patch,
     phrase: &Phrase,
-    control: &ParamAddr,
-    steps: u8,
+    m: &Move,
     up: bool,
+    pick: u64,
+    seed: u64,
+) -> Option<(Draw, f64)> {
+    move_at(base, phrase, &addr_of(m).ok()?, m, up, pick, seed)
+}
+
+/// `control` moved from the base as `m` says: a number by `m`'s distance up or down (`up` first, the other way when
+/// the level never moves it that way or the range stops it first), quantized; a discrete control to the value `pick`
+/// chooses among `m.to`. The one-item draw that sets it, and the parameter steps it measures. `None` when no way
+/// reaches the distance or the moved patch is unplayable through the phrase.
+fn move_at(
+    base: &Patch,
+    phrase: &Phrase,
+    control: &ParamAddr,
+    m: &Move,
+    up: bool,
+    pick: u64,
     seed: u64,
 ) -> Option<(Draw, f64)> {
     let spec = base.spec(control)?;
     let from = base.value(control)?;
+    let draw_of = |value: DrawValue| Draw {
+        seed: seed & crate::spec::MAX_SEED,
+        items: vec![DrawItem {
+            at: DrawAt::Param(control.clone()),
+            values: DrawValues::Set(vec![value]),
+        }],
+    };
+    if !m.to.is_empty() {
+        let draw = draw_of(DrawValue::Text(
+            m.to[(pick % m.to.len() as u64) as usize].to_owned(),
+        ));
+        return match draw.draw(base, phrase) {
+            Ok(d) if !d.forced && d.patch.value(control).is_some_and(|v| v != from) => {
+                Some((draw, DISCRETE_STEPS))
+            }
+            _ => None,
+        };
+    }
     let step = jnd(spec);
-    for dir in if up { [1.0, -1.0] } else { [-1.0, 1.0] } {
-        let to = quantize(spec, moved(step, from, f64::from(steps) * dir));
-        let measured = step.steps(from, to);
-        // Quantization to three significant digits may shave a little off; a tenth of a step is the most it may.
-        if !measured.is_finite() || measured < f64::from(steps) - 0.1 {
+    for dir_up in [up, !up] {
+        let want = m.steps(dir_up);
+        if want <= 0.0 {
             continue;
         }
-        let draw = Draw {
-            seed: seed & crate::spec::MAX_SEED,
-            items: vec![DrawItem {
-                at: DrawAt::Param(control.clone()),
-                values: DrawValues::Set(vec![DrawValue::Number(to)]),
-            }],
-        };
+        let to = quantize(spec, moved(step, from, if dir_up { want } else { -want }));
+        let measured = step.steps(from, to);
+        // Quantization to three significant digits may shave a little off; a tenth of a step is the most it may.
+        if !measured.is_finite() || measured < want - 0.1 {
+            continue;
+        }
+        let draw = draw_of(DrawValue::Number(to));
         if let Ok(d) = draw.draw(base, phrase)
             && !d.forced
             && d.patch.value(control) == Some(to)
@@ -546,18 +693,18 @@ mod tests {
     }
 
     #[test]
-    fn level_1_is_playable_and_only_level_1_exists_until_g4() {
+    fn level_1_is_playable() {
         for game in [SPOT_THE_CHANGE, DIAL_IT_IN, EAR_CHECK] {
-            assert_eq!(top_level(game), 1);
+            assert!(top_level(game) >= 1);
             let lvl = level(game, 1).unwrap();
             let pool = observable_pool(&lvl, &base(), phrase()).unwrap();
             assert_eq!(
                 pool.len(),
-                LEVEL_1_POOL.len(),
+                lvl.moves.len(),
                 "every level-1 control is heard"
             );
         }
-        assert_eq!(level(SPOT_THE_CHANGE, 2), None);
+        assert_eq!(level(SPOT_THE_CHANGE, top_level(SPOT_THE_CHANGE) + 1), None);
         assert_eq!(
             super::super::validate(&spec(SPOT_THE_CHANGE, 1, 1)),
             Ok(AnswerKind::Choice)
@@ -573,8 +720,9 @@ mod tests {
     }
 
     #[test]
-    fn a_spot_item_moves_one_option_by_the_levels_distance() {
+    fn a_spot_item_moves_one_option_by_its_own_distance() {
         let base = base();
+        let lvl = level(SPOT_THE_CHANGE, 1).unwrap();
         for seed in 0..200 {
             let s = spec(SPOT_THE_CHANGE, seed, 16);
             for index in 0..4 {
@@ -583,19 +731,62 @@ mod tests {
                 assert_ne!(
                     item.options[0].target(),
                     item.options[1].target(),
-                    "filter against envelope"
+                    "filter against oscillator"
                 );
                 let moved = &item.options[usize::from(item.key)];
                 assert_eq!(item.draw.items.len(), 1);
                 assert_eq!(item.draw.items[0].at, DrawAt::Param(moved.clone()));
-                assert!(item.steps >= 5.9, "{seed}/{index}: {} steps", item.steps);
                 let b = item.draw.draw(&base, phrase()).unwrap().patch;
+                let m = lvl.move_of(moved).unwrap();
+                let up = b.value(moved).unwrap() > base.value(moved).unwrap();
+                assert!(
+                    item.steps >= m.steps(up) - 0.1 && item.steps <= m.steps(up) + 0.1,
+                    "{seed}/{index}: {} steps of {moved}",
+                    item.steps
+                );
                 // B differs from A in the moved control only.
                 for addr in &item.options {
                     let differs = b.value(addr) != base.value(addr);
                     assert_eq!(differs, addr == moved, "{seed}/{index} {addr}");
                 }
                 assert_eq!(enth_patch::ops_between(&base, &b).map(|o| o.len()), Some(1));
+            }
+        }
+    }
+
+    /// The counterfactual of the key is the item's draw; of another option, that option's control moved alone, by
+    /// its own distance at the level.
+    #[test]
+    fn every_option_has_its_counterfactual() {
+        let base = base();
+        for level_no in 1..=top_level(SPOT_THE_CHANGE) {
+            let lvl = level(SPOT_THE_CHANGE, level_no).unwrap();
+            for seed in 0..30 {
+                let s = EarSpec {
+                    level: level_no,
+                    ..spec(SPOT_THE_CHANGE, seed, 4)
+                };
+                let item = spot_the_change(&s, 0).unwrap();
+                for (o, addr) in item.options.iter().enumerate() {
+                    let draw = spot_option_draw(&s, 0, o as u8).unwrap();
+                    assert_eq!(draw == item.draw, o == usize::from(item.key));
+                    assert_eq!(draw, spot_option_draw(&s, 0, o as u8).unwrap());
+                    let p = draw.draw(&base, phrase()).unwrap().patch;
+                    assert_eq!(enth_patch::ops_between(&base, &p).map(|x| x.len()), Some(1));
+                    let (from, to) = (base.value(addr).unwrap(), p.value(addr).unwrap());
+                    assert_ne!(from, to, "L{level_no} {seed}: {addr} moved");
+                    let m = lvl.move_of(addr).unwrap();
+                    if m.to.is_empty() {
+                        let spec = base.spec(addr).unwrap();
+                        let steps = jnd(spec).steps(from, to);
+                        let want = m.steps(to > from);
+                        assert!(
+                            want > 0.0 && (steps - want).abs() <= 0.1,
+                            "L{level_no} {seed}: {addr} moved {steps} steps, the level says {want}"
+                        );
+                    }
+                }
+                assert!(spot_option_draw(&s, 0, item.options.len() as u8).is_err());
             }
         }
     }
@@ -618,12 +809,13 @@ mod tests {
             let item = spot_the_change(&spec(SPOT_THE_CHANGE, seed, 1), 0).unwrap();
             first += u32::from(item.key == 0);
             let moved = &item.options[usize::from(item.key)];
-            let DrawValues::Set(v) = &item.draw.items[0].values else {
-                panic!()
-            };
-            let DrawValue::Number(to) = v[0] else {
-                panic!()
-            };
+            let to = item
+                .draw
+                .draw(&base, phrase())
+                .unwrap()
+                .patch
+                .value(moved)
+                .unwrap();
             up += u32::from(to > base.value(moved).unwrap());
             n += 1;
         }
@@ -643,7 +835,7 @@ mod tests {
             positions[usize::from(t.position)] += 1;
         }
         assert!(positions.iter().all(|&p| p >= 5), "{positions:?}");
-        // A staircase trial on a chosen control and distance.
+        // A free trial on a chosen control and distance.
         let cutoff: ParamAddr = "filter1.cutoff".parse().unwrap();
         let t = ear_check_on(&cutoff, 2, &s, 0).unwrap();
         assert!(t.steps >= 1.9 && t.steps < 2.5, "{}", t.steps);
@@ -674,10 +866,15 @@ mod tests {
     #[test]
     fn a_newer_level_or_generator_is_refused() {
         let s = EarSpec {
-            level: 2,
+            level: top_level(SPOT_THE_CHANGE) + 1,
             ..spec(SPOT_THE_CHANGE, 1, 1)
         };
         assert_eq!(spot_the_change(&s, 0).unwrap_err().code(), "code_too_new");
+        let s = EarSpec {
+            level: 2,
+            ..spec(EAR_CHECK, 1, 1)
+        };
+        assert_eq!(ear_check(&s, 0).unwrap_err().code(), "code_too_new");
         let s = EarSpec {
             generator: 2,
             ..spec(SPOT_THE_CHANGE, 1, 1)
@@ -685,23 +882,34 @@ mod tests {
         assert_eq!(spot_the_change(&s, 0).unwrap_err().code(), "code_too_new");
     }
 
-    /// The items are pinned: 100 seeds × 4 items of each game hash to one value. A change here is a change of what a
-    /// released spec plays; until G4's ladder freezes with ear generator v1 (INT4's friend build), a deliberate
-    /// change updates this pin and the commit names the games and why.
+    /// The items are pinned: 100 seeds × 4 items of every level of each game hash to one value. A change here is a
+    /// change of what a released spec plays; until G4's ladder freezes with ear generator v1 (INT4's friend build),
+    /// a deliberate change updates this pin and the commit names the games and why. (2026-11-29, lane G4: the ladder
+    /// landed; level 1 of each game moved on purpose and the pin now covers every level.)
     #[test]
     fn the_items_are_pinned() {
         let mut h = Sha256::new();
+        let at = |game: u8, level: u8, seed: u64| EarSpec {
+            level,
+            ..spec(game, seed, 4)
+        };
         for seed in 0..100u64 {
             let seed = (seed * 0x9E37_79B9) & crate::spec::MAX_SEED;
             for index in 0..4 {
-                let s = spot_the_change(&spec(SPOT_THE_CHANGE, seed, 4), index).unwrap();
-                h.update(format!("{:?}|{}|", s.options, s.key));
-                h.update(serde_json::to_string(&s.draw).unwrap());
-                let e = ear_check(&spec(EAR_CHECK, seed, 4), index).unwrap();
-                h.update(format!("{}|{}|", e.control, e.position));
-                h.update(serde_json::to_string(&e.draw).unwrap());
-                let d = dial_it_in(&spec(DIAL_IT_IN, seed, 4), index).unwrap();
-                h.update(d.to_json());
+                for l in 1..=top_level(SPOT_THE_CHANGE) {
+                    let s = spot_the_change(&at(SPOT_THE_CHANGE, l, seed), index).unwrap();
+                    h.update(format!("{:?}|{}|", s.options, s.key));
+                    h.update(serde_json::to_string(&s.draw).unwrap());
+                }
+                for l in 1..=top_level(EAR_CHECK) {
+                    let e = ear_check(&at(EAR_CHECK, l, seed), index).unwrap();
+                    h.update(format!("{}|{}|", e.control, e.position));
+                    h.update(serde_json::to_string(&e.draw).unwrap());
+                }
+                for l in 1..=top_level(DIAL_IT_IN) {
+                    let d = dial_it_in(&at(DIAL_IT_IN, l, seed), index).unwrap();
+                    h.update(d.to_json());
+                }
             }
         }
         let hex = h.finalize().iter().fold(String::new(), |mut s, b| {
@@ -713,5 +921,5 @@ mod tests {
 
     /// [`the_items_are_pinned`]'s hash.
     const PARAMS_ITEMS_V1: &str =
-        "b8e57cb7f4031b01699859c23ab09add86fd52df323e3efcacc4cbf216cd2725";
+        "88cebd474144ac9b68c1276433e6ea5ada2b149247c1347c671ebb3d217aa15a";
 }

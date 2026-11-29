@@ -290,7 +290,7 @@ In parameter space only, as every generator rule is: the base is template 0 (the
 | Ear check | the same | 8 steps (the staircase's start) | three intervals, one moved; the key is its position. `ear_check_on(control, steps, …)` is a staircase's trial on a chosen control |
 | Dial it in | the same | 6 steps | a v2 challenge; pass mark 90 until G4 maps the JND tolerance |
 
-**Levels are G4's** (`ear/ladder.rs`): this build has level 1 of each game, so they play end to end; G4's ladder replaces `params::level` and adds the *not measured* list. The items are pinned (100 seeds × 4 items of each game → `b8e57cb7…`); until ear generator v1 freezes at INT4's friend build, a deliberate change updates the pin and the commit names the games.
+**Levels are G4's** (`ear/ladder.rs`): this build has level 1 of each game, so they play end to end; G4's ladder replaces `params::level` and adds the *not measured* list. The items are pinned (100 seeds × 4 items of each game → `b8e57cb7…`); until ear generator v1 freezes at INT4's friend build, a deliberate change updates the pin and the commit names the games. **2026-11-29:** G4's ladder landed ([ear.md](ear.md#the-parameter-games-ladder-lane-g4)): Spot the change has 7 levels, Dial it in 5 with pass marks 58 to 84, Ear check one level and a staircase per control; the pin is `88cebd47…`, over every level.
 
 ### A question becomes sound (`ear::question`)
 

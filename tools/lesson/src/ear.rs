@@ -15,7 +15,7 @@
 //! | `players` | the key oracle, the ideal observer, the random and deaf players and the bias bots (first, last, longest, loudest, highest, densest), all judged by the real `ear/1` |
 //! | `audibility` | every option pair's distance in JND units per level (at least 2, at least 6 at level 1), the pairs `sound/1` cannot hear listed as *not measured*, the ideal observer's chance |
 //! | `staircase` | simulated listeners with known thresholds over a measured ladder: the 3-down/1-up estimate against the F1e judge's criteria |
-//! | `steps` | the reference ladder: Ear check's parameter steps (8 down to 1) per control, measured, and simulated |
+//! | `steps` | Ear check's staircase per control (lane G4's rungs, `enth_challenge::ear::ladder::CHECK_LADDERS`), measured, and simulated |
 //! | `golden` | ear generator v1's golden recomputed from the file, and 1,000 items per (game, level) hashed (the question and every option's clip) |
 //! | `coverage` | every observable Basic-tier parameter is in game 1 or 2; bursts find five items per skill and move Review boxes |
 //! | `check` | a game's cells played and judged; the ladders simulated |
@@ -349,10 +349,11 @@ fn print_ladders(out: &Output, steps: &[steps::StepLadder]) {
             .map(|r| format!("{:.1}", r.jnd))
             .collect();
         println!(
-            "{} ({}): JND per step 8..1 [{}]",
+            "{} ({}): JND per rung [{}] at [{}]",
             s.ladder.name,
             s.control,
-            rows.join(" ")
+            rows.join(" "),
+            s.sizes.join(", ")
         );
         if let Some(e) = &s.eval {
             println!(
@@ -451,6 +452,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             if !b.missing.is_empty() {
                 println!("  missing: {}", b.missing.join(", "));
             }
+            for (control, why) in &b.listed {
+                println!("  in no pool, listed as not measured: {control} ({why})");
+            }
             let levels = games
                 .iter()
                 .find(|g| g.id() == enth_challenge::ear::params::SPOT_THE_CHANGE)
@@ -462,9 +466,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 Gate::Ladder,
                 levels,
                 format!(
-                    "{} of {} observable Basic-tier parameters are in game 1 or 2; missing {}",
+                    "{} of {} observable Basic-tier parameters are in game 1 or 2, {} listed as not measured; missing {}",
                     b.covered.len(),
                     b.observable.len(),
+                    b.listed.len(),
                     b.missing.join(", ")
                 ),
             );

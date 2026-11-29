@@ -300,6 +300,89 @@ The order is Wong et al. 2025's ([PMC12325523](https://pmc.ncbi.nlm.nih.gov/arti
 
 **Open.** (1) Level 1's listening review, above. (2) The note-naming choice, above. (3) Interval stacks has no simulated staircase; a ruler in semitones for `ear-check` (a listener model for interval size) would give it one, and is lane ECK's to add if you want it. (4) Whether the melodic form should come before the harmonic one: phrases are commonly held to be easier than stacks (not checked against a study here), and this ladder follows the order of "The games" (stacks first, because a stack is `osc.semi`).
 
+## The parameter games' ladder (lane G4)
+
+**Built 2026-11-29.** The tables are `enth_challenge::ear::ladder` (levels, Ear check's staircases, the *not measured* list); the items are `ear::params`. It replaces level 1 of each game as CV3 left it, so [`ear-check` as built](#ear-check-as-built-lane-eck)'s numbers for games 1 and 3 (2.0 and 0.4 JND, 4 of 10 parameters, the 8-to-1 step ladders) are superseded by this section.
+
+**Each control has its own distance.** A level no longer moves every control by one number of parameter steps: on the games' base (the starter, the held note) a step is worth very different amounts under `sound/1`, so a level names its controls as *moves*, each with its distance in tenths of a parameter step, up and down apart, or the values a wave or a mode may take. Measured on the base (JND, the smaller of the two directions of comparison):
+
+| Control | One parameter step | What `sound/1` hears |
+| --- | --- | --- |
+| `filter1.cutoff` | 2 semitones | Down: 0.8, 1.7, 2.6, 3.5, 4.5, 5.4, 6.4, 7.4 JND at 1 to 8 steps (about 0.95 a step). Up it flattens: 1.6 at 2 steps, 3.0 at 4, 4.2 at 6, 5.3 at 8, 6.4 at 10, 7.3 at 12 |
+| `filter1.resonance` | 10 points | Up from 10 %: 0.6, 1.1, 1.4, 1.6, 1.8, 2.0, 2.4, 2.9, 3.3 at 100 %. The range ends there |
+| `filter1.mode` | any change | `hp` 18.6, `bp` 12.1, `notch` 6.7 |
+| `osc1.wave` | any change | `sine` 16.0, `triangle` 10.9, `table` 5.3, `pulse` 3.7 |
+| `osc1.semi` | 1 semitone | 4.6 a semitone (the pitch guard) |
+| `osc1.fine` | 3 cents | 0.047 a cent: 2.0 at 42 ct, 4.6 at 100 ct |
+| `env1.release` | × 1.5 | Up: 1.3 at 600 ms, 2.6 at 901 ms, 3.9 at 1350 ms, where the phrase's 1.5 s tail ends. Down: 0.8, 1.4, 1.7, 2.0, then 2.1 at any shorter time |
+| `env1.attack` | × 1.5 | 0.0 up to 67 ms, 0.1 at 102 ms, 0.6 at 345 ms, 1.9 at 1.17 s: **not measured** |
+| `env1.sustain` | 10 points | 0.0 from 100 % down to 50 %, 0.4 at 20 %, 1.2 at 10 %, 4.2 at 0 %: **not measured** |
+| `env1.decay` | × 1.5 | 0.4 at most, at any time from 0 to 7.7 s: **not measured** |
+
+**Spot the change: 7 levels.** The options grow from 2 to 6 while the closest pair falls about a JND a level, to the 2-JND floor. The closest pair is each item's least distance among A against every option's B and every two options' Bs (`params::spot_option_draw` gives the B an item would have played had another option moved). `ear-check`, 24 items a level, seed `0x45434B5F7631`:
+
+| L | Options | The moves (from cutoff 2 kHz, resonance 10 %, saw, low-pass, release 400 ms, attack 5 ms, sustain 70 %) | Closest pair, min / median (JND) | Needed | Pairs not measured |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 2, the filter against the oscillator | Cutoff 24 st up or 16 st down; mode to `bp` or `hp`; semitones ± 2; wave to `sine` or `triangle` | 7.3 / 7.4 | 6 | 0 of 72 |
+| 2 | 3, always these three | Cutoff 18.6 st up or 13.2 down; mode to `bp` or `hp`; wave to `sine` or `triangle` | 5.7 / 6.0 | 2 | 0 of 144 |
+| 3 | 4 | Cutoff 14.8 st up or 11 down; mode; semitones ± 1; wave; *attack to 153 ms; sustain to 30 %* | 4.6 / 4.6 | 2 | 122 of 240 |
+| 4 | 5 | Cutoff 11.2 st up or 9 down; mode, with `notch`; semitones ± 1; wave, with `table`; release to 1350 ms; *attack to 102 ms; sustain to 30 %* | 3.9 / 3.9 | 2 | 159 of 360 |
+| 5 | 6 | Cutoff 8.8 st up or 7.4 down; resonance to 100 %; mode; fine ± 69 ct; wave; release to 1350 ms; *attack to 102 ms; sustain to 40 %* | 3.2 / 3.2 | 2 | 214 of 504 |
+| 6 | 6 | Cutoff 6 st up or 5.2 down; resonance to 79 %; mode; fine ± 49.5 ct; wave, with `pulse`; release to 901 ms; *attack to 67 ms; sustain to 40 %* | 2.2 / 2.2 | 2 | 179 of 504 |
+| 7 | 6 | Cutoff 5.6 st up or 5 down; resonance to 73 %; mode; fine ± 45 ct; wave; release to 34 ms; *attack to 45 ms; sustain to 50 %* | 2.1 / 2.1 | 2 | 199 of 504 |
+
+The moves in italics are placed by parameter steps, not by `sound/1` ([below](#the-not-measured-list)). The ideal observer scores 100 % at every level (95 % is needed at the top), the bias bots stay within 1.0 % of chance over 10,000 items. Simulated listeners over the ladder: steep (0.85 JND a level), monotone, 94.3 % of 40-trial estimates within one level (worst cell 87.7 %), success at threshold 78.8 to 83.0 %, and three of five acuities (0.5, 0.7 and 1) have a threshold on it. The same checks pass for samples of 4 to 24 items a level and under three other seeds.
+
+Three rules shaped the pools beyond the distances:
+
+- **A level's distance does not depend on which options an item drew.** From level 2 on, so many controls sit at the level's distance that an item without any of them is rare (1 in 15 at level 3, 1 in 21 at level 4) or impossible. A first draft had the cutoff alone at the level's distance, and a 19-item sample then read level 3 as 8.7 JND.
+- **Semitones and fine tuning never share a level.** A semitone and 87 ct are 0.6 JND apart, and no ear can say which knob made the shift. Semitones to level 4, fine tuning from level 5.
+- **A value joins where its nearest neighbour is far enough:** `notch` is 2.7 JND from a cutoff 24 st up (so from level 4), `table` 3.9 from a cutoff 16 st down (level 4), `pulse` 2.7 from a full resonance (level 6).
+
+**It differs from the plan's ladder** ([The games](#the-games)) where `sound/1` on the starter cannot follow it: level 1 is the filter against the oscillator, not against the envelope (no envelope move reaches 6 JND); levels 2 and 3 mix modules (one module has too few measured controls); there are 7 levels, and no level changes the base, the note or a preset yet.
+
+**Dial it in: 5 levels.** One knob, measured controls only, because `sound/1` scores the round. The pass tolerance narrows from 4 to 1.5 JND (`ladder::DIAL_TOLERANCE`); a level's pass mark is that distance on `sound/1`'s curve. `crates/enth-challenge/tests/g4_dial.rs` plays every distinct round of 64 items a level through the real scorer:
+
+| L | Within | Pass mark | The knobs | Closest start (JND from the target) |
+| --- | --- | --- | --- | --- |
+| 1 | 4 JND | 58 % | Cutoff, mode, semitones ± 2, wave (level 1's moves above) | 7.3 |
+| 2 | 3 JND | 67 % | Cutoff, mode with `notch`, semitones ± 1, wave with `table` | 4.6 |
+| 3 | 2.5 JND | 72 % | Cutoff, mode, semitones ± 1, fine ± 87 ct, wave, release to 1350 ms | 3.9 |
+| 4 | 2 JND | 78 % | Cutoff, resonance to 100 %, mode, fine ± 87 ct, wave with `pulse`, release to 1350 ms | 3.3 |
+| 5 | 1.5 JND | 84 % | Cutoff 8 st up or 6.8 down, resonance to 90 %, mode, fine ± 69 ct, wave, release to 901 ms | 2.6 |
+
+The untouched start is at least 6 JND from the target at level 1, 2 JND above it and a JND beyond the tolerance at every level, so it never passes; the target passes. Two knobs from level 6 (the plan) are not built.
+
+**Ear check: a staircase per control.** A set (`EarSpec` game 3) has one level, the first rung of the cutoff's staircase: 7.4 JND for every item (6 needed), the ideal observer at 100 %. The staircases are `ladder::CHECK_LADDERS`, played with `params::ear_check_rung(control, rung, …)`; each moves one way only, so a threshold is one number in the control's unit (`CheckLadder::sizes`, which the drill player's `Ladder` takes):
+
+| Control | Rungs, easiest first | Measured (JND) | JND a rung | Acuities on it | Within one level (worst cell) | Success at threshold |
+| --- | --- | --- | --- | --- | --- | --- |
+| `filter1.cutoff`, down | 16, 14, 12, 10, 8, 6, 4, 2 st | 7.4, 6.4, 5.4, 4.5, 3.5, 2.6, 1.7, 0.8 | 0.95 | 4 of 5 | 94.2 % (80.3 %) | 79.1 to 82.6 % |
+| `filter1.resonance`, up | 90, 70, 30, 10 points | 3.3, 2.4, 1.4, 0.6 | 0.94 | 3 of 5 | 98.8 % (93.7 %) | 76.7 to 81.1 % |
+| `osc1.fine`, up | 100, 75, 51, 25.5, 12 ct | 4.6, 3.4, 2.3, 1.2, 0.6 | 1.11 | 5 of 5 | 98.4 % (92.0 %) | 77.0 to 82.8 % |
+
+All three pass the F1e criteria. The cutoff's worst cell was 72.7 % on ECK's reference ladder, whose rungs mixed both directions at 0.77 JND a rung; one direction at 0.95 a rung lifts it to 80.3 %. The resonance and fine staircases start where their ranges end (3.3 and 4.6 JND), under the plan's "starting at 8 JND". The release has no staircase: `sound/1` hears it only between 1.3 JND (one step up; a v2 draw refuses a smaller move) and 3.9, which holds two of the five acuities.
+
+### The not measured list
+
+`ladder::NOT_MEASURED`: every step of an observable Basic-tier parameter that `sound/1` cannot rule on through the held note. `ear-check` lists pairs with these controls apart and counts them neither as audible nor as inaudible.
+
+| Parameter | Steps | Why `sound/1` cannot say | In the games |
+| --- | --- | --- | --- |
+| `env1.attack` | Every step | The spectrum pooled over the held note carries no onset shape: 0.1 JND at 102 ms, 1.9 at 1.17 s | Spot the change from level 3, by parameter steps: 153, 102, 67 and 45 ms. **Needs a listening review** |
+| `env1.sustain` | Every step above 0 % | Clips are compared at one loudness: under 0.5 JND down to 20 % | Spot the change from level 3, by parameter steps: to 30, 40 and 50 %. **Needs a listening review** |
+| `env1.decay` | Every step | Above a 70 % sustain the decay shapes 3 dB of level and no spectrum: 0.4 JND at most | **In no game.** It needs a base with a low sustain (a pluck) |
+
+Measured, but short of what a level needs, so held back rather than listed: the release (2.1 JND at most downward, 3.9 upward) joins at level 4, the resonance (3.3 at most) at level 5, fine tuning (2.0 at 42 ct) at level 5.
+
+**Coverage.** The base has 10 observable Basic-tier parameters. Nine are in a pool of game 1 or 2: cutoff, resonance, mode, wave, semitones, fine, attack, sustain and release (Dial it in holds the seven measured ones). `env1.decay` is in no pool and on the list above; `ear-check`'s coverage check counts a listed parameter as accounted for and prints it apart.
+
+**S2a's kinds are not in the pools.** The pools are addresses on the frozen template 0 (`starter-v1.patch.json`: `osc`, `noise`, `svf`, `comp`, `reverb`, `adsr`, `lfo`), never a catalogue walk, and `ear-check`'s coverage walks that base's modules. So unhiding S2a's eleven kinds changed nothing here: the observable Basic-tier set is the same 10 as on 2026-10-25. Whether the parameter games should ask S2a parameters (which needs a base that holds them) is an open decision.
+
+**`ear-check` follows the ladder** (ECK's files, edited by G4): Spot the change's counterfactuals come from `params::spot_option_draw`; the step ladders are `CHECK_LADDERS`' rungs; the *not measured* reasons come from `NOT_MEASURED` first; coverage counts a listed parameter as accounted for.
+
+**Goldens moved on purpose** (2026-11-29): `tools/lesson/src/ear/golden/items-v1.txt`, lines `g=01 l=01` and `g=03 l=01` changed and `g=01 l=02` to `l=07` added; the item pin in `ear/params.rs` (`b8e57cb7…` to `88cebd47…`, now over every level of the three games). Generator v1's golden, the challenge codes and `structure/1`'s golden did not move.
+
 ## Rhythm input
 
 **The facts** (report 02 §4, *measured* in the vendored source): egui-baseview sets the frame's input time once per frame and events wait for that frame, so at about 30 fps an editor tap is quantised to up to about 33 ms. Fork patch 4 gives keyboard focus only while a text field is edited, so keys reach the host unless a tap pad takes focus; clicks always arrive. Host notes reach `process()` with a sample offset in the buffer. People also tap tens of milliseconds early (Repp 2005), so tap scoring needs an offset anyway.
