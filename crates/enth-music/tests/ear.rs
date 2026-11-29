@@ -333,7 +333,142 @@ fn a_burst_on_a_skill_scans_the_keyed_items() {
         None
     );
     assert_eq!(
-        ear::find_skill_item(Game::IntervalStacks, 9, 99, "ear.interval.p8", 0),
+        ear::find_skill_item(
+            Game::IntervalStacks,
+            Game::IntervalStacks.max_level() + 1,
+            99,
+            "ear.interval.p8",
+            0
+        ),
         None
     );
+}
+
+/// Lane G1's interval ladder: what the module docs' table says, row by row.
+#[test]
+fn the_interval_ladder_is_what_its_table_says() {
+    use ladder::intervals::{Direction, Form, LEVELS, closest_semitones};
+    let closest = [12, 5, 2, 1, 1, 1, 1, 1, 1, 1];
+    let options = [2, 3, 4, 5, 6, 6, 8, 10, 12, 12];
+    assert_eq!(LEVELS.len(), closest.len());
+    for (i, l) in LEVELS.iter().enumerate() {
+        let level = i as u8 + 1;
+        assert_eq!(closest_semitones(level), Some(closest[i]), "level {level}");
+        // The whole pool is listed, in ascending order, so the closest pair is every item's.
+        assert_eq!(l.options, l.pool.len());
+        assert_eq!(l.options, options[i]);
+        assert!(l.pool.windows(2).all(|w| w[0] < w[1]));
+        assert!(l.pool.iter().all(|s| *s <= 12));
+        // A level never gets easier: the closest pair never widens and the options never shrink.
+        if i > 0 {
+            assert!(closest[i] <= closest[i - 1] && options[i] >= options[i - 1]);
+        }
+        // A repeated note has no direction, so a level that roves the direction has no unison.
+        if l.direction == Direction::Either {
+            assert!(!l.pool.contains(&0), "level {level}");
+        }
+        assert_eq!(l.form == Form::Stack, level <= 5);
+    }
+    assert_eq!(closest_semitones(0), None);
+    assert_eq!(closest_semitones(LEVELS.len() as u8 + 1), None);
+}
+
+/// The forms: a stack strikes its notes together (a unison is one note); a phrase plays the root, then the second
+/// note as the first ends, above the root or (only at a level that roves the direction) below it. A roving level
+/// draws both forms, and the top level both directions, with every answer.
+#[test]
+fn interval_questions_take_the_forms_their_level_names() {
+    use ladder::intervals::{Direction, Form, LEVELS};
+    for (i, l) in LEVELS.iter().enumerate() {
+        let level = i as u8 + 1;
+        let (mut stacks, mut rising, mut falling) = (0, 0, 0);
+        let mut seen = std::collections::BTreeSet::new();
+        for item in 0..1200 {
+            let q = ear::question(Game::IntervalStacks, level, 31, item).unwrap();
+            assert_eq!(q.options.ids, l.pool);
+            let Answer::Choice(a) = q.answer else {
+                panic!()
+            };
+            let size = q.options.ids[usize::from(a)] as u8;
+            let root = q.notes[0];
+            assert!((l.root.0..=l.root.1).contains(&root.key));
+            assert!(l.timbres.contains(&q.timbre));
+            let phrase = q.notes.len() == 2 && q.notes[1].start_ms > 0;
+            if phrase {
+                let second = q.notes[1];
+                assert_eq!((root.start_ms, root.hold_ms), (0, l.step_ms));
+                assert_eq!((second.start_ms, second.hold_ms), (l.step_ms, l.step_ms));
+                assert_eq!(second.key.abs_diff(root.key), size);
+                if second.key < root.key {
+                    falling += 1;
+                } else {
+                    rising += 1;
+                }
+            } else {
+                stacks += 1;
+                assert_eq!(q.notes.len(), if size == 0 { 1 } else { 2 });
+                assert!(
+                    q.notes
+                        .iter()
+                        .all(|n| n.start_ms == 0 && n.hold_ms == l.hold_ms)
+                );
+                if size > 0 {
+                    assert_eq!(q.notes[1].key, root.key + size);
+                }
+            }
+            seen.insert((phrase, size));
+        }
+        match l.form {
+            Form::Stack => assert_eq!((rising, falling), (0, 0), "level {level}"),
+            Form::Phrase => assert_eq!(stacks, 0, "level {level}"),
+            Form::Either => {
+                assert!(stacks > 400 && rising + falling > 400, "level {level}");
+                // Every size comes in both forms, so the form says nothing about the answer.
+                assert_eq!(seen.len(), 2 * l.pool.len(), "level {level}");
+            }
+        }
+        match l.direction {
+            Direction::Either => assert!(rising > 150 && falling > 150, "level {level}"),
+            Direction::Up => assert_eq!(falling, 0, "level {level}"),
+            Direction::Down => assert_eq!(rising, 0, "level {level}"),
+        }
+    }
+}
+
+/// Lane G1's note-naming ladder: level 1 is lane MUS's; from level 2 the set is the first `n` of Wong 2025's order,
+/// all of it listed, and the note is the answer in one of three octaves.
+#[test]
+fn the_note_naming_ladder_grows_in_wongs_order() {
+    use ladder::pitch::{LEVELS, WONG_ORDER};
+    let mut sorted = WONG_ORDER;
+    sorted.sort_unstable();
+    assert_eq!(sorted, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    // Each new class is next to the set: the set is always a run of semitones.
+    for n in 2..=12 {
+        let mut set = WONG_ORDER[..n].to_vec();
+        set.sort_unstable();
+        assert!(set.windows(2).all(|w| w[1] == w[0] + 1), "{set:?}");
+    }
+    for (i, l) in LEVELS.iter().enumerate().skip(1) {
+        let level = i as u8 + 1;
+        let mut want: Vec<u32> = WONG_ORDER[..=i].iter().map(|pc| u32::from(*pc)).collect();
+        want.sort_unstable();
+        assert_eq!(l.options, l.pool.len());
+        assert_eq!(l.min_gap, 1);
+        let mut octaves = std::collections::BTreeSet::new();
+        let mut answers = std::collections::BTreeSet::new();
+        for item in 0..400 {
+            let q = ear::question(Game::NoteNaming, level, 31, item).unwrap();
+            assert_eq!(q.options.ids, want, "level {level}");
+            let Answer::Choice(a) = q.answer else {
+                panic!()
+            };
+            assert_eq!(q.notes.len(), 1);
+            assert_eq!(u32::from(q.notes[0].key % 12), want[usize::from(a)]);
+            octaves.insert(q.notes[0].key / 12);
+            answers.insert(a);
+        }
+        assert_eq!(octaves.len(), 3);
+        assert_eq!(answers.len(), want.len());
+    }
 }

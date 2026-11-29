@@ -5,6 +5,26 @@
 //! who train for about 20 hours learn to name a handful of notes; a few learn all twelve; most stop sooner." No
 //! content is gated on it.
 //!
+//! **The ladder** follows Wong et al. 2025 (*Learning fast and accurate absolute pitch judgment in adulthood*, Psychonomic Bulletin & Review, PMC12325523; read 2026-11-29): training starts at F and adds one pitch
+//! class at a time, next to the set, from below and from above in turn (E, then F sharp, and on), over three octaves
+//! so that the class and not the height is learned. Every level from 2 lists its whole set as the options (the
+//! buttons keep their places), the octave roves over C3 to B5 and the timbre over four.
+//!
+//! | Level | Pitch classes | Options | Closest pair |
+//! | --- | --- | --- | --- |
+//! | 1 (lane MUS) | any two a fourth or more apart | 2 | 5 semitones |
+//! | 2 | E F | 2 | 1 semitone |
+//! | 3 | E F F# | 3 | 1 semitone |
+//!
+//! **Why it stops at 3 (a decision for the owner, docs/ear.md).** The next rows are written and wait in
+//! [`WONG_ORDER`]: D#, G, D, G#, C#, A, C, A#, B, one per level up to all twelve at level 12. A ladder of four levels
+//! or more is held to `ear-check`'s staircase simulation, whose listener is a *discriminator*: it is right when two
+//! options are far enough apart under `sound/1`. Every pair here is a semitone or more, 4 JND or more, so that
+//! listener is never wrong and has no threshold on the ladder. What makes note naming hard is memory for a pitch with
+//! no reference, which the simulation does not model. Wong's own rule is mastery (90 % at a level before the next).
+//! Two things of Wong's are not in ear generator v1 either: the *none of these* answer for notes outside the set, and
+//! the answer deadline (the shell's).
+//!
 //! **Level 1 (lane MUS): two pitch classes far apart.** One note, name which of two pitch classes at least a fourth
 //! apart on the circle of semitones (5 or more), the octave roving over C3 to B5 and the timbre over four. Options are
 //! the two pitch classes in ascending order (C = 0).
@@ -35,21 +55,45 @@ pub struct Level {
     pub velocity: u8,
 }
 
+/// The order Wong 2025 adds pitch classes in: F, then one next to the set from below and from above in turn. Level
+/// `n` (from 2) is the first `n` of them.
+pub const WONG_ORDER: [u8; 12] = [5, 4, 6, 3, 7, 2, 8, 1, 9, 0, 10, 11];
+
+/// The four timbres every level roves over.
+const TIMBRES: &[u8] = &[
+    timbre::ORGAN,
+    timbre::PLUCK,
+    timbre::SAW_LOW_PASS,
+    timbre::SINE,
+];
+
+/// A Wong row: the whole set listed, any two options a semitone or more apart.
+const fn wong(pool: &'static [u8]) -> Level {
+    Level {
+        pool,
+        options: pool.len(),
+        min_gap: 1,
+        octaves: (3, 5),
+        timbres: TIMBRES,
+        hold_ms: 1500,
+        velocity: 100,
+    }
+}
+
 /// The ladder, level `n` at index `n - 1`.
-pub const LEVELS: [Level; 1] = [Level {
-    pool: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
-    options: 2,
-    min_gap: 5,
-    octaves: (3, 5),
-    timbres: &[
-        timbre::ORGAN,
-        timbre::PLUCK,
-        timbre::SAW_LOW_PASS,
-        timbre::SINE,
-    ],
-    hold_ms: 1500,
-    velocity: 100,
-}];
+pub const LEVELS: [Level; 3] = [
+    Level {
+        pool: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+        options: 2,
+        min_gap: 5,
+        octaves: (3, 5),
+        timbres: TIMBRES,
+        hold_ms: 1500,
+        velocity: 100,
+    },
+    wong(&[4, 5]),
+    wong(&[4, 5, 6]),
+];
 
 /// The number of levels.
 pub const MAX_LEVEL: u8 = LEVELS.len() as u8;

@@ -832,3 +832,35 @@ fn the_exit_policy_is_hard_for_leaks_and_drift_and_for_ladders_once_delivered() 
     assert_eq!(cells(Ladders::Report), ["g L1"]);
     assert_eq!(r.reported(Ladders::Auto).len(), 2);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lane G1: what `sound/1` cannot measure of Interval stacks
+
+/// Every pair of an Interval stacks item is listed as not measured, with G1's reason, at the first level (stacks)
+/// and at the last (phrases too); the observer is credited, and no distance is invented. Note naming's pairs, single
+/// notes of different pitch, are measured.
+#[test]
+fn interval_pairs_are_listed_as_not_measured_and_note_naming_is_measured() {
+    let cache = metric::Calibrations::default();
+    let g = Shipped::Music(Game::IntervalStacks);
+    for level in [1, Game::IntervalStacks.max_level()] {
+        for index in 0..3 {
+            let it = g.item(level, 0x5EED, index).unwrap();
+            let m = audibility::measure(&it, &cache).unwrap();
+            assert!(m.total() > 0);
+            assert_eq!(m.unmeasured(), m.total(), "level {level} item {index}");
+            assert!(
+                m.pairs
+                    .iter()
+                    .all(|p| p.jnd == Err(audibility::INTERVAL_REASON))
+            );
+            assert_eq!(m.closest(), None);
+            assert!((audibility::observer_chance(&m, it.layout) - 1.0).abs() < 1e-12);
+        }
+    }
+    let g = Shipped::Music(Game::NoteNaming);
+    let it = g.item(Game::NoteNaming.max_level(), 0x5EED, 0).unwrap();
+    let m = audibility::measure(&it, &cache).unwrap();
+    assert_eq!(m.unmeasured(), 0);
+    assert!(m.closest().is_some_and(|d| d >= audibility::MIN_JND));
+}

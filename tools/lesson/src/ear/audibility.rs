@@ -20,6 +20,13 @@
 //!   features are pooled over the clip, so they carry no order or placement; the pair is credited to the ideal observer
 //!   as distinguishable, and listed;
 //! - **a control `sound/1` is deaf to**: attacks under about 60 ms, sustain, slow beating (`DEAF`).
+//! - **an interval on one root** (lane G1, Interval stacks): two clips of one or two notes that share their first note
+//!   and differ in the second. `sound/1` reads one pitch per clip: for a stack the two notes' common subharmonic (a
+//!   fifth reads an octave under the root, a major third two octaves under, so the distance follows the pair's tuning
+//!   and not what is heard, and an octave's partials sit on the root's: 0.8 JND), for a phrase the first note's, which
+//!   both options share (an octave leap against a repeated note: 1.7 JND). Measured in docs/ear.md, "The interval and
+//!   note-naming ladders"; the pair is credited to the ideal observer and listed, and the level's distance is stated
+//!   in semitones (`enth_music::ladder::intervals::closest_semitones`).
 //!
 //! **Cost.** A music item is 19 renders for the calibration and one per other option (about 0.5 s); a parameter game's
 //! clips are calibrated once each (the base is shared). The sample per (game, level) is small and seeded.
@@ -180,6 +187,25 @@ fn order_only(a: &Played, b: &Played) -> bool {
     }
 }
 
+/// Why `sound/1` cannot measure a pair of intervals on one root (lane G1; the module docs have the numbers).
+pub const INTERVAL_REASON: &str = "an interval on one root (sound/1 reads one pitch per clip)";
+
+/// Whether two stimuli are intervals on one root: the same timbre and band, one or two notes each, the same first
+/// note, and a different second key (a unison stack has none).
+fn interval_on_one_root(a: &Played, b: &Played) -> bool {
+    let (Played::Stimulus(x), Played::Stimulus(y)) = (a, b) else {
+        return false;
+    };
+    let second = |s: &enth_challenge::ear::question::Stimulus| s.notes.get(1).map(|n| n.key);
+    x.timbre == y.timbre
+        && x.band == y.band
+        && (1..=2).contains(&x.notes.len())
+        && (1..=2).contains(&y.notes.len())
+        && x.notes.len().max(y.notes.len()) == 2
+        && x.notes[0] == y.notes[0]
+        && second(x) != second(y)
+}
+
 /// Measure an item's pairs.
 ///
 /// # Errors
@@ -228,8 +254,13 @@ pub fn measure(item: &Item, cache: &Calibrations) -> Result<Measured, String> {
         for b in a + 1..item.options {
             let (x, y) = item.option_pair(a, b);
             let why = if item.layout == Layout::PerOption {
-                order_only(&item.states[x], &item.states[y])
-                    .then_some("the options differ only in order or timing")
+                // The interval rule first: a repeated note against an octave leap is also "order or timing only".
+                interval_on_one_root(&item.states[x], &item.states[y])
+                    .then_some(INTERVAL_REASON)
+                    .or_else(|| {
+                        order_only(&item.states[x], &item.states[y])
+                            .then_some("the options differ only in order or timing")
+                    })
             } else {
                 [a, b].iter().find_map(|o| {
                     control_of(*o).and_then(|c| deaf_reason(c, [value(x, c), value(y, c)]))
