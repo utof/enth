@@ -399,10 +399,12 @@ Measured, but short of what a level needs, so held back rather than listed: the 
 | 6 | EQ | noise | −9 dB, Q 1.4 | the same four | 3.7 / 3.7 / 3.7 | 2 | 0 of 144 |
 | 7 | EQ | saw on C2 | +18 dB, Q 1.4 | all seven octaves | 3.0 / 3.0 / 3.3 | 2 | 0 of 504 |
 | 8 | EQ | saw on C2 | +15 dB, Q 1.4 | all seven | 2.5 / 2.5 / 2.8 | 2 | 0 of 504 |
-| 9 | EQ | saw on C2 | +13 dB, Q 0.7 | all seven | 2.1 / 2.2 / 2.3 | 2 | 0 of 504 |
+| 9 | EQ | saw on C2 | −20 dB, Q 1.4 | all seven | 2.2 / 2.2 / 2.4 | 2 | 0 of 504 |
 | 10 | EQ | saw on C2 | −19 dB, Q 1.4 | all seven | 2.1 / 2.1 / 2.1 | 2 | 0 of 504 |
 
-Q 1.4 is a band one octave wide, Q 0.7 two octaves. The ideal observer scores 100 % at every level (95 % is needed at the top), and the bias bots stay within 1.1 % of chance over 10,000 items. Simulated listeners over the ladder: flat (0.55 JND a level), monotone, 99.1 % of 40-trial estimates within two levels (90 % is needed on a flat ladder; 86.0 % are within one, worst cell 76.3 %), success at threshold 78.4 to 82.0 %, and three of five acuities (0.5, 0.7 and 1) have a threshold on it. Levels 9 and 10 sit 0.1 JND over the floor: a change to `sound/1` or to the saw timbre can push them under it, and `ear-check` will say so.
+Q 1.4 is a band one octave wide. The ideal observer scores 100 % at every level (95 % is needed at the top), and the bias bots stay within 1.1 % of chance over 10,000 items. Simulated listeners over the ladder: flat (0.55 JND a level), monotone, 99.0 % of 40-trial estimates within two levels (90 % is needed on a flat ladder; 83.8 % are within one, worst cell 76.3 %), success at threshold 78.4 to 82.2 %, and three of five acuities (0.5, 0.7 and 1) have a threshold on it. The same checks pass under four other seeds (7, 12345, and 99 and 3 with 12 and 8 items a level), and in the full run, which measures 8 items a level.
+
+**The top of the ladder is tight.** Levels 9 and 10 sit 0.1 to 0.2 JND over the 2-JND floor, and they differ by 1 dB: the simulated listener of acuity 1 has a threshold on the ladder only when both top levels are under about 2.4 JND with seven options. A change to `sound/1` or to the saw timbre can push them under the floor, and `ear-check` will say so. A first draft had a +13 dB boost two octaves wide (Q 0.7) at level 9; its closest pair depends on which band is the answer (median 2.2 to 2.7 JND by sample), and under seed 7 the staircase check failed on it.
 
 **What `sound/1` hears of a band.** Probed on one clip per band (2.5 s held), every pair measured both ways and the smaller taken. Neighbouring octaves, from 125 against 250 Hz up to 4 against 8 kHz, in JND:
 
@@ -431,7 +433,7 @@ Third-octave neighbours between 1 and 4 kHz: 1.3 to 1.7 JND for the svf on noise
 Three things follow, and they shaped the ladder:
 
 - **A narrow band of noise under about 1 kHz reads as a pitch.** At Q 8 the pitch guard adds about 50 JND an octave there, so levels 1 and 2 are limited by their pairs that cross 1 kHz (7 to 12 JND), and from level 3 the band is wide (Q 2), where the distance is the spectrum's alone.
-- **`sound/1` hears a cut as a smaller change than a boost of the same size:** 0.84 times in noise (6.2 against 7.4 JND at 12 dB), and on the saw an 18 dB cut is worth about a 13 dB boost. So each cut level comes after the boost of its source, and the saw's cut is deeper than its boosts.
+- **`sound/1` hears a cut as a smaller change than a boost of the same size:** 0.84 times in noise (6.2 against 7.4 JND at 12 dB), and on the saw an 18 dB cut is worth about a 13 dB boost. So each cut level comes after the boost of its source, and the saw's cuts are deeper than its boosts.
 - **A peak in noise is measured only from 1 kHz up and from 9 dB.** That is `sound/1`'s limit, not the ear's ([below](#what-sound1-cannot-rule-on-for-bands)). The saw gives all seven octaves, at larger gains.
 
 **Sources for the choices.**
@@ -453,11 +455,11 @@ No pair of the shipped levels is unmeasured. These are kept out of the ladder be
 | Item | What `sound/1` says | Why that is not a ruling |
 | --- | --- | --- |
 | An EQ peak in noise under 1 kHz | 0.0 JND for 125 against 250 Hz at ±12 dB, an octave wide; 1.7 for 250 against 500 | The distance is taken net of the noise's own seed-to-seed spread, and the low octaves are few mel bands: a 12 dB change there is under that floor. An ear hears it |
-| An EQ gain under 9 dB in noise, under 13 dB on the saw | +6 dB in noise: 0.0 to 2.5 JND; +3 dB: 0.0 everywhere. Saw, +9 dB: 1.2 to 2.2 | The same floor. Kim 2015 trains people down to +3 dB, so the ear's range goes on where the ruler stops |
+| An EQ gain under 9 dB in noise; on the saw a boost under 15 dB or a cut under 19 | +6 dB in noise: 0.0 to 2.5 JND; +3 dB: 0.0 everywhere. Saw: 1.2 to 2.2 at +9 dB, 1.9 at the least at +12, 2.0 at −18 over seven options | The same floor. Kim 2015 trains people down to +3 dB, so the ear's range goes on where the ruler stops |
 | Third-octave bands in the EQ form | 0.0 to 0.4 JND at +12 dB, Q 4.3 | The same |
 | Third-octave bands in the svf form above 1 kHz | 1.3 to 1.7 JND at Q 8 | Measured, and under the 2-JND floor: held back, not listed as unmeasured |
 | Svf bands on noise under 1 kHz at Q 8 | 13 to 17 JND a third of an octave, about 50 an octave | The pitch guard's number, not the spectrum's. Real (a narrow band has a pitch), but not on the scale of the other levels; only levels 1 and 2 use Q 8 |
-| Which of two sources is harder | Levels 7 to 10 (saw, 13 to 19 dB) measure harder than levels 5 and 6 (noise, 9 dB) | The two sources have different floors and scales under `sound/1`. To an ear an 18 dB boost may well be easier than a 9 dB one. **Needs your ear:** the taste-check WAVs hold both |
+| Which of two sources is harder | Levels 7 to 10 (saw, 15 to 20 dB) measure harder than levels 5 and 6 (noise, 9 dB) | The two sources have different floors and scales under `sound/1`. To an ear an 18 dB boost may well be easier than a 9 dB one. **Needs your ear:** the taste-check WAVs hold both |
 
 **It differs from the plan's ladder** ([The games](#the-games)): 7 bands at most, not 10, and no thirds; the gain falls only as far as `sound/1` follows it, and on the saw the gains are large; no log slider (generator v1 has no value answer), no resonant low-pass form (`EqKind` has none), no shelves, no patch or chord source. The svf form comes first and the EQ form second because that order is monotone under `sound/1`; an easy EQ level (+12 dB, two far bands, 12 to 14 JND) would sit beside level 1.
 

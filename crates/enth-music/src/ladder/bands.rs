@@ -21,13 +21,13 @@
 //! | 6 | EQ | noise | -9 dB, Q 1.4 | the same four | an octave |
 //! | 7 | EQ | saw, C2 | +18 dB, Q 1.4 | all seven octaves | an octave |
 //! | 8 | EQ | saw, C2 | +15 dB, Q 1.4 | all seven | an octave |
-//! | 9 | EQ | saw, C2 | +13 dB, Q 0.7 | all seven | an octave |
+//! | 9 | EQ | saw, C2 | -20 dB, Q 1.4 | all seven | an octave |
 //! | 10 | EQ | saw, C2 | -19 dB, Q 1.4 | all seven | an octave |
 //!
-//! Q 1.4 is a band an octave wide, Q 0.7 two octaves. Boosts come before cuts and cuts are deeper, because a peak is
-//! heard more easily than a dip of the same size. The EQ form in noise keeps to 1 kHz and up, the saw's gains are
-//! large, and there are no third-octave bands, no log slider and no patch or chord source yet: each is where `sound/1`
-//! stops ruling, listed in docs/ear.md.
+//! Q 1.4 is a band an octave wide. Boosts come before cuts and cuts are deeper, because a peak is heard more easily
+//! than a dip of the same size. The EQ form in noise keeps to 1 kHz and up, the saw's gains are large, and there are
+//! no third-octave bands, no log slider and no patch or chord source yet: each is where `sound/1` stops ruling, listed
+//! in docs/ear.md.
 //!
 //! **Level 1 (lane MUS): two bands three octaves apart or more, in the svf form.** Sustained pink noise
 //! ([`timbre::NOISE`]) through the synth's band-pass (Q 8) at one of 125, 250, 500, 2000, 4000 or 8000 Hz, the
@@ -160,17 +160,17 @@ pub const LEVELS: [Level; 10] = [
         1500,
         timbre::SAW_LOW_PASS,
     ),
-    // 9: a 13 dB boost two octaves wide.
+    // 9: a 20 dB cut.
     row(
         &OCTAVES,
         7,
         2,
         EqKind::Peak,
-        700,
-        1300,
+        1400,
+        -2000,
         timbre::SAW_LOW_PASS,
     ),
-    // 10: a 19 dB cut an octave wide.
+    // 10: a 19 dB cut.
     row(
         &OCTAVES,
         7,
