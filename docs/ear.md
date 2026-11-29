@@ -12,7 +12,7 @@ R4 trains the ear that sound design needs: which knob moved, how far, where a ba
 | The EQ biquad | `enth-dsp/src/biquad.rs` (L0) | BQ | Built ([as built](#the-offline-biquad-as-built-lane-bq); [dsp/biquad.md](dsp/biquad.md)); `Clip::render` applies it |
 | The drill player: staircase, ear skills in Review, `StepKind::Drill`, the `drills` field, the workout composer | `enth-learn` (L5) | DRL | Built (F1e; [learn.md](learn.md#ear-skills-bursts-and-drills-r4-lane-drl)) |
 | Ear sessions | `enth-session/src/ear.rs` (L6) | SE | Planned (F1e) |
-| Ear jobs, examples, the restart flag; `enth ear` | `enth-plugin/src/ear.rs`, `enth-cli/src/cmd/ear.rs` (L8) | SKE, EV4 | Planned (F2e) |
+| Ear jobs, examples, the restart flag; `enth ear` | `enth-plugin/src/ear.rs`, `enth-cli/src/cmd/ear.rs` (L8) | SKE, EV4 | SKE built ([as built](#the-ear-skeleton-as-built-lane-ske)); EV4 planned |
 | The Ear view | `enth-ui/src/editor/ear/` (L7, feature `ear`) | EUI | Planned |
 | Tap input | Fork patch 12 (`vendor/egui-baseview`), the plugin's tap path | FK4, TAP | Planned |
 | `ear-check` | `tools/lesson/src/ear/`, `cargo xtask ear-check`, `ear.yml`, the `scripts/gate.sh lane` hook | ECK | Built ([as built](#ear-check-as-built-lane-eck)) |
@@ -382,6 +382,16 @@ Measured, but short of what a level needs, so held back rather than listed: the 
 **`ear-check` follows the ladder** (ECK's files, edited by G4): Spot the change's counterfactuals come from `params::spot_option_draw`; the step ladders are `CHECK_LADDERS`' rungs; the *not measured* reasons come from `NOT_MEASURED` first; coverage counts a listed parameter as accounted for.
 
 **Goldens moved on purpose** (2026-11-29): `tools/lesson/src/ear/golden/items-v1.txt`, lines `g=01 l=01` and `g=03 l=01` changed and `g=01 l=02` to `l=07` added; the item pin in `ear/params.rs` (`b8e57cb7…` to `88cebd47…`, now over every level of the three games). Generator v1's golden, the challenge codes and `structure/1`'s golden did not move.
+
+## The ear skeleton as built (lane SKE)
+
+**Built 2026-11-30 (freeze point F2e).** Spot the change and Interval stacks play end to end in the plugin (feature `ear`, off by default) and through `enth ear`. The references are [plugin.md](plugin.md#ear-games-lane-ske-r4) and [agent-cli.md](agent-cli.md#ear-games-on-the-command-line-enth-ear); what a game lane and lane EUI need to know:
+
+- **Every choice game already prepares and plays** in the shell and the CLI: the jobs are generic over `questions_at`. The plugin's panel lists the two skeleton games only (`enth_plugin::ear::games`); `enth ear list` shows all ten with which it plays. A new level needs nothing here.
+- **Playback.** A clip is rendered at the host's rate, level-matched (`enth_challenge::ear::question::level_match`: −23 LUFS, the gain capped at full scale) and played **once, from its first frame**, through the Target slot, with the transport stopped. A level that makes level the cue must skip the match: none does today, and nothing in a question says so yet (a field for G3's or EUI's to ask for when one needs it).
+- **Clip names** are the shell's and the CLI's, the same in both: `A` and `B` (Spot the change), `1` to `3` (Ear check's intervals), `Play` (one stimulus). Every clip plays while the question is open. **The replay with the answer has no clip of its own yet:** the counterfactual clips (`enth_music::ladder::with_answer`, Spot the change's `spot_option_draw`) are what lane EUI's replay asks the shell to add, as `EarExample::replay` clips.
+- **A run is one game at one level.** The drill player (the staircase, bursts, the `drills` field, the workout) is not wired into the plugin: it comes with lane EUI's view. `EarRequest::Result` carries what it needs.
+- **`enth ear check` prints the keys**, and a set's keys are computable from its five integers: practice, never proof (ear duels say the same, [above](#ear-duels)).
 
 ## Rhythm input
 
