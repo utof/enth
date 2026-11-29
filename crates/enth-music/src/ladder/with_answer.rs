@@ -22,6 +22,7 @@
 //! changes a row needs no edit here.
 
 use crate::ear::{Answer, EqBand, Game, NoteSpec, Question, TAIL_MS, clip_length_ms, note};
+use crate::ladder::intervals as intervals_ladder;
 use crate::ladder::rhythm as rhythm_ladder;
 use crate::rhythm::{self, Pattern};
 use crate::theory;
@@ -33,7 +34,7 @@ use crate::theory;
 pub fn with_answer(game: Game, level: u8, q: &Question, option: usize) -> Option<Question> {
     let id = *q.options.ids.get(option)?;
     let (notes, post) = match game {
-        Game::IntervalStacks => (intervals(q, id)?, None),
+        Game::IntervalStacks => (intervals(level, q, id)?, None),
         Game::ChordQuality => (chords(q, id)?, None),
         Game::NoteNaming => (pitch(q, id)?, None),
         Game::FrequencyFinder => (q.notes.clone(), Some(band(q, id)?)),
@@ -55,15 +56,27 @@ pub fn with_answer(game: Game, level: u8, q: &Question, option: usize) -> Option
     })
 }
 
-/// Interval stacks: the root note, then (above a unison) the key `size` semitones up, struck with it.
-fn intervals(q: &Question, size: u32) -> Option<Vec<NoteSpec>> {
+/// Interval stacks: the interval of `size` on the question's root, in the question's own form. Two notes that start
+/// together, or one note, are a stack; a second note that starts later is a phrase, falling when it is under the root
+/// (or, for a repeated note, when the level's phrases only fall).
+fn intervals(level: u8, q: &Question, size: u32) -> Option<Vec<NoteSpec>> {
     let root = *q.notes.first()?;
-    let mut notes = vec![root];
-    if size > 0 {
-        let key = root.key.checked_add(u8::try_from(size).ok()?)?;
-        notes.push(note(key, root.velocity, root.start_ms, root.hold_ms));
-    }
-    Some(notes)
+    let second = q.notes.get(1).filter(|n| n.start_ms > root.start_ms);
+    let down = match second {
+        Some(n) if n.key != root.key => n.key < root.key,
+        _ => {
+            let l = intervals_ladder::LEVELS.get(usize::from(level).checked_sub(1)?)?;
+            l.direction == intervals_ladder::Direction::Down
+        }
+    };
+    intervals_ladder::interval_notes(
+        root.key,
+        size,
+        root.velocity,
+        root.hold_ms,
+        second.map(|n| n.hold_ms),
+        down,
+    )
 }
 
 /// Chord quality: the chord of quality `id` in root position over the question's lowest key.

@@ -322,6 +322,25 @@ fn print_ladders(out: &Output, steps: &[steps::StepLadder]) {
             ),
         }
     }
+    // A game with a level `sound/1` measured no pair of has no ladder to simulate: say so, never skip it silently.
+    let mut unmeasured: Vec<(&str, usize, usize)> = Vec::new();
+    for c in &out.cells {
+        if c.summary.is_none() || out.ladders.iter().any(|(l, _)| l.name == c.name) {
+            continue;
+        }
+        match unmeasured.iter_mut().find(|(name, _, _)| *name == c.name) {
+            Some(u) => {
+                u.1 += 1;
+                u.2 += usize::from(c.row.is_none());
+            }
+            None => unmeasured.push((&c.name, 1, usize::from(c.row.is_none()))),
+        }
+    }
+    for (name, levels, without) in unmeasured {
+        println!(
+            "{name}: {levels} level(s), {without} with no pair sound/1 can measure: not simulated (the not measured list above says why; the game states its levels' distances in its own steps)"
+        );
+    }
     for s in steps {
         let rows: Vec<String> = s
             .ladder
