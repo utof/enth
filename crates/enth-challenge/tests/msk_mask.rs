@@ -984,7 +984,7 @@ fn mseg_parameters_that_belong_to_a_mode_or_to_sync() {
             ("mseg1.curve4", not_mode),
             ("mseg1.velocity", Visibility::Dead(Dead::OneVelocity)),
             ("mseg1.mode", Observable),
-            ("mseg1.polarity", Observable),
+            ("mseg1.polarity", Visibility::Gauge),
             ("mseg1.phase", Observable),
             ("mseg1.points", Observable),
         ],
@@ -1136,11 +1136,6 @@ fn mseg_points_the_phrase_ends_before_reaching_are_dead() {
         route(&mut routed, "lfo1", "mseg1.length", -100.0);
         expect(&routed, SHORT, &[("mseg1.level5", Visibility::Observable)]);
     }
-    // A sustain loop is left alone (where it is at the end depends on the notes).
-    let mut sustain = with_mseg();
-    pick(&mut sustain, "mseg1.mode", "sustain_loop");
-    set(&mut sustain, "mseg1.length", 5_000.0);
-    expect(&sustain, SHORT, &[("mseg1.level4", Visibility::Observable)]);
 }
 
 /// **A limit of the rule, for lanes LAY and DS2.** The first point past the reach stays observable, but with a
@@ -1181,6 +1176,125 @@ fn a_point_past_the_reach_is_heard_only_as_a_slope() {
     // Each alone is heard (the control).
     heard(&p, SHORT, "mseg1.time4", 20.0);
     heard(&p, SHORT, "mseg1.level4", 60.0);
+}
+
+/// A sustain loop only ever jumps back, so the same bound holds: held on point 2 (the one sustain shape the priors
+/// v2 table draws, `loop_start` = `loop_end` = 2) or looping, it never reaches what a loop or a one-shot would not.
+#[test]
+fn a_sustain_loops_points_the_phrase_ends_before_reaching_are_dead() {
+    let beyond = Visibility::Dead(Dead::BeyondPhrase);
+    for (loop_start, loop_end) in [(2.0, 2.0), (1.0, 3.0), (5.0, 6.0)] {
+        let mut p = with_mseg();
+        pick(&mut p, "mseg1.mode", "sustain_loop");
+        set(&mut p, "mseg1.length", 5_000.0);
+        set(&mut p, "mseg1.points", 6.0);
+        set(&mut p, "mseg1.loop_start", loop_start);
+        set(&mut p, "mseg1.loop_end", loop_end);
+        for (n, time, level) in [
+            (1, 0.0, 10.0),
+            (2, 3.0, 100.0),
+            (3, 10.0, 30.0),
+            (4, 30.0, 90.0),
+            (5, 60.0, 20.0),
+            (6, 90.0, 70.0),
+        ] {
+            set(&mut p, &format!("mseg1.time{n}"), time);
+            set(&mut p, &format!("mseg1.level{n}"), level);
+        }
+        expect(
+            &p,
+            SHORT,
+            &[
+                ("mseg1.level2", Visibility::Observable),
+                ("mseg1.level4", Visibility::Observable),
+                ("mseg1.curve4", beyond),
+                ("mseg1.level5", beyond),
+                ("mseg1.time6", beyond),
+                ("mseg1.loop_start", Visibility::Observable),
+            ],
+        );
+        // 7 beyond the phrase, 30 beyond `points`, `beats`.
+        assert_eq!(sweep(&p, SHORT), 7 + 30 + 1, "{loop_start} to {loop_end}");
+        heard(&p, SHORT, "mseg1.level2", 60.0);
+    }
+}
+
+#[test]
+fn mseg_polarity_is_twice_the_depth_around_a_moved_base() {
+    // The route law is n = to_norm(base) + depth/100 · source. Bipolar is 2·level − 1, so bipolar at depth 30 is
+    // unipolar at depth 60 around a base 30 % of the range lower: from the unipolar patch, the base goes up by 0.30.
+    let p = with_mseg();
+    expect(&p, SHORT, &[("mseg1.polarity", Visibility::Gauge)]);
+    let cutoff = a("filter1.cutoff");
+    let spec = p.spec(&cutoff).unwrap();
+    let base = spec.from_norm(spec.to_norm(p.value(&cutoff).unwrap()) + 0.30);
+    let mut bipolar = with_depth(&p, "mseg1", "filter1.cutoff", 30.0);
+    pick(&mut bipolar, "mseg1.polarity", "bipolar");
+    set(&mut bipolar, "filter1.cutoff", base);
+    let (uni, bi) = (sound(&p, SHORT), sound(&bipolar, SHORT));
+    let alone = sound(
+        &with(&p, "mseg1.polarity", item(&p, "mseg1.polarity", "bipolar")),
+        SHORT,
+    );
+    assert!(
+        distance(&uni, &alone) > 0.05,
+        "the control: polarity alone is heard"
+    );
+    assert!(
+        distance(&uni, &bi) <= TOLERANCE,
+        "bipolar at half the depth around the moved base differs by {}",
+        distance(&uni, &bi)
+    );
+}
+
+#[test]
+fn ott_output_and_mid_gain_are_gauges() {
+    let mut p = starter();
+    add(&mut p, "ott1", ModuleKind::Ott);
+    set(&mut p, "ott1.depth", 70.0);
+    expect(
+        &p,
+        SHORT,
+        &[
+            ("ott1.output", Visibility::Gauge),
+            ("ott1.mid_gain", Visibility::Gauge),
+            ("ott1.low_gain", Visibility::Observable),
+            ("ott1.high_gain", Visibility::Observable),
+            ("ott1.input", Visibility::Observable),
+        ],
+    );
+    let base = sound(&p, SHORT);
+    // output: every sample times one gain, 10^(6/20) = 1.995, and nothing else.
+    let louder = sound(&with(&p, "ott1.output", 6.0), SHORT);
+    let gain = (rms(&louder) / rms(&base)) as f32;
+    assert!(
+        (gain - 1.995).abs() < 0.001,
+        "output +6 dB is a gain of {gain}"
+    );
+    let scaled: Vec<f32> = base.iter().map(|x| x * gain).collect();
+    assert!(
+        distance(&scaled, &louder) <= TOLERANCE,
+        "output +6 dB is not one gain: {}",
+        distance(&scaled, &louder)
+    );
+    // mid_gain: +6 dB on the mid band is −6 dB on the other two and +6 dB of output.
+    let by_mid = sound(&with(&p, "ott1.mid_gain", 6.0), SHORT);
+    let mut others = p.clone();
+    set(&mut others, "ott1.low_gain", -6.0);
+    set(&mut others, "ott1.high_gain", -6.0);
+    set(&mut others, "ott1.output", 6.0);
+    let by_others = sound(&others, SHORT);
+    assert!(
+        distance(&base, &by_mid) > 0.05,
+        "the control: mid_gain is heard"
+    );
+    assert!(
+        distance(&by_mid, &by_others) <= TOLERANCE,
+        "mid +6 dB is not low and high −6 dB with output +6 dB: {}",
+        distance(&by_mid, &by_others)
+    );
+    // input is not a gauge: it moves the signal against the thresholds, and no output gain gives it back.
+    heard(&p, SHORT, "ott1.input", 12.0);
 }
 
 #[test]

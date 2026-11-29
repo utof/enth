@@ -53,9 +53,14 @@
 //!   ([`Dead::Dry`]): `dist`, `comb`, `formant`, `ott`, `chorus`.
 //! - **`comb.keytrack`** is `svf.keytrack`'s case: without two notes an octave apart it equals a `semi` move.
 //! - **MSEG points:** those beyond `points` are dead ([`Dead::BeyondPoints`]). So are those the phrase ends before
-//!   reaching ([`Dead::BeyondPhrase`]): an unsynced `loop` or `one_shot` shape from phase 0 with no route on its
-//!   length has covered at most `phrase length / length` of itself when the render ends, so the points after the first
-//!   one past that share, and that one's curve, are never played. `velocity` needs two velocities, as `adsr`'s does.
+//!   reaching ([`Dead::BeyondPhrase`]): an unsynced shape from phase 0 with no route on its length has covered at
+//!   most `phrase length / length` of itself when the render ends, so the points after the first one past that
+//!   share, and that one's curve, are never played. **This is the answer to "how long may a shape be": no length is
+//!   too long, each point is judged by whether it is reached**; the phrase passed in must be no longer than what the
+//!   listener hears (a model that hears 2 s needs a 2 s view). `velocity` needs two velocities, as `adsr`'s does.
+//!   `polarity` is a gauge: a bipolar shape is the unipolar one at twice the depth around a moved base value.
+//! - **`ott.output` and `ott.mid_gain`** are gauges: a gain after the bands (as `comp.makeup`), and the band gains'
+//!   common part, which is that gain again. `ott.input` is not: it moves the signal against the thresholds.
 //! - **An unrouted modulator** is [`Dead::Unrouted`] whatever its kind, the MSEG included (the rule is v1's). A route
 //!   onto a dead parameter does not count: an LFO on `wt.pm_index` with no audio route into `pm` is unrouted.
 //!
@@ -498,9 +503,17 @@ fn module_visibility(
             "keytrack" if !phrase.has_octave_pair() => Visibility::Dead(Dead::NeedsOctave),
             _ => Visibility::Observable,
         },
-        ModuleKind::Formant | ModuleKind::Ott => match key {
+        ModuleKind::Formant => match key {
             "mix" => Visibility::Observable,
             _ if dry() => Visibility::Dead(Dead::Dry),
+            _ => Visibility::Observable,
+        },
+        ModuleKind::Ott => match key {
+            "mix" => Visibility::Observable,
+            _ if dry() => Visibility::Dead(Dead::Dry),
+            // `output` is a gain after the bands, as `comp.makeup`; the three band gains moved together are that
+            // gain again, so the mid band is the reference and the low and high gains vary against it.
+            "output" | "mid_gain" => Visibility::Gauge,
             _ => Visibility::Observable,
         },
         ModuleKind::Chorus => {
@@ -672,6 +685,9 @@ fn mseg_visibility(
             MsegParam::Velocity if !phrase.has_two_velocities() => {
                 Visibility::Dead(Dead::OneVelocity)
             }
+            // A bipolar shape at depth d is the unipolar one at depth 2d around a base moved by −d (the route law is
+            // linear in the source), so the polarity never varies alone: the signed depths carry it.
+            MsegParam::Polarity => Visibility::Gauge,
             _ => Visibility::Observable,
         };
     }
@@ -690,19 +706,15 @@ fn mseg_visibility(
         latest = latest.max(m.values[MSEG_POINT_BASE + 3 * i]);
         *e = latest;
     }
-    // How much of the shape the phrase can play: an unsynced loop or one-shot from phase 0 with a fixed length has
-    // covered at most `phrase length / length` of itself at the end of the render, wherever its notes start.
+    // How much of the shape the phrase can play: an unsynced shape from phase 0 with a fixed length has covered at
+    // most `phrase length / length` of itself at the end of the render, wherever its notes start (a sustain loop
+    // only ever jumps back).
     let length_ms = f64::from(value(MsegParam::Length));
     let length_routed = patch
         .routes
         .iter()
         .any(|r| r.depth != 0.0 && r.dst.module_id() == Some(&m.id) && r.dst.param() == "length");
-    if !synced
-        && mode != MsegMode::SustainLoop
-        && value(MsegParam::Phase) == 0.0
-        && !length_routed
-        && length_ms > 0.0
-    {
+    if !synced && value(MsegParam::Phase) == 0.0 && !length_routed && length_ms > 0.0 {
         let reach = (f64::from(phrase.length_ms) + MSEG_REACH_MARGIN_MS) / length_ms * 100.0;
         // The first point past the reach is the one the playing segment heads for: its time and level are heard,
         // its curve (the segment leaving it) and every later point are not.
