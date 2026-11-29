@@ -238,6 +238,68 @@ Ear check's reference step ladder (8 steps, one control per set), simulated as a
 
 **Open.** The golden's six-target run is for the music generator (`golden.yml`, by `ear_golden.rs`); the parameter games' items digest runs on `ear.yml`'s Linux runner only. The rendered-loudness note says Ear check's odd interval is louder as rendered, which playback's level matching must cover. `sound/1` hears a unison and an octave 0.8 JND apart, and progressions' order 0.1 JND apart: G1 and G2's L1 pairs need another cue, or the 6-JND bar for those games needs the owner's ruling.
 
+## The interval and note-naming ladders (lane G1)
+
+**Built 2026-11-29.** Interval stacks has 10 levels (`enth-music/src/ladder/intervals.rs`) and note naming 3 (`ladder/pitch.rs`). Level 1 of each is lane MUS's and did not move. `cargo xtask ear-check --only interval --only naming` exits 0 with the ladder checks enforced: 109 checks, 108 pass, none fails the run (the one reported is the parameter coverage note).
+
+**`sound/1` is the wrong ruler for Interval stacks, so no pair of this game is measured.** It reads one pitch per clip, and its pooled spectrum carries no order. Measured on 13 sizes, the three level-1 timbres and five roots (stacks held 2 s), and three roots (phrases of two 900 ms notes):
+
+| Pair | `sound/1` says | Why that is not what is heard |
+| --- | --- | --- |
+| Stack: P1 against P8 | 0.7 to 0.9 JND | The octave's partials sit on the root's, the pitch reading is the root's for both, and the clips are loudness-matched |
+| Stack: P1 against P5 | 48 JND | A fifth's pitch reading is the pair's common subharmonic, an octave under the root (1200 ct, at 25 ct a JND); a major third reads two octaves under |
+| Stack: m3 against m6 | 0.3 (least) to 1.4 (median) JND | Both read near the same subharmonic |
+| Stack: the tritone against anything | 0.0 (the least over contexts) to 116 JND (a median) | The reading jumps between candidates with the root and the timbre |
+| Phrase: a repeated note against an octave leap | 1.7 JND (median; least 0.4) | The pitch reading is the first note's, which both options share |
+| Phrase: any two sizes a semitone apart | 0.0 (least) to 1.1 JND (median) | The same |
+
+So `ear-check` lists every pair of this game as *not measured*, with the reason "an interval on one root (sound/1 reads one pitch per clip)", credits the ideal observer, and prints that the ladder is not simulated. The rule is in `tools/lesson/src/ear/audibility.rs` (`interval_on_one_root`: two clips of one or two notes that share their first note and differ in the second); a test holds it at the first and the last level. Nothing passes silently: the level table shows `22/22` and on in the not-measured column, and no distance.
+
+**Interval stacks, every level.** The distance is the closest pair of options in semitones, which is steps of `osc.semi` (`ladder::intervals::closest_semitones`, pinned by a test). Every level lists its whole pool, so it is every item's closest pair.
+
+| Level | Form | Pool | Options | Closest pair | Under `sound/1` |
+| --- | --- | --- | --- | --- | --- |
+| 1 | stack | P1 P8 | 2 | 12 semitones | not measured |
+| 2 | stack | P1 P5 P8 | 3 | 5 | not measured |
+| 3 | stack | P1 P4 P5 P8 | 4 | 2 | not measured |
+| 4 | stack | P1 M3 P4 P5 P8 | 5 | 1 | not measured |
+| 5 | stack | P1 m3 M3 P4 P5 P8 | 6 | 1 | not measured |
+| 6 | stack or rising phrase | the same six; root A2 to E5, five timbres | 6 | 1 | not measured |
+| 7 | stack or rising phrase | + m6 M6 | 8 | 1 | not measured |
+| 8 | stack or rising phrase | + M2 m7 | 10 | 1 | not measured |
+| 9 | stack or rising phrase | m2 to P8, all twelve (P1 leaves: twelve options at most) | 12 | 1 | not measured |
+| 10 | stack, rising or falling phrase | all twelve | 12 | 1 | not measured |
+
+From level 4 the closest pair stays a semitone, and each level moves one of the other things a staircase may move: the number of categories, then the context (form, root range, timbres, direction). A stack holds 2 s; a phrase is two legato notes of 800 ms.
+
+**How big is a semitone to a listener?** In a two-interval "which is larger" task, non-musicians' thresholds for melodic interval size were about the size of the interval itself, 1 to 3 semitones; amateur musicians' were often over a semitone, and music students' under one (McDermott, Keebler, Micheyl and Oxenham 2010, [PMC2981111](https://pmc.ncbi.nlm.nih.gov/articles/PMC2981111), read 2026-11-29; the numbers are in its figure 2, and the text gives these ranges). So levels 1 to 3 (12, 5 and 2 semitones) are above an untrained listener's threshold, and from level 4 the closest pair is near or under it: that is where the game starts to train, and why no content is gated on it.
+
+**Level 1's fairness is not shown by a measurement.** The 6-JND bar cannot be checked for P1 against P8: the 0.8 JND above is the wrong ruler's number, not evidence either way. What speaks for the pair: on a saw, the octave doubles every even partial of the root (about +9.5 dB each, for two equal saws in phase), which is the `osc.semi` +12 stack every synth player knows. It needs your ear: the taste-check WAVs hold the pair.
+
+**Note naming, every level.** Opt-in, never in the default workout (the composer skips game 9), with the honest copy above. Single notes of different pitch are what `sound/1`'s pitch reading is for, so every pair is measured.
+
+| Level | Pitch classes | Options | Closest pair | Under `sound/1`: min / 10th percentile / median | Observer |
+| --- | --- | --- | --- | --- | --- |
+| 1 (MUS) | any two a fourth or more apart | 2 | 5 semitones | 20.4 / 20.9 / 25.9 JND (6 needed) | 100 % |
+| 2 | E F | 2 | 1 | 4.1 / 4.2 / 4.5 (2 needed) | 100 % |
+| 3 | E F F# | 3 | 1 | 4.2 / 4.3 / 4.5 (2 needed) | 100 % |
+
+The order is Wong et al. 2025's ([PMC12325523](https://pmc.ncbi.nlm.nih.gov/articles/PMC12325523/), read 2026-11-29): start at F and add one class at a time next to the set, from below and from above in turn, over three octaves. `ladder::pitch::WONG_ORDER` holds all twelve (F E F# D# G D G# C# A C A# B).
+
+**Note naming stops at level 3, and going on needs your decision.** With all twelve levels built, every level passed audibility (4.0 JND at the least) and the observer, and the staircase check failed: "1 of 5 acuities have a threshold on the ladder", the other four "too easy". The simulated listener is a discriminator, right whenever two options are far enough apart, and a semitone is 4 JND, so it is never wrong. What makes note naming hard is memory for a pitch with no reference, which the simulation does not model. A ladder under four levels is not simulated, so three levels are what passes today without bending a check. The choices:
+
+| Choice | What it takes |
+| --- | --- |
+| **A (default until you say): keep 3 levels** | Nothing. The game is playable and narrow |
+| B: all 12 levels, the staircase check reported and not enforced for game 9 | Nine rows in `pitch.rs` (they are `WONG_ORDER`'s prefixes) and one exemption in `ear-check`; the drill's 3-down/1-up then finds how many classes you name at 79 % |
+| C: Wong's own rule | B, plus mastery steps (90 % at a level before the next) in the drill player, a *none of these* answer for notes outside the set, and an answer deadline: none is in ear generator v1 or the drill today |
+
+**The golden moved on purpose.** `crates/enth-music/tests/golden/ear-v1.txt` gained 11 blocks (1,672 lines: `g=05 l=02` to `l=10`, `g=09 l=02` and `l=03`), and `tools/lesson/src/ear/golden/items-v1.txt` gained the same 11 lines. No existing line changed in either.
+
+**Taste check.** 39 WAVs (never played by the lane) and `MANIFEST.tsv` are in `~/code/enth-scratch/r45/g1/wav/`: per level, a question, the option next to its answer in the same context, and a second question. Clips are matched to one RMS level, as playback matches them.
+
+**Open.** (1) Level 1's listening review, above. (2) The note-naming choice, above. (3) Interval stacks has no simulated staircase; a ruler in semitones for `ear-check` (a listener model for interval size) would give it one, and is lane ECK's to add if you want it. (4) Whether the melodic form should come before the harmonic one: phrases are commonly held to be easier than stacks (not checked against a study here), and this ladder follows the order of "The games" (stacks first, because a stack is `osc.semi`).
+
 ## Rhythm input
 
 **The facts** (report 02 §4, *measured* in the vendored source): egui-baseview sets the frame's input time once per frame and events wait for that frame, so at about 30 fps an editor tap is quantised to up to about 33 ms. Fork patch 4 gives keyboard focus only while a text field is edited, so keys reach the host unless a tap pad takes focus; clicks always arrive. Host notes reach `process()` with a sample offset in the buffer. People also tap tens of milliseconds early (Repp 2005), so tap scoring needs an offset anyway.
