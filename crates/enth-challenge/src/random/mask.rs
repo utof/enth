@@ -20,11 +20,53 @@
 //!
 //! What the mask does not decide: anything that needs a render (a compressor whose threshold sits above the signal,
 //! a cutoff far above the harmonics). Those stay `Observable`.
+//!
+//! # The S2a kinds (lane MSK, S2b, 2026-11-30)
+//!
+//! `wt`, `dist`, `comb`, `formant`, `ott`, `chorus` and `mseg` have rules of their own; until S2b every parameter of
+//! theirs counted as observable. **No mask of a patch without one of these kinds moved**: every rule below needs a
+//! module of one of the seven kinds, or an audio route, which only a `wt` can receive
+//! (`tests/msk_v1_masks.rs` checks today's mask against a frozen copy of the old one). Each rule has a render test in
+//! `tests/msk_mask.rs`: the masked parameter is moved and the render keeps its bits, or, for a gauge and a degenerate
+//! pair, another parameter gives the move back within a stated tolerance.
+//!
+//! - **A module that is off** hides everything it has ([`Visibility::Disabled`]), and a route that ends on it is
+//!   `Disabled` too. An audio route from a generator that is off brings nothing, so it does not count below.
+//! - **A silent generator that feeds an audio route stays heard.** A generator at level 0 hides all but its level
+//!   ([`Dead::Silent`]), *unless* an audio route of non-zero depth leaves it into a generator that is heard (or that
+//!   feeds one in turn): the route carries its pre-level output, the FM-operator pattern (docs/dsp/engine.md, "Masks
+//!   and the matcher"). This holds for `osc` and `noise` sources as well as `wt`. Such a feeder is not the level
+//!   gauge either: the gauge is the first enabled generator that is not one.
+//! - **`wt`:** `pm_index` and `pm` do nothing without an audio route into `pm` ([`Dead::NoAudioIn`]); with one, `pm`
+//!   is a gauge (a trim that `pm_index` gives back). `am` without an audio route into it is a second level, a gauge,
+//!   unless the `wt` itself feeds an audio route (the AM gain comes before the pre-level tap). `warp_amount` is dead
+//!   with the warp off ([`Dead::NotWarped`]); `detune`, `blend` and `spread` at unison 1 and `blend` at unison 2,
+//!   where both copies are side copies ([`Dead::OneCopy`]). Start phase and phase mode are nuisances, except on a
+//!   `wt` at either end of an audio route, where the phase against the other generator is the timbre; the seed is
+//!   always a nuisance.
+//! - **Mode-dependent parameters** ([`Dead::NotMode`]): `dist.bits` outside `bitcrush`, `dist.rate` outside
+//!   `downsample`, `dist.oversample` in those two modes; an MSEG's loop points outside `sustain_loop`, its last used
+//!   point's curve unless the shape loops and that point sits before 100 %, and its `velocity` when global.
+//!   **Tempo sync:** `rate` (chorus) and `length` (MSEG) are dead while `sync` is on ([`Dead::Synced`]), `beats`
+//!   while it is off ([`Dead::Unsynced`]).
+//! - **An effect at `mix` 0 %** with no route on its mix returns its input, so everything but the mix is dead
+//!   ([`Dead::Dry`]): `dist`, `comb`, `formant`, `ott`, `chorus`.
+//! - **`comb.keytrack`** is `svf.keytrack`'s case: without two notes an octave apart it equals a `semi` move.
+//! - **MSEG points:** those beyond `points` are dead ([`Dead::BeyondPoints`]). So are those the phrase ends before
+//!   reaching ([`Dead::BeyondPhrase`]): an unsynced `loop` or `one_shot` shape from phase 0 with no route on its
+//!   length has covered at most `phrase length / length` of itself when the render ends, so the points after the first
+//!   one past that share, and that one's curve, are never played. `velocity` needs two velocities, as `adsr`'s does.
+//! - **An unrouted modulator** is [`Dead::Unrouted`] whatever its kind, the MSEG included (the rule is v1's). A route
+//!   onto a dead parameter does not count: an LFO on `wt.pm_index` with no audio route into `pm` is unrouted.
+//!
+//! The first point's time is **not** dead (the output holds point 1's level until then), and neither is `lfo.phase`
+//! for the layout: both are label conventions of lanes LAY and DS2, not facts about what is heard.
 
 use std::collections::BTreeMap;
 
 use enth_patch::catalogue::{
-    AdsrParam, GlideMode, LfoParam, OscParam, VoiceMode, VoiceParam, Wave,
+    AdsrParam, ChorusParam, DistMode, DistParam, GlideMode, LfoParam, MSEG_POINT_BASE, MSEG_POINTS,
+    MsegMode, MsegParam, MsegScope, OscParam, VoiceMode, VoiceParam, Warp, Wave, WtParam,
 };
 use enth_patch::{
     ModSource, ModuleId, ModuleInstance, ModuleKind, ParamAddr, Patch, RouteAddr, Section, Target,
@@ -99,6 +141,24 @@ pub enum Dead {
     ZeroDepth,
     /// A route whose source or destination is hidden or missing.
     HiddenEnd,
+    /// `wt.pm_index` or `wt.pm` with no audio route into `pm` (lane MSK, S2b; so are the variants below).
+    NoAudioIn,
+    /// `wt.warp_amount` with the warp off.
+    NotWarped,
+    /// `wt.detune`, `blend` or `spread` without the unison copies it acts on.
+    OneCopy,
+    /// A parameter only another mode reads (`dist.bits` outside bitcrush, an MSEG's loop points outside sustain loop).
+    NotMode,
+    /// A free-running speed or length (`rate`, `length`) while tempo sync is on.
+    Synced,
+    /// `beats` while tempo sync is off.
+    Unsynced,
+    /// Everything but the mix of an effect at `mix` 0 % with no route on the mix.
+    Dry,
+    /// An MSEG point beyond `points`.
+    BeyondPoints,
+    /// An MSEG point the phrase ends before reaching.
+    BeyondPhrase,
 }
 
 impl Dead {
@@ -120,6 +180,15 @@ impl Dead {
             Dead::NoControls => "dead:no_controls",
             Dead::ZeroDepth => "dead:zero_depth",
             Dead::HiddenEnd => "dead:hidden_end",
+            Dead::NoAudioIn => "dead:no_audio_in",
+            Dead::NotWarped => "dead:not_warped",
+            Dead::OneCopy => "dead:one_copy",
+            Dead::NotMode => "dead:not_mode",
+            Dead::Synced => "dead:synced",
+            Dead::Unsynced => "dead:unsynced",
+            Dead::Dry => "dead:dry",
+            Dead::BeyondPoints => "dead:beyond_points",
+            Dead::BeyondPhrase => "dead:beyond_phrase",
         }
     }
 }
@@ -193,7 +262,13 @@ pub fn observable_view(patch: &Patch, phrase: PhraseView<'_>) -> Mask {
         routes: BTreeMap::new(),
         modules: BTreeMap::new(),
     };
-    let first_generator = patch.generators.iter().find(|m| m.enabled).map(|m| &m.id);
+    // The level gauge: the first enabled generator, passing over one that is silent in the voice and only feeds an
+    // audio route (S2b; without audio routes this is the first enabled generator, as in v1).
+    let first_generator = patch
+        .generators
+        .iter()
+        .find(|m| m.enabled && !(level_is_zero(patch, m) && feeds_audio(patch, m, &mut Vec::new())))
+        .map(|m| &m.id);
     let first_osc = patch
         .generators
         .iter()
@@ -264,7 +339,7 @@ pub fn observable_view(patch: &Patch, phrase: PhraseView<'_>) -> Mask {
             } else if !live.contains(&&m.id) {
                 Visibility::Dead(Dead::Unrouted)
             } else {
-                modulator_visibility(phrase, m, i)
+                modulator_visibility(patch, phrase, m, i)
             };
             mask.params.insert(addr(m, spec.key), v);
         }
@@ -348,11 +423,20 @@ fn module_visibility(
 ) -> Visibility {
     let key = m.kind.params()[index].key;
     let is_first_generator = first_generator == Some(&m.id);
-    // A silent generator hides everything but its level (unless a route moves the level).
+    // A silent generator hides everything but its level (unless a route moves the level). S2b: unless an audio
+    // route leaves it into a generator that is heard, the FM-operator pattern; no patch of v1 kinds has such a route.
     let silent = |level_key: &str| {
         m.get(level_key) == Some(0.0)
             && !patch.routes.iter().any(|r| {
                 r.depth != 0.0 && r.dst.module_id() == Some(&m.id) && r.dst.param() == level_key
+            })
+            && !feeds_audio(patch, m, &mut Vec::new())
+    };
+    // An effect at mix 0 % with no route on its mix returns its input (S2a kinds only).
+    let dry = || {
+        m.get("mix") == Some(0.0)
+            && !patch.routes.iter().any(|r| {
+                r.depth != 0.0 && r.dst.module_id() == Some(&m.id) && r.dst.param() == "mix"
             })
     };
     match m.kind {
@@ -389,18 +473,52 @@ fn module_visibility(
             "dry" => Visibility::Gauge,
             _ => Visibility::Observable,
         },
-        // Modulators are classified by `modulator_visibility`. S2a's reserved kinds: generator v1 never draws or
-        // starts with one, so v1's masks never meet them; their rules (a silent `wt` that still feeds an audio route,
-        // and the rest) come with S2b's mask rules for layout 2.
+        ModuleKind::Wt => wt_visibility(patch, m, index, is_first_generator, silent("level")),
+        ModuleKind::Dist => {
+            let mode = DistMode::from_value(m.values[DistParam::Mode.index()]);
+            let digital = matches!(mode, Some(DistMode::Bitcrush | DistMode::Downsample));
+            match DistParam::ALL[index] {
+                DistParam::Mix => Visibility::Observable,
+                _ if dry() => Visibility::Dead(Dead::Dry),
+                DistParam::Bits if mode != Some(DistMode::Bitcrush) => {
+                    Visibility::Dead(Dead::NotMode)
+                }
+                DistParam::Rate if mode != Some(DistMode::Downsample) => {
+                    Visibility::Dead(Dead::NotMode)
+                }
+                // Bitcrush and downsample alias on purpose and are never oversampled.
+                DistParam::Oversample if digital => Visibility::Dead(Dead::NotMode),
+                _ => Visibility::Observable,
+            }
+        }
+        ModuleKind::Comb => match key {
+            "mix" => Visibility::Observable,
+            _ if dry() => Visibility::Dead(Dead::Dry),
+            // As `svf.keytrack`: under one key it equals a `semi` move.
+            "keytrack" if !phrase.has_octave_pair() => Visibility::Dead(Dead::NeedsOctave),
+            _ => Visibility::Observable,
+        },
+        ModuleKind::Formant | ModuleKind::Ott => match key {
+            "mix" => Visibility::Observable,
+            _ if dry() => Visibility::Dead(Dead::Dry),
+            _ => Visibility::Observable,
+        },
+        ModuleKind::Chorus => {
+            let synced = m.values[ChorusParam::Sync.index()] != 0.0;
+            match ChorusParam::ALL[index] {
+                ChorusParam::Mix => Visibility::Observable,
+                _ if dry() => Visibility::Dead(Dead::Dry),
+                ChorusParam::Rate if synced => Visibility::Dead(Dead::Synced),
+                ChorusParam::Beats if !synced => Visibility::Dead(Dead::Unsynced),
+                _ => Visibility::Observable,
+            }
+        }
+        // Modulators are classified by `modulator_visibility`. The four S2a kinds without a slot in layout 2
+        // (`phaser`, `eq`, `delay`, `ladder`) keep the placeholder: every parameter counts as observable until
+        // layout 3 gives them rules.
         ModuleKind::Adsr
         | ModuleKind::Lfo
-        | ModuleKind::Dist
-        | ModuleKind::Wt
-        | ModuleKind::Ott
-        | ModuleKind::Comb
-        | ModuleKind::Formant
         | ModuleKind::Mseg
-        | ModuleKind::Chorus
         | ModuleKind::Phaser
         | ModuleKind::Eq
         | ModuleKind::Delay
@@ -408,7 +526,102 @@ fn module_visibility(
     }
 }
 
-fn modulator_visibility(phrase: PhraseView<'_>, m: &ModuleInstance, index: usize) -> Visibility {
+/// Whether generator `m`'s level is 0 with no route of non-zero depth on it: it adds nothing to the voice.
+fn level_is_zero(patch: &Patch, m: &ModuleInstance) -> bool {
+    m.get("level") == Some(0.0)
+        && !patch
+            .routes
+            .iter()
+            .any(|r| r.depth != 0.0 && r.dst.module_id() == Some(&m.id) && r.dst.param() == "level")
+}
+
+/// Whether `dst` is an audio input (`wt.pm`, `wt.am`) of an enabled generator; the generator, if so.
+fn audio_dest<'p>(patch: &'p Patch, dst: &ParamAddr) -> Option<&'p ModuleInstance> {
+    let id = dst.module_id()?;
+    let m = patch.generators.iter().find(|m| &m.id == id && m.enabled)?;
+    let index = m.kind.param_index(dst.param())?;
+    m.kind.params()[index].flags.audio.then_some(m)
+}
+
+/// Whether an audio route of non-zero depth leaves enabled generator `m` into a generator that is heard in the voice,
+/// or that feeds one in turn (`seen` guards a cycle, which validation refuses anyway). False for every patch
+/// without an audio route, so for every patch of v1 kinds.
+fn feeds_audio<'p>(patch: &'p Patch, m: &'p ModuleInstance, seen: &mut Vec<&'p ModuleId>) -> bool {
+    if !m.enabled || seen.contains(&&m.id) {
+        return false;
+    }
+    seen.push(&m.id);
+    let feeds = patch.routes.iter().any(|r| {
+        r.depth != 0.0
+            && matches!(&r.src, ModSource::Module(s) if *s == m.id)
+            && audio_dest(patch, &r.dst)
+                .is_some_and(|d| !level_is_zero(patch, d) || feeds_audio(patch, d, seen))
+    });
+    seen.pop();
+    feeds
+}
+
+/// Whether an audio route of non-zero depth from an enabled generator reaches `m`'s audio input `key`.
+fn audio_in(patch: &Patch, m: &ModuleInstance, key: &str) -> bool {
+    patch.routes.iter().any(|r| {
+        r.depth != 0.0
+            && r.dst.module_id() == Some(&m.id)
+            && r.dst.param() == key
+            && matches!(&r.src, ModSource::Module(s)
+                if patch.generators.iter().any(|g| g.enabled && g.id == *s))
+    })
+}
+
+/// The `wt` rules (lane MSK, S2b; the [module docs](self) list them).
+fn wt_visibility(
+    patch: &Patch,
+    m: &ModuleInstance,
+    index: usize,
+    is_gauge: bool,
+    silent: bool,
+) -> Visibility {
+    let param = WtParam::ALL[index];
+    match param {
+        WtParam::Level if is_gauge => return Visibility::Gauge,
+        WtParam::Level => return Visibility::Observable,
+        _ if silent => return Visibility::Dead(Dead::Silent),
+        _ => {}
+    }
+    let pm_in = audio_in(patch, m, "pm");
+    let am_in = audio_in(patch, m, "am");
+    let feeds = feeds_audio(patch, m, &mut Vec::new());
+    // The copies the structural `unison` asks for, as the engine reads it.
+    let unison = m.values[WtParam::Unison.index()].clamp(1.0, 8.0).round();
+    match param {
+        // Against another generator the start phase is the timbre; alone it only shifts the samples.
+        WtParam::PhaseMode | WtParam::Phase if pm_in || am_in || feeds => Visibility::Observable,
+        WtParam::PhaseMode | WtParam::Phase | WtParam::Seed => Visibility::Nuisance,
+        WtParam::WarpAmount
+            if Warp::from_value(m.values[WtParam::Warp.index()]) == Some(Warp::Off) =>
+        {
+            Visibility::Dead(Dead::NotWarped)
+        }
+        WtParam::Pm | WtParam::PmIndex if !pm_in => Visibility::Dead(Dead::NoAudioIn),
+        // A trim on what is routed in: the phase moves by `pm_index · pm/100 · input`, so `pm_index` gives it back.
+        WtParam::Pm => Visibility::Gauge,
+        // Without an input the gain is `am/100`, a second level; it comes before the pre-level tap, so on a `wt`
+        // that feeds an audio route it is that route's amount and is heard.
+        WtParam::Am if !am_in && !feeds => Visibility::Gauge,
+        WtParam::Detune | WtParam::Blend | WtParam::Spread if unison < 2.0 => {
+            Visibility::Dead(Dead::OneCopy)
+        }
+        // Two copies are both side copies: the blend weighs nothing against nothing.
+        WtParam::Blend if unison < 3.0 => Visibility::Dead(Dead::OneCopy),
+        _ => Visibility::Observable,
+    }
+}
+
+fn modulator_visibility(
+    patch: &Patch,
+    phrase: PhraseView<'_>,
+    m: &ModuleInstance,
+    index: usize,
+) -> Visibility {
     match m.kind {
         ModuleKind::Adsr => match AdsrParam::ALL[index] {
             AdsrParam::Velocity if !phrase.has_two_velocities() => {
@@ -427,8 +640,85 @@ fn modulator_visibility(phrase: PhraseView<'_>, m: &ModuleInstance, index: usize
             LfoParam::Scope if phrase.notes.len() < 2 => Visibility::Dead(Dead::OneNote),
             _ => Visibility::Observable,
         },
+        ModuleKind::Mseg => mseg_visibility(patch, phrase, m, index),
         _ => Visibility::Observable,
     }
+}
+
+/// The margin of [`Dead::BeyondPhrase`], in ms: modulators are evaluated once per 32-frame segment and a segment's
+/// value is its end's, so the shape is read up to one segment ahead (4 ms at the lowest sample rate, 8 kHz).
+const MSEG_REACH_MARGIN_MS: f64 = 10.0;
+
+/// The MSEG rules (lane MSK, S2b; the [module docs](self) list them). Only for an MSEG that is on and live.
+fn mseg_visibility(
+    patch: &Patch,
+    phrase: PhraseView<'_>,
+    m: &ModuleInstance,
+    index: usize,
+) -> Visibility {
+    let value = |p: MsegParam| m.values[p.index()];
+    let synced = value(MsegParam::Sync) != 0.0;
+    let mode = MsegMode::from_value(value(MsegParam::Mode)).unwrap_or(MsegMode::Loop);
+    let global = MsegScope::from_value(value(MsegParam::Scope)) == Some(MsegScope::Global);
+    if index < MSEG_POINT_BASE {
+        return match MsegParam::ALL[index] {
+            MsegParam::Length if synced => Visibility::Dead(Dead::Synced),
+            MsegParam::Beats if !synced => Visibility::Dead(Dead::Unsynced),
+            MsegParam::LoopStart | MsegParam::LoopEnd if mode != MsegMode::SustainLoop => {
+                Visibility::Dead(Dead::NotMode)
+            }
+            // A global MSEG ignores velocity (there is no single one).
+            MsegParam::Velocity if global => Visibility::Dead(Dead::NotMode),
+            MsegParam::Velocity if !phrase.has_two_velocities() => {
+                Visibility::Dead(Dead::OneVelocity)
+            }
+            _ => Visibility::Observable,
+        };
+    }
+    // Point `n` (1-based) and which of its three values this is.
+    let n = (index - MSEG_POINT_BASE) / 3 + 1;
+    let is_curve = (index - MSEG_POINT_BASE) % 3 == 2;
+    // The points used, as the engine reads `points`.
+    let used = (value(MsegParam::Points) as usize).clamp(2, MSEG_POINTS);
+    if n > used {
+        return Visibility::Dead(Dead::BeyondPoints);
+    }
+    // A point's effective time is its own or the previous effective one, whichever is later.
+    let mut effective = [0.0f32; MSEG_POINTS];
+    let mut latest = f32::NEG_INFINITY;
+    for (i, e) in effective.iter_mut().enumerate().take(used) {
+        latest = latest.max(m.values[MSEG_POINT_BASE + 3 * i]);
+        *e = latest;
+    }
+    // How much of the shape the phrase can play: an unsynced loop or one-shot from phase 0 with a fixed length has
+    // covered at most `phrase length / length` of itself at the end of the render, wherever its notes start.
+    let length_ms = f64::from(value(MsegParam::Length));
+    let length_routed = patch
+        .routes
+        .iter()
+        .any(|r| r.depth != 0.0 && r.dst.module_id() == Some(&m.id) && r.dst.param() == "length");
+    if !synced
+        && mode != MsegMode::SustainLoop
+        && value(MsegParam::Phase) == 0.0
+        && !length_routed
+        && length_ms > 0.0
+    {
+        let reach = (f64::from(phrase.length_ms) + MSEG_REACH_MARGIN_MS) / length_ms * 100.0;
+        // The first point past the reach is the one the playing segment heads for: its time and level are heard,
+        // its curve (the segment leaving it) and every later point are not.
+        if let Some(first_past) = effective[..used].iter().position(|&e| f64::from(e) > reach) {
+            let k = first_past + 1;
+            if n > k || (n == k && is_curve) {
+                return Visibility::Dead(Dead::BeyondPhrase);
+            }
+        }
+    }
+    // The last used point's curve bends the segment that leaves it: only a loop has one (back to point 1's level),
+    // and only when the point sits before the end of the length.
+    if is_curve && n == used && !(mode == MsegMode::Loop && effective[used - 1] < 100.0) {
+        return Visibility::Dead(Dead::NotMode);
+    }
+    Visibility::Observable
 }
 
 /// Whether modulator `id` has a route of non-zero depth onto something heard: a parameter of a generator, an
@@ -449,7 +739,7 @@ fn drives_something(
                         && patch.find(target).is_some_and(|(_, m)| {
                             m.kind
                                 .param_index(r.dst.param())
-                                .is_some_and(|i| heard(modulator_visibility(phrase, m, i)))
+                                .is_some_and(|i| heard(modulator_visibility(patch, phrase, m, i)))
                         })
                 }
                 _ => mask.param(&r.dst).is_some_and(heard),
