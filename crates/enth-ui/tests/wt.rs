@@ -3,8 +3,8 @@
 //! history, its epoch) or on where the controls are, never on pixels. The snapshots are the new `wt` and audio-route
 //! ones only.
 //!
-//! `wt` is hidden from the Add menu until lane INT-S2a (`ModuleSpec::hidden`), so these patches load it the way a file
-//! or a preset does.
+//! `wt` was hidden from the Add menu until lane INT-S2a (`ModuleSpec::hidden`), so these patches load it the way a
+//! file or a preset does.
 //!
 //! Update the snapshots after a deliberate change, then look at them:
 //! `UPDATE_SNAPSHOTS=1 cargo test -p enth-ui --test wt`.
@@ -335,18 +335,27 @@ fn a_patch_with_a_wt_fits_the_minimum_window_and_more_scrolls_only_the_sources()
     assert!(report.overflow[0].1.x < 0.5, "it scrolls vertically only");
 }
 
+/// Since lane INT-S2a cleared the hide flags the Add menu offers the wavetable oscillator and the other S2a kinds, and
+/// adding one from it is one `AddModule` (`tests/add_module.rs` adds and removes every listed kind).
 #[test]
-fn the_wt_card_is_not_in_the_add_menu() {
+fn the_wt_card_is_in_the_add_menu() {
     let mut h = harness(fm_patch(), false);
     h.get_by_label("+ Add").click();
     h.run_steps(3);
     assert!(h.query_by_label("Oscillator").is_some(), "the menu is open");
-    for hidden in ["Wavetable", "WT", "Distortion"] {
+    for listed in ["Wavetable", "Distortion", "MSEG", "OTT"] {
         assert!(
-            h.query_by_label(hidden).is_none(),
-            "{hidden} is hidden from the Add menu"
+            h.query_by_label(listed).is_some(),
+            "{listed} is in the Add menu"
         );
     }
+    h.get_by_label("Wavetable").click();
+    h.run_steps(3);
+    let patch = h.state().session.patch();
+    let added = patch
+        .find(&id("wt2"))
+        .expect("a second wavetable oscillator");
+    assert_eq!(added.1.kind, ModuleKind::Wt);
 }
 
 #[test]

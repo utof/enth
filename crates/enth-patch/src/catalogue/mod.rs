@@ -24,13 +24,15 @@
 //! | `voice` (built-in) | — | — | voice | `mode`, `polyphony`, `glide`, `glide_mode`, `pan`; plus `amp_env`, a module id |
 //! | `master` (built-in) | — | — | global | `level` |
 //!
-//! # Reserved S2a kinds
+//! # The S2a kinds
 //!
-//! S2a (docs/phase-s2.md) appended its kinds at once (lane S0d, freeze F0m), so the order lanes merge in never sets
-//! a persisted discriminant. Each is **hidden** ([`ModuleSpec::hidden`]): the Add menu, `enth modules`, the
-//! generator and `lesson-coverage` never list it ([`ModuleKind::listed`]), while patches, the engine and the CLI
-//! accept it by key, so the module lanes can build and test it. Lane INT-S2a clears the flag per kind once the kind
-//! has its lesson. The order follows the plan's (D1), with the cut list's kinds last (`delay`, `ladder`). **Their
+//! S2a (docs/phase-s2.md) appended its kinds at once (lane S0d, freeze F0m), so the order lanes merged in never set
+//! a persisted discriminant ([`ModuleKind::S2A`]). Each was **hidden** ([`ModuleSpec::hidden`]) while its lane built
+//! it; lane INT-S2a cleared every flag with engine 0.4.0 (2026-11-29), so the Add menu, `enth modules`,
+//! `lesson-coverage` and suggestions list all eighteen kinds ([`ModuleKind::listed`]). The flag stays for the next
+//! phase's kinds: a hidden kind is accepted by key in patches, the engine and the CLI, and listed nowhere. Generator
+//! v1 never adds a module, so it still draws only from its pinned catalogue. The order follows the plan's (D1), with
+//! the cut list's kinds last (`delay`, `ladder`). **Their
 //! parameter tables are lane CAT's (freeze F1m)**: after F1m a key, unit, range, scale, default, section or flag changes
 //! only through the coordinator, and a module lane implements its table as written (each kind's file states the signal
 //! path its meanings assume). The decisions behind them are in `docs/dsp/catalogue.md`, "S2a decisions".
@@ -332,28 +334,28 @@ pub enum ModuleKind {
     Reverb = 5,
     /// Stereo compressor with soft knee and make-up gain, global.
     Comp = 6,
-    // S2a's reserved kinds (lane S0d, F0m): hidden until INT-S2a clears `ModuleSpec::hidden` per kind.
-    /// Distortion per voice (reserved, S2a lane DST).
+    // S2a's kinds (lane S0d, F0m; `ModuleKind::S2A`), listed since INT-S2a cleared `ModuleSpec::hidden` (2026-11-29).
+    /// Distortion per voice (S2a lane DST).
     Dist = 7,
-    /// Wavetable oscillator with PM, AM and ring modulation from other generators (reserved, S2a lane WT).
+    /// Wavetable oscillator with PM, AM and ring modulation from other generators (S2a lane WT).
     Wt = 8,
-    /// Three-band upward and downward compressor, global (reserved, S2a lane OTT).
+    /// Three-band upward and downward compressor, global (S2a lane OTT).
     Ott = 9,
-    /// Keytracked comb filter per voice (reserved, S2a lane FLT).
+    /// Keytracked comb filter per voice (S2a lane FLT).
     Comb = 10,
-    /// Formant (vowel) filter per voice (reserved, S2a lane FLT).
+    /// Formant (vowel) filter per voice (S2a lane FLT).
     Formant = 11,
-    /// Multi-segment envelope with a fixed point count (reserved, S2a lane MSEG).
+    /// Multi-segment envelope with a fixed point count (S2a lane MSEG).
     Mseg = 12,
-    /// Stereo chorus with a flanger mode, global (reserved, S2a lane MOD).
+    /// Stereo chorus with a flanger mode, global (S2a lane MOD).
     Chorus = 13,
-    /// Stereo phaser, global (reserved, S2a lane MOD).
+    /// Stereo phaser, global (S2a lane MOD).
     Phaser = 14,
-    /// Parametric equaliser on the biquad, global (reserved, S2a lane EQ).
+    /// Parametric equaliser on the biquad, global (S2a lane EQ).
     Eq = 15,
-    /// Stereo delay, synced in beats or in ms, global (reserved, S2a lane DLY).
+    /// Stereo delay, synced in beats or in ms, global (S2a lane DLY).
     Delay = 16,
-    /// Four-pole ladder low-pass per voice (reserved, S2a lane FLT; first on the cut list).
+    /// Four-pole ladder low-pass per voice (S2a lane FLT; first on the cut list).
     Ladder = 17,
 }
 
@@ -378,9 +380,10 @@ pub struct ModuleSpec {
     pub params: &'static [ParamSpec],
     /// Tier and one plain sentence for learners and agents (`enth modules`).
     pub learn: LearnMeta,
-    /// A reserved kind (S2a, lane S0d): the Add menu, `enth modules`, the generator and `lesson-coverage` never list
-    /// it ([`ModuleKind::listed`]), and user-facing suggestions leave it out. Patches, the engine and the CLI still
-    /// accept it by key. Lane INT-S2a clears it per kind once the kind has its lesson (docs/phase-s2.md, rule 6).
+    /// A reserved kind: the Add menu, `enth modules`, the generator and `lesson-coverage` never list it
+    /// ([`ModuleKind::listed`]), and user-facing suggestions leave it out. Patches, the engine and the CLI still
+    /// accept it by key. S2a's eleven kinds were built behind it (lane S0d) and lane INT-S2a cleared it for all of
+    /// them (2026-11-29; docs/phase-s2.md, rule 6), so no kind is hidden today; the next phase's kinds use it again.
     pub hidden: bool,
 }
 
@@ -452,7 +455,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         params: &LFO_PARAMS,
         learn: LearnMeta {
             tier: Tier::Intermediate,
-            desc: "A slow repeating modulator for vibrato, tremolo and sweeps, per voice or shared by all voices.",
+            desc: "A slow repeating modulator for vibrato, tremolo, sweeps and wobbles, per voice or shared by all voices; its rate is free in Hz or locked to the tempo (sync, beats).",
         },
         hidden: false,
     },
@@ -496,7 +499,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "Per-voice distortion: clipping, wavefolding, bitcrushing and downsampling, blended with the dry signal.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Wt,
@@ -510,7 +513,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "A wavetable oscillator whose phase or amplitude another source can modulate: FM, PM, AM and ring modulation.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Ott,
@@ -524,7 +527,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Advanced,
             desc: "Three-band upward and downward compression after the voices: the loud, dense, bright bass-music sound.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Comb,
@@ -538,7 +541,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "A keytracked comb filter per voice: metallic, resonant tones and plucked strings.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Formant,
@@ -552,7 +555,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "A vowel filter per voice that morphs between vowel shapes: talking and growling basses.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Mseg,
@@ -566,7 +569,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "A drawn multi-segment envelope or LFO, free or tempo-synced: the wobbles and rhythmic movement of bass music.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Chorus,
@@ -580,7 +583,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "A stereo chorus or flanger after the voices: width and movement from short modulated delays.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Phaser,
@@ -594,7 +597,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "A phaser after the voices: sweeping notches from a chain of all-pass filters.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Eq,
@@ -608,7 +611,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "A parametric equaliser after the voices: boost or cut bands of the spectrum.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Delay,
@@ -622,7 +625,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "Echoes after the voices, timed in milliseconds or synced to the tempo in beats.",
         },
-        hidden: true,
+        hidden: false,
     },
     ModuleSpec {
         kind: ModuleKind::Ladder,
@@ -636,7 +639,7 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
             tier: Tier::Intermediate,
             desc: "A Moog-style four-pole ladder low-pass per voice: a fat, resonant sweep.",
         },
-        hidden: true,
+        hidden: false,
     },
 ];
 
@@ -650,6 +653,22 @@ impl ModuleKind {
         ModuleKind::Lfo,
         ModuleKind::Reverb,
         ModuleKind::Comp,
+        ModuleKind::Dist,
+        ModuleKind::Wt,
+        ModuleKind::Ott,
+        ModuleKind::Comb,
+        ModuleKind::Formant,
+        ModuleKind::Mseg,
+        ModuleKind::Chorus,
+        ModuleKind::Phaser,
+        ModuleKind::Eq,
+        ModuleKind::Delay,
+        ModuleKind::Ladder,
+    ];
+
+    /// S2a's eleven kinds, in discriminant order (7–17; lane S0d appended them at freeze F0m). Tests that hold for
+    /// "every S2a kind" name them here now that none is hidden.
+    pub const S2A: [ModuleKind; 11] = [
         ModuleKind::Dist,
         ModuleKind::Wt,
         ModuleKind::Ott,
@@ -973,7 +992,7 @@ mod tests {
     /// F0m (lane S0d): every S2a kind's discriminant, key, section and id prefix are persisted from the freeze on.
     /// If this fails, a discriminant moved: put it back (append a new kind at the end instead).
     #[test]
-    fn the_reserved_s2a_kinds_keep_their_discriminants() {
+    fn the_s2a_kinds_keep_their_discriminants() {
         let want: [(u8, &str, Section, &str); 11] = [
             (7, "dist", Section::VoiceFx, "dist"),
             (8, "wt", Section::Generators, "wt"),
@@ -992,31 +1011,30 @@ mod tests {
             assert_eq!(k as u8, index, "{key}");
             assert_eq!(k.section(), section, "{key}");
             assert_eq!(k.spec().id_prefix, prefix, "{key}");
-            assert!(k.is_hidden(), "{key} is hidden until INT-S2a");
+            assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
+            assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
         assert_eq!(ModuleKind::ALL.len(), 18);
     }
 
-    /// The hide flag: the listed kinds are exactly P1's seven, in discriminant order, and a reserved kind's key is
-    /// still accepted (patches, the engine and the CLI take it) but left out of the unknown-kind message.
+    /// The hide flag after INT-S2a: no kind is hidden, so the listed kinds are every kind, in discriminant order, and
+    /// the unknown-kind message names them all.
     #[test]
-    fn listed_kinds_leave_out_the_reserved_ones() {
-        let listed: Vec<&str> = ModuleKind::listed().map(ModuleKind::key).collect();
-        assert_eq!(
-            listed,
-            ["osc", "noise", "svf", "adsr", "lfo", "reverb", "comp"]
-        );
+    fn every_kind_is_listed_since_s2a() {
+        let listed: Vec<ModuleKind> = ModuleKind::listed().collect();
+        assert_eq!(listed, ModuleKind::ALL);
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(
             msg,
-            "unknown module kind 'analog'; the kinds are osc, noise, svf, adsr, lfo, reverb, comp"
+            "unknown module kind 'analog'; the kinds are osc, noise, svf, adsr, lfo, reverb, comp, dist, wt, ott, \
+             comb, formant, mseg, chorus, phaser, eq, delay, ladder"
         );
     }
 
     #[test]
-    fn reserved_kinds_run_at_their_sections_rate() {
-        for &k in ModuleKind::ALL.iter().filter(|k| k.is_hidden()) {
+    fn s2a_kinds_run_at_their_sections_rate() {
+        for k in ModuleKind::S2A {
             let want = match k.section() {
                 Section::Fx => Rate::Global,
                 Section::Generators | Section::VoiceFx | Section::Modulators => Rate::Voice,

@@ -122,7 +122,18 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Lfo => "LFO 1",
         ModuleKind::Reverb => "Reverb 1",
         ModuleKind::Comp => "Comp 1",
-        k => unreachable!("{k}: a reserved kind is not in the Add menu"),
+        // S2a's kinds, in the Add menu since INT-S2a listed them (2026-11-29).
+        ModuleKind::Dist => "Dist 1",
+        ModuleKind::Wt => "WT 1",
+        ModuleKind::Ott => "OTT 1",
+        ModuleKind::Comb => "Comb 1",
+        ModuleKind::Formant => "Formant 1",
+        ModuleKind::Mseg => "MSEG 1",
+        ModuleKind::Chorus => "Chorus 1",
+        ModuleKind::Phaser => "Phaser 1",
+        ModuleKind::Eq => "EQ 1",
+        ModuleKind::Delay => "Delay 1",
+        ModuleKind::Ladder => "Ladder 1",
     }
 }
 

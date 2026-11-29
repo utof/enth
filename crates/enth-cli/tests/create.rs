@@ -866,7 +866,7 @@ fn a_model_adds_its_hypotheses_as_starts_and_settings_model_records_it() {
             "--target",
             wav.as_str(),
             "--candidates",
-            "12",
+            "16",
             "--budget",
             "40",
             "--model",
@@ -889,7 +889,8 @@ fn a_model_adds_its_hypotheses_as_starts_and_settings_model_records_it() {
         "{n} starts, {:?}",
         m.dropped
     );
-    // K = 12 keeps every one of the 4 + n starts as a branch.
+    // K = 16 keeps every one of the 8 + n starts as a branch (the heuristic, three templates and, since INT-S2a
+    // listed their kinds, the four S2a templates; it was K = 12 for 4 + n).
     let branches = out
         .candidates
         .iter()

@@ -118,7 +118,10 @@ fn a_held_note_survives_recompiling_the_same_patch_bit_for_bit() {
 
 #[test]
 fn a_held_note_survives_an_unrelated_structural_edit() {
-    let base = every_kind_patch(800.0);
+    // Without the wavetable: `every_kind_patch` fills the generators section (4) since INT-S2a added `wt1`, and
+    // the third edit below adds a generator.
+    let mut base = every_kind_patch(800.0);
+    base.generators.retain(|m| m.id.as_str() != "wt1");
     let (l0, r0, _) = held_chord_with_swap(&base, None);
     // Added: a voice LFO and an oscillator that is off (level 0). Removed: the global LFO.
     let mut added = base.clone();

@@ -10,11 +10,22 @@ builtins:
   master  1       The output stage after the effects: level in dB.
 
 modules:
-  kind    section     id_prefix  params  summary                                                                                                         name        tier
-  osc     generators  osc        11      A pitched tone: sine, triangle, saw, pulse with width, or a wavetable, with hard sync to the first oscillator.  Oscillator  basic
-  noise   generators  noise      2       Unpitched hiss, white or pink, for breath, attack transients and texture.                                       Noise       intermediate
-  svf     voice_fx    filter     5       A resonant multimode filter per voice: shapes brightness, usually swept by an envelope.                         Filter      basic
-  adsr    modulators  env        5       An attack-decay-sustain-release envelope per note, 0 to 1; one of them is the voice's amplitude envelope.       Envelope    basic
-  lfo     modulators  lfo        10      A slow repeating modulator for vibrato, tremolo and sweeps, per voice or shared by all voices.                  LFO         intermediate
-  reverb  fx          reverb     10      A stereo room or hall after the voices: adds space, width and a tail.                                           Reverb      intermediate
-  comp    fx          comp       7       Evens out loudness after the voices: turns loud parts down above a threshold, then makes up the gain.           Compressor  advanced
+  kind     section     id_prefix  params  summary                                                                                                                                                               name            tier
+  osc      generators  osc        11      A pitched tone: sine, triangle, saw, pulse with width, or a wavetable, with hard sync to the first oscillator.                                                        Oscillator      basic
+  noise    generators  noise      2       Unpitched hiss, white or pink, for breath, attack transients and texture.                                                                                             Noise           intermediate
+  svf      voice_fx    filter     5       A resonant multimode filter per voice: shapes brightness, usually swept by an envelope.                                                                               Filter          basic
+  adsr     modulators  env        5       An attack-decay-sustain-release envelope per note, 0 to 1; one of them is the voice's amplitude envelope.                                                             Envelope        basic
+  lfo      modulators  lfo        10      A slow repeating modulator for vibrato, tremolo, sweeps and wobbles, per voice or shared by all voices; its rate is free in Hz or locked to the tempo (sync, beats).  LFO             intermediate
+  reverb   fx          reverb     10      A stereo room or hall after the voices: adds space, width and a tail.                                                                                                 Reverb          intermediate
+  comp     fx          comp       7       Evens out loudness after the voices: turns loud parts down above a threshold, then makes up the gain.                                                                 Compressor      advanced
+  dist     voice_fx    dist       9       Per-voice distortion: clipping, wavefolding, bitcrushing and downsampling, blended with the dry signal.                                                               Distortion      intermediate
+  wt       generators  wt         18      A wavetable oscillator whose phase or amplitude another source can modulate: FM, PM, AM and ring modulation.                                                          Wavetable       intermediate
+  ott      fx          ott        12      Three-band upward and downward compression after the voices: the loud, dense, bright bass-music sound.                                                                OTT             advanced
+  comb     voice_fx    comb       5       A keytracked comb filter per voice: metallic, resonant tones and plucked strings.                                                                                     Comb filter     intermediate
+  formant  voice_fx    formant    5       A vowel filter per voice that morphs between vowel shapes: talking and growling basses.                                                                               Formant filter  intermediate
+  mseg     modulators  mseg       59      A drawn multi-segment envelope or LFO, free or tempo-synced: the wobbles and rhythmic movement of bass music.                                                         MSEG            intermediate
+  chorus   fx          chorus     9       A stereo chorus or flanger after the voices: width and movement from short modulated delays.                                                                          Chorus          intermediate
+  phaser   fx          phaser     9       A phaser after the voices: sweeping notches from a chain of all-pass filters.                                                                                         Phaser          intermediate
+  eq       fx          eq         13      A parametric equaliser after the voices: boost or cut bands of the spectrum.                                                                                          EQ              intermediate
+  delay    fx          delay      8       Echoes after the voices, timed in milliseconds or synced to the tempo in beats.                                                                                       Delay           intermediate
+  ladder   voice_fx    ladder     6       A Moog-style four-pole ladder low-pass per voice: a fat, resonant sweep.                                                                                              Ladder filter   intermediate

@@ -1,6 +1,6 @@
-//! S2a's reserved kinds (lane S0d, freeze F0m) in the CLI: `enth modules` never lists one and no suggestion names
-//! one, while a reserved kind's key still resolves (`enth params wt`), so the module lanes can work with it
-//! (docs/phase-s2.md, rule 6).
+//! S2a's kinds (lane S0d, freeze F0m) in the CLI. They were reserved and hidden until lane INT-S2a listed them
+//! (2026-11-29, engine 0.4.0): `enth modules` now lists all eighteen kinds, a near miss suggests an S2a kind, and a
+//! kind that is hidden (none today) would still be left out of both (docs/phase-s2.md, rule 6).
 
 mod common;
 
@@ -17,32 +17,79 @@ fn hidden_keys() -> Vec<&'static str> {
 }
 
 #[test]
-fn modules_never_lists_a_reserved_kind() {
+fn modules_lists_every_kind_and_no_hidden_one() {
     let hidden = hidden_keys();
-    assert_eq!(hidden.len(), 11);
+    assert_eq!(hidden.len(), 0, "S2a's kinds are listed since INT-S2a");
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();
     assert_eq!(
         listed,
-        ["osc", "noise", "svf", "adsr", "lfo", "reverb", "comp"]
+        [
+            "osc", "noise", "svf", "adsr", "lfo", "reverb", "comp", "dist", "wt", "ott", "comb",
+            "formant", "mseg", "chorus", "phaser", "eq", "delay", "ladder"
+        ]
     );
+    for kind in ModuleKind::S2A {
+        assert!(listed.contains(&kind.key()), "{kind} is not listed");
+    }
     for key in hidden {
         assert!(!listed.contains(&key), "{key} is listed");
     }
 }
 
 #[test]
-fn a_reserved_kind_resolves_by_key_but_is_never_suggested() {
+fn an_s2a_kind_resolves_by_key_and_is_suggested() {
     let wt: ParamsOut = round_trip(&run(&["params", "wt"]));
     assert_eq!(wt.kind, "wt");
     assert_eq!(wt.section.as_deref(), Some("generators"));
-    let unknown = run(&["params", "wtx"]);
+    let unknown = run(&["params", "laddr"]);
     assert_ne!(unknown.code, 0);
+    assert!(
+        unknown.stdout.contains("\"ladder\""),
+        "ladder is suggested and listed: {}",
+        unknown.stdout
+    );
+    for kind in ModuleKind::S2A {
+        assert!(
+            unknown.stdout.contains(&format!("\"{}\"", kind.key())),
+            "{kind} is in the known list: {}",
+            unknown.stdout
+        );
+    }
     for key in hidden_keys() {
         assert!(
             !unknown.stdout.contains(&format!("\"{key}\"")),
             "{key} is suggested or listed: {}",
             unknown.stdout
         );
+    }
+}
+
+/// The ops guide's S2a examples are real ops: they apply to a new patch in one call.
+#[test]
+fn the_ops_guides_s2a_examples_apply() {
+    let s = common::Scratch::new("guide_s2a_ops");
+    let p = s.new_patch("init", "p.patch.json");
+    let ops = r#"[
+        {"add": "wt", "id": "wt1"},
+        {"add": "wt", "id": "wt2", "params": {"level": "0%"}},
+        {"route": "wt2 -> wt1.pm", "depth": "100%"},
+        {"add": "lfo", "id": "lfo1", "params": {"rate": "0.2Hz"}},
+        {"set": "lfo1.sync", "to": true},
+        {"set": "lfo1.beats", "to": "eighth_dotted"},
+        {"add": "svf", "params": {"mode": "lp", "cutoff": "400Hz"}},
+        {"route": "lfo1 -> filter1.cutoff", "depth": "+2oct"},
+        {"add": "mseg"}, {"add": "formant"}, {"add": "dist"}, {"add": "ott"}
+    ]"#;
+    let o = run(&["apply", &p, "--ops", ops]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    // A generator drives only an audio input, and a control source never drives one.
+    for bad in [
+        r#"[{"route": "wt2 -> filter1.cutoff", "depth": "10%"}]"#,
+        r#"[{"route": "lfo1 -> wt1.pm", "depth": "10%"}]"#,
+        r#"[{"route": "wt1 -> wt1.pm", "depth": "10%"}]"#,
+    ] {
+        let o = run(&["apply", &p, "--dry-run", "--ops", bad]);
+        assert_eq!(o.code, 3, "{bad}: {}", o.stdout);
     }
 }

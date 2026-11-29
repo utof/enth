@@ -75,7 +75,7 @@ pub fn schema(name: Option<&str>) -> Res {
 pub fn modules() -> Reply {
     let out = ModulesOut {
         schema: ids::MODULES.to_owned(),
-        // The listed kinds: a reserved S2a kind stays out until INT-S2a clears its flag (`ModuleSpec::hidden`).
+        // The listed kinds: a hidden kind stays out until its flag clears (`ModuleSpec::hidden`; none since INT-S2a).
         modules: CATALOGUE
             .iter()
             .filter(|m| !m.hidden)
@@ -135,7 +135,7 @@ fn resolve_target(name: &str, patch: Option<&Path>) -> Result<Target, CliError> 
     if let Some(k) = ModuleKind::from_key(n).or_else(|| aliases::kind_for_name(n)) {
         return Ok(Target::Kind(k));
     }
-    // Reserved S2a kinds are accepted by key but never suggested (`ModuleSpec::hidden`).
+    // A hidden kind is accepted by key but never suggested (`ModuleSpec::hidden`; none since INT-S2a).
     let mut pool: Vec<&str> = ModuleKind::listed().map(ModuleKind::key).collect();
     pool.extend(CATALOGUE.iter().filter(|m| !m.hidden).map(|m| m.id_prefix));
     pool.extend(["voice", "master"]);

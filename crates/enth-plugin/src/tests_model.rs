@@ -321,7 +321,7 @@ fn model_branches(candidates: &[Candidate]) -> usize {
 }
 
 /// **A job with a model has model starts** (`PUIb`'s acceptance, "branches from the model"): the intake post names the
-/// model, the model's hypotheses join the portfolio (K = 12 keeps every start of the 4 + 8 as a branch, so every
+/// model, the model's hypotheses join the portfolio (K = 16 keeps every start of the 8 + 8 as a branch, so every
 /// decoded hypothesis shows as a candidate), each with its model, hypothesis and confidence, and the end says what
 /// the model gave.
 #[test]
@@ -330,7 +330,8 @@ fn a_job_with_a_model_has_branches_from_the_model_and_says_which_model() {
     let dir = folder("job-model");
     write(&dir, "enth-model-tiny.bin", EXP_TINY);
     let c = shell(&dir, 2);
-    let ran = run_to_the_end(&c, 1, 12, 60);
+    // 16 since INT-S2a: the four S2a templates are starts too (it was 12 for 4 + 8).
+    let ran = run_to_the_end(&c, 1, 16, 60);
     assert_eq!(
         ran.intake.model.as_deref(),
         Some("Model: exp-tiny (enth-model-tiny.bin)")

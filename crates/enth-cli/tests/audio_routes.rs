@@ -1,7 +1,7 @@
 //! A patch with a `wt` and an audio route in the CLI (S2a, lane SKS, freeze F2m): `params wt` marks the audio inputs,
 //! `apply`, `diff` and `step` say what an audio route's depth does (a share of the source's output, not a place in
 //! the input's range), `render`, `describe` and `check` work on the patch and hear the route, `explain` names the route
-//! and no longer says "routes cannot", and a refused route says why. `wt` is hidden from `enth modules` until lane
+//! and no longer says "routes cannot", and a refused route says why. `wt` was hidden from `enth modules` until lane
 //! INT-S2a, so these patches add it by key the way a file does.
 #![allow(
     clippy::disallowed_methods,
@@ -61,7 +61,7 @@ fn params_marks_the_audio_inputs_and_only_them() {
         );
     }
     // No other listed kind has one, and the flag is absent (not `false`) from the JSON of a parameter without it.
-    for kind in ModuleKind::listed() {
+    for kind in ModuleKind::listed().filter(|&k| k != ModuleKind::Wt) {
         let out: ParamsOut = round_trip(&run(&["params", kind.key()]));
         assert!(out.params.iter().all(|p| !p.audio), "{}", kind.key());
     }

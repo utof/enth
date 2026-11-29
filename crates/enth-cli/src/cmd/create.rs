@@ -638,7 +638,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             patch: t.patch(),
         })
         .collect();
-    // The S2a templates (lane TPL): none while their kinds are hidden, so today's starts are unchanged.
+    // The S2a templates (lane TPL): all four since lane INT-S2a listed their kinds (none while they were hidden).
     tmpl.extend(enth_solver::create::s2a::enabled_s2a_templates());
     let inputs = Inputs {
         init: &init,

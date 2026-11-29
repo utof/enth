@@ -24,8 +24,11 @@ pub fn reset_saw_patch() -> Patch {
     p
 }
 
-/// One module of every kind (and both LFO scopes), with a long release: the patch the tail tests run, so every
-/// module that replaces its stub is covered automatically.
+/// One module of every P1 kind (and both LFO scopes) and of the four S2a kinds whose lanes asked for it (`wt`, `dist`,
+/// `mseg`, `ott`; lane INT-S2a, 2026-11-29), with a long release: the patch the tail, swap, reset and no-alloc tests
+/// run. It cannot hold every kind: the sections cap at 4 generators, 4 voice effects and 4 effects, and the catalogue
+/// lists 5 voice effects and 7 effects. The S2a kinds left out (`comb`, `formant`, `ladder`, `chorus`, `phaser`, `eq`,
+/// `delay`) keep their own tail, FTZ and state tests, and `tests/reserved_kinds.rs` renders each.
 pub fn every_kind_patch(release_ms: f32) -> Patch {
     let mut p = Patch::init();
     p.modulators[0].values[AdsrParam::Release.index()] = release_ms;
@@ -44,6 +47,13 @@ pub fn every_kind_patch(release_ms: f32) -> Patch {
     p.modulators.push(lfo2);
     p.fx.push(ModuleInstance::new(id("comp1"), ModuleKind::Comp));
     p.fx.push(ModuleInstance::new(id("reverb1"), ModuleKind::Reverb));
+    p.generators
+        .push(ModuleInstance::new(id("wt1"), ModuleKind::Wt));
+    p.voice_fx
+        .push(ModuleInstance::new(id("dist1"), ModuleKind::Dist));
+    p.modulators
+        .push(ModuleInstance::new(id("mseg1"), ModuleKind::Mseg));
+    p.fx.push(ModuleInstance::new(id("ott1"), ModuleKind::Ott));
     p
 }
 

@@ -202,7 +202,11 @@ exit: 0
     "templates": [
       "pluck_1osc",
       "pad_2osc",
-      "bass_sub"
+      "bass_sub",
+      "growl",
+      "reese",
+      "wobble",
+      "fm_bass"
     ]
   },
   "starts": [
@@ -242,6 +246,46 @@ exit: 0
       "provenance": {
         "kind": "template",
         "name": "bass_sub"
+      },
+      "screen_distance": "<num>"
+    },
+    {
+      "branch": null,
+      "index": 4,
+      "patch": "<patch>",
+      "provenance": {
+        "kind": "template",
+        "name": "growl"
+      },
+      "screen_distance": "<num>"
+    },
+    {
+      "branch": null,
+      "index": 5,
+      "patch": "<patch>",
+      "provenance": {
+        "kind": "template",
+        "name": "reese"
+      },
+      "screen_distance": "<num>"
+    },
+    {
+      "branch": null,
+      "index": 6,
+      "patch": "<patch>",
+      "provenance": {
+        "kind": "template",
+        "name": "wobble"
+      },
+      "screen_distance": "<num>"
+    },
+    {
+      "branch": null,
+      "index": 7,
+      "patch": "<patch>",
+      "provenance": {
+        "kind": "template",
+        "name": "fm_bass"
       },
       "screen_distance": "<num>"
     }

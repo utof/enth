@@ -32,7 +32,8 @@ fn modules_lists_the_catalogue() {
     let s = Scratch::new("modules");
     let o = run(&["modules"]);
     let out: ModulesOut = round_trip(&o);
-    assert_eq!(out.modules.len(), 7);
+    // P1's seven kinds and S2a's eleven (listed since INT-S2a).
+    assert_eq!(out.modules.len(), 18);
     s.settings()
         .bind(|| assert_snapshot!("modules", record(&s, &o, false)));
     let t = run_tty(&["modules"]);

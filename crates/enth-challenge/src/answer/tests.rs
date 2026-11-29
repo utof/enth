@@ -145,7 +145,7 @@ fn result_params_v1_covers_the_catalogue() {
             }
         }
     };
-    // Every kind, the hidden S2a ones too (lane CAT added their rows at F1m), through the kind-to-row map: rows 7 and
+    // Every kind, S2a's too (lane CAT added their rows at F1m, while they were hidden), through the kind-to-row map: rows 7 and
     // 8 are voice and master, so kind k >= 7 is row k + 2. A listed kind must have a row; a later hidden kind may join
     // without one until its row is appended.
     for &kind in ModuleKind::ALL {
@@ -180,7 +180,7 @@ fn the_widths_cover_the_patch_model_and_the_catalogue() {
         ModuleKind::ALL.len(),
         room(KIND_BITS)
     );
-    assert!(ModuleKind::ALL.iter().any(|k| k.is_hidden()));
+    assert_eq!(ModuleKind::S2A.len() + KINDS_F1E, ModuleKind::ALL.len());
     for (i, kind) in ModuleKind::ALL.iter().enumerate() {
         assert_eq!(
             *kind as usize, i,
@@ -400,14 +400,13 @@ fn off_default(spec: &enth_params::ParamSpec, salt: u32) -> f32 {
 /// `SetParam` to other values (`ops_between` folds both into the `AddModule`'s (parameter, value) pairs, which use the
 /// same indices as a `SetParam` run, since the start never holds a reserved kind); each also routes a macro to up to
 /// eight modulatable parameters (`InsertRoute` writes the parameter index too). The decoded answer is the stripped
-/// answer exactly, ids included. The kinds stay hidden from the Add menu and `enth modules`, but a patch may name them
-/// by key.
+/// answer exactly, ids included. (Written while the kinds were hidden; INT-S2a listed them on 2026-11-29.)
 #[test]
 fn every_s2a_parameter_round_trips() {
     let challenge = code(3, 77);
     let target = target_of(&challenge);
     let mut checked = 0;
-    for &kind in ModuleKind::ALL.iter().filter(|k| k.is_hidden()) {
+    for kind in ModuleKind::S2A {
         for edit in [false, true] {
             let mut answer = target.clone();
             let section = kind.section();
