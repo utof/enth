@@ -759,13 +759,15 @@ The tier is the highest learn tier among the parameters a lesson teaches (§5's 
 - **The measured hint probes a tenth of a control's range toward the middle**, so a continuous goal starts where that probe already moves the sound the right way (OTT's upward at 40 %, not 0 %; the FM index at 3, where 2 and 3 read alike; the chorus's rate above its goal).
 - **Checks play the table phrases untransposed (C3)**, so every ear question stays measurable by sound/1 and counts in `lesson-coverage`; a bass an octave down is heard in Hear only.
 
-### 10.3 A limit of the lesson model: audio routes have no selector
+### 10.3 Audio routes have a selector (since INT-S2a, 2026-11-29)
 
-A step's `highlight`, `editable` and `locked`, and an `enth:` link, cannot name an audio route such as `wt2 -> wt1.pm`: `enth_challenge::v2`'s `check_route` asks that a route's destination be modulatable, and `wt.pm` and `wt.am` are audio parameters (lane RTE's contract), which are not. Route **predicates** (`wt2 -> wt1.pm > 50%`) work, and so does the playthrough. The FM and AM lessons work around it: the step makes `wt2.*` editable (a module selector covers the routes from that module), locks wt2's parameters one by one, and highlights `wt1.pm` or `wt1.am`. A one-line change in `check_route` (accept an `audio` destination when the source is a generator, as `validate.rs` does) would let a lesson name the route itself; it is not this lane's file, so it is left to the owner of `v2.rs`.
+A step's `highlight`, `editable` and `locked`, and an `enth:` link, can name an audio route such as `wt2 -> wt1.pm`. Until lane INT-S2a they could not: `enth_challenge::v2`'s `check_route` asked that a route's destination be modulatable, and `wt.pm` and `wt.am` are audio parameters (lane RTE's contract), which are not. The selector check now also accepts what `validate.rs` accepts as an audio route (a generator of the start into an audio input of a generator); nothing else changed, and a challenge still never draws an audio route's depth. Route **predicates** (`wt2 -> wt1.pm > 50%`) always worked.
+
+The FM and AM lessons had worked around the limit: the step made `wt2.*` editable (a module selector covers the routes from that module), locked wt2's parameters one by one, and highlighted `wt1.pm` or `wt1.am`. Their `editable` now names the route itself (`wt2 -> wt1.pm`, `wt2 -> wt1.am`) with the audio input. The per-parameter locks stay: a `wt2.*` lock would lock the route too.
 
 ### 10.4 Coverage
 
-`lesson-coverage` counts listed kinds only (`Group::all` is `ModuleKind::listed()`), so the hidden kinds are not in its tables yet and the pack changes nothing there but `lfo` (10.1 teaches its three S2a parameters) and `svf` (the study). With the hide flags cleared in a scratch build (every `hidden: true` in `catalogue/mod.rs` set to false, not committed), `lesson-coverage` over every pack reports **no hole**: every S2a kind has a lesson and a non-patch check, and every Basic-tier parameter of each is taught.
+`lesson-coverage` counts listed kinds only (`Group::all` is `ModuleKind::listed()`). While the S2a kinds were hidden they were not in its tables, and LS2 measured the table below in a scratch build with every flag cleared. Lane INT-S2a cleared the flags for good (2026-11-29), so `lesson-coverage` over every pack now reports it directly: **no hole**: every S2a kind has a lesson and a non-patch check, and every Basic-tier parameter of each is taught.
 
 | Kind | Lessons | Checks | Taught (Basic) |
 | --- | --- | --- | --- |

@@ -95,7 +95,7 @@ witness = "patches/am-slow.patch.json"
 layout = "focus"
 start = "patches/am-ready.patch.json"
 highlight = ["wt1.am"]
-editable = ["wt2.*", "wt1.am"]
+editable = ["wt2 -> wt1.am", "wt1.am"]
 locked = [
   "wt1.table",
   "wt1.position",

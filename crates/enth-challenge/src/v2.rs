@@ -238,7 +238,9 @@ impl Selector {
 
     /// Check that the selector names something `start` has: a parameter of it, a module of it (or a built-in), a
     /// route whose source exists and whose destination is a modulatable parameter of it (the route itself may be
-    /// added later), or a macro. A lock on nothing would silently lock nothing.
+    /// added later), or a macro. A lock on nothing would silently lock nothing. An **audio route** is a route too
+    /// (lane INT-S2a): a generator of the start into an audio input of a generator (`wt2 -> wt1.pm`), the pair
+    /// `enth_patch::validate` accepts, so a lesson step can highlight, lock or free the route FM is made of.
     pub fn check_against(&self, start: &Patch) -> Result<(), ChallengeError> {
         let bad = |reason: &str| ChallengeError::Selector {
             selector: self.to_string(),
@@ -254,13 +256,32 @@ impl Selector {
                 .map(drop)
                 .ok_or_else(|| bad("the start patch has no such module")),
             Selector::Module(_) | Selector::Macro(_) => Ok(()),
-            Selector::Route(route) => check_route(start, route).map_err(|e| bad(&e)),
+            Selector::Route(route) => check_selector_route(start, route).map_err(|e| bad(&e)),
         }
     }
 }
 
-/// A route `start` could hold: its source exists (a module of the start, or a built-in source) and its destination
-/// is a modulatable parameter of the start.
+/// A route a selector may name: a control route `start` could hold ([`check_route`]) or an audio route it could hold,
+/// by the test `enth_patch::validate` makes (a generator into an `audio` parameter of a generator; such a parameter
+/// is never `modulatable`, so [`check_route`] alone refused every audio route). The change only adds: everything
+/// else gets [`check_route`]'s answer as before, so a control source into an audio input stays refused ("cannot be
+/// modulated"), and a generator into a modulatable parameter is still let through, as it always was (no patch can
+/// hold that route, so such a selector covers nothing; refusing it now could refuse a file that loaded before).
+/// Draws ([`DrawAt::Route`]) keep the control-route rule: no generator draws an audio route's depth.
+fn check_selector_route(start: &Patch, route: &RouteAddr) -> Result<(), String> {
+    use enth_patch::validate::{is_audio_dest, is_generator_dest, is_generator_source};
+    let audio_route = is_generator_source(start, &route.src)
+        && is_audio_dest(start, &route.dst)
+        && is_generator_dest(start, &route.dst);
+    if audio_route {
+        Ok(())
+    } else {
+        check_route(start, route)
+    }
+}
+
+/// A control route `start` could hold: its source exists (a module of the start, or a built-in source) and its
+/// destination is a modulatable parameter of the start.
 fn check_route(start: &Patch, route: &RouteAddr) -> Result<(), String> {
     if let ModSource::Module(id) = &route.src
         && start.find(id).is_none()
@@ -1993,6 +2014,48 @@ mod tests {
         }
         assert!(matches!("macro3".parse(), Ok(Selector::Macro(_))));
         assert!(matches!("filter1.*".parse(), Ok(Selector::Module(_))));
+    }
+
+    /// Lane INT-S2a (LS2's finding): a selector may name an audio route, by `validate`'s rule: a generator into an
+    /// audio input of a generator. Every other selector gets the answer it got before, and a draw still takes
+    /// control routes only.
+    #[test]
+    fn a_selector_may_name_an_audio_route() {
+        use enth_patch::{ModuleId, ModuleInstance, ModuleKind};
+        let mut start = Patch::init();
+        for (id, kind) in [
+            ("wt1", ModuleKind::Wt),
+            ("wt2", ModuleKind::Wt),
+            ("filter1", ModuleKind::Svf),
+            ("lfo1", ModuleKind::Lfo),
+        ] {
+            let m = ModuleInstance::new(ModuleId::new(id).unwrap(), kind);
+            start.section_mut(kind.section()).push(m);
+        }
+        let check = |text: &str| text.parse::<Selector>().unwrap().check_against(&start);
+        // Audio routes: a `wt` or the init oscillator into `pm` or `am`.
+        for ok in ["wt2 -> wt1.pm", "wt2 -> wt1.am", "osc1 -> wt1.pm"] {
+            assert!(check(ok).is_ok(), "{ok}: {:?}", check(ok));
+        }
+        // Control routes as before.
+        assert!(check("lfo1 -> filter1.cutoff").is_ok());
+        assert!(check("lfo1 -> wt1.pm_index").is_ok());
+        let reason = |text: &str| match check(text) {
+            Err(ChallengeError::Selector { reason, .. }) => reason,
+            other => panic!("{text}: {other:?}"),
+        };
+        // A control source never reaches an audio input (the message every non-modulatable destination gets).
+        assert_eq!(reason("lfo1 -> wt1.pm"), "wt1.pm cannot be modulated");
+        // Unchanged, and loose: a generator into a modulatable parameter passes, as before this change.
+        assert!(check("wt2 -> filter1.cutoff").is_ok());
+        // A source or a parameter the start lacks.
+        assert_eq!(reason("wt3 -> wt1.pm"), "the start patch has no module wt3");
+        assert_eq!(
+            reason("wt2 -> wt4.pm"),
+            "the start patch has no parameter wt4.pm"
+        );
+        // A draw's route is a control route: an audio route is not drawn.
+        assert!(check_route(&start, &"wt2 -> wt1.pm".parse().unwrap()).is_err());
     }
 
     #[test]

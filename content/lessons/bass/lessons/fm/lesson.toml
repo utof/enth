@@ -122,7 +122,7 @@ witness = "patches/fm-r1.patch.json"
 layout = "focus"
 start = "patches/fm-off.patch.json"
 highlight = ["wt1.pm"]
-editable = ["wt2.*", "wt1.pm"]
+editable = ["wt2 -> wt1.pm", "wt1.pm"]
 locked = [
   "wt1.table",
   "wt1.position",
