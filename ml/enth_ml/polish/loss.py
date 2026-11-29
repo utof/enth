@@ -48,24 +48,18 @@ def mel_bank(sample_rate: float, n_fft: int, dtype: torch.dtype = torch.float64)
     pts = [_mel_to_hz(lo + (hi - lo) * i / (BANDS + 1)) for i in range(BANDS + 2)]
     bin_hz = sample_rate / n_fft
     nb = n_fft // 2 + 1
-    bank = torch.zeros(nb, BANDS, dtype=dtype)
+    f = torch.arange(nb, dtype=torch.float64) * bin_hz
+    bank = torch.zeros(nb, BANDS, dtype=torch.float64)
     for b in range(BANDS):
         left, centre, right = pts[b], pts[b + 1], pts[b + 2]
-        any_bin = False
-        for k in range(nb):
-            f = k * bin_hz
-            if left < f < centre:
-                v = (f - left) / (centre - left)
-            elif centre <= f < right:
-                v = (right - f) / (right - centre)
-            else:
-                v = 0.0
-            if v > 0.0:
-                bank[k, b] = v
-                any_bin = True
-        if not any_bin:
+        rise = torch.where((f > left) & (f < centre), (f - left) / (centre - left), torch.zeros_like(f))
+        fall = torch.where((f >= centre) & (f < right), (right - f) / (right - centre), torch.zeros_like(f))
+        column = rise + fall
+        if not bool((column > 0.0).any()):
             # A band narrower than one bin takes the nearest bin.
-            bank[min(int(round(centre / bin_hz)), nb - 1), b] = 1.0
+            column[min(int(round(centre / bin_hz)), nb - 1)] = 1.0
+        bank[:, b] = column
+    bank = bank.to(dtype)
     return bank
 
 
@@ -149,3 +143,112 @@ class MetricV1:
 
     def __call__(self, x: torch.Tensor, target: list[torch.Tensor]) -> torch.Tensor:
         return self.distance(self.logmel(x), target)
+
+
+POOL_FRAMES = (4, 8, 16)
+SILENCE_NEPERS = 60.0 * math.log(10.0) / 20.0
+LOG_FLOOR_LN = math.log(LOG_FLOOR)
+ROBUST_TAIL_S = 0.5
+
+
+class CreateObjective:
+    """A copy of create's objective ``logmel-pool85-robust/1`` for an upload **with no damage found**.
+
+    Written from ``enth-analysis``' ``pooled`` and ``robust`` module docs: metric v1.1 pools the mel magnitudes over
+    blocks of 4, 8 and 16 frames (85 ms) before the log, and the robust distance on a clean upload adds one rule, the
+    silence after the sound: when the clip ends because the sound fell into the floor, the candidate is rendered up
+    to 0.5 s longer (inside the scored window), scaled by the loudness of its first ``clip`` samples, and its extra
+    blocks are compared with silence (60 dB under the clip's loudest cell, or a band's quietest block when that is
+    lower), a quieter candidate costing nothing there.
+
+    The band mask, the noise floor and the attack lead (a detected bandwidth or a confirmed floor) are **not**
+    copied: ``supported`` is false for such an upload and the measurement skips it. ``measure_create`` checks this
+    copy against the exact distances ``enth create`` recorded for its own candidates before using it.
+    """
+
+    def __init__(self, metric: MetricV1, clip: torch.Tensor, record: dict) -> None:
+        self.metric = metric
+        self.clip_len = int(clip.shape[-1])
+        intake = record["intake"]
+        damage, span = intake["degradation"], intake["span"]
+        self.supported = (
+            damage.get("bandwidth_hz") is None
+            and not (damage.get("floor_confirmed") and damage.get("noise_floor_dbfs") is not None)
+            and not damage.get("clipping")
+        )
+        sr = metric.sample_rate
+        with torch.no_grad():
+            self.target = self.pool(metric.logmel(clip))
+        self.after = []
+        for t in self.target:
+            if t.shape[0] == 0:
+                self.after.append(torch.full((BANDS,), LOG_FLOOR_LN, dtype=metric.dtype))
+                continue
+            top = float(t.max().clamp(min=LOG_FLOOR_LN)) - SILENCE_NEPERS
+            self.after.append(t.min(dim=0).values.clamp(max=top).clamp(min=LOG_FLOOR_LN))
+        tail_kept = span["end_s"] - span["signal_end_s"] >= 0.5 * intake["cfg"]["tail_ms"] / 1000.0
+        ends_in_floor = (not span.get("capped", False)) and (tail_kept or span.get("tail_pad_s", 0.0) > 0.0)
+        window = float(record.get("score_s", 3.0))
+        if window + 0.5e-3 < float(intake["perf"]["duration_s"]):
+            ends_in_floor = False
+        self.extra_blocks = [0, 0, 0]
+        self.extra_samples = 0
+        if ends_in_floor:
+            room = max(window * sr - self.clip_len, 0.0)
+            want = max(int(round(min(ROBUST_TAIL_S, room / sr) * sr)), 0)
+            for r, n in enumerate(FFT_SIZES):
+                length = self.clip_len + want
+                frames = (length - n) // (n // 2) + 1 if length >= n else 0
+                self.extra_blocks[r] = max(frames // POOL_FRAMES[r] - self.target[r].shape[0], 0)
+            if any(self.extra_blocks):
+                self.extra_samples = want
+            else:
+                self.extra_blocks = [0, 0, 0]
+
+    @property
+    def frames(self) -> int:
+        """How long a candidate must be rendered: the clip plus the silence that is compared after it."""
+        return self.clip_len + self.extra_samples
+
+    @staticmethod
+    def pool(maps: list[torch.Tensor]) -> list[torch.Tensor]:
+        """Metric v1.1's pooling: per block and band, the log of the mean of ``exp(logmel)``."""
+        out = []
+        for lm, w in zip(maps, POOL_FRAMES):
+            frames = lm.shape[0]
+            if frames == 0:
+                out.append(lm)
+                continue
+            blocks = max(frames // w, 1)
+            if frames < w:
+                out.append(torch.log(torch.exp(lm).mean(dim=0, keepdim=True)))
+            else:
+                out.append(torch.log(torch.exp(lm[: blocks * w]).reshape(blocks, w, -1).mean(dim=1)))
+        return out
+
+    def candidate(self, x: torch.Tensor) -> list[torch.Tensor]:
+        """A candidate's pooled maps; with a tail to compare, the gain is the first ``clip`` samples' loudness."""
+        m = self.metric
+        if self.extra_samples == 0 or x.shape[-1] <= self.clip_len:
+            return self.pool(m.logmel(x[..., : self.clip_len] if self.extra_samples == 0 else x))
+        gain = 10.0 ** ((TARGET_LUFS - m.lufs(x[..., : self.clip_len])) / 20.0)
+        x = x * gain
+        maps = []
+        for n in FFT_SIZES:
+            frames = x.unfold(-1, n, n // 2) * m.windows[n]
+            mag = torch.fft.rfft(frames).abs() / m.windows[n].sum()
+            maps.append(torch.log(mag @ m.banks[n] + LOG_FLOOR))
+        return self.pool(maps)
+
+    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+        total = torch.zeros((), dtype=self.metric.dtype)
+        for r, (t, c) in enumerate(zip(self.target, self.candidate(x))):
+            nt, nc = t.shape[0], c.shape[0]
+            common = min(nt, nc)
+            blocks = max(min(nc, nt + self.extra_blocks[r]), common) if self.extra_blocks[r] else common
+            acc = (t[:common] - c[:common]).abs().sum()
+            if blocks > nt:
+                after = self.after[r]
+                acc = acc + (torch.maximum(c[nt:blocks], after) - after).abs().sum()
+            total = total + acc / max(blocks * BANDS, 1)
+        return total / len(FFT_SIZES)

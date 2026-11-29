@@ -13,8 +13,8 @@ formant never have a Python copy. Two cuts exist:
 
 **Out of scope, as whole patches:** any enabled global effect (reverb, compressor, OTT, chorus, phaser, EQ, delay:
 their output depends on everything upstream through an operator the twin has no copy of, so a changed cutoff could
-not be carried through them); a route into ``voice.pan``; a performance of more than one note; no free modulator
-slot for the stems' flat envelope.
+not be carried through them); a route into ``voice.pan``; a stereo (unison) voice with the pan off centre or through
+a filter's drive; a performance of more than one note; no free modulator slot for the stems' flat envelope.
 
 **Modulators.** An ``adsr`` is evaluated by the twin's own envelope and its times and sustain are moved, unless a
 route modulates its parameters (then it is *probed*) or it also feeds something inside a stem, such as pitch or
@@ -134,9 +134,16 @@ def analyse(patch: dict, perf: dict) -> Scope:
     for _, r in routes:
         if r["dst"].startswith("voice.") or r["dst"].startswith("master."):
             reasons.append(f"route into {r['dst']}")
-        if find(patch, r["src"]) in patch.get("generators", []):
-            # An audio route between generators lives inside the stems; nothing to do.
-            continue
+    # A unison wavetable makes the voice stereo. The twin works on the mid signal, which is exact only while
+    # everything after the stem is linear and the same on both channels: no drive, the pan centred.
+    wide = any(g["kind"] == "wt" and float(g["params"].get("unison", 1)) >= 2 for g in modules(patch, "generators"))
+    if wide:
+        if float(patch["voice"].get("pan", 0.0)) != 0.0:
+            reasons.append("a stereo voice (unison) with the pan off centre")
+        if any(m["kind"] == "svf" and float(m["params"].get("drive", 0.0)) > 0.0 for m in modules(patch, "voice_fx")) or any(
+            r["dst"].endswith(".drive") for _, r in routes
+        ):
+            reasons.append("a stereo voice (unison) through a filter's drive")
     amp_env = patch["voice"].get("amp_env")
     amp = find(patch, amp_env) if amp_env else None
     if amp is None or amp["kind"] != "adsr" or not enabled(amp):

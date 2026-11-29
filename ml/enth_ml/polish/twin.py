@@ -56,7 +56,16 @@ class OutOfScope(ValueError):
 
 
 class Twin:
-    def __init__(self, engine: Engine, patch: dict, perf: dict, n_frames: int | None = None, sample_rate: int = 48_000) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        patch: dict,
+        perf: dict,
+        n_frames: int | None = None,
+        sample_rate: int = 48_000,
+        groups: tuple[str, ...] | None = None,
+    ) -> None:
+        """``groups`` limits what moves (``level``, ``svf``, ``adsr``, ``depth``); the rest stays at the patch's values."""
         self.patch = copy.deepcopy(patch)
         self.perf = perf
         self.scope = sc.analyse(patch, perf)
@@ -73,7 +82,7 @@ class Twin:
         self.k_off = min(-(-int(round(float(note["off_s"]) * sample_rate)) // SEG), self.n_seg + 1)
         if self.k_off <= self.k_on or self.k_on >= self.n_seg:
             raise OutOfScope("the note is not held for a segment inside the clip")
-        self.params = self.scope.params
+        self.params = [p for p in self.scope.params if groups is None or p.group in groups]
         self.index = {p.name: i for i, p in enumerate(self.params)}
         self.stem_renders = 0
         self._flat = self._amp_ramp(self._flat_levels())
@@ -139,13 +148,21 @@ class Twin:
         return torch.tensor([p.spec.to_norm(p.plain) for p in self.params], dtype=DTYPE)
 
     def plain(self, theta: torch.Tensor) -> torch.Tensor:
-        return torch.stack([p.spec.from_norm(theta[i]) for i, p in enumerate(self.params)]) if self.params else theta
+        """Plain values of ``theta``, rounded to ``f32`` in value (not in gradient).
+
+        The engine reads ``f32`` from the patch file, and an envelope time on a tick boundary (2 ms is exactly 3
+        steps at 48 kHz) must not become 3.0000000000000004 steps, which would be 4 ticks.
+        """
+        if not self.params:
+            return theta
+        x = torch.stack([p.spec.from_norm(theta[i]) for i, p in enumerate(self.params)])
+        return x + (x.detach().to(torch.float32).to(DTYPE) - x.detach())
 
     def patch_at(self, theta: torch.Tensor) -> dict:
         """The patch with the moved parameters at ``theta`` (as ``f32``, which is what the engine reads)."""
         p = copy.deepcopy(self.patch)
         for param, value in zip(self.params, self.plain(theta.detach()).tolist()):
-            sc.set_value(p, param.name, float(np.float32(value)))
+            sc.set_value(p, param.name, value)
         return p
 
     def _value(self, name: str, plain: torch.Tensor) -> torch.Tensor:
