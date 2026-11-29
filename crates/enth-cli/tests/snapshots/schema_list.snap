@@ -182,6 +182,21 @@ exit: 0
       "describes": "the output of enth duel verify (R5a: pasted codes re-scored on this computer)",
       "id": "enth.duel-verify/1",
       "name": "duel-verify"
+    },
+    {
+      "describes": "the output of enth ear list (R4: the ear games this build has)",
+      "id": "enth.ear-list/1",
+      "name": "ear-list"
+    },
+    {
+      "describes": "the output of enth ear start (R4: a set's questions, without their keys)",
+      "id": "enth.ear/1",
+      "name": "ear"
+    },
+    {
+      "describes": "the output of enth ear check (R4: a set's answers judged, with the keys)",
+      "id": "enth.ear-check/1",
+      "name": "ear-check"
     }
   ]
 }

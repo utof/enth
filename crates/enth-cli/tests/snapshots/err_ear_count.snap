@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 3
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_field",
+  "exit": 3,
+  "hint": "the ear game's count is out of range: the challenge is damaged (levels 1 to 10, a count of 1 to 64, a seed below 2^53)",
+  "message": "Interval stacks cannot be played like this: the ear target: ear count 0 is not valid",
+  "schema": "enth.error/1"
+}
+--- stderr

@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 3
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "code_too_new",
+  "exit": 3,
+  "hint": "made by a newer enth: update enth to play it (levels 1 to 7, a count of 1 to 64, a seed below 2^53)",
+  "message": "Spot the change cannot be played like this: the ear target: level 15 of ear game 1 is above this build's top level 7",
+  "schema": "enth.error/1"
+}
+--- stderr

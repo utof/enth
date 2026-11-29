@@ -32,8 +32,8 @@
 //!
 //! **Clips are rendered a question at a time**, the open one and the next (one render is 15 to 30 ms): the store never
 //! holds more than two questions' audio, whatever the run's length, and a host rate change re-renders on the next
-//! Play. **Each clip is level-matched** to `enth_challenge::loudness::SCORING_LUFS` (the level `sound/1` compares
-//! clips at), with the gain capped so no sample passes full scale; no game today makes level the cue.
+//! Play. **Each clip is level-matched** (`enth_challenge::ear::question::level_match`: the level `sound/1` compares
+//! clips at, with the gain capped so no sample passes full scale); no game today makes level the cue.
 //!
 //! **The ear log** (`ENTH_EAR_LOG`, a file path, unset by default): when set, one JSON line (`enth.ear-log/1`) per
 //! change of the run's state, per judged answer and per refusal: the REAPER `ear` scenario's and the tests' seam.
@@ -49,9 +49,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use enth_challenge::ear::question::{Clip, EarQuestion as Question, questions_at};
+use enth_challenge::ear::question::{Clip, EarQuestion as Question, level_match, questions_at};
 use enth_challenge::ear::scorers::EarKey as Key;
-use enth_challenge::loudness;
 use enth_challenge::model::SCORING_SAMPLE_RATE;
 use enth_render::RenderOutput;
 use enth_session::Session;
@@ -399,7 +398,7 @@ fn session_question(game: u8, q: &Question) -> Result<EarQuestion, EarPost> {
     .with_examples(labels.into_iter().map(EarExample::open).collect()))
 }
 
-/// A question's clips at `rate`, each level-matched ([`level_match`]).
+/// A question's clips at `rate`, each level-matched.
 fn render_question(question: &Question, rate: u32) -> Result<Vec<RenderOutput>, String> {
     question
         .clips
@@ -410,27 +409,6 @@ fn render_question(question: &Question, rate: u32) -> Result<Vec<RenderOutput>, 
             Ok(out)
         })
         .collect()
-}
-
-/// Bring a clip to the level the sound scorer compares clips at (`SCORING_LUFS`, on the mid channel, the scorer's own
-/// gain function), with the gain capped so no sample passes full scale. Silence stays silence.
-pub fn level_match(out: &mut RenderOutput) {
-    let Some(gain) = loudness::scoring_gain(&out.mid(), out.sample_rate) else {
-        return;
-    };
-    let peak = out
-        .left
-        .iter()
-        .chain(&out.right)
-        .fold(0.0f32, |m, x| m.max(x.abs()));
-    let gain = if peak > 0.0 {
-        (gain as f32).min(1.0 / peak)
-    } else {
-        gain as f32
-    };
-    for x in out.left.iter_mut().chain(&mut out.right) {
-        *x *= gain;
-    }
 }
 
 fn phase_name(phase: EarPhase) -> &'static str {

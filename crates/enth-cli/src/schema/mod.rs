@@ -7,6 +7,7 @@
 
 pub mod create;
 pub mod duel;
+pub mod ear;
 pub mod game;
 pub mod lesson;
 pub mod types;
@@ -17,6 +18,7 @@ use serde_json::Value;
 
 pub use create::*;
 pub use duel::*;
+pub use ear::*;
 pub use game::*;
 pub use lesson::*;
 pub use types::*;
@@ -87,6 +89,12 @@ pub mod ids {
     pub const DUEL_RESULT: &str = "enth.duel-result/1";
     /// `enth duel verify` (R5a, lane SKD).
     pub const DUEL_VERIFY: &str = "enth.duel-verify/1";
+    /// `enth ear list` (R4, lane SKE).
+    pub const EAR_LIST: &str = "enth.ear-list/1";
+    /// `enth ear start` (R4, lane SKE).
+    pub const EAR: &str = "enth.ear/1";
+    /// `enth ear check` (R4, lane SKE).
+    pub const EAR_CHECK: &str = "enth.ear-check/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -329,6 +337,24 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::DUEL_VERIFY,
         describes: "the output of enth duel verify (R5a: pasted codes re-scored on this computer)",
         generate: gen_schema::<DuelVerifyOut>,
+    },
+    Entry {
+        name: "ear-list",
+        id: ids::EAR_LIST,
+        describes: "the output of enth ear list (R4: the ear games this build has)",
+        generate: gen_schema::<EarListOut>,
+    },
+    Entry {
+        name: "ear",
+        id: ids::EAR,
+        describes: "the output of enth ear start (R4: a set's questions, without their keys)",
+        generate: gen_schema::<EarStartOut>,
+    },
+    Entry {
+        name: "ear-check",
+        id: ids::EAR_CHECK,
+        describes: "the output of enth ear check (R4: a set's answers judged, with the keys)",
+        generate: gen_schema::<EarCheckOut>,
     },
 ];
 

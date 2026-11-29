@@ -1,0 +1,74 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "code": "F321-810G-0000-000W-1G7",
+  "next": "listen with `enth describe <clip.wav>`; then `enth ear check --game interval --level 4 --seed 7 --count 3 --answers ...`: one option index (from 0) per question, `-` for none",
+  "questions": [
+    {
+      "clips": [
+        {
+          "file": "[TMP]/clips/q01-play.wav",
+          "label": "Play",
+          "seconds": 3
+        }
+      ],
+      "item": 0,
+      "options": [
+        "P1",
+        "M3",
+        "P4",
+        "P5",
+        "P8"
+      ]
+    },
+    {
+      "clips": [
+        {
+          "file": "[TMP]/clips/q02-play.wav",
+          "label": "Play",
+          "seconds": 3
+        }
+      ],
+      "item": 1,
+      "options": [
+        "P1",
+        "M3",
+        "P4",
+        "P5",
+        "P8"
+      ]
+    },
+    {
+      "clips": [
+        {
+          "file": "[TMP]/clips/q03-play.wav",
+          "label": "Play",
+          "seconds": 3
+        }
+      ],
+      "item": 2,
+      "options": [
+        "P1",
+        "M3",
+        "P4",
+        "P5",
+        "P8"
+      ]
+    }
+  ],
+  "sample_rate": 44100,
+  "schema": "enth.ear/1",
+  "spec": {
+    "count": 3,
+    "game": 5,
+    "generator": 1,
+    "level": 4,
+    "seed": 7
+  },
+  "title": "Interval stacks"
+}
+--- stderr

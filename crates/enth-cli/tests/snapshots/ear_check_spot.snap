@@ -1,0 +1,106 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "items": [
+    {
+      "answer": {
+        "index": 2,
+        "label": "Mode"
+      },
+      "item": 0,
+      "key": {
+        "index": 2,
+        "label": "Mode"
+      },
+      "right": true,
+      "skill": "svf.mode",
+      "steps": 1
+    },
+    {
+      "answer": {
+        "index": 1,
+        "label": "Sustain"
+      },
+      "item": 1,
+      "key": {
+        "index": 0,
+        "label": "Wave"
+      },
+      "right": false,
+      "skill": "osc.wave",
+      "steps": 1
+    },
+    {
+      "answer": {
+        "index": 5,
+        "label": "Sustain"
+      },
+      "item": 2,
+      "key": {
+        "index": 5,
+        "label": "Sustain"
+      },
+      "right": true,
+      "skill": "adsr.sustain",
+      "steps": 3
+    },
+    {
+      "answer": {
+        "index": 5,
+        "label": "Resonance"
+      },
+      "item": 3,
+      "key": {
+        "index": 5,
+        "label": "Resonance"
+      },
+      "right": true,
+      "skill": "svf.resonance",
+      "steps": 9
+    },
+    {
+      "item": 4,
+      "key": {
+        "index": 0,
+        "label": "Wave"
+      },
+      "right": false,
+      "skill": "osc.wave",
+      "steps": 1
+    },
+    {
+      "answer": {
+        "index": 3,
+        "label": "Cutoff"
+      },
+      "item": 5,
+      "key": {
+        "index": 3,
+        "label": "Cutoff"
+      },
+      "right": true,
+      "skill": "svf.cutoff",
+      "steps": 3.729
+    }
+  ],
+  "next": "another set: `enth ear start --game spot --level 5 --seed 43` (a new seed gives new questions)",
+  "pass_mark": 80,
+  "passed": false,
+  "percent": 66.67,
+  "right": 4,
+  "schema": "enth.ear-check/1",
+  "scorer": "ear/1",
+  "spec": {
+    "count": 6,
+    "game": 1,
+    "generator": 1,
+    "level": 5,
+    "seed": 42
+  },
+  "title": "Spot the change"
+}
+--- stderr

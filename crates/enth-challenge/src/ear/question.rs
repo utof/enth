@@ -404,6 +404,30 @@ impl Clip {
     }
 }
 
+/// **Playback's level match** (docs/ear.md, "Rendering and playback"; lane SKE, additive): bring a rendered clip to the
+/// level the sound scorer compares clips at ([`crate::loudness::SCORING_LUFS`], on the mid channel, through the
+/// scorer's own gain function), with the gain capped so no sample passes full scale. Silence stays silence. Every
+/// shell that plays or exports a clip calls it, so two clips of a question never differ by their level; no game makes
+/// level the cue today (one that does skips this).
+pub fn level_match(out: &mut RenderOutput) {
+    let Some(gain) = crate::loudness::scoring_gain(&out.mid(), out.sample_rate) else {
+        return;
+    };
+    let peak = out
+        .left
+        .iter()
+        .chain(&out.right)
+        .fold(0.0f32, |m, x| m.max(x.abs()));
+    let gain = if peak > 0.0 {
+        (gain as f32).min(1.0 / peak)
+    } else {
+        gain as f32
+    };
+    for x in out.left.iter_mut().chain(&mut out.right) {
+        *x *= gain;
+    }
+}
+
 /// The biquad section of a peak or shelf band at a sample rate; `None` for a band-pass band (the timbre's own filter
 /// renders that one). The band's integers become `f64` the way the biquad's golden does it: hundredths of a dB and
 /// thousandths of Q by one IEEE division each.
