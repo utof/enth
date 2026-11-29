@@ -7,9 +7,9 @@
 //! octave band from 125 Hz to 8 kHz, so nothing is under 80 Hz (small monitors) and the game has seven Review skills.
 //!
 //! **Placed by measured distance.** A level's distance is its closest pair of options under `sound/1`, as
-//! `cargo xtask ear-check --only band` measures it (docs/ear.md, "The Frequency finder's bands", holds every level's
-//! numbers, the sources for the choices and what `sound/1` cannot rule on). The distance falls level by level, and the
-//! options never get fewer:
+//! `cargo xtask ear-check --only frequency` measures it (docs/ear.md, "The Frequency finder's bands", holds every
+//! level's numbers, the sources for the choices and what `sound/1` cannot rule on). The distance falls level by level,
+//! and the options never get fewer:
 //!
 //! | Level | Form | Source | Band | Options | Spacing |
 //! | --- | --- | --- | --- | --- | --- |

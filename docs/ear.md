@@ -385,9 +385,9 @@ Measured, but short of what a level needs, so held back rather than listed: the 
 
 ## The Frequency finder's bands (lane G3)
 
-**Built 2026-11-29.** Frequency finder has 10 levels (`enth-music/src/ladder/bands.rs`): the svf form on levels 1 to 4 (`SVF_LEVELS`) and the EQ form on levels 5 to 10 (`EQ_LEVELS`), a peak on the [offline biquad](#the-offline-biquad-as-built-lane-bq), not the engine's `eq` module. Level 1 is lane MUS's and did not move. `cargo xtask ear-check --only band --strict` exits 0: every pair of every level is measured, and the staircase check passes.
+**Built 2026-11-29.** Frequency finder has 10 levels (`enth-music/src/ladder/bands.rs`): the svf form on levels 1 to 4 (`SVF_LEVELS`) and the EQ form on levels 5 to 10 (`EQ_LEVELS`), a peak on the [offline biquad](#the-offline-biquad-as-built-lane-bq), not the engine's `eq` module. Level 1 is lane MUS's and did not move. `cargo xtask ear-check --only frequency --strict` exits 0: every pair of every level is measured, and the staircase check passes.
 
-**Every level.** The question is always "which band?", and the options are octave centres from 125 Hz to 8 kHz. `ear-check --only band`, 24 items a level, seed `0x45434B5F7631`; the distance is each item's closest pair of options under `sound/1`:
+**Every level.** The question is always "which band?", and the options are octave centres from 125 Hz to 8 kHz. `ear-check --only frequency`, 24 items a level, seed `0x45434B5F7631`; the distance is each item's closest pair of options under `sound/1`:
 
 | L | Form | Source | Band | Options | Closest pair, min / 10th percentile / median (JND) | Needed | Pairs not measured |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -402,7 +402,7 @@ Measured, but short of what a level needs, so held back rather than listed: the 
 | 9 | EQ | saw on C2 | +13 dB, Q 0.7 | all seven | 2.1 / 2.2 / 2.3 | 2 | 0 of 504 |
 | 10 | EQ | saw on C2 | −19 dB, Q 1.4 | all seven | 2.1 / 2.1 / 2.1 | 2 | 0 of 504 |
 
-Q 1.4 is a band one octave wide, Q 0.7 two octaves. The ideal observer scores 100 % at every level (95 % is needed at the top), and the bias bots stay within 1.5 % of chance over 10,000 items. Simulated listeners over the ladder: flat (0.55 JND a level), monotone, 99.1 % of 40-trial estimates within two levels (90 % is needed on a flat ladder; 86.0 % are within one, worst cell 76.3 %), success at threshold 78.4 to 82.0 %, and three of five acuities (0.5, 0.7 and 1) have a threshold on it. Levels 9 and 10 sit 0.1 JND over the floor: a change to `sound/1` or to the saw timbre can push them under it, and `ear-check` will say so.
+Q 1.4 is a band one octave wide, Q 0.7 two octaves. The ideal observer scores 100 % at every level (95 % is needed at the top), and the bias bots stay within 1.1 % of chance over 10,000 items. Simulated listeners over the ladder: flat (0.55 JND a level), monotone, 99.1 % of 40-trial estimates within two levels (90 % is needed on a flat ladder; 86.0 % are within one, worst cell 76.3 %), success at threshold 78.4 to 82.0 %, and three of five acuities (0.5, 0.7 and 1) have a threshold on it. Levels 9 and 10 sit 0.1 JND over the floor: a change to `sound/1` or to the saw timbre can push them under it, and `ear-check` will say so.
 
 **What `sound/1` hears of a band.** Probed on one clip per band (2.5 s held), every pair measured both ways and the smaller taken. Neighbouring octaves, from 125 against 250 Hz up to 4 against 8 kHz, in JND:
 
