@@ -17,8 +17,9 @@ name: release
 # the assets; the Linux asset's digest equals the pin in xtask/src/validate.rs). No signing certificate exists: friends
 # unzip, and on macOS clear the quarantine flag (docs/friends-install.md).
 #
-# Each zip also carries the lesson packs the plugin does not bundle (`Packs/`: shaping, space-and-dynamics and studies,
-# built by `cargo xtask pack` on the leg; R2 lane INT2) and GR2's friend sheet and answers template, beside GR1's sheet.
+# Each zip also carries the lesson packs the plugin does not bundle (`Packs/`: shaping, space-and-dynamics, studies and,
+# since S2a lane INT-S2a, bass; built by `cargo xtask pack` on the leg; R2 lane INT2) and GR2's friend sheet and answers
+# template, beside GR1's sheet.
 #
 # "Create from sound" (R3a, lane INTa): the by-hand input `create` (off by default, and always off on a tag) builds every
 # bundle with the plugin's `create` feature and puts the k-NN bank, `enth-bank-v1.bin`, in each zip beside the bundles.
@@ -163,8 +164,9 @@ jobs:
           cp docs/friends-install.md "stage/${name}/INSTALL.md"
           cp docs/gr1-friends.md docs/gr2-friends.md LICENSE THIRD_PARTY_NOTICES.md "stage/${name}/"
           cp content/gr2/answers-template.toml "stage/${name}/gr2-answers.toml"
-          # The lesson packs the plugin does not bundle (the tour needs shaping and space-and-dynamics; R2 lane INT2).
-          cargo xtask pack --out "stage/${name}/Packs" shaping space-and-dynamics studies
+          # The lesson packs the plugin does not bundle (the tour needs shaping and space-and-dynamics; R2 lane INT2;
+          # bass is S2a's pack, lane LS2).
+          cargo xtask pack --out "stage/${name}/Packs" shaping space-and-dynamics studies bass
           # Create from sound (lane INTa): the k-NN bank beside the bundles, never inside one.
           if [ -f bank/enth-bank-v1.bin ]; then cp bank/enth-bank-v1.bin "stage/${name}/"; fi
           printf 'enth %s\ncommit %s\n%s\nrunner %s %s\nfeatures default%s\n' "$VERSION" "$GITHUB_SHA" "$(rustc --version)" "$RUNNER_OS" "$RUNNER_ARCH" "${PLUGIN_FEATURES:+ create}" > "stage/${name}/BUILD.txt"
@@ -314,8 +316,9 @@ jobs:
           Copy-Item 'docs\friends-install.md' (Join-Path $stage 'INSTALL.md')
           Copy-Item 'docs\gr1-friends.md', 'docs\gr2-friends.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md' $stage
           Copy-Item 'content\gr2\answers-template.toml' (Join-Path $stage 'gr2-answers.toml')
-          # The lesson packs the plugin does not bundle (the tour needs shaping and space-and-dynamics; R2 lane INT2).
-          cargo xtask pack --out (Join-Path $stage 'Packs') shaping space-and-dynamics studies
+          # The lesson packs the plugin does not bundle (the tour needs shaping and space-and-dynamics; R2 lane INT2;
+          # bass is S2a's pack, lane LS2).
+          cargo xtask pack --out (Join-Path $stage 'Packs') shaping space-and-dynamics studies bass
           if ($LASTEXITCODE -ne 0) { throw 'cargo xtask pack failed' }
           # Create from sound (lane INTa): the k-NN bank beside the bundles, never inside one.
           if (Test-Path 'bank\enth-bank-v1.bin') { Copy-Item 'bank\enth-bank-v1.bin' $stage }
@@ -456,8 +459,9 @@ jobs:
           cp docs/friends-install.md "stage/${name}/INSTALL.md"
           cp docs/gr1-friends.md docs/gr2-friends.md LICENSE THIRD_PARTY_NOTICES.md "stage/${name}/"
           cp content/gr2/answers-template.toml "stage/${name}/gr2-answers.toml"
-          # The lesson packs the plugin does not bundle (the tour needs shaping and space-and-dynamics; R2 lane INT2).
-          cargo xtask pack --out "stage/${name}/Packs" shaping space-and-dynamics studies
+          # The lesson packs the plugin does not bundle (the tour needs shaping and space-and-dynamics; R2 lane INT2;
+          # bass is S2a's pack, lane LS2).
+          cargo xtask pack --out "stage/${name}/Packs" shaping space-and-dynamics studies bass
           # Create from sound (lane INTa): the k-NN bank beside the bundles, never inside one (it would break the signature).
           if [ -f bank/enth-bank-v1.bin ]; then cp bank/enth-bank-v1.bin "stage/${name}/"; fi
           printf 'enth %s\ncommit %s\n%s\nrunner %s %s\nfeatures default%s\n' "$VERSION" "$GITHUB_SHA" "$(rustc --version)" "$RUNNER_OS" "$RUNNER_ARCH" "${PLUGIN_FEATURES:+ create}" > "stage/${name}/BUILD.txt"
