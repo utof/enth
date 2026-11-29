@@ -87,6 +87,10 @@ pub mod ids {
     pub const DUEL_RESULT: &str = "enth.duel-result/1";
     /// `enth duel verify` (R5a, lane SKD).
     pub const DUEL_VERIFY: &str = "enth.duel-verify/1";
+    /// `enth duel start` (R5a, lane EV4).
+    pub const DUEL_START: &str = "enth.duel-start/1";
+    /// `enth duel open` (R5a, lane EV4).
+    pub const DUEL_OPEN: &str = "enth.duel-open/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -329,6 +333,18 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::DUEL_VERIFY,
         describes: "the output of enth duel verify (R5a: pasted codes re-scored on this computer)",
         generate: gen_schema::<DuelVerifyOut>,
+    },
+    Entry {
+        name: "duel-start",
+        id: ids::DUEL_START,
+        describes: "the output of enth duel start (R5a: a duel's round from its challenge code)",
+        generate: gen_schema::<DuelStartOut>,
+    },
+    Entry {
+        name: "duel-open",
+        id: ids::DUEL_OPEN,
+        describes: "the output of enth duel open (R5a: a friend's answer, opened after your own submit)",
+        generate: gen_schema::<DuelOpenOut>,
     },
 ];
 
