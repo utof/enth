@@ -14,6 +14,17 @@ from dataclasses import dataclass
 import torch
 
 
+def clamp_pass(x: torch.Tensor, lo: float, hi: float) -> torch.Tensor:
+    """``clamp`` whose gradient is 1 on the closed interval, bounds included.
+
+    ``torch.clamp`` gives a value **at** a bound a zero gradient, so a level of exactly 100 % or a sustain of exactly
+    100 % could never be moved back inside. Outside the interval the gradient is 0, as it must be: a modulated value
+    that is saturated does not move with its base.
+    """
+    inside = (x >= lo) & (x <= hi)
+    return torch.where(inside, x, x.detach().clamp(lo, hi))
+
+
 @dataclass(frozen=True)
 class Spec:
     """One float parameter: its range in plain units and its scale (``linear``, ``log`` or ``power`` with ``k``)."""
@@ -35,7 +46,7 @@ class Spec:
 
     def from_norm(self, n: torch.Tensor) -> torch.Tensor:
         """Plain value of a normalised one (clamped to 0..1 first, as the engine's modulation does)."""
-        n = n.clamp(0.0, 1.0)
+        n = clamp_pass(n, 0.0, 1.0)
         if self.scale == "linear":
             return self.lo + n * (self.hi - self.lo)
         if self.scale == "log":

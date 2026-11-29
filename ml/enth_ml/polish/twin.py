@@ -20,7 +20,7 @@ import torch
 from . import scope as sc
 from .adsr import SEG, adsr_levels
 from .engine import Engine
-from .scale import SPECS, Spec
+from .scale import SPECS, Spec, clamp_pass
 from .svf import coefficients, drive_bc, k_from_resonance, ramp, saturate, svf
 
 DTYPE = torch.float64
@@ -41,14 +41,14 @@ def note_key(note: int | str) -> int:
 
 
 def to_norm(spec: Spec, x: torch.Tensor) -> torch.Tensor:
-    x = x.clamp(spec.lo, spec.hi)
+    x = clamp_pass(x, spec.lo, spec.hi)
     if spec.scale == "linear":
         n = (x - spec.lo) / (spec.hi - spec.lo)
     elif spec.scale == "log":
         n = torch.log(x / spec.lo) / math.log(spec.hi / spec.lo)
     else:
         n = ((x - spec.lo) / (spec.hi - spec.lo)).clamp(min=1e-300) ** (1.0 / spec.k)
-    return n.clamp(0.0, 1.0)
+    return clamp_pass(n, 0.0, 1.0)
 
 
 class OutOfScope(ValueError):

@@ -85,13 +85,13 @@ class Engine:
         self.seconds = 0.0
         self._n = 0
 
-    def run(self, *args: str, stdin: str | None = None) -> dict:
-        """Run ``enth`` and return its JSON object; a non-zero exit raises with the error object."""
+    def run(self, *args: str, stdin: str | None = None, ok: tuple[int, ...] = (0,)) -> dict:
+        """Run ``enth`` and return its JSON object; an exit status outside ``ok`` raises with the error object."""
         start = time.perf_counter()
         done = subprocess.run([self.binary, *args], input=stdin, capture_output=True, text=True, check=False)
         self.seconds += time.perf_counter() - start
         self.calls += 1
-        if done.returncode != 0:
+        if done.returncode not in ok:
             raise EngineError(f"enth {' '.join(args[:3])} … exit {done.returncode}: {(done.stdout or done.stderr).strip()[:600]}")
         return json.loads(done.stdout)
 
@@ -127,7 +127,8 @@ class Engine:
     def score(self, patch: dict, target_patch: dict, phrase: str = "held") -> dict:
         """``sound/1`` and ``structure/1`` of a patch against a target patch through a phrase (not counted)."""
         p, t = self.write_patch(patch), self.write_patch(target_patch, "t")
-        out = self.run("compare", str(p), "--target", str(t), "--phrase", phrase)
+        # Exit 1 is "scored, and under the pass mark": still a score.
+        out = self.run("compare", str(p), "--target", str(t), "--phrase", phrase, ok=(0, 1))
         p.unlink(missing_ok=True)
         t.unlink(missing_ok=True)
         return out

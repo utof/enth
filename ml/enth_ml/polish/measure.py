@@ -11,10 +11,11 @@ has no address there and is moved only in the separate ``depths`` arm):
   aimed at: the polish from that patch against CMA-ES simply continuing.
 
 **Equal renders** reads CMA-ES at the polish's render count (stems, probes, the start's score and the checkpoints).
-**Equal time** converts the polish's CPU seconds (the twin's gradient steps in this process, single-threaded, plus
-its engine calls) into CMA-ES renders at the CPU seconds per render that ``enth match --workers 1`` measured on the
-same target, and reads CMA-ES there. CPU seconds, not wall-clock: the laptop is shared, and a loaded machine
-stretches wall-clock but not CPU time.
+**Equal time** converts the CPU seconds of the twin's gradient steps (this process, single-threaded) into CMA-ES
+renders at the CPU seconds per render that ``enth match --workers 1`` measured on the same target, adds the
+polish's own renders one for one, and reads CMA-ES there. CPU seconds, not wall-clock: the laptop is shared, and a
+loaded machine stretches wall-clock but not CPU time. (``equal_time_cli`` charges the polish's renders at what a
+whole ``enth`` process costs instead, which is this harness's overhead and not the method's.)
 
 Both arms decide by ``enth compare``'s ``logmel-l1/1`` (the CLI cannot score one patch by create's own objective;
 docs/s2b-polish.md, "What the CLI lacks"). ``sound/1`` is read through ``enth compare --target <patch>`` after the
@@ -110,7 +111,11 @@ def one_finalist(engine: Engine, case: dict, candidate: dict, cfg: PolishCfg, lo
         """
         r = polish(engine, start, perf, case["clip"], target, cfg, groups=MATCH_GROUPS)
         per_render = row["cmaes_cpu_per_render"]
-        equal_time = r.cpu_s / per_render
+        # The polish's time in CMA-ES renders: its gradient steps' CPU time at CMA-ES's CPU time per render, plus
+        # its own renders one for one. (Its renders go through one CLI process each here, which costs far more
+        # than a render inside a search; "cli" is the same conversion with that overhead left in.)
+        equal_time = r.twin_cpu_s / per_render + r.renders
+        equal_time_cli = r.cpu_s / per_render
         row[tag] = {
             "start": r.start_distance,
             "polish": r.distance,
@@ -118,12 +123,16 @@ def one_finalist(engine: Engine, case: dict, candidate: dict, cfg: PolishCfg, lo
             "polish_cpu_s": r.cpu_s,
             "polish_twin_cpu_s": r.twin_cpu_s,
             "trace": r.trace,
+            "polish_patch": r.patch,
+            "cmaes_patch": cmaes_patch,
             "cmaes_equal_renders": min(curve_at(steps, offset + r.renders), r.start_distance),
             "cmaes_equal_time_renders": equal_time,
             "cmaes_equal_time": min(curve_at(steps, offset + equal_time), r.start_distance),
-            "cmaes_censored": offset + equal_time > long_budget,
+            "cmaes_equal_time_cli_renders": equal_time_cli,
+            "cmaes_equal_time_cli": min(curve_at(steps, offset + equal_time_cli), r.start_distance),
+            "cmaes_censored": offset + equal_time_cli > long_budget,
             "cmaes_patch_renders": cmaes_renders,
-            "cmaes_patch_time_ratio": cmaes_renders * per_render / max(r.cpu_s, 1e-9),
+            "cmaes_patch_time_ratio": cmaes_renders / max(equal_time, 1e-9),
             "cmaes_patch_distance": min(curve_at(steps, offset + cmaes_renders), r.start_distance),
             "sound_start": sound(engine, case, start),
             "sound_polish": sound(engine, case, r.patch),
@@ -147,7 +156,10 @@ def one_finalist(engine: Engine, case: dict, candidate: dict, cfg: PolishCfg, lo
     arms(tail_patch, "tail", tail_start, long_patch, long_budget - tail_start)
     if row["depths"]:
         r = polish(engine, patch, perf, case["clip"], target, cfg)
-        row["with_depths"] = {"start": r.start_distance, "polish": r.distance, "renders": r.renders, "cpu_s": r.cpu_s, "sound_polish": sound(engine, case, r.patch)}
+        row["with_depths"] = {
+            "start": r.start_distance, "polish": r.distance, "renders": r.renders, "cpu_s": r.cpu_s,
+            "twin_cpu_s": r.twin_cpu_s, "polish_patch": r.patch, "sound_polish": sound(engine, case, r.patch),
+        }
     return row
 
 
@@ -230,7 +242,7 @@ def summarise(rows: list[dict], tie: float = 5e-5) -> dict:
     for tag in ("from_finalist", "tail"):
         rs = [r[tag] for r in inside if tag in r]
         block = {"n": len(rs)}
-        for name, key in (("equal_renders", "cmaes_equal_renders"), ("equal_time", "cmaes_equal_time")):
+        for name, key in (("equal_renders", "cmaes_equal_renders"), ("equal_time", "cmaes_equal_time"), ("equal_time_cli", "cmaes_equal_time_cli")):
             diff = [x[key] - x["polish"] for x in rs]
             wins = sum(1 for d in diff if d > tie)
             losses = sum(1 for d in diff if d < -tie)

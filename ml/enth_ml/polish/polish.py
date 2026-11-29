@@ -22,6 +22,7 @@ import torch
 
 from .engine import Engine
 from .loss import MetricV1
+from .scale import clamp_pass
 from .twin import Twin
 
 
@@ -128,7 +129,7 @@ def polish_with(
     def evaluate() -> torch.Tensor:
         """One gradient evaluation of the twin at the clamped parameters; remembers the best point by twin loss."""
         t0 = time.process_time()
-        loss = loss_fn(twin.render(theta.clamp(0.0, 1.0)))
+        loss = loss_fn(twin.render(clamp_pass(theta, 0.0, 1.0)))
         if theta.grad is not None:
             theta.grad.zero_()
         loss.backward()

@@ -78,6 +78,7 @@ def one_finalist(engine: Engine, case: dict, record: dict, candidate: dict, cfg:
             "twin_cpu_s": r.twin_cpu_s,
             "moved": r.moved,
             "trace": r.trace,
+            "polish_patch": r.patch,
             "sound_polish": sound(engine, case, r.patch),
         }
     row["copy_error"] = abs(row["same_parameters"]["start"] - candidate["distance"])

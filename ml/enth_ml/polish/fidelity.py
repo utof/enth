@@ -96,8 +96,16 @@ def render_check(engine: Engine, twin: Twin, theta: torch.Tensor, metric: Metric
     return row
 
 
-def gradient_check(engine: Engine, twin: Twin, metric: MetricV1, rng: random.Random, scratch: pathlib.Path, h: float = 0.02) -> list[dict]:
-    """Per moved parameter: the twin's gradient against a central difference of the objective on the engine."""
+STEPS = (0.02, 0.005)  # the finite-difference half-widths, in the normalised domain
+
+
+def gradient_check(engine: Engine, twin: Twin, metric: MetricV1, rng: random.Random, scratch: pathlib.Path) -> list[dict]:
+    """Per moved parameter: the twin's gradient against central differences of the objective on the engine.
+
+    Two half-widths (``STEPS``): the wide one spans several of the engine's control ticks, the narrow one is closer
+    to a derivative. ``twin_fd`` is the same difference on the twin's own render, which separates "the twin is not
+    the engine" from "a derivative is not a finite difference".
+    """
     target_theta = _moved(twin, None, rng, 0.1)
     audio, rate = engine.render(twin.patch_at(target_theta), twin.perf)
     target = _mid(audio)
@@ -111,32 +119,29 @@ def gradient_check(engine: Engine, twin: Twin, metric: MetricV1, rng: random.Ran
     (grad,) = torch.autograd.grad(loss, theta)
     rows = []
     for i, p in enumerate(twin.params):
-        lo, hi = max(float(theta[i]) - h, 0.0), min(float(theta[i]) + h, 1.0)
-        if hi - lo < 1e-6:
-            continue
-        ends, twin_ends, printed = [], [], []
-        for v in (lo, hi):
-            t = theta.detach().clone()
-            t[i] = v
-            patch = twin.patch_at(t)
-            a, _ = engine.render(patch, twin.perf)
-            with torch.no_grad():
-                ends.append(float(metric(_mid(a), maps)))
-                twin_ends.append(float(metric(twin.render(t), maps)))
-            if i == 0:
-                # One parameter per patch also gets enth compare's printed distance, to check the copy.
-                printed.append(engine.compare(patch, target_wav, twin.perf))
-        rows.append(
-            {
-                "param": p.name,
-                "group": p.group,
-                "grad": float(grad[i]),
-                "engine_fd": (ends[1] - ends[0]) / (hi - lo),
-                "twin_fd": (twin_ends[1] - twin_ends[0]) / (hi - lo),
-                "engine_delta": ends[1] - ends[0],
-                "copy_vs_printed": max(abs(a - b) for a, b in zip(ends, printed)) if printed else None,
-            }
-        )
+        row = {"param": p.name, "group": p.group, "grad": float(grad[i]), "theta": float(theta[i]), "copy_vs_printed": None}
+        for h in STEPS:
+            lo, hi = max(float(theta[i]) - h, 0.0), min(float(theta[i]) + h, 1.0)
+            if hi - lo < 1e-6:
+                continue
+            ends, twin_ends, printed = [], [], []
+            for v in (lo, hi):
+                t = theta.detach().clone()
+                t[i] = v
+                patch = twin.patch_at(t)
+                a, _ = engine.render(patch, twin.perf)
+                with torch.no_grad():
+                    ends.append(float(metric(_mid(a), maps)))
+                    twin_ends.append(float(metric(twin.render(t), maps)))
+                if i == 0 and h == STEPS[0]:
+                    # One parameter per patch also gets enth compare's printed distance, to check the copy.
+                    printed.append(engine.compare(patch, target_wav, twin.perf))
+            row[f"engine_fd_{h}"] = (ends[1] - ends[0]) / (hi - lo)
+            row[f"twin_fd_{h}"] = (twin_ends[1] - twin_ends[0]) / (hi - lo)
+            row[f"engine_delta_{h}"] = ends[1] - ends[0]
+            if printed:
+                row["copy_vs_printed"] = max(abs(a - b) for a, b in zip(ends, printed))
+        rows.append(row)
     return rows
 
 
@@ -182,8 +187,13 @@ def run(engine: Engine, count: int, out: pathlib.Path, seed: int = 1, moves: int
     return summarise(rows)
 
 
-def summarise(rows: list[dict], flat: float = 2e-4) -> dict:
-    """The acceptance numbers: scope share, render fidelity per module, gradient sign agreement per module."""
+def summarise(rows: list[dict], flat: float = 1e-4) -> dict:
+    """The acceptance numbers: scope share, render fidelity per module, gradient sign agreement per module.
+
+    A parameter is *live* at a half-width when the objective moves by more than ``flat`` between the two engine
+    renders (the copy's own error against ``enth compare`` is a few 1e-4 in absolute terms, but it is common to
+    both renders; what limits a difference is the engine's 32-bit audio, far below ``flat``).
+    """
     raw = [r for r in rows if not r["stripped"]]
     inside = [r for r in rows if r.get("in_scope")]
     out = {
@@ -217,16 +227,20 @@ def summarise(rows: list[dict], flat: float = 2e-4) -> dict:
         }
     for g in GROUPS:
         gr = [x for r in inside for x in r["gradient"] if x["group"] == g]
-        live = [x for x in gr if abs(x["engine_delta"]) > flat]
-        agree = [x for x in live if x["grad"] * x["engine_fd"] > 0]
-        twin_agree = [x for x in live if x["twin_fd"] * x["engine_fd"] > 0]
-        if gr:
-            out["gradient"][g] = {
-                "params": len(gr),
+        if not gr:
+            continue
+        block = {"params": len(gr), "max_copy_vs_printed": max((x["copy_vs_printed"] for x in gr if x["copy_vs_printed"] is not None), default=None)}
+        for h in STEPS:
+            have = [x for x in gr if f"engine_delta_{h}" in x]
+            live = [x for x in have if abs(x[f"engine_delta_{h}"]) > flat]
+            agree = [x for x in live if x["grad"] * x[f"engine_fd_{h}"] > 0]
+            twin_agree = [x for x in live if x[f"twin_fd_{h}"] * x[f"engine_fd_{h}"] > 0]
+            block[f"h={h}"] = {
                 "live": len(live),
-                "sign_agrees": len(agree),
+                "gradient_sign_agrees": len(agree),
                 "share": len(agree) / len(live) if live else float("nan"),
-                "twin_finite_difference_agrees": len(twin_agree),
-                "max_copy_vs_printed": max((x["copy_vs_printed"] for x in gr if x["copy_vs_printed"] is not None), default=None),
+                "twin_difference_sign_agrees": len(twin_agree),
+                "twin_share": len(twin_agree) / len(live) if live else float("nan"),
             }
+        out["gradient"][g] = block
     return out

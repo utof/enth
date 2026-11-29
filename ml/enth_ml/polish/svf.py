@@ -11,11 +11,15 @@ so the state update is affine, ``x' = A x + b u``, and each output is ``c . x + 
 values; so does this module. A per-sample Python loop over a 3 s clip would be 144,000 autograd steps, so the
 recursion is restructured without changing its arithmetic:
 
-1. inside every segment at once (32 vectorised steps over all segments) the samples are composed into one affine
-   map of the segment's start state, ``x_end = M x_0 + q``, and each output is kept as ``G_i . x_0 + h_i``;
-2. the start state of every segment is a prefix composition of those maps (a Hillis-Steele scan, about 13
-   passes for 4,500 segments);
+1. inside every segment at once, the 32 per-sample maps are composed into prefixes (a Hillis-Steele scan, five
+   passes), so each output is ``G_i . x_0 + h_i`` in the segment's start state ``x_0`` and the whole segment is
+   one affine map ``x_end = M x_0 + q``;
+2. the start state of every segment is a prefix composition of those maps (the same scan, about 13 passes for
+   4,500 segments);
 3. the outputs are read off.
+
+That is a few hundred tensor operations instead of 144,000 (or 1,100 for a plain loop over the 32 samples), and
+the cost of a gradient step on a CPU is dominated by per-operation overhead, not by arithmetic.
 
 The result is the sequential recursion's up to rounding (``tests/test_polish_twin.py`` compares the two), in
 ``float64``; the engine runs in ``f32``.
@@ -26,6 +30,8 @@ from __future__ import annotations
 import math
 
 import torch
+
+from .scale import clamp_pass
 
 SEG = 32
 LOG2_Q_RANGE = 5.643_856_189_774_724
@@ -38,13 +44,13 @@ MODES = ("lp", "bp", "hp", "notch")
 
 def k_from_resonance(percent: torch.Tensor) -> torch.Tensor:
     """``k = 1/Q = 2 * 50 ** (-resonance / 100)``."""
-    r = percent.clamp(0.0, 100.0) * 0.01
+    r = clamp_pass(percent, 0.0, 100.0) * 0.01
     return 2.0 * torch.exp2(-LOG2_Q_RANGE * r)
 
 
 def coefficients(cutoff_hz: torch.Tensor, k: torch.Tensor, sample_rate: float) -> torch.Tensor:
     """``[..., 4]``: ``a1, a2, a3, k`` for a cutoff clamped to 20 Hz .. 0.45 fs."""
-    fc = cutoff_hz.clamp(MIN_CUTOFF_HZ, MAX_CUTOFF_FRACTION * sample_rate)
+    fc = clamp_pass(cutoff_hz, MIN_CUTOFF_HZ, MAX_CUTOFF_FRACTION * sample_rate)
     g = torch.tan(math.pi * fc / sample_rate)
     a1 = 1.0 / (1.0 + g * (g + k))
     a2 = g * a1
@@ -54,7 +60,7 @@ def coefficients(cutoff_hz: torch.Tensor, k: torch.Tensor, sample_rate: float) -
 
 def drive_bc(drive_db: torch.Tensor) -> torch.Tensor:
     """``[..., 2]``: the saturator's ``b, c`` (``y = x / sqrt(b + c x^2)``); 0 dB is the identity ``(1, 0)``."""
-    db = drive_db.clamp(0.0, MAX_DRIVE_DB)
+    db = clamp_pass(drive_db, 0.0, MAX_DRIVE_DB)
     a = torch.expm1(db * (math.log(10.0) / 10.0))
     b = 1.0 / (1.0 + a * DRIVE_REFERENCE_SQ)
     return torch.stack([b, a * b], dim=-1)
@@ -98,13 +104,13 @@ def _compose(
     )
 
 
-def _prefix(maps: tuple[torch.Tensor, ...]) -> tuple[torch.Tensor, ...]:
-    """``P[s] = T[s] o T[s-1] o ... o T[0]`` for affine maps batched along dimension 0 (a Hillis-Steele scan)."""
-    n = maps[0].shape[0]
+def _prefix(maps: tuple[torch.Tensor, ...], dim: int) -> tuple[torch.Tensor, ...]:
+    """``P[i] = T[i] o T[i-1] o ... o T[0]`` along ``dim`` for batched affine maps (a Hillis-Steele scan)."""
+    n = maps[0].shape[dim]
     d = 1
     while d < n:
-        tail = _compose(tuple(t[d:] for t in maps), tuple(t[:-d] for t in maps))
-        maps = tuple(torch.cat([t[:d], u], dim=0) for t, u in zip(maps, tail))
+        tail = _compose(tuple(t.narrow(dim, d, n - d) for t in maps), tuple(t.narrow(dim, 0, n - d) for t in maps))
+        maps = tuple(torch.cat([t.narrow(dim, 0, d), u], dim=dim) for t, u in zip(maps, tail))
         d *= 2
     return maps
 
@@ -113,35 +119,35 @@ def svf(u: torch.Tensor, coeffs: torch.Tensor, mode: str) -> torch.Tensor:
     """Filter ``u`` (``[S, 32]`` samples) with per-sample coefficients ``[S, 32, 4]``; the state starts at zero."""
     if mode not in MODES:
         raise ValueError(f"unknown filter mode {mode!r}")
-    s = u.shape[0]
-    one = torch.ones(s, dtype=u.dtype)
-    zero = torch.zeros(s, dtype=u.dtype)
-    # The segment's map so far: state = M x0 + q.
-    m = (one, zero, zero, one, zero, zero)
-    g0, g1, hs = [], [], []
-    for i in range(SEG):
-        a1, a2, a3, k = coeffs[:, i, 0], coeffs[:, i, 1], coeffs[:, i, 2], coeffs[:, i, 3]
-        ui = u[:, i]
-        # v1 = a1*ic1 - a2*ic2 + a2*u and v2 = a2*ic1 + (1 - a3)*ic2 + a3*u, as rows over the state before the sample.
-        if mode == "lp":
-            c0, c1, dy = a2, 1.0 - a3, a3
-        elif mode == "bp":
-            c0, c1, dy = k * a1, -k * a2, k * a2
-        elif mode == "hp":
-            c0, c1, dy = -k * a1 - a2, k * a2 - (1.0 - a3), 1.0 - k * a2 - a3
-        else:
-            c0, c1, dy = -k * a1, k * a2, 1.0 - k * a2
-        m00, m01, m10, m11, q0, q1 = m
-        g0.append(c0 * m00 + c1 * m10)
-        g1.append(c0 * m01 + c1 * m11)
-        hs.append(c0 * q0 + c1 * q1 + dy * ui)
-        step = (2.0 * a1 - 1.0, -2.0 * a2, 2.0 * a2, 1.0 - 2.0 * a3, 2.0 * a2 * ui, 2.0 * a3 * ui)
-        m = _compose(step, m)
-    # The state at the start of each segment is the translation of the prefix of the maps before it.
-    p = _prefix(m)
-    x0 = torch.cat([torch.zeros(1, dtype=u.dtype), p[4][:-1]])
-    x1 = torch.cat([torch.zeros(1, dtype=u.dtype), p[5][:-1]])
-    return torch.stack(g0, dim=1) * x0.unsqueeze(1) + torch.stack(g1, dim=1) * x1.unsqueeze(1) + torch.stack(hs, dim=1)
+    a1, a2, a3, k = coeffs.unbind(-1)
+    # Each sample as an affine map of the state: x' = A x + b u.
+    maps = (2.0 * a1 - 1.0, -2.0 * a2, 2.0 * a2, 1.0 - 2.0 * a3, 2.0 * a2 * u, 2.0 * a3 * u)
+    # The output as a row over the state before the sample plus an input gain:
+    # v1 = a1*ic1 - a2*ic2 + a2*u and v2 = a2*ic1 + (1 - a3)*ic2 + a3*u.
+    if mode == "lp":
+        c0, c1, dy = a2, 1.0 - a3, a3
+    elif mode == "bp":
+        c0, c1, dy = k * a1, -k * a2, k * a2
+    elif mode == "hp":
+        c0, c1, dy = -k * a1 - a2, k * a2 - (1.0 - a3), 1.0 - k * a2 - a3
+    else:
+        c0, c1, dy = -k * a1, k * a2, 1.0 - k * a2
+    # 1. Inside every segment: the map from the segment's start state to the state after each sample.
+    inside = _prefix(maps, 1)
+    one = torch.ones_like(u[:, :1])
+    zero = torch.zeros_like(u[:, :1])
+    m00, m01, m10, m11, q0, q1 = (
+        torch.cat([first, t[:, :-1]], dim=1) for first, t in zip((one, zero, zero, one, zero, zero), inside)
+    )  # ... shifted by one sample: the state *before* each sample
+    g0 = c0 * m00 + c1 * m10
+    g1 = c0 * m01 + c1 * m11
+    h = c0 * q0 + c1 * q1 + dy * u
+    # 2. Across segments: the state at the start of each segment is the translation of the prefix before it.
+    across = _prefix(tuple(t[:, -1] for t in inside), 0)
+    x0 = torch.cat([zero[0], across[4][:-1]])
+    x1 = torch.cat([zero[0], across[5][:-1]])
+    # 3. Read the outputs off.
+    return g0 * x0.unsqueeze(1) + g1 * x1.unsqueeze(1) + h
 
 
 def svf_reference(u: list[float], coeffs: list[tuple[float, float, float, float]], mode: str) -> list[float]:

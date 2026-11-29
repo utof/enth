@@ -79,6 +79,30 @@ class Envelope(unittest.TestCase):
 
 
 @needs_torch
+class Bounds(unittest.TestCase):
+    def test_a_value_at_its_bound_still_has_a_gradient(self) -> None:
+        import torch
+
+        from enth_ml.polish.adsr import adsr_levels
+        from enth_ml.polish.scale import SPECS, clamp_pass
+
+        x = torch.tensor([-0.5, 0.0, 0.3, 1.0, 1.5], dtype=torch.float64, requires_grad=True)
+        y = clamp_pass(x, 0.0, 1.0)
+        self.assertEqual(y.tolist(), [0.0, 0.0, 0.3, 1.0, 1.0])
+        y.sum().backward()
+        self.assertEqual(x.grad.tolist(), [0.0, 1.0, 1.0, 1.0, 0.0])  # torch.clamp gives 0 at 0.0 and at 1.0
+        # A level of exactly 100 % and a sustain of exactly 100 % can be moved back inside.
+        n = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        (g,) = torch.autograd.grad(SPECS[("osc", "level")].from_norm(n), n)
+        self.assertEqual(float(g), 100.0)
+        s = torch.tensor(100.0, dtype=torch.float64, requires_grad=True)
+        t = [torch.tensor(v, dtype=torch.float64) for v in (5.0, 300.0, 400.0)]
+        y = adsr_levels(t[0], t[1], s, t[2], k_on=0, k_off=900, n_seg=1000, sample_rate=48_000.0)
+        (g,) = torch.autograd.grad(y[500], s)
+        self.assertGreater(float(g), 0.0)
+
+
+@needs_torch
 class Filter(unittest.TestCase):
     def test_the_scan_is_the_per_sample_recursion(self) -> None:
         import torch

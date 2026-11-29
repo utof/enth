@@ -19,6 +19,8 @@ import math
 
 import torch
 
+from .scale import clamp_pass
+
 SEG = 32
 MIN_RAMP_MS = 1.0
 ATTACK_OVERSHOOT = 0.3
@@ -74,9 +76,9 @@ def _curve(
         target = sustain + (sustain - 1.0) * rd
         td = (t - ea).clamp(min=0.0)
         down = (target + (1.0 - target) * cd**td).clamp(min=sustain)
+        # A sustain of 100 % has no decay in the engine (the attack hands over to the sustain stage); the decay's
+        # formula gives the same 1.0 there, and keeps a gradient towards a lower sustain.
         down = torch.where(td >= ed, sustain * one, down)
-        # A sustain of 100 % has no decay: the level stays at 1.
-        down = torch.where(sustain >= 1.0, one, down)
         return torch.where(t < ea, up, down)
 
     level = gated(j)
@@ -114,7 +116,7 @@ def adsr_levels(
         raise ValueError("the twin needs a note held for at least one segment")
     dtype = attack_ms.dtype
     j = torch.arange(n_seg, dtype=dtype) - float(k_on) + 1.0
-    sustain = (sustain_pct * 0.01).clamp(0.0, 1.0)
+    sustain = clamp_pass(sustain_pct * 0.01, 0.0, 1.0)
     j_off = k_off - k_on + 1
     exact = _curve(attack_ms, decay_ms, sustain, release_ms, j, j_off, sample_rate, True)
     smooth = _curve(attack_ms, decay_ms, sustain, release_ms, j, j_off, sample_rate, False)
