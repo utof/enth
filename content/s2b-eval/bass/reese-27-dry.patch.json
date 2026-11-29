@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Reese: two saws 27 cents apart (dry)",
+    "description": "Two saws 27 cents either side of the note, mono, through a 500 Hz low-pass.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "reese",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 90,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "fine": 27
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "fine": -27
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 500,
+        "resonance": 12
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 6,
+        "decay": 0,
+        "sustain": 100,
+        "release": 140
+      }
+    }
+  ]
+}

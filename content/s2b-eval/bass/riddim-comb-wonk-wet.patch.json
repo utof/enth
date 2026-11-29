@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Riddim: a wonky comb",
+    "description": "A square into a comb a fifth up with negative feedback, the comb bent two semitones by a quarter-note triangle and the level gated in quarter triplets; wet: asymmetric distortion and OTT 50 %.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "riddim",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 1,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "pulse",
+        "pw": 50
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "sine",
+        "semi": -12,
+        "level": 60
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "comb1",
+      "kind": "comb",
+      "params": {
+        "semi": 7,
+        "feedback": -70,
+        "damping": 5000,
+        "mix": 55
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "asymmetric",
+        "drive": 14,
+        "keep_lows": 90
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 1,
+        "decay": 0,
+        "sustain": 100,
+        "release": 30
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "triangle",
+        "sync": true,
+        "beats": "quarter",
+        "phase_mode": "reset"
+      }
+    },
+    {
+      "id": "lfo2",
+      "kind": "lfo",
+      "params": {
+        "shape": "square",
+        "sync": true,
+        "beats": "quarter_triplet",
+        "polarity": "unipolar",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "ott1",
+      "kind": "ott",
+      "params": {
+        "depth": 50
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "comb1.semi",
+      "depth": 2.083
+    },
+    {
+      "src": "lfo2",
+      "dst": "osc1.level",
+      "depth": -100
+    }
+  ]
+}

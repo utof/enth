@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Neuro: a warped table and a saw under a moving notch",
+    "description": "The FM wavetable with an asymmetric warp and a saw 45 cents off, a notch swept by a half-note triangle, through a phaser; wet: asymmetric distortion at 16 dB and 70 % mix.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "neuro",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 140,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "fm",
+        "position": 30,
+        "warp": "asymmetric",
+        "warp_amount": 35
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "fine": 45,
+        "level": 70
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "notch",
+        "cutoff": 500,
+        "resonance": 55
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "asymmetric",
+        "drive": 16,
+        "mix": 70
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2,
+        "decay": 0,
+        "sustain": 100,
+        "release": 70
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "triangle",
+        "sync": true,
+        "beats": "half",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "phaser1",
+      "kind": "phaser",
+      "params": {
+        "stages": 6,
+        "rate": 0.4,
+        "feedback": 45,
+        "mix": 45
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "filter1.cutoff",
+      "depth": 20.069
+    },
+    {
+      "src": "lfo1",
+      "dst": "wt1.position",
+      "depth": 30
+    }
+  ]
+}

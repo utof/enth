@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Reese: a seven-voice wavetable (dry)",
+    "description": "A seven-voice wavetable saw, 35 cents wide, through a 12 dB ladder at 800 Hz with an ensemble chorus.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "reese",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 120,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "basic",
+        "position": 100,
+        "unison": 7,
+        "detune": 35
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "ladder1",
+      "kind": "ladder",
+      "params": {
+        "mode": "lp12",
+        "cutoff": 800,
+        "resonance": 15
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 5,
+        "decay": 0,
+        "sustain": 100,
+        "release": 150
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "chorus1",
+      "kind": "chorus",
+      "params": {
+        "mode": "ensemble",
+        "mix": 30
+      }
+    }
+  ]
+}
