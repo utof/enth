@@ -98,6 +98,9 @@ class TrainConfig:
     metrics_class: str = ""  # "": enth_ml.train.metrics:DevMetrics
     model_args: dict = field(default_factory=dict)  # free keywords for the model class
     loss_args: dict = field(default_factory=dict)  # free keywords for the loss class
+    # Lane MLW: a checkpoint to start the weights from (warm.py; `run --init-from CKPT`). "": from scratch. Read once,
+    # at the run's first start; a resume carries on from the run's own checkpoints.
+    init_from: str = ""
     model: ModelConfig = field(default_factory=ModelConfig)
     loss: LossConfig = field(default_factory=LossConfig)
 
@@ -112,7 +115,7 @@ class TrainConfig:
 
     # Keys added after v0-b that are left out of the saved config while at their default (the value follows): a config
     # that uses none of them writes the config.json it always wrote, and older code still reads it.
-    OMIT_AT_DEFAULT = {"model_class": "", "loss_class": "", "metrics_class": "", "model_args": {}, "loss_args": {}}
+    OMIT_AT_DEFAULT = {"model_class": "", "loss_class": "", "metrics_class": "", "model_args": {}, "loss_args": {}, "init_from": ""}
 
     def to_dict(self) -> dict:
         d = asdict(self)

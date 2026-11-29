@@ -1,6 +1,7 @@
 """``python -m enth_ml.train``: train propose v0 on ds1 shards, evaluate a checkpoint, or describe a run of shards.
 
     python -m enth_ml.train run --config pilot.toml [--set key=value ...]   # resumes when OUT has checkpoints
+    python -m enth_ml.train run --config C --init-from CKPT                 # a warm start: CKPT's weights, by name
     python -m enth_ml.train resume RUN_DIR [--set key=value ...]            # carry on with the run's config.json
     python -m enth_ml.train stop RUN_DIR [--wait SECONDS]                   # checkpoint and exit at the end of a step
     python -m enth_ml.train status RUN_DIR [--json]                         # step, samples, checkpoints, ETA, alive?
@@ -43,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-resume", action="store_true", help="refuse a directory that already has checkpoints")
     r.add_argument("--force-config", action="store_true", help="resume although the config's model, loss or optimiser keys changed")
     r.add_argument("--set", action="append", default=[], help="override a config key (dotted), value as JSON")
+    r.add_argument("--init-from", default=None, metavar="CKPT", help="start the weights from this checkpoint, by name (warm.py); the config key init_from")
     r.add_argument("--device", default=None)
     rs = sub.add_parser("resume", help="carry on with RUN_DIR/config.json")
     rs.add_argument("run")
@@ -137,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
             d["out"] = str(pathlib.Path(args.run))
         for s in args.set:
             _set(d, s)
+        if getattr(args, "init_from", None):
+            d["init_from"] = args.init_from
         cfg = TrainConfig.from_dict(d)
         summary = train(cfg, resume=not getattr(args, "no_resume", False), device=args.device, allow_config_change=args.force_config)
         print(json.dumps({k: v for k, v in summary.items() if k != "last_eval"}, indent=1))

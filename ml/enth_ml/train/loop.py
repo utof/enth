@@ -20,6 +20,10 @@ kernels are deterministic; ``tests/test_train_resume.py``), and a ``kill -9`` lo
 renders them meanwhile); ``max_repeat`` paces the run so samples seen stay within that many times the distinct samples
 available, waiting at an epoch boundary for more parts (the wait is logged and does not count as training time).
 
+**A warm start (lane MLW).** ``init_from`` (``run --init-from CKPT``) starts the weights from another run's checkpoint,
+by name (``warm.py``), with that checkpoint's input standardisation; ``run.json`` records what was copied. The layout
+is the data's (``model/layout.py``), and the model is as wide as it.
+
 **The fast loop (lane FTL).** ``persample_evals`` writes each evaluated sample's losses to ``dev-persample-<step>.npz``
 (``compare.py`` pairs two runs by sample); a final evaluation that improves rewrites ``best.pt``; ``train_in_ram``
 cuts the batches from a slice held in RAM (``data.RamSlice``), in the same order as from disk; ``ckpt_keep_every_steps``
@@ -54,7 +58,7 @@ from .config import TrainConfig
 from . import schedule as S
 from .control import StopFlag, write_status
 from .data import DevSet, EpochPlan, RamSlice, batches_from, batches_from_ram, compute_standardisation
-from . import seam
+from . import seam, warm
 from .loss import ProposeLoss
 from .shards import Dataset, open_dataset, streams_disjoint
 
@@ -391,8 +395,14 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         raise ValueError(f"train is layout {train_ds.layout.id} ({train_ds.layout.width}), dev is layout {layout.id} ({layout.width})")
 
     model = seam.build_model(cfg, layout)
+    init_record = None
     if state is not None:
         stats = {k: np.asarray(v) for k, v in state["stats"].items()}
+        if cfg.init_from and (out / "run.json").exists():
+            init_record = json.loads((out / "run.json").read_text()).get("init_from")  # what the first start copied
+    elif cfg.init_from:
+        # A warm start (warm.py): the checkpoint's weights by name, and its input standardisation with them.
+        init_record, stats = warm.init_run(model, cfg.init_from, layout, train_ds.shards, cfg.stats_shards, cfg.seed, log_line)
     else:
         t0 = time.perf_counter()
         stats = compute_standardisation(train_ds.shards, cfg.stats_shards, cfg.seed)
@@ -478,7 +488,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         "resumed_from": entry if state is not None else None,
         "branch_of": json.loads((out / "branch.json").read_text()) if (out / "branch.json").exists() else None,
         "replay_of": {"run": replay.dir.name, "epochs": len(replay.epochs), "config_diff": cfg.identity_diff(replay.run["config"])} if replay else None,
-    }
+    } | ({"init_from": init_record} if cfg.init_from else {})
     # run.json once (a cooldown branch's first start writes it too, its state being the parent's); then one per resume.
     (out / ("run.json" if state is None or not (out / "run.json").exists() else f"run-resume-{step}.json")).write_text(json.dumps(run, indent=1))
     log_line(json.dumps(run["model"]))
