@@ -334,6 +334,15 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     def log_line(msg: str) -> None:
         print(msg, flush=True)
 
+    # The layout is the data's (the shard manifest's block, model/layout.py), and the model is as wide as it. A config
+    # for layout 1 already says 102; for any other layout the width is adopted here, before the resume check, so the
+    # saved config, the checkpoint and a resume all carry the real one.
+    dev_ds = open_dataset(cfg.dev_dirs, "dev")
+    layout = dev_ds.layout
+    if cfg.model.width != layout.width:
+        log_line(f"the data is layout {layout.id}, {layout.width} wide: model.width {cfg.model.width} -> {layout.width}")
+        cfg.model.width = layout.width
+
     state, entry = (None, None)
     if store.has_checkpoint():
         if not resume:
@@ -344,6 +353,8 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         diff = cfg.identity_diff(state["config"])
         if diff and not allow_config_change:
             raise ValueError(f"the config differs from the checkpoint's in {diff}; resume with the run's config.json (or --force-config)")
+        if L.of_checkpoint(state) != layout:
+            raise ValueError(f"the checkpoint was trained on layout {L.of_checkpoint(state).id}, the data is layout {layout.id}")
         log_line(f"resuming from {entry['file']} (step {state['step']}, epoch {state['epoch']}, {state['position']} samples into it)")
     if not (out / "config.json").exists():
         atomic_write_json(out / "config.json", cfg.to_dict())
@@ -352,8 +363,6 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     np.random.seed(cfg.seed % (2**32))
     random.seed(cfg.seed)
     torch.backends.cudnn.benchmark = True
-
-    dev_ds = open_dataset(cfg.dev_dirs, "dev")
 
     replay = Replay(cfg.replay_from) if cfg.replay_from else None
     # The first training data: wait for min_train_samples (a producer may still be rendering the first parts).
@@ -378,8 +387,10 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         raise ValueError("train and dev share a stream key: splits are by stream, never by index range")
     if train_ds.jnd_table.tolist() != dev_ds.jnd_table.tolist():
         raise ValueError("train and dev disagree on the JND table")
+    if train_ds.layout != layout:
+        raise ValueError(f"train is layout {train_ds.layout.id} ({train_ds.layout.width}), dev is layout {layout.id} ({layout.width})")
 
-    model = seam.build_model(cfg)
+    model = seam.build_model(cfg, layout)
     if state is not None:
         stats = {k: np.asarray(v) for k, v in state["stats"].items()}
     else:
@@ -394,7 +405,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     model.to(device_t)
     if cfg.channels_last:
         model = model.to(memory_format=torch.channels_last)
-    loss_fn = seam.build_loss(cfg, train_ds.jnd_table, train_ds.jnd_scale).to(device_t)
+    loss_fn = seam.build_loss(cfg, train_ds.jnd_table, train_ds.jnd_scale, layout).to(device_t)
     opt = torch.optim.AdamW(_param_groups(model, S.weight_decay(cfg)), lr=cfg.lr, betas=(0.9, cfg.beta2), fused=device_t.type == "cuda")
     use_amp = cfg.amp and device_t.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
@@ -443,7 +454,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         "environment": environment(),
         "data": {"train": train_ds.describe(), "dev": dev_ds.describe() | {"in_ram": dev.n}},
         "augmentation": "pre-baked into parts of kind 'clips' (see each part's manifest)" if cfg.train_glob else "none (clean ds1 renders only)",
-        "layout": {"id": L.LAYOUT_ID, "sha256": L.LAYOUT_SHA256, "width": L.WIDTH},
+        "layout": layout.summary(),  # layout 1: {id, sha256, width}, as always
         "feature_set": {"id": L.FEATURE_SET_ID, "name": L.FEATURE_SET_NAME},
         "model": {
             "parameters_trainable": count_parameters(model),
@@ -523,7 +534,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
             "rng": _rng_state(device_t),
             "stats": {k: np.asarray(v) for k, v in stats.items()},
             "config": cfg.to_dict(),
-        }
+        } | ({} if layout.id == L.LAYOUT_ID else {"layout": layout.to_block()})  # no block: layout 1 (L.of_checkpoint)
 
     def save(kind: str, reason: str, dev_loss: float | None = None, must: bool = False) -> dict | None:
         """Write a checkpoint. A failed write is retried; if it keeps failing, training goes on (a periodic one is
@@ -865,12 +876,15 @@ def evaluate_checkpoint(path: str | pathlib.Path, dev_dirs: list[str] | None = N
     cfg = TrainConfig.from_dict(state["config"])
     device_t = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     dev_ds = open_dataset(dev_dirs or cfg.dev_dirs, "dev")
-    model = seam.build_model(cfg)
+    layout = L.of_checkpoint(state)
+    if dev_ds.layout != layout:
+        raise ValueError(f"the checkpoint was trained on layout {layout.id} ({layout.width}), the dev data is layout {dev_ds.layout.id} ({dev_ds.layout.width})")
+    model = seam.build_model(cfg, layout)
     model.load_state_dict(state["model"])
     model.to(device_t)
     if cfg.channels_last:
         model = model.to(memory_format=torch.channels_last)
-    loss_fn = seam.build_loss(cfg, dev_ds.jnd_table, dev_ds.jnd_scale).to(device_t)
+    loss_fn = seam.build_loss(cfg, dev_ds.jnd_table, dev_ds.jnd_scale, layout).to(device_t)
     dev = DevSet(dev_ds.shards, cfg.dev_limit)
     res = evaluate(model, loss_fn, dev, device_t, cfg, mel_dtype=mel_dtype, persample=persample_out is not None)
     if persample_out is not None:

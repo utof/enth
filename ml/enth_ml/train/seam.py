@@ -30,8 +30,9 @@ What a class must offer (the defaults are the reference; subclassing them is the
   (a JSON-able dict holding at least ``loss_best``, ``loss_top``, ``loss_mean_k``, ``conf_top1``, ``wta``, ``discrete``
   and ``best``, which the loop's log lines read) and ``persample()``.
 
-``layout`` is the ``model.layout.Layout`` the data was written for (read from the shard manifest); ``None`` means
-layout 1.
+``layout`` is the ``model.layout.Layout`` the data was written for (read from the shard manifest's layout block);
+``None`` means layout 1. The loop sets ``cfg.model.width`` to the layout's width before it builds anything, so a class
+reads the row's width from either. A class that hard-codes layout 1's offsets should refuse another layout.
 """
 
 from __future__ import annotations
@@ -75,21 +76,17 @@ def is_default(cfg) -> bool:
 
 
 def build_model(cfg, layout=None):
-    """The config's model (``cfg`` is a ``TrainConfig``). The default call is ``ProposeV0(cfg.model)``, as before."""
+    """The config's model (``cfg`` is a ``TrainConfig``) for ``layout`` (a ``model.layout.Layout``; None: layout 1).
+    The default call is ``ProposeV0(cfg.model, layout=layout)``."""
     cls = resolve(cfg.model_class, DEFAULT_MODEL)
-    kw = dict(cfg.model_args)
-    if layout is not None:
-        kw["layout"] = layout
-    return cls(cfg.model, **kw)
+    return cls(cfg.model, layout=layout, **cfg.model_args)
 
 
 def build_loss(cfg, jnd_table, jnd_scale, layout=None):
-    """The config's loss. The default call is ``ProposeLoss(jnd_table, jnd_scale, cfg.loss)``, as before."""
+    """The config's loss for ``layout``. The default call is ``ProposeLoss(jnd_table, jnd_scale, cfg.loss,
+    layout=layout)``."""
     cls = resolve(cfg.loss_class, DEFAULT_LOSS)
-    kw = dict(cfg.loss_args)
-    if layout is not None:
-        kw["layout"] = layout
-    return cls(jnd_table, jnd_scale, cfg.loss, **kw)
+    return cls(jnd_table, jnd_scale, cfg.loss, layout=layout, **cfg.loss_args)
 
 
 def build_metrics(cfg, loss_fn, k: int, persample: bool = False):

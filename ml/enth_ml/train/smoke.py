@@ -72,9 +72,12 @@ def smoke(config: str, dev_dirs: list[str], out: str | pathlib.Path, device: str
     torch.manual_seed(seed)
     np.random.seed(seed % (2**32))
 
-    # 1. Budgets.
+    # 1. Budgets. The model is as wide as the dev data's layout (the shard manifest's block).
     t0 = time.perf_counter()
-    model = seam.build_model(cfg)
+    ds = open_dataset(dev_dirs, "dev")
+    layout = ds.layout
+    cfg.model.width = layout.width
+    model = seam.build_model(cfg, layout)
     params, flops, ops = seam.exported_parameter_count(model), seam.count_flops(model), seam.audit_ops(model)
     largest = max(p.numel() for p in model.parameters())
     if params is None or flops is None or ops is None:
@@ -93,7 +96,6 @@ def smoke(config: str, dev_dirs: list[str], out: str | pathlib.Path, device: str
     log(f"budgets: {params:,} parameters (cap {MAX_PARAMETERS:,}), {flops:,} FLOPs (cap {MAX_FLOPS:,}){'; ' + '; '.join(ops) if ops else ''}")
 
     # 2. Overfit a few real dev samples.
-    ds = open_dataset(dev_dirs, "dev")
     dev = DevSet(ds.shards, samples)
     n = dev.n
     covering, total = [], 0
@@ -105,7 +107,7 @@ def smoke(config: str, dev_dirs: list[str], out: str | pathlib.Path, device: str
     stats = compute_standardisation(covering, len(covering), seed)
     model.set_standardisation(*(torch.as_tensor(stats[k]) for k in ("mel_mean", "mel_std", "ctx_mean", "ctx_std")))
     model.to(device_t)
-    loss_fn = seam.build_loss(cfg, ds.jnd_table, ds.jnd_scale).to(device_t)
+    loss_fn = seam.build_loss(cfg, ds.jnd_table, ds.jnd_scale, layout).to(device_t)
     opt = torch.optim.AdamW(_param_groups(model, S.weight_decay(cfg)), lr=cfg.lr, betas=(0.9, cfg.beta2))
     use_amp = cfg.amp and device_t.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)

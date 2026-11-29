@@ -2,6 +2,8 @@
 
 Per hypothesis k, the loss of a sample is the masked sum of
 
+(Offsets below are layout 1's; the loss reads them from the ``Layout`` it is given, ``model/layout.py``.)
+
 * continuous values (offsets 0-32): a Huber loss (delta 1) on the error **in JND units**: the error divided by the
   just-noticeable step at the label's value, interpolated linearly from the manifest's 33 x 17 table (computed in Rust;
   we never re-implement ``ParamSpec``);
@@ -11,7 +13,8 @@ Per hypothesis k, the loss of a sample is the masked sum of
 
 divided by the number of terms that carry a loss (the mask decides: ``observable()``, the 2 s window's releases, an
 absent route's depth). The two LFOs are symmetric, so each hypothesis takes the **minimum over the two permutations**
-(the contract's swap, masks swapped too).
+(the contract's swap, masks swapped too); in general, over every labelling the layout's list of interchangeable slots
+allows (``Layout.swap_permutations``).
 
 Over the Kₘ hypotheses: **winner-takes-all**, annealed then relaxed. Each sample's hypotheses are weighted by
 ``(1 - eps) * softmax(-L_k / (T * s)) + eps / K`` (``s`` a running mean of the loss, so ``T`` has no units), with the
@@ -75,6 +78,17 @@ class LossConfig:
         return float(self.t_start * (self.t_end / self.t_start) ** r)
 
 
+def take(x: torch.Tensor, ranges) -> torch.Tensor:
+    """The entries of ``x``'s last axis in ``ranges`` (half-open, in row order): a slice when there is one range, as
+    every kind of layout 1 has, else the slices concatenated."""
+    if len(ranges) == 1:
+        a, b = ranges[0]
+        return x[..., a:b]
+    if not ranges:
+        return x[..., 0:0]
+    return torch.cat([x[..., a:b] for a, b in ranges], dim=-1)
+
+
 def huber(e: torch.Tensor, delta: float) -> torch.Tensor:
     a = e.abs()
     return torch.where(a <= delta, 0.5 * e * e, delta * (a - 0.5 * delta))
@@ -83,37 +97,44 @@ def huber(e: torch.Tensor, delta: float) -> torch.Tensor:
 class ProposeLoss(nn.Module):
     """Per-hypothesis losses, the WTA weighting and the confidence loss."""
 
-    def __init__(self, jnd_table, jnd_scale, cfg: LossConfig | None = None, layout=None) -> None:
+    def __init__(self, jnd_table, jnd_scale, cfg: LossConfig | None = None, layout: L.Layout | None = None) -> None:
         super().__init__()
         self.cfg = cfg or LossConfig()
-        self.layout = layout  # the seam's keyword (train/seam.py); None is layout 1
+        # The layout (read from the shard manifest; None is layout 1) says where each kind of entry sits, which
+        # categorical groups there are and which slots are interchangeable. The JND table has one row per continuous
+        # entry, in row order, and the scale one step per entry.
+        lay = self.layout = layout or L.LAYOUT_1
+        self._r = {k: lay.ranges(k) for k in L.KINDS}
         table = torch.as_tensor(jnd_table, dtype=torch.float32)
         scale = torch.as_tensor(jnd_scale, dtype=torch.float32)
-        if table.shape != (L.CONTINUOUS[1], 17) or scale.shape != (L.WIDTH,):
-            raise ValueError(f"JND table {tuple(table.shape)} and scale {tuple(scale.shape)}")
+        if table.shape != (lay.count("continuous"), 17) or scale.shape != (lay.width,):
+            raise ValueError(f"JND table {tuple(table.shape)} and scale {tuple(scale.shape)} for layout {lay.id} ({lay.count('continuous')} continuous of {lay.width})")
         if not torch.all(table > 0) or not torch.all(scale > 0):
             raise ValueError("JND steps must be positive")
         self.register_buffer("table", table)
-        self.register_buffer("depth_step", scale[L.DEPTH[0] : L.DEPTH[1]].clone())
-        self.register_buffer("perm", torch.tensor(L.swap_permutation(), dtype=torch.long))
+        self.register_buffer("depth_step", take(scale, self._r["depth"]).clone())
+        # Every labelling but the one as written: [P, W] (layout 1: the LFO swap alone, P = 1). ``perm`` is the first.
+        perms = lay.swap_permutations()
+        self.register_buffer("perms", torch.tensor(perms, dtype=torch.long).reshape(len(perms), lay.width))
+        self.register_buffer("perm", torch.tensor(perms[0] if perms else list(range(lay.width)), dtype=torch.long))
         self.register_buffer("running", torch.tensor(0.0))
         self._started = False
-        p0, p1 = L.PRESENCE
-        self.register_buffer("pos_weight", torch.full((p1 - p0,), float(self.cfg.presence_pos_weight)))
-        groups = torch.zeros(len(L.GROUPS), L.WIDTH, dtype=torch.bool)
-        for g, (_, a, b) in enumerate(L.GROUPS):
+        self.register_buffer("pos_weight", torch.full((lay.count("presence"),), float(self.cfg.presence_pos_weight)))
+        groups = torch.zeros(len(lay.groups), lay.width, dtype=torch.bool)
+        for g, (_, a, b) in enumerate(lay.groups):
             groups[g, a:b] = True
         self.register_buffer("groups", groups)
 
     # -- JND --------------------------------------------------------------------------------------------------------
     def jnd_at(self, label_cont: torch.Tensor) -> torch.Tensor:
-        """The JND step of each continuous entry at its label's value: ``label_cont`` [..., 33] -> [..., 33]."""
+        """The JND step of each continuous entry at its label's value: ``label_cont`` [..., n] -> [..., n] (layout 1:
+        n = 33)."""
         q = label_cont.clamp(0.0, 1.0) * 16.0
         lo = q.floor().clamp(max=15.0)
         frac = q - lo
         lo = lo.long()
         n = label_cont.shape[-1]
-        t = self.table  # [33, 17]
+        t = self.table  # [n, 17]
         idx = torch.arange(n, device=label_cont.device)
         a = t[idx, lo]  # advanced indexing broadcasts idx over the leading axes
         b = t[idx, lo + 1]
@@ -121,40 +142,39 @@ class ProposeLoss(nn.Module):
 
     # -- per-term losses --------------------------------------------------------------------------------------------
     def terms(self, hyp: torch.Tensor, label: torch.Tensor, mask: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Unweighted per-entry terms for ``hyp`` [B, K, 102] against ``label``/``mask`` [B, 102].
+        """Unweighted per-entry terms for ``hyp`` [B, K, W] against ``label``/``mask`` [B, W].
 
-        Returns continuous [B, K, 33] and depth [B, K, 16] errors in JND units (signed), categorical cross-entropy
-        [B, K, 7], structure and presence BCE [B, K, 4] and [B, K, 16], and the matching masks [B, 1, n]."""
-        c0, c1 = L.CONTINUOUS
-        d0, d1 = L.DEPTH
+        Returns continuous and depth errors in JND units (signed), categorical cross-entropy per group, structure and
+        presence BCE, and the matching masks [B, 1, n]. For layout 1: [B, K, 33], [B, K, 16], [B, K, 7], [B, K, 4] and
+        [B, K, 16]. Each kind's entries are taken in row order (``take``: a slice when the kind is one range)."""
+        rc, rd, rs, rp = (self._r[k] for k in ("continuous", "depth", "structure", "presence"))
         lab = label.unsqueeze(1)
         msk = mask.unsqueeze(1)
-        jnd = self.jnd_at(label[:, c0:c1]).unsqueeze(1)
-        e_cont = (hyp[..., c0:c1] - lab[..., c0:c1]) / jnd
-        e_depth = (hyp[..., d0:d1] - lab[..., d0:d1]) / self.depth_step
+        jnd = self.jnd_at(take(label, rc)).unsqueeze(1)
+        e_cont = (take(hyp, rc) - take(lab, rc)) / jnd
+        e_depth = (take(hyp, rd) - take(lab, rd)) / self.depth_step
         ce = []
         gmask = []
-        for _, a, b in L.GROUPS:
+        for _, a, b in self.layout.groups:
             logits = hyp[..., a:b]
             target = lab[..., a:b].argmax(-1).expand(logits.shape[:-1])
             ce.append(F.cross_entropy(logits.reshape(-1, b - a), target.reshape(-1), reduction="none").reshape(target.shape))
             gmask.append(msk[..., a])
-        s0, s1 = L.STRUCTURE
-        p0, p1 = L.PRESENCE
-        bce_s = F.binary_cross_entropy_with_logits(hyp[..., s0:s1], lab[..., s0:s1].expand_as(hyp[..., s0:s1]), reduction="none")
+        hs, hp = take(hyp, rs), take(hyp, rp)
+        bce_s = F.binary_cross_entropy_with_logits(hs, take(lab, rs).expand_as(hs), reduction="none")
         pw = self.pos_weight if self.cfg.presence_pos_weight != 1.0 else None
-        bce_p = F.binary_cross_entropy_with_logits(hyp[..., p0:p1], lab[..., p0:p1].expand_as(hyp[..., p0:p1]), reduction="none", pos_weight=pw)
+        bce_p = F.binary_cross_entropy_with_logits(hp, take(lab, rp).expand_as(hp), reduction="none", pos_weight=pw)
         return {
             "e_cont": e_cont,
             "e_depth": e_depth,
             "ce": torch.stack(ce, -1),
             "bce_s": bce_s,
             "bce_p": bce_p,
-            "m_cont": msk[..., c0:c1],
-            "m_depth": msk[..., d0:d1],
+            "m_cont": take(msk, rc),
+            "m_depth": take(msk, rd),
             "m_cat": torch.stack(gmask, -1),
-            "m_s": msk[..., s0:s1],
-            "m_p": msk[..., p0:p1],
+            "m_s": take(msk, rs),
+            "m_p": take(msk, rp),
         }
 
     def per_hypothesis(self, hyp: torch.Tensor, label: torch.Tensor, mask: torch.Tensor, discrete_boost: float = 1.0) -> torch.Tensor:
@@ -169,11 +189,16 @@ class ProposeLoss(nn.Module):
         return num / den.clamp_min(1.0)
 
     def hypothesis_losses(self, hyp: torch.Tensor, label: torch.Tensor, mask: torch.Tensor, discrete_boost: float = 1.0) -> tuple[torch.Tensor, torch.Tensor]:
-        """[B, K] losses with the LFO swap's minimum taken, and which permutation won (0 as labelled, 1 swapped)."""
-        a = self.per_hypothesis(hyp, label, mask, discrete_boost)
-        b = self.per_hypothesis(hyp, label[:, self.perm], mask[:, self.perm], discrete_boost)
-        swapped = b < a
-        return torch.where(swapped, b, a), swapped
+        """[B, K] losses with the minimum taken over the labellings the layout's interchangeable slots allow, and which
+        one won: 0 as labelled, p for ``perms[p - 1]`` (layout 1: 1 is the LFO swap). A tie keeps the earlier one."""
+        best = self.per_hypothesis(hyp, label, mask, discrete_boost)
+        which = torch.zeros(best.shape, dtype=torch.long, device=best.device)
+        for p, perm in enumerate(self.perms):
+            b = self.per_hypothesis(hyp, label[:, perm], mask[:, perm], discrete_boost)
+            better = b < best
+            best = torch.where(better, b, best)
+            which = torch.where(better, p + 1, which)
+        return best, which
 
     def forward(self, hyp: torch.Tensor, conf: torch.Tensor, label: torch.Tensor, mask: torch.Tensor, temperature: float = 0.0) -> dict[str, torch.Tensor]:
         hyp = hyp.float()
