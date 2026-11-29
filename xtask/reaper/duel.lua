@@ -1,7 +1,7 @@
 -- duel (lane SKD, F2d): a duel between two instances of the plugin on two tracks, played through their duel cards with
 -- real X events (xinput.py, under Xvfb only), the transport stopped. The codes travel through the X clipboard: Copy on
 -- one card, then the platform's Paste (Ctrl+V) into the other card's paste box. Needs a bundle built with the `duel`
--- feature (`cargo xtask reaper-test --features duel`).
+-- feature (a default feature since lane INT5: `cargo xtask reaper-test`).
 -- Instance A (track 1) starts from a saved round whose patch is its target (ENTH_STATE_CHUNK_FILE); B (track 2) from Init.
 -- Checks:
 --   a-ready:         A's restored round: Target ▶ sounds on track 1 once the worker has prepared the target again;

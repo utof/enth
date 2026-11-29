@@ -118,10 +118,11 @@ const USAGE: &str = "usage: cargo xtask <command>
               [--format clap|vst3] [--scenario <name>]... [--features <list>]
                                     local gate: the REAPER scenarios (state, patch-roundtrip, slot-automation,
                                     macro-automation, mod-wheel, undo-state-load, two-instances, editor-smoke,
-                                    dirty-flag, starter-project, cross-format) on CLAP and VST3, headless under Xvfb;
+                                    dirty-flag, starter-project, cross-format, preset-load, round, lesson, duel) on
+                                    CLAP and VST3, headless under Xvfb;
                                     --bundle-dir (or
                                     ENTH_BUNDLE_DIR) runs prebuilt bundles instead of building; --features builds
-                                    the bundle with cargo features (`duel` adds the duel scenario)
+                                    the bundle with extra cargo features (`create`, say)
   reaper-soak [--minutes N] [--bundle-dir <dir>] [--no-build] [--format clap|vst3] [--instances N] [--report FILE]
               [--editor-secs S] [--load-secs S] [--churn-secs S] [--max-pss-mb-per-hour MB] [...]
                                     local gate: the long REAPER soak on the debug bundle (assert_process_allocs on), headless

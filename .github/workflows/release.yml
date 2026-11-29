@@ -21,6 +21,10 @@ name: release
 # since S2a lane INT-S2a, bass; built by `cargo xtask pack` on the leg; R2 lane INT2) and GR2's friend sheet and answers
 # template, beside GR1's sheet.
 #
+# Duels (R5a, lane INT5): the plugin's `duel` feature is a default feature since 2026-11-29, so every bundle here has the
+# duel card with no input to set; each zip carries the friends' duel sheet (docs/duel-friends.md), and BUILD.txt's
+# "features" line names what a default build holds (recreate, learn, duel), then ` create` when that input is on.
+#
 # "Create from sound" (R3a, lane INTa): the by-hand input `create` (off by default, and always off on a tag) builds every
 # bundle with the plugin's `create` feature and puts the k-NN bank, `enth-bank-v1.bin`, in each zip beside the bundles.
 # Each leg builds the bank with `cargo xtask bank` (a few minutes) and checks it against the SHA-256 every GR3 run used
@@ -162,14 +166,14 @@ jobs:
           mkdir -p "stage/${name}"
           cp -R target/bundled/enth-plugin.clap target/bundled/enth-plugin.vst3 "stage/${name}/"
           cp docs/friends-install.md "stage/${name}/INSTALL.md"
-          cp docs/gr1-friends.md docs/gr2-friends.md LICENSE THIRD_PARTY_NOTICES.md "stage/${name}/"
+          cp docs/gr1-friends.md docs/gr2-friends.md docs/duel-friends.md LICENSE THIRD_PARTY_NOTICES.md "stage/${name}/"
           cp content/gr2/answers-template.toml "stage/${name}/gr2-answers.toml"
           # The lesson packs the plugin does not bundle (the tour needs shaping and space-and-dynamics; R2 lane INT2;
           # bass is S2a's pack, lane LS2).
           cargo xtask pack --out "stage/${name}/Packs" shaping space-and-dynamics studies bass
           # Create from sound (lane INTa): the k-NN bank beside the bundles, never inside one.
           if [ -f bank/enth-bank-v1.bin ]; then cp bank/enth-bank-v1.bin "stage/${name}/"; fi
-          printf 'enth %s\ncommit %s\n%s\nrunner %s %s\nfeatures default%s\n' "$VERSION" "$GITHUB_SHA" "$(rustc --version)" "$RUNNER_OS" "$RUNNER_ARCH" "${PLUGIN_FEATURES:+ create}" > "stage/${name}/BUILD.txt"
+          printf 'enth %s\ncommit %s\n%s\nrunner %s %s\nfeatures default (recreate, learn, duel)%s\n' "$VERSION" "$GITHUB_SHA" "$(rustc --version)" "$RUNNER_OS" "$RUNNER_ARCH" "${PLUGIN_FEATURES:+ create}" > "stage/${name}/BUILD.txt"
           (cd stage && zip -q -r -y -X "../${name}.zip" "${name}")
           unzip -l "${name}.zip"
           {
@@ -314,7 +318,7 @@ jobs:
           Copy-Item 'target\bundled\enth-plugin.clap' $stage
           Copy-Item -Recurse 'target\bundled\enth-plugin.vst3' $stage
           Copy-Item 'docs\friends-install.md' (Join-Path $stage 'INSTALL.md')
-          Copy-Item 'docs\gr1-friends.md', 'docs\gr2-friends.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md' $stage
+          Copy-Item 'docs\gr1-friends.md', 'docs\gr2-friends.md', 'docs\duel-friends.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md' $stage
           Copy-Item 'content\gr2\answers-template.toml' (Join-Path $stage 'gr2-answers.toml')
           # The lesson packs the plugin does not bundle (the tour needs shaping and space-and-dynamics; R2 lane INT2;
           # bass is S2a's pack, lane LS2).
@@ -322,7 +326,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'cargo xtask pack failed' }
           # Create from sound (lane INTa): the k-NN bank beside the bundles, never inside one.
           if (Test-Path 'bank\enth-bank-v1.bin') { Copy-Item 'bank\enth-bank-v1.bin' $stage }
-          $features = if ($env:PLUGIN_FEATURES) { 'default create' } else { 'default' }
+          $features = if ($env:PLUGIN_FEATURES) { 'default (recreate, learn, duel) create' } else { 'default (recreate, learn, duel)' }
           "enth $($env:VERSION)`ncommit $($env:GITHUB_SHA)`n$(rustc --version)`nrunner $($env:RUNNER_OS) $($env:RUNNER_ARCH)`nfeatures $features" | Set-Content (Join-Path $stage 'BUILD.txt')
           $zip = "$name.zip"
           # Zipped from inside stage/, so the zip's one top-level folder is enth-<version>-windows-x86_64. 7-Zip is on the
@@ -457,14 +461,14 @@ jobs:
           mkdir -p "stage/${name}"
           cp -R target/bundled/enth-plugin.clap target/bundled/enth-plugin.vst3 "stage/${name}/"
           cp docs/friends-install.md "stage/${name}/INSTALL.md"
-          cp docs/gr1-friends.md docs/gr2-friends.md LICENSE THIRD_PARTY_NOTICES.md "stage/${name}/"
+          cp docs/gr1-friends.md docs/gr2-friends.md docs/duel-friends.md LICENSE THIRD_PARTY_NOTICES.md "stage/${name}/"
           cp content/gr2/answers-template.toml "stage/${name}/gr2-answers.toml"
           # The lesson packs the plugin does not bundle (the tour needs shaping and space-and-dynamics; R2 lane INT2;
           # bass is S2a's pack, lane LS2).
           cargo xtask pack --out "stage/${name}/Packs" shaping space-and-dynamics studies bass
           # Create from sound (lane INTa): the k-NN bank beside the bundles, never inside one (it would break the signature).
           if [ -f bank/enth-bank-v1.bin ]; then cp bank/enth-bank-v1.bin "stage/${name}/"; fi
-          printf 'enth %s\ncommit %s\n%s\nrunner %s %s\nfeatures default%s\n' "$VERSION" "$GITHUB_SHA" "$(rustc --version)" "$RUNNER_OS" "$RUNNER_ARCH" "${PLUGIN_FEATURES:+ create}" > "stage/${name}/BUILD.txt"
+          printf 'enth %s\ncommit %s\n%s\nrunner %s %s\nfeatures default (recreate, learn, duel)%s\n' "$VERSION" "$GITHUB_SHA" "$(rustc --version)" "$RUNNER_OS" "$RUNNER_ARCH" "${PLUGIN_FEATURES:+ create}" > "stage/${name}/BUILD.txt"
           # Apple's own way to zip a bundle: ditto keeps the symlinks, permissions and the signature intact.
           ditto -c -k --keepParent "stage/${name}" "${name}.zip"
           # The signature must survive the zip: unpack a copy and verify it.

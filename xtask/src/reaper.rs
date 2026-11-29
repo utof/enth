@@ -23,7 +23,7 @@
 //! | `preset-load` | a user preset loaded through the editor's browser (real clicks): the patch changes, the bookmark is saved, no host parameter moves, the project is dirty, and one editor Undo and Redo take the whole load back and again; ▶ held with the transport stopped is measured (lane PBU) |
 //! | `round` | (lane SKR) a Recreate round through the editor's Recreate bar (real clicks), the transport stopped: Start prepares the target, Target ▶ and Mine ▶ sound on the track's meter, a submit is scored, End removes the round and writes the round log |
 //! | `lesson` | (lane SKL; on the default bundle since lane LFU turned the `learn` feature on by default) the tour's first lesson from the bundled `basics` pack through the Learn view (real clicks), the transport stopped: Start, an example sounds on the track's meter, Next to the Try step, Show me passes it (its sound check rendered on the worker) and the progress file records it, the project saved mid-lesson; reopened in a new process, the lesson resumes at its step and moves on |
-//! | `duel` | (lane SKD, F2d; on a bundle built with `--features duel`, where it joins the default run) two instances on two tracks, the transport stopped: instance 1 starts from a saved round whose patch is the target, passes it and shares it through the duel card (real clicks); its message goes through the X clipboard (Copy, then the platform's Paste, Ctrl+V, into instance 2's paste box) and opens a duel; its answer code arrives sealed, opens once instance 2 has given up, and is checked on instance 2's worker "as reported" with the commitment matched (the duel log, `ENTH_DUEL_LOG`); lane DUI: both instances' duel history file (`ENTH_DUELS_DIR`) keeps the sharer's salt and codes and the receiver's check |
+//! | `duel` | (lane SKD, F2d; on the default bundle since lane INT5 turned the `duel` feature on by default) two instances on two tracks, the transport stopped: instance 1 starts from a saved round whose patch is the target, passes it and shares it through the duel card (real clicks); its message goes through the X clipboard (Copy, then the platform's Paste, Ctrl+V, into instance 2's paste box) and opens a duel; its answer code arrives sealed, opens once instance 2 has given up, and is checked on instance 2's worker "as reported" with the commitment matched (the duel log, `ENTH_DUEL_LOG`); lane DUI: both instances' duel history file (`ENTH_DUELS_DIR`) keeps the sharer's salt and codes and the receiver's check |
 //! | `starter-project` | (CLAP) the project `cargo xtask starter-project` writes opens with the starter patch on each of its four tracks, and `extract-presets` gets it back from REAPER's save, each sound named and typed after its track (not "Init") |
 //! | `cross-format` | CLAP and VST3 agree: parameter ids, the saved patch, the rendered audio |
 //!
@@ -109,7 +109,7 @@ enum Scenario {
 }
 
 impl Scenario {
-    const PRODUCT: [Scenario; 15] = [
+    const PRODUCT: [Scenario; 16] = [
         Scenario::State,
         Scenario::PatchRoundtrip,
         Scenario::SlotAutomation,
@@ -125,6 +125,7 @@ impl Scenario {
         Scenario::PresetLoad,
         Scenario::Round,
         Scenario::Lesson,
+        Scenario::Duel,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -150,7 +151,6 @@ impl Scenario {
     fn parse(text: &str) -> Option<Scenario> {
         match text {
             "state-create" | "state-reload" => Some(Scenario::State),
-            "duel" => Some(Scenario::Duel),
             _ => Scenario::PRODUCT.iter().copied().find(|s| s.name() == text),
         }
     }
@@ -168,7 +168,8 @@ struct Options {
     formats: Vec<Format>,
     /// `--scenario`, any number; empty runs every scenario of the package.
     scenarios: Vec<Scenario>,
-    /// `--features`: cargo features for the bundle build (lane SKD: `duel` adds the `duel` scenario to the default run).
+    /// `--features`: extra cargo features for the bundle build (`create`, say; `duel` is a default feature since lane
+    /// INT5, and its scenario is in the default run).
     features: Vec<String>,
 }
 
@@ -213,7 +214,7 @@ fn parse_options(args: &[String], root: &Path) -> Result<Options, String> {
                 })?);
             }
             "--features" => {
-                let list = args.next().ok_or("--features needs a list (e.g. duel)")?;
+                let list = args.next().ok_or("--features needs a list (e.g. create)")?;
                 options.features.extend(
                     list.split(',')
                         .map(str::trim)
@@ -457,17 +458,10 @@ pub fn reaper_test(args: &[String]) -> Result<(), String> {
             ));
         }
     }
+    // `duel` is in the default run since lane INT5 turned the plugin's `duel` feature on by default (R5a), as `lesson`
+    // is since `learn` did.
     let mut scenarios: Vec<Scenario> = if options.scenarios.is_empty() {
-        let mut all = Scenario::PRODUCT.to_vec();
-        // The duel card exists only in a bundle built with the `duel` feature (off by default, lane SKD).
-        if options
-            .features
-            .iter()
-            .any(|f| f == "duel" || f == "enth-plugin/duel")
-        {
-            all.push(Scenario::Duel);
-        }
-        all
+        Scenario::PRODUCT.to_vec()
     } else {
         options.scenarios.clone()
     };
