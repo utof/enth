@@ -149,6 +149,8 @@ pub struct Ear {
     sets: AtomicU32,
     /// What the shell last said, for the panel.
     said: Mutex<Option<String>>,
+    /// The games the panel lists ([`games`]), read once: the editor gets them every frame.
+    games: Vec<EarGame>,
     /// The shell could not play a clip: the next frame stops it in the session.
     stop_play: AtomicBool,
     log: Mutex<Option<PathBuf>>,
@@ -168,6 +170,7 @@ impl Default for Ear {
             inner: Arc::new(Inner::default()),
             sets: AtomicU32::new(0),
             said: Mutex::new(None),
+            games: games(),
             stop_play: AtomicBool::new(false),
             log: Mutex::new(
                 std::env::var_os("ENTH_EAR_LOG")
@@ -486,7 +489,7 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
     editor.set_ear(
         view,
         ShellEar {
-            games: games(),
+            games: ear.games.clone(),
             said: ear.said.lock().clone(),
         },
     );
