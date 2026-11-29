@@ -2,7 +2,7 @@
 
 R5 lets two friends play the same challenge and compare, with no server, no account and no networking code. Determinism gives the two things serverless contests lacked: one identical puzzle (a challenge code rebuilds the same target bit for bit on every machine) and a fair judge (each side re-scores both answers on its own build). This page is the design of record; the lane plan is [phase-4.md](phase-4.md), the code layer is [challenge.md](challenge.md#version-15-the-kinds-behind-the-escape-r4-r5-planned), and the evidence is the [R4/R5 research session](../_local/sessions/2026-10-22-r4-r5-ear-games-and-duels/summary.md) (report 03 on duels, sharing and live play; report 02 §5 on result codes; the summary wins where it corrects a report). Ear games are in [ear.md](ear.md).
 
-**Status (2026-10-22): planned; nothing is built.** Every decision here is provisional until you steer; work proceeds on the defaults meanwhile. **R5a (duels on Recreate) ships first, before R4's games.** RC, SE, SKD and DUI add their sections as they land, and INT5 keeps this status line ([phase-4.md](phase-4.md#rules-for-every-lane)).
+**Status (2026-11-29): R5a is built and on by default; GR5's automated rows pass, and the real duels wait for you.** Every R5a lane is merged (RC, SE, F1E, SKD, DUI, ANS, INT5). The plugin's `duel` feature is a default feature since lane INT5, so owner build 7 and the next friend build carry the duel card. GR5's table of record is [r5-gates.md](r5-gates.md): the corpus, privacy and receiver rows pass in CI, the two-instance REAPER test stands in for the duel row, and three real duels, your chat apps and your phone are [owner sheet 6](r5-owner.md). Friends get [duel-friends.md](duel-friends.md). The friend build runs on your word. Every decision here is still provisional until you steer; work proceeds on the defaults meanwhile. Ear duels, the daily challenge's button and live play are not built. (Planned on 2026-10-22; RC, SE, SKD and DUI added their sections as they landed, and INT5 keeps this status line, [phase-4.md](phase-4.md#rules-for-every-lane).)
 
 | Piece | Home | Lane | State |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@ R5 lets two friends play the same challenge and compare, with no server, no acco
 | The duel card: share, paste, verify, side by side, the sealed answer, the history | `enth-ui/src/editor/duel/` (L7, feature `duel`) | SKD (the minimal card), then DUI | Built (lane DUI): [below](#the-card-and-the-history-lane-dui), [editor.md](editor.md#the-duel-card-lane-dui) |
 | The duel history file: the salt and your codes, their codes, the checks | `enth-plugin/src/duel/history.rs` (L8) | DUI | Built: [The duel history](#the-duel-history) |
 | The answer code's target, parameter, place and kind fields widened in place (owner decision D3, 2026-10-26) | `enth-challenge/src/answer.rs` (L4) | ANS | Built: [below](#lane-ans-the-answer-codes-fields-widened-d3) |
-| GR5, the friend duel sheet, the friend build | `docs/r5-gates.md`, `docs/r5-owner.md`, `docs/duel-friends.md` (all planned) | INT5 | Planned |
+| GR5's table, owner sheet 6, the friend duel sheet; `duel` on by default; the friend build prepared | [r5-gates.md](r5-gates.md), [r5-owner.md](r5-owner.md), [duel-friends.md](duel-friends.md); `enth-plugin`'s default features; `release.yml` | INT5 | Built (2026-11-29); the friend build itself runs on your word |
 
 ## What makes serverless duels last
 
@@ -139,7 +139,7 @@ One prepare plus one scored render takes under about 1 s. A duel prepares once (
 - **Chat limits:** a 300-symbol code fits Discord (2,000 characters), Telegram (4,096), WhatsApp and Signal, but not one SMS (160 GSM-7 characters, 70 once an emoji appears). A scorecard (about 60 characters with hyphens) fits everywhere, one SMS included.
 - **Paste-anything** (RC's `paste.rs`, built; the plugin and the CLI share it): `paste::paste` takes a whole message and returns every token that decodes (challenge, scorecard, answer, ear result), several per paste, each once, in order, and the code-looking tokens that do not decode with their reason ("a typo", "update enth"). It maps every dash-like character to a hyphen (phones' smart punctuation turns `--` into a dash, so codes never contain `--`), drops zero-width characters and soft hyphens, reads non-breaking spaces as spaces and full-width letters as ASCII, and joins capital-and-digit pieces that a line break or spaces split. A corpus test runs every kind through 35 manglings (dashes, zero-width characters, markdown, quotes, links, line wraps, full-width letters and their combinations).
 - **The clipboard** is written on a click and read only on an explicit Paste, never on its own: the platform's Paste into the paste box, or the card's **Paste** button, whose click alone asks for it (egui's `RequestPaste`, which egui-baseview answers since fork patch 13, lane FK4; the REAPER `duel` scenario pastes the answer that way). A kittest proves no other frame asks.
-- **Untested:** phone data detectors underlining a code as a phone number (INT5 and your duel check).
+- **Untested:** phone data detectors underlining a code as a phone number, and the real chat apps: no agent can run them, so both are step 5 of [owner sheet 6](r5-owner.md#5-paste-survival-and-phone-detectors-10-min).
 
 ## Spoilers, and the duel as a lesson
 
@@ -186,7 +186,7 @@ The pure duel state is built ([session.md](session.md#duel-lane-se-r5a) has the 
 
 ## The shell (lane SKD)
 
-Built at F2d ([plugin.md](plugin.md#duels-lane-skd-r5a), [agent-cli.md](agent-cli.md#duels-on-the-command-line-enth-duel)); the plugin's `duel` feature is **off by default** until DUI's card and INT5's friend build:
+Built at F2d ([plugin.md](plugin.md#duels-lane-skd-r5a), [agent-cli.md](agent-cli.md#duels-on-the-command-line-enth-duel)); the plugin's `duel` feature was off by default until DUI's card was in, and is **a default feature since lane INT5 (2026-11-29)**:
 
 - **Share** (the card's click): the player's result is cloned on the click, a duel opens on its code, the duel's salt is drawn, and the game worker makes the codes: `AnswerCode::new(challenge, salt, &patch)`, the round prepared once with the round's own scorer set, the **canonical answer** scored, `Scorecard::new(…, code.commitment())`. The scorecard claims the canonical answer's score, which is what every receiver re-scores, so the same engine reads "as reported".
 - **The salt:** `getrandom::u64` in the plugin, std's `RandomState` keys in the CLI; drawn once per duel at its first Share and kept with its codes (a second Share gives the same codes); never a clock or a seed. **DUI writes it to the history** with the codes before Copy is offered.
@@ -264,7 +264,7 @@ A level-1 answer grows by 1 to 4 symbols, a level-5 answer by 15 to 21 (the same
 
 ## GR5
 
-**Gate GR5** (proposed; the owner sets the criteria). The table of record will be `docs/r5-gates.md` (INT5, planned).
+**Gate GR5** (proposed; the owner sets the criteria). The table of record is [r5-gates.md](r5-gates.md) (lane INT5, 2026-11-29: the three automated rows pass, the duel row has its stand-in, and the owner's halves are [owner sheet 6](r5-owner.md)).
 
 | Check | How | Who |
 | --- | --- | --- |
