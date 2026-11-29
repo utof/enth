@@ -19,7 +19,9 @@
 //!   still differ (rhythm patterns of the same size, progressions with the same chords in another order). `sound/1`'s
 //!   features are pooled over the clip, so they carry no order or placement; the pair is credited to the ideal observer
 //!   as distinguishable, and listed;
-//! - **a control `sound/1` is deaf to**: attacks under about 60 ms, sustain, slow beating (`DEAF`).
+//! - **a control `sound/1` is deaf to**: lane G4's *not measured* list for the parameter games' base (the attack, the
+//!   sustain and the decay through the held note, each with its measured reason), then attacks under about 60 ms,
+//!   sustain, slow beating (`DEAF`).
 //!
 //! **Cost.** A music item is 19 renders for the calibration and one per other option (about 0.5 s); a parameter game's
 //! clips are calibrated once each (the base is shared). The sample per (game, level) is small and seeded.
@@ -49,8 +51,13 @@ const DEAF: [(&str, &str); 3] = [
     ("detune", "slow beating"),
 ];
 
-/// Why a control cannot be measured, if it cannot, given its values in the two states compared.
+/// Why a control cannot be measured, if it cannot, given its values in the two states compared. Lane G4's *not
+/// measured* list (`enth_challenge::ear::ladder::NOT_MEASURED`, by address on the parameter games' base, measured)
+/// comes first; [`DEAF`] is the fallback by parameter key.
 fn deaf_reason(control: &str, values: [Option<f32>; 2]) -> Option<&'static str> {
+    if let Some(n) = enth_challenge::ear::ladder::not_measured(control) {
+        return Some(n.reason);
+    }
     let key = control.rsplit('.').next().unwrap_or(control);
     let (_, why) = DEAF.iter().find(|(k, _)| *k == key)?;
     if key == "attack" && values.iter().flatten().any(|v| *v >= 60.0) {

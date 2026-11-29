@@ -278,7 +278,7 @@ mod tests {
                 3,
                 1,
                 EarSpec {
-                    level: 2,
+                    level: 200,
                     ..spec(1)
                 },
                 0,

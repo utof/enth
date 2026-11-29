@@ -6,7 +6,7 @@
 //! (its root, timbre, key, voicing and the rest held). The music games get it from `enth_music::ladder::with_answer`
 //! (the identity test in `crates/enth-music/tests/with_answer.rs` is its contract; each item is checked against it again
 //! here). Spot the change gets it from the public parameter-game API: the clip of option `j` is the base with control
-//! `j` moved by the level's steps in the direction the right answer moved (`ear_check_on` draws the same move). Ear check's
+//! `j` moved by its own distance at the level, the way the right answer moved (`params::spot_option_draw`). Ear check's
 //! options are the position of the odd interval, so the clips are the base and the odd one.
 //!
 //! The ear games of `enth-challenge` and `enth-music` stay the source of truth: an item's `ekey` and clips are the
@@ -279,71 +279,31 @@ fn music_item(game: Music, level: u8, seed: u64, index: u32) -> Result<Item, Str
     })
 }
 
-/// The base with `control` moved by `steps`, as Spot the change would have drawn it had that control been the one that
-/// moved (`ear_check_on` draws the same `move_control`, keyed by the direction). The wanted direction is the right
-/// answer's; a control that cannot move that way at that distance (a time already at its longest) moves the other, as
-/// the generator redraws it.
-fn moved_clip(
-    spec: &EarSpec,
-    control: &enth_patch::ParamAddr,
-    steps: u8,
-    up: bool,
-) -> Result<Played, String> {
-    let base = params::base();
-    let at = base
-        .value(control)
-        .ok_or_else(|| format!("{control} is not on the base"))?;
-    let mut other = None;
-    for probe in 0..64u8 {
-        let odd = params::ear_check_on(control, steps, spec, probe).map_err(|e| e.to_string())?;
-        let patch = odd
-            .draw
-            .draw(&base, params::phrase())
-            .map_err(|e| e.to_string())?
-            .patch;
-        let value = patch
-            .value(control)
-            .ok_or_else(|| format!("{control} is not on the base"))?;
-        let clip = Played::Patch {
-            patch: Box::new(patch),
-            phrase: params::PARAMS_PHRASE,
-        };
-        if (value > at) == up {
-            return Ok(clip);
-        }
-        other.get_or_insert(clip);
-    }
-    other.ok_or_else(|| format!("no probe moved {control}"))
-}
-
 fn spot_item(level: u8, seed: u64, index: u32) -> Result<Item, String> {
     let idx = byte(index)?;
     let spec = spec_of(params::SPOT_THE_CHANGE, level, seed);
-    let lvl = params::level(spec.game, level)
-        .ok_or_else(|| format!("Spot the change has no level {level}"))?;
     let eq = question::questions_at(&spec, u32::from(idx))
         .map_err(|e| e.to_string())?
         .remove(0);
     let item = params::spot_the_change(&spec, idx).map_err(|e| e.to_string())?;
     let base = params::base();
     let key = usize::from(item.key);
-    let moved = &item.options[key];
-    let Played::Patch { patch: b_key, .. } = &eq.clips[1] else {
-        return Err("Spot the change's B is not a patch clip".to_owned());
-    };
-    let at = base
-        .value(moved)
-        .ok_or_else(|| format!("{moved} is not on the base"))?;
-    let up = b_key
-        .value(moved)
-        .ok_or_else(|| format!("{moved} is not on B"))?
-        > at;
+    // The clip of option `j`: the base with control `j` moved by its own distance at this level, the way the right
+    // answer moved (`params::spot_option_draw`, the generator's own counterfactual).
     let mut states = vec![eq.clips[0].clone()];
-    for (j, control) in item.options.iter().enumerate() {
+    for j in 0..item.options.len() {
         states.push(if j == key {
             eq.clips[1].clone()
         } else {
-            moved_clip(&spec, control, lvl.steps, up)?
+            let draw = params::spot_option_draw(&spec, idx, j as u8).map_err(|e| e.to_string())?;
+            let patch = draw
+                .draw(&base, params::phrase())
+                .map_err(|e| e.to_string())?
+                .patch;
+            Played::Patch {
+                patch: Box::new(patch),
+                phrase: params::PARAMS_PHRASE,
+            }
         });
     }
     Ok(Item {
@@ -389,19 +349,20 @@ fn check_item(level: u8, seed: u64, index: u32) -> Result<Item, String> {
     })
 }
 
-/// An Ear check trial on `control` at `steps` (a staircase's trial: the control and distance are the caller's).
+/// An Ear check trial on `control` at rung `rung` of its staircase (`enth_challenge::ear::ladder::check_ladder`): the
+/// base and the odd interval.
 ///
 /// # Errors
 /// The trial cannot be drawn.
-pub fn check_trial(
+pub fn check_rung(
     control: &enth_patch::ParamAddr,
-    steps: u8,
+    rung: u8,
     seed: u64,
     index: u32,
 ) -> Result<(Played, Played), String> {
     let idx = byte(index)?;
     let spec = spec_of(params::EAR_CHECK, 1, seed);
-    let trial = params::ear_check_on(control, steps, &spec, idx).map_err(|e| e.to_string())?;
+    let trial = params::ear_check_rung(control, rung, &spec, idx).map_err(|e| e.to_string())?;
     let base = params::base();
     let odd = trial
         .draw

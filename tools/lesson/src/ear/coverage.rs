@@ -4,8 +4,9 @@
 //! **Parameters.** The parameter games draw from a pool of controls per level (`ear::params::level(game, level).pool`);
 //! the union over the levels of Spot the change and Dial it in must hold every Basic-tier parameter that is observable
 //! through the games' held phrase on the games' base patch (template 0, plus the built-ins `voice` and `master`). A
-//! control that cannot be heard on the base (lane RG's mask) cannot be asked, and is not required. G4's ladder grows the
-//! pools; until then this lists what is missing.
+//! control that cannot be heard on the base (lane RG's mask) cannot be asked, and is not required. A control lane G4's
+//! ladder keeps out of every pool because `sound/1` cannot rule on it and no game can ask it fairly is **listed** with
+//! its reason (`enth_challenge::ear::ladder::NOT_MEASURED`, docs/ear.md), and is not missing.
 //!
 //! **Bursts.** A burst is five items on one skill (`enth_learn::review::BURST_ITEMS`), found by
 //! `enth_challenge::ear::find_item` from a seed. For each skill a (game, level) asks in the sample: the five items are
@@ -25,7 +26,9 @@ pub struct Basic {
     pub observable: Vec<String>,
     /// Those in a pool of game 1 or 2 at some level.
     pub covered: Vec<String>,
-    /// Those in no pool.
+    /// Those in no pool but on G4's *not measured* list, each with its reason.
+    pub listed: Vec<(String, String)>,
+    /// Those in no pool and not listed.
     pub missing: Vec<String>,
 }
 
@@ -69,18 +72,26 @@ pub fn basic_tier() -> Result<Basic, String> {
     for game in [params::SPOT_THE_CHANGE, params::DIAL_IT_IN] {
         for level in 1..=params::top_level(game) {
             if let Some(l) = params::level(game, level) {
-                for text in l.pool {
+                for text in l.pool() {
                     pooled.push(text.parse().map_err(|e| format!("{text}: {e}"))?);
                 }
             }
         }
     }
     let name = |a: &ParamAddr| a.to_string();
-    let (covered, missing): (Vec<_>, Vec<_>) = observable.iter().partition(|a| pooled.contains(a));
+    let (covered, rest): (Vec<_>, Vec<_>) = observable.iter().partition(|a| pooled.contains(a));
+    let (mut listed, mut missing) = (Vec::new(), Vec::new());
+    for a in rest {
+        match ear::ladder::not_measured(&name(a)) {
+            Some(n) => listed.push((name(a), n.reason.to_owned())),
+            None => missing.push(name(a)),
+        }
+    }
     Ok(Basic {
         observable: observable.iter().map(name).collect(),
         covered: covered.into_iter().map(name).collect(),
-        missing: missing.into_iter().map(name).collect(),
+        listed,
+        missing,
     })
 }
 
