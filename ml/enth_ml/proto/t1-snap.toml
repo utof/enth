@@ -1,0 +1,24 @@
+# Lane MHP, T1 arm "snap": an interval-class group beside each semi's regression entry: 15 classes for the exact offsets
+# that carry 41-44 % of the dev labels (0, +-12, 19, 24, ...) and a 16th, "other". The scalar is trained as in t1-base;
+# decoding reads the class's value, or the scalar when the class is "other". v0-b is within one JND step of an exact +12
+# label 19-34 % of the time and within a semitone 56-78 % (docs/s2b-heads.md): the class is meant to close that gap.
+# PROTOTYPE-ONLY EXCEPTION: the class is computed in the loss from the scalar label Rust wrote (heads.interval_targets).
+base = "t1-base.toml"
+model_class = "enth_ml.proto.heads:BinnedV0"
+loss_class = "enth_ml.proto.heads:ProtoLoss"
+
+[model_args]
+bins = 16
+mode = "interval"
+entries = ["osc1.semi", "osc2.semi"]
+values = [0, 12, 19, -12, 24, -1, 1, 5, 7, -24, -5, 31, 11, -7, -19]   # semitones, by their count on r3/dev
+span = [-48, 48]
+
+[loss_args]
+bins = 16
+mode = "interval"
+entries = ["osc1.semi", "osc2.semi"]
+values = [0, 12, 19, -12, 24, -1, 1, 5, 7, -24, -5, 31, 11, -7, -19]
+span = [-48, 48]
+tol = 0.125          # semitones: half a JND step
+bin_weight = 3.0     # a categorical group's weight (loss.w_categorical)
