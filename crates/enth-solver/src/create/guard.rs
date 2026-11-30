@@ -207,8 +207,8 @@ impl GuardWorker {
     }
 
     /// The readings of `mid` (a clip the analysis refuses, or a silent one, has none). Without the waveform term the
-    /// pitch comes from [`Describer::pitch_only`] (the same bits as the full analysis, at about a third of its
-    /// cost), and the full analysis runs only when YIN finds no pitch, for the tonal pitch.
+    /// pitch comes from [`Describer::pitch_only`] (the same bits as the full analysis's, for less work), and the
+    /// full analysis runs only when YIN finds no pitch, for the tonal pitch.
     pub fn read(&mut self, mid: &[f32], timing: NoteTiming, wave: bool) -> GuardReadings {
         let cents = |f: f64| 1200.0 * libm::log2(f / 440.0);
         if !wave
