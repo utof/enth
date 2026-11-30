@@ -561,6 +561,7 @@ fn the_bands_ladder_goes_one_way() {
             .unwrap();
         assert!(l.gain_cdb.abs() >= boost.gain_cdb, "{l:?}");
     }
+}
 
 /// Lane G2's chord ladder: what the module docs' table says, row by row.
 #[test]
