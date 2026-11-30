@@ -6,7 +6,8 @@
 //! kept; a clip plays **from the top, once**, starts at its first frame only when the engine has faded out, and hands
 //! the block back to the engine at its end; a replay starts at the top again; a stop fades out; a clip does not play
 //! over a round's target; a game answered by taps and a level this build lacks fail with their codes; a cancelled
-//! preparation is skipped; the ear log records the states and every judged answer.
+//! preparation leaves nothing behind, whichever of the worker and the cancel comes first; a closed run frees its
+//! clips; the ear log records the states and every judged answer.
 
 use std::time::{Duration, Instant};
 
@@ -365,17 +366,57 @@ fn what_this_build_cannot_play_fails_with_its_code() {
 }
 
 #[test]
-fn a_cancelled_preparation_is_skipped_and_its_post_never_arrives() {
+fn a_cancelled_preparation_leaves_nothing_behind() {
+    // Closed before the shell acted: Prepare then Cancel reach the shell together, and the worker may run the job
+    // before or after the cancel is seen. Either way nothing of the run is kept and no post arrives.
+    for _ in 0..20 {
+        let mut sh = Shell::new();
+        sh.session
+            .ear_start(EarPlan::new(spec(SPOT_THE_CHANGE, 1, 4)))
+            .unwrap();
+        sh.session.ear_clear();
+        sh.drain();
+        sh.settle();
+        assert!(sh.session.ear().is_none());
+        assert_eq!(sh.game.ear.take_posts().len(), 0);
+        assert_eq!(sh.game.ear.kept_questions(), 0);
+    }
+    // Closed after the worker finished and before its post was handed over: the store and the post go.
     let mut sh = Shell::new();
     sh.session
         .ear_start(EarPlan::new(spec(SPOT_THE_CHANGE, 1, 4)))
         .unwrap();
-    // Closed before the shell acted: Prepare then Cancel reach the shell together.
+    sh.drain();
+    let t0 = Instant::now();
+    while !sh.game.idle() {
+        assert!(t0.elapsed() < Duration::from_secs(60), "the worker hangs");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        sh.game.ear.kept_questions(),
+        1,
+        "the first question's clips"
+    );
     sh.session.ear_clear();
     sh.drain();
-    sh.settle();
-    assert!(sh.session.ear().is_none());
     assert_eq!(sh.game.ear.take_posts().len(), 0);
+    assert_eq!(sh.game.ear.kept_questions(), 0);
+}
+
+#[test]
+fn a_closed_run_frees_its_clips_at_the_next_frame() {
+    let mut sh = Shell::new();
+    sh.start(spec(SPOT_THE_CHANGE, 1, 2));
+    sh.play(0);
+    assert_eq!(
+        sh.game.ear.kept_questions(),
+        2,
+        "the open question and the next"
+    );
+    sh.session.ear_clear();
+    sh.drain();
+    let mut editor = enth_ui::editor::Editor::new(&enth_ui::Theme::dark());
+    crate::ear::before_frame(&mut editor, &mut sh.session, &sh.game);
     assert_eq!(sh.game.ear.kept_questions(), 0);
 }
 

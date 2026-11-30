@@ -212,20 +212,28 @@ impl Ear {
         for request in requests {
             match request {
                 EarRequest::Prepare(job) => self.prepare(game, &job),
-                EarRequest::Cancel(id) => {
-                    let _ = self.inner.wanted.compare_exchange(
-                        id.0,
-                        0,
-                        Ordering::AcqRel,
-                        Ordering::Acquire,
-                    );
-                }
+                EarRequest::Cancel(id) => self.cancel(id),
                 EarRequest::Play { id, item, example } => self.play(game, id, item, example),
                 EarRequest::Stop => game.ear_command().stop(),
                 EarRequest::Result(result) => self.log_line(&result_line(&result)),
                 _ => {}
             }
         }
+    }
+
+    /// A run closed before its questions arrived. Under the store's lock, as the worker's hand-over is: either the
+    /// worker has not handed over yet and will not (it reads `wanted` under the same lock), or it has, and its store and
+    /// its post are dropped here. Afterwards nothing of the run is kept and no post for it arrives.
+    fn cancel(&self, id: EarRunId) {
+        let mut store = self.inner.store.lock();
+        let _ = self
+            .inner
+            .wanted
+            .compare_exchange(id.0, 0, Ordering::AcqRel, Ordering::Acquire);
+        if store.as_ref().is_some_and(|s| s.run == id) {
+            *store = None;
+        }
+        self.inner.posts.lock().retain(|(run, _)| *run != id);
     }
 
     /// The questions of a run, on the worker: the generators, then the first question's clips at the host's rate.
@@ -246,14 +254,20 @@ impl Ear {
                         "see the crash folder, and report it with the game, the level and the seed",
                     ))
                 });
+            // The hand-over, under the store's lock: a run cancelled meanwhile leaves nothing behind ([`Ear::cancel`]).
+            let mut slot = inner.store.lock();
+            if inner.wanted.load(Ordering::Acquire) != id.0 {
+                return None;
+            }
             let post = match made {
                 Ok((store, questions)) => {
-                    *inner.store.lock() = Some(store);
+                    *slot = Some(store);
                     EarPost::Ready { questions }
                 }
                 Err(post) => post,
             };
             inner.posts.lock().push((id, post));
+            drop(slot);
             None
         })));
     }
@@ -486,6 +500,10 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
         *ear.said.lock() = Some(format!("That clip could not be rendered: {failed}"));
     }
     let view = EarEdit::ear(session);
+    if view.is_none() {
+        // No run: its questions and clips go (a closed or finished run; a new one's arrive with its own post).
+        ear.inner.store.lock().take();
+    }
     ear.log_state(view.as_ref());
     editor.set_ear(
         view,
