@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Metal: feedback into a comb a fifth up (dry)",
+    "description": "The octave-FM wavetable with heavy feedback into a comb a fifth above the note, the index falling on a 300 ms envelope.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "metal",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 15,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "fm_octave",
+        "position": 50,
+        "feedback": 70,
+        "pm_index": 2
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "comb1",
+      "kind": "comb",
+      "params": {
+        "semi": 7,
+        "feedback": 80,
+        "damping": 7000,
+        "mix": 60
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 500,
+        "sustain": 80,
+        "release": 120
+      }
+    },
+    {
+      "id": "env2",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 300,
+        "sustain": 10,
+        "release": 100
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "env2",
+      "dst": "wt1.position",
+      "depth": 40
+    }
+  ]
+}

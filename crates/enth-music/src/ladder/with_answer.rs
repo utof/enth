@@ -79,11 +79,28 @@ fn intervals(level: u8, q: &Question, size: u32) -> Option<Vec<NoteSpec>> {
     )
 }
 
-/// Chord quality: the chord of quality `id` in root position over the question's lowest key.
+/// Chord quality: the chord of quality `id` on the question's root, in the question's inversion (a triad under a
+/// seventh's third inversion takes its own last, the second). The question carries neither, so they are found: the
+/// first inversion of the question's own quality whose keys are the question's (root position on the lowest key
+/// when the level has no inversions; an augmented triad or a diminished seventh, which are their own inversions on
+/// another root, read as root position).
 fn chords(q: &Question, quality: u32) -> Option<Vec<NoteSpec>> {
     let first = *q.notes.first()?;
-    let root = q.notes.iter().map(|n| n.key).min()?;
-    let keys = theory::chord_keys(root, u8::try_from(quality).ok()?, 0)?;
+    let Answer::Choice(answer) = q.answer else {
+        return None;
+    };
+    let own = u8::try_from(*q.options.ids.get(usize::from(answer))?).ok()?;
+    let mut keys: Vec<u8> = q.notes.iter().map(|n| n.key).collect();
+    keys.sort_unstable();
+    let steps = theory::chord(own)?.steps;
+    let (root, inversion) = (0..steps.len()).find_map(|i| {
+        let root = keys.first()?.checked_sub(steps[i])?;
+        let inversion = u8::try_from(i).ok()?;
+        (theory::chord_keys(root, own, inversion)? == keys).then_some((root, inversion))
+    })?;
+    let quality = u8::try_from(quality).ok()?;
+    let last = u8::try_from(theory::chord(quality)?.steps.len().checked_sub(1)?).ok()?;
+    let keys = theory::chord_keys(root, quality, inversion.min(last))?;
     Some(
         keys.into_iter()
             .map(|k| note(k, first.velocity, first.start_ms, first.hold_ms))

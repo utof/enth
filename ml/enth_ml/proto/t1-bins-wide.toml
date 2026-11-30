@@ -1,0 +1,11 @@
+# Lane MHP, T1 arm "bins-wide": as t1-bins.toml with the labels' deviation at 0.75 of a bin (0.047 of the range, 4.5
+# semitones), the ratio at which the expectation over neighbouring bins reads a value back without bias
+# (tests/test_proto_heads.py: within 0.001 of the range over the middle half, 0.4 of a JND step; 0.32 of a bin is off by more than a step), and the read-out over two
+# bins either side of the arg-max.
+base = "t1-bins.toml"
+
+[model_args]
+window = 2
+
+[loss_args]
+sigma = 0.047

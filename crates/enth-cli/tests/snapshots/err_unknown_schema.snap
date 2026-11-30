@@ -49,7 +49,9 @@ exit: 3
     "duel-verify",
     "ear-list",
     "ear",
-    "ear-check"
+    "ear-check",
+    "duel-start",
+    "duel-open"
   ],
   "message": "no schema named 'chek'",
   "schema": "enth.error/1"

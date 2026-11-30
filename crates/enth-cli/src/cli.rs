@@ -59,7 +59,7 @@ pub struct FixArgs {
 pub enum Cmd {
     /// Print the agent workflow guide (markdown, about 6 KB).
     Guide {
-        /// A topic page: main, expect, ops or descriptors.
+        /// A topic page: main, expect, ops, descriptors or duel.
         #[arg(long, value_name = "TOPIC")]
         topic: Option<String>,
     },

@@ -1,0 +1,16 @@
+# Lane MHP, T1 arm "bins": osc1.semi and osc2.semi as 16 bins with Gaussian-smoothed labels, deviation 0.02 of the range
+# (the brief's figure: 1.9 semitones, 0.32 of a bin), instead of the two regression entries. PROTOTYPE-ONLY EXCEPTION: the
+# bin targets are computed in the loss from the scalar label Rust wrote (heads.bin_targets); layout 2's come from encode.
+base = "t1-base.toml"
+model_class = "enth_ml.proto.heads:BinnedV0"
+loss_class = "enth_ml.proto.heads:ProtoLoss"
+
+[model_args]
+bins = 16
+entries = ["osc1.semi", "osc2.semi"]
+window = 1
+
+[loss_args]
+bins = 16
+entries = ["osc1.semi", "osc2.semi"]
+sigma = 0.02

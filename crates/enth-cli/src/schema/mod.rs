@@ -95,6 +95,10 @@ pub mod ids {
     pub const EAR: &str = "enth.ear/1";
     /// `enth ear check` (R4, lane SKE).
     pub const EAR_CHECK: &str = "enth.ear-check/1";
+    /// `enth duel start` (R5a, lane EV4).
+    pub const DUEL_START: &str = "enth.duel-start/1";
+    /// `enth duel open` (R5a, lane EV4).
+    pub const DUEL_OPEN: &str = "enth.duel-open/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -355,6 +359,18 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::EAR_CHECK,
         describes: "the output of enth ear check (R4: a set's answers judged, with the keys)",
         generate: gen_schema::<EarCheckOut>,
+    },
+    Entry {
+        name: "duel-start",
+        id: ids::DUEL_START,
+        describes: "the output of enth duel start (R5a: a duel's round from its challenge code)",
+        generate: gen_schema::<DuelStartOut>,
+    },
+    Entry {
+        name: "duel-open",
+        id: ids::DUEL_OPEN,
+        describes: "the output of enth duel open (R5a: a friend's answer, opened after your own submit)",
+        generate: gen_schema::<DuelOpenOut>,
     },
 ];
 

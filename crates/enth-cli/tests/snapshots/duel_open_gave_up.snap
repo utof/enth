@@ -1,0 +1,36 @@
+---
+source: crates/enth-cli/tests/duel.rs
+expression: "record(&s, &o, true)"
+---
+exit: 0
+--- stdout
+{
+  "base": "start",
+  "challenge": "1080-1000-0002-D9",
+  "next": "add --ops-out FILE, then `enth apply <your patch> --ops @FILE` loads their answer as one undo step",
+  "opened_by": "gave_up",
+  "ops": [
+    {
+      "set": "osc1.wave",
+      "to": "triangle"
+    },
+    {
+      "set": "filter1.cutoff",
+      "to": 855.0
+    },
+    {
+      "set": "filter1.resonance",
+      "to": 31.6
+    }
+  ],
+  "schema": "enth.duel-open/1",
+  "theirs": {
+    "combined": "<num>",
+    "pass_mark": "<num>",
+    "passed": true,
+    "sound": "<num>",
+    "structure": "<num>"
+  },
+  "warnings": []
+}
+--- stderr

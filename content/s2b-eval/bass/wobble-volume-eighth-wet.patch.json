@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Wobble: an eighth-note volume wobble",
+    "description": "A saw and a pulse with a slight pitch drift, the level wobbled by an eighth-note triangle and the low-pass moving an octave with it; wet: OTT 50 %.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "wobble",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 30,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw"
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "pulse",
+        "pw": 35,
+        "fine": -9
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 700,
+        "resonance": 20
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 3,
+        "decay": 0,
+        "sustain": 100,
+        "release": 70
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "triangle",
+        "sync": true,
+        "beats": "eighth",
+        "polarity": "unipolar",
+        "phase_mode": "reset"
+      }
+    },
+    {
+      "id": "lfo2",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 5.5
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "ott1",
+      "kind": "ott",
+      "params": {
+        "depth": 50
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "osc1.level",
+      "depth": -80
+    },
+    {
+      "src": "lfo1",
+      "dst": "osc2.level",
+      "depth": -80
+    },
+    {
+      "src": "lfo1",
+      "dst": "filter1.cutoff",
+      "depth": -10.034
+    },
+    {
+      "src": "lfo2",
+      "dst": "osc1.semi",
+      "depth": 0.125
+    }
+  ]
+}

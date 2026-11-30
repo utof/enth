@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "H reese 1",
+    "description": "A four-voice unison saw (25 ct) with a sine sub, a 260 ms glide, a gentle low-pass, soft distortion, a 50 % chorus.",
+    "tags": [
+      "hold-out",
+      "reese"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 260,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -2.9
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "basic",
+        "position": 0,
+        "semi": -19,
+        "unison": 4,
+        "detune": 25
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "sine",
+        "semi": -31,
+        "level": 60
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 900,
+        "resonance": 10
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "soft",
+        "drive": 6
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 5,
+        "decay": 0,
+        "sustain": 100,
+        "release": 120
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "chorus1",
+      "kind": "chorus",
+      "params": {
+        "mix": 50
+      }
+    }
+  ]
+}

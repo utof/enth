@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Neuro: a squeezed table under phase modulation (dry)",
+    "description": "A squeezed wavetable phase-modulated from an octave up, the squeeze rising over a bar while a sixteenth-note sine trembles the index, above a 120 Hz high-pass.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "neuro",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 120,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "basic",
+        "position": 70,
+        "warp": "squeeze",
+        "warp_amount": 10,
+        "pm_index": 1.2
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "sine",
+        "semi": 12,
+        "level": 0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "hp",
+        "cutoff": 120
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2,
+        "decay": 0,
+        "sustain": 100,
+        "release": 70
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "saw_up",
+        "sync": true,
+        "beats": "bar",
+        "polarity": "unipolar",
+        "phase_mode": "reset"
+      }
+    },
+    {
+      "id": "lfo2",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "sync": true,
+        "beats": "sixteenth",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "osc2",
+      "dst": "wt1.pm",
+      "depth": 100
+    },
+    {
+      "src": "lfo1",
+      "dst": "wt1.warp_amount",
+      "depth": 30
+    },
+    {
+      "src": "lfo2",
+      "dst": "wt1.pm_index",
+      "depth": 12
+    }
+  ]
+}

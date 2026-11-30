@@ -238,12 +238,12 @@ Polished editor (generator / modulator / effect lanes, drag-to-modulate with dep
 
 Wavetable import/editing, FM/PM/AM between generators, unison, more effects (a "lush" reverb ported from CloudSeedCore, chorus/flanger/phaser, anti-aliased saturation, EQ, a safety limiter), multi-segment envelopes, random modulators, MPE, oversampling, SIMD voices. Each feature lands with its lessons (R2) and agent evals.
 
-2026-10-25 (S2 research; provisional until you steer). **S2a is planned in [phase-s2.md](phase-s2.md)**: the modules for wobble, growl, reese and FM bass, in one heavy slot (S) beside R4 and R5. The design reasoning is in the research summary (`_local/sessions/2026-10-25-s2-depth-and-fast-training/summary.md`); the lanes, freezes and rules are in phase-s2.md.
+2026-10-25 (S2 research; provisional until you steer). **S2a is planned in [phase-s2.md](phase-s2.md) and shipped on 2026-11-29** (engine 0.4.0, [s2a-gates.md](s2a-gates.md)): the modules for wobble, growl, reese and FM bass, in one heavy slot (S) beside R4 and R5. The design reasoning is in the research summary (`_local/sessions/2026-10-25-s2-depth-and-fast-training/summary.md`); the lanes, freezes and rules are in phase-s2.md.
 
 - **Re-aimed at bass music.** The order, by coverage per unit of work: tempo (host BPM in the render context, synced LFO divisions with dotted and triplet feels) and distortion first; PM, AM and ring mod between generators through a new wavetable oscillator `wt`; OTT, a keytracked comb, a formant filter and an MSEG; then unison (mono first, on SIMD), chorus, flanger, phaser, EQ and a synced delay; then templates, lessons and a friend build.
 - **The S2 rule.** New kinds and neutral-default parameters only; never an item on `osc.wave`, `lfo.shape`, `svf.mode`, `noise.color` or `voice.mode`, which generator v1 and R3b's layout 1 pin. Every effect gets `mix`. Zero latency stays (ADR-0006 unchanged).
 - **Not in S2a:** an arpeggiator and a sequencer (D4); wavetable import and editing, the CloudSeedCore reverb, a safety limiter and MPE stay in S2, later.
-- **S2b** is the data freeze for the next model (generator v2, template 1, layout 2) and is outlined, not planned, in phase-s2.md.
+- **S2b** is the data freeze for the next sound-to-patch model: template 1, the `ds2` sampler, the mask and label rules, and layout 2. It is planned in [phase-s2b.md](phase-s2b.md) (2026-11-30), a draft until you agree; work proceeds on its defaults until you steer. The create objective is fixed first, because the objective and the scorer that judges it measure different things. Create gets two modes, flash (under 5 minutes) and quality (up to 10–15 minutes), and quality gains are ordered first.
 
 ### S3 — Modules on their own (ideal)
 

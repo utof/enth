@@ -1,0 +1,24 @@
+---
+source: crates/enth-cli/tests/duel.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "code": "1080-1000-0002-D9",
+  "engine": "0.4.0",
+  "level": 2,
+  "next": "edit [TMP]/mine.patch.json with `enth apply`, score it with `enth compare [TMP]/mine.patch.json --code 1080-1000-0002-D9`; once it is your answer, `enth duel result [TMP]/mine.patch.json --code 1080-1000-0002-D9 --submits N` makes the scorecard to send",
+  "pass_mark": 90,
+  "randomized": [
+    "filter1.cutoff",
+    "filter1.mode",
+    "filter1.resonance",
+    "osc1.semi",
+    "osc1.wave"
+  ],
+  "schema": "enth.duel-start/1",
+  "warnings": [],
+  "wrote": "[TMP]/mine.patch.json"
+}
+--- stderr

@@ -393,6 +393,78 @@ Measured, but short of what a level needs, so held back rather than listed: the 
 - **A run is one game at one level.** The drill player (the staircase, bursts, the `drills` field, the workout) is not wired into the plugin: it comes with lane EUI's view. `EarRequest::Result` carries what it needs.
 - **`enth ear check` prints the keys**, and a set's keys are computable from its five integers: practice, never proof (ear duels say the same, [above](#ear-duels)).
 
+## The chord, rhythm and progression ladders (lane G2)
+
+**Built 2026-11-29.** Chord quality has 7 levels (`enth-music/src/ladder/chords.rs`), Rhythm pattern 8 (`ladder/rhythm.rs`, listening only) and Progressions 7 (`ladder/progressions.rs`). Level 1 of each is lane MUS's and did not move. `cargo xtask ear-check --only chord --only rhythm --only progressions` exits 0 with the ladder checks enforced: 182 checks, all pass.
+
+**`sound/1` is the wrong ruler for all three games, so no pair of them is measured.** That is the same finding as G1's for Interval stacks, measured again here for each game. Each level's distance is stated in the game's own steps instead (tones, grid steps, chords), by a function a test pins, and **no staircase is simulated**: `ear-check` simulates a listener over measured rows only, and these games have none.
+
+| Game | What `sound/1` says | Why that is not what is heard |
+| --- | --- | --- |
+| Chord quality | Its spectrum: two qualities on one root are 0.0 to 0.3 JND apart (the median over contexts; 0.0 at the least for every pair). Its whole number: major against minor 48 JND at the median and 0.1 at the least; minor against the dominant seventh 0.9 at the median | The spectrum is pooled over mel bands, where one tone moved a semitone hardly shows. The rest is the pitch guard, which reads one pitch per clip: for a chord a subharmonic of its tones that jumps by octaves with the quality, the root and the timbre |
+| Progressions | Its spectrum: any two of the eleven four-chord loops in one key are 0.0 to 0.4 JND apart (median), and the three-chord cadence is 3.1 to 3.4 from each. Its whole number: 48 between a major loop and a minor one, 0.4 at most between two major loops | The features are pooled over the clip, and two loops in one key share most of their tones. The 3.3 is the cadence's length and its sevenths. The 48 is the guard's reading of the first chord (I against i), not of the loop |
+| Rhythm pattern | Patterns of one size: nothing (the same notes at other times; ECK's *order or timing only* rule). Patterns of two sizes: 2.3 to 4.4 JND at level 1 | Between sizes it hears the share of pattern notes against metronome clicks, which is how many onsets and never when. When is what the game asks |
+
+Measured with the tool's own metric (`ear/metric.rs`): chords on all eleven qualities in root position, held 2.5 s, on roots C3, D#3, G3, A#3 and C4 with the pad, the organ and the saw, and on C3, G3 and C4 with the sine and the pluck (21 contexts); progressions on all twelve loops in C, E and G with the pad and the organ (6 contexts). The scratch probe is `~/code/enth-scratch/r45/g2/probe-scratch.rs`, not in the repository.
+
+**Level 1's 0.1-JND pairs are listed, not fixed.** `ear-check` on main reported Chord quality's level 1 as 0.1 / 0.5 / 48.4 JND (least, 10th percentile, median) with 4 of 24 items short, and Progressions' as 0.1 / 0.2 with all 24 short. Both are the table above: the chord items that read 48 are those where the guard's subharmonic happened to differ between major and minor, and the four that read 0.1 are those where it happened to agree; the two progressions start on the same chord, so the guard is silent and only the pooled spectrum is left. No change to the clip moves that (a sine, a pluck, other roots: the spectrum stays at 0.2 or under), so every pair of the two games is listed with the reason "chords (sound/1 reads one pitch per clip and pools its spectrum over it)". Rhythm's pairs are listed as "the options differ only in order or timing" (one size) or "rhythms on the same keys (sound/1 pools its features over the clip: how many onsets, never when)" (two sizes). The rules are `chords` and `rhythms_on_the_same_keys` in `tools/lesson/src/ear/audibility.rs`; a test holds them at each game's first and last level, and holds Frequency finder and note naming measured. Nothing passes silently: the level table shows `13/13` and on in the not-measured column, and no distance.
+
+**Chord quality, every level.** The distance is the fewest tones two options do not share on one root (`ladder::chords::closest_tones`): 2 is one tone moved, 1 is one tone added. Every level lists its whole pool, so it is every item's closest pair.
+
+| Level | Pool | Options | Closest pair | Context | Under `sound/1` |
+| --- | --- | --- | --- | --- | --- |
+| 1 (MUS) | maj min | 2 | 2 tones: the third, moved a semitone | Root position, root C3 to C4, a pad, an organ or a saw, held 2.5 s | not measured |
+| 2 | maj min dim aug | 4 | 2: a third or a fifth, a semitone | The same | not measured |
+| 3 | maj min dim aug sus2 sus4 | 6 | 2: a semitone | The same | not measured |
+| 4 | The same six | 6 | 2: a semitone | Root G2 to G4, five timbres (a pluck and a sine join) | not measured |
+| 5 | + dom7 maj7 min7 | 9 | 1: a triad against its seventh | The same | not measured |
+| 6 | + hdim7 dim7, all eleven | 11 | 1 | The same | not measured |
+| 7 | The nine without sus2 and sus4 | 9 | 1 | Any inversion | not measured |
+
+- **The closest pair is a semitone on one tone from level 1 on.** That is the game: about 70 % of listeners sit near chance on major against minor ([The games](#the-games), Chubb 2013), so the ladder cannot start easier than its hardest idea. What a level moves is the number of categories, then the context, then the voicing. **No content is gated on it.**
+- **Inversions leave the suspended chords out.** G sus4 in first inversion holds the keys of C sus2 in root position, so with inversions the two names are one sound (a test pins the identity). Level 7 has 9 options where level 6 has 11.
+- **Level 1's fairness is not shown by a measurement.** The 6-JND bar cannot be checked for major against minor. It needs your ear: the taste-check WAVs hold the pair.
+
+**Rhythm pattern, every level** (listening only; tap-back is lane TAP's). Four options at every level, a pluck over metronome clicks at 100 bpm, a bar of count-in and two bars of the pattern. The distance is the number of grid steps at which two options differ (`ladder::rhythm::Level::closest_steps` is the least a level allows; the middle column is what 2,000 items a level drew). One step is a sixteenth, 150 ms.
+
+| Level | Grid | Onsets | Syncopation (Longuet-Higgins and Lee) | Closest pair allowed | Closest pair of an item: least / median / most | Under `sound/1` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 (MUS) | Eighths | 3 to 6 | 0 or 1 | 3 steps | 3 / 3 / 4 | not measured |
+| 2 | Eighths | 3 to 6 | 0 to 2 | 2 | 2 / 2 / 4 | not measured |
+| 3 | Eighths | 3 to 6 | 2 to 4 | 2 | 2 / 2 / 4 | not measured |
+| 4 | Sixteenths | 4 to 8 | 0 to 2 | 3 | 3 / 3 / 7 | not measured |
+| 5 | Sixteenths | 4 to 8 | 3 to 5 | 3 | 3 / 4 / 8 | not measured |
+| 6 | Sixteenths | 5 to 9 | 6 to 11 | 2 | 2 / 3 / 7 | not measured |
+| 7 | Sixteenths | 4 to 8 | 3 to 8 | 2: one onset moved a sixteenth | 2 / 2 / 2 | not measured |
+| 8 | Sixteenths, swung 60 % | 4 to 8 | 3 to 8 | 2: one onset moved | 2 / 2 / 2 | not measured |
+
+- **The order is the plan's:** syncopation from low to high (on eighths, then on sixteenths), then density, then swing. The grid change at level 4 starts again at low syncopation with far options.
+- **Near options (levels 7 and 8).** The first pattern is drawn by the rule; each other option is that pattern with one onset moved to the free step beside it (`ladder::rhythm::variants`). The answer is then drawn among the four, so being the pattern the others were made from says nothing: the bias bots stay within 0.7 % of chance at both levels.
+- **Swing** puts the off sixteenths 180 ms into their pair, not 150. The grid a player marks does not change.
+- **The distance in steps is not monotone** (3, 2, 2, 3, 3, 2, 2, 2): levels 4 and 5 trade closeness for the finer grid and the syncopation. Whether that order is the right one is a listening question.
+
+**Progressions, every level** (R4b). In the default workout or not is the composer's rule, which this lane did not change: [The games](#the-games) makes only note naming opt-in. Four chords of 1.2 s on a pad or an organ in any of 12 keys, voiced with small moves. The distance is the number of places at which two options play a different chord (`ladder::progressions::closest_chords`).
+
+| Level | Pool | Options | Closest pair | Under `sound/1` |
+| --- | --- | --- | --- | --- |
+| 1 (MUS) | I-IV-V-I, I-V-vi-IV | 2 | 3 chords | not measured |
+| 2 | + I-IV-I-V | 3 | 2 (I-IV-V-I against I-IV-I-V: the same chords, the last two in the other order) | not measured |
+| 3 | + I-vi-IV-V | 4 | 2 | not measured |
+| 4 | + I-vi-ii-V, I-ii-V-I | 6 | 1 (ii against IV, which share two tones) | not measured |
+| 5 | + I-iii-IV-V | 7 | 1 | not measured |
+| 6 | + i-iv-V-i, i-VI-III-VII, i-VII-VI-V, i-iv-VII-III | 11 | 1 | not measured |
+| 7 | + ii7-V7-Imaj7, all twelve | 12 | 1 | not measured |
+
+The functions arrive in the order of `theory::PROGRESSIONS` (tonic, subdominant and dominant, then vi, ii and iii, then the minor loops and the seventh cadence). The cadence has three chords, so its clip is 1.2 s shorter than the others: that is a property of the progression a listener may use, and the *longest* bot stays at chance because every level lists its whole pool.
+
+**The golden moved on purpose.** `crates/enth-music/tests/golden/ear-v1.txt` gained 19 blocks (2,888 lines: `g=06 l=02` to `l=07`, `g=07 l=02` to `l=08`, `g=08 l=02` to `l=07`), and `tools/lesson/src/ear/golden/items-v1.txt` gained the same 19 lines. No existing line changed in either.
+
+**`ear-check`'s time.** With 19 more levels the whole run is 325 checks in 134 s on the dev machine under load (4 threads: 8 s golden, 120 s levels, 6 s staircases), against the 99 s lane G1 measured before G4's and these levels. The tool spreads a fixed budget of rendered items over the levels, so the full run now measures 6 items a level (13 when only these three games run), and every other lane's ladder still passes at that sample. The 10-minute CI limit is not near.
+
+**Taste check.** 66 WAVs (never played by the lane) and `MANIFEST.tsv` are in `~/code/enth-scratch/r45/g2/wav/`: per level, a question, the option next to its answer in the same context, and a second question. Clips are matched to one RMS level, as playback matches them.
+
+**Open.** (1) Level 1 of Chord quality and of Progressions: a listening review, above. (2) None of the three games has a simulated staircase. A listener model in each game's own steps (tones, grid steps, chords) for `ear-check` would give them one; it is lane ECK's to add, and the same request as G1's for Interval stacks. (3) Rhythm's level order, above. (4) Chord quality's level 7 drops two categories; a ladder that keeps the suspended chords in root position only would hold 11 options, at the cost of a voicing that tells which family the chord is in.
+
 ## Rhythm input
 
 **The facts** (report 02 §4, *measured* in the vendored source): egui-baseview sets the frame's input time once per frame and events wait for that frame, so at about 30 fps an editor tap is quantised to up to about 33 ms. Fork patch 4 gives keyboard focus only while a text field is edited, so keys reach the host unless a tap pad takes focus; clicks always arrive. Host notes reach `process()` with a sample offset in the buffer. People also tap tens of milliseconds early (Repp 2005), so tap scoring needs an offset anyway.

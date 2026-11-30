@@ -188,3 +188,65 @@ pub struct DuelClaimOut {
     /// (flagged, never refused).
     pub commitment_matches: bool,
 }
+
+/// `enth.duel-start/1` (lane EV4): a duel's round, from its challenge code. The start patch to play from and what the
+/// round randomizes; never the target.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DuelStartOut {
+    /// `enth.duel-start/1`.
+    pub schema: String,
+    /// The challenge code (canonical text): what both players play.
+    pub code: String,
+    /// The level, 1 to 5.
+    pub level: u8,
+    /// The pass mark, in sound %.
+    pub pass_mark: u8,
+    /// The controls the target moved away from the start (addresses): where to look, not what to set.
+    pub randomized: Vec<String>,
+    /// The engine this build runs.
+    pub engine: String,
+    /// Where `--out` wrote the round's start patch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrote: Option<String>,
+    /// Differences that did not stop the round (a long code made on another engine).
+    pub warnings: Vec<String>,
+    /// What to do next.
+    pub next: String,
+}
+
+/// `enth.duel-open/1` (lane EV4): a friend's answer, opened after your own submit or a give-up. Both scores are
+/// checked on this computer, on one prepared round.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DuelOpenOut {
+    /// `enth.duel-open/1`.
+    pub schema: String,
+    /// The challenge both played.
+    pub challenge: String,
+    /// What opened the seal: `submitted` (`--mine`) or `gave_up` (`--gave-up`).
+    pub opened_by: String,
+    /// Their answer's score here: checked on your computer.
+    pub theirs: ScoreOut,
+    /// Your patch (`--mine`) scored as its canonical answer on the same prepared round.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mine: Option<ScoreOut>,
+    /// The scorecard's claim beside their score, when a scorecard for the same challenge was in the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<DuelClaimOut>,
+    /// What `ops` start from: `mine` (your patch) or `start` (the round's start, after a give-up).
+    pub base: String,
+    /// The ops that turn the base into their answer. `enth apply <base patch> --ops @FILE` loads their answer in one
+    /// call, and the `inverse` it prints takes it back: one undo step. Empty when the two are the same patch.
+    pub ops: Vec<serde_json::Value>,
+    /// Where `--out` wrote their answer's patch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrote: Option<String>,
+    /// Where `--ops-out` wrote `ops`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrote_ops: Option<String>,
+    /// Differences that did not stop the check.
+    pub warnings: Vec<String>,
+    /// What to do next.
+    pub next: String,
+}
