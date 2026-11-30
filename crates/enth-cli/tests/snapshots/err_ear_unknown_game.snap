@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "unknown_game",
+  "exit": 2,
+  "hint": "one of spot, dial, check, band, interval, chord, rhythm, progression, pitch, tap (or its id); `enth ear list` shows them",
+  "message": "--game whistle: no such ear game",
+  "schema": "enth.error/1"
+}
+--- stderr

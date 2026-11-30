@@ -639,6 +639,7 @@ pub fn reaper_soak(args: &[String]) -> Result<(), String> {
         home: work.join("home"),
         out: work.join("out"),
         lua: meta.workspace_root.join("xtask/reaper"),
+        features: Vec::new(),
     };
     prepare_sandbox(&sandbox, &bundled)?;
     disable_automute(&sandbox)?;

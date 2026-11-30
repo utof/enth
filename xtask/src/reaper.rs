@@ -24,6 +24,7 @@
 //! | `round` | (lane SKR) a Recreate round through the editor's Recreate bar (real clicks), the transport stopped: Start prepares the target, Target ▶ and Mine ▶ sound on the track's meter, a submit is scored, End removes the round and writes the round log |
 //! | `lesson` | (lane SKL; on the default bundle since lane LFU turned the `learn` feature on by default) the tour's first lesson from the bundled `basics` pack through the Learn view (real clicks), the transport stopped: Start, an example sounds on the track's meter, Next to the Try step, Show me passes it (its sound check rendered on the worker) and the progress file records it, the project saved mid-lesson; reopened in a new process, the lesson resumes at its step and moves on |
 //! | `duel` | (lane SKD, F2d; on the default bundle since lane INT5 turned the `duel` feature on by default) two instances on two tracks, the transport stopped: instance 1 starts from a saved round whose patch is the target, passes it and shares it through the duel card (real clicks); its message goes through the X clipboard (Copy, then the platform's Paste, Ctrl+V, into instance 2's paste box) and opens a duel; its answer code arrives sealed, opens once instance 2 has given up, and is checked on instance 2's worker "as reported" with the commitment matched (the duel log, `ENTH_DUEL_LOG`); lane DUI: both instances' duel history file (`ENTH_DUELS_DIR`) keeps the sharer's salt and codes and the receiver's check |
+//! | `ear` | (lane SKE, F2e; only on a bundle built with the `ear` feature: `--features ear`, or `--scenario ear`) the two skeleton ear games through the minimal Ear panel (real clicks), the transport stopped: Interval stacks' clip sounds on the track's meter, plays once from the top and is silent after its end; an answer is judged at once (the ear log, `ENTH_EAR_LOG`); Spot the change's A and B sound, B taking over from A, and Stop silences; a second launch with REAPER's "Run FX when stopped" off reports what a clip does then (`reaper/ear.rs`) |
 //! | `starter-project` | (CLAP) the project `cargo xtask starter-project` writes opens with the starter patch on each of its four tracks, and `extract-presets` gets it back from REAPER's save, each sound named and typed after its track (not "Init") |
 //! | `cross-format` | CLAP and VST3 agree: parameter ids, the saved patch, the rendered audio |
 //!
@@ -41,6 +42,7 @@ use crate::{bundle, plugin};
 mod audio;
 mod checks;
 mod chunk;
+mod ear;
 mod soak;
 
 /// The state-chunk code `cargo xtask extract-presets` and `starter-project` share with the scenarios (`crate::preset`).
@@ -106,6 +108,9 @@ enum Scenario {
     Round,
     Lesson,
     Duel,
+    /// Lane SKE (F2e): not in [`Scenario::PRODUCT`], because it needs a bundle built with the `ear` feature; it joins
+    /// the run when `--features` names `ear`, or by name.
+    Ear,
 }
 
 impl Scenario {
@@ -145,12 +150,14 @@ impl Scenario {
             Scenario::Round => "round",
             Scenario::Lesson => "lesson",
             Scenario::Duel => "duel",
+            Scenario::Ear => "ear",
         }
     }
 
     fn parse(text: &str) -> Option<Scenario> {
         match text {
             "state-create" | "state-reload" => Some(Scenario::State),
+            "ear" => Some(Scenario::Ear),
             _ => Scenario::PRODUCT.iter().copied().find(|s| s.name() == text),
         }
     }
@@ -319,6 +326,9 @@ struct Sandbox {
     home: PathBuf,
     out: PathBuf,
     lua: PathBuf,
+    /// The extra cargo features the bundle was built with (`--features`): lane SKE's `ear` scenario clicks the header's
+    /// Ear entry, which sits further left on a bundle that also has `create`.
+    features: Vec<String>,
 }
 
 /// The patches the product's scenarios load, written once per format as state chunks.
@@ -461,7 +471,16 @@ pub fn reaper_test(args: &[String]) -> Result<(), String> {
     // `duel` is in the default run since lane INT5 turned the plugin's `duel` feature on by default (R5a), as `lesson`
     // is since `learn` did.
     let mut scenarios: Vec<Scenario> = if options.scenarios.is_empty() {
-        Scenario::PRODUCT.to_vec()
+        let mut all = Scenario::PRODUCT.to_vec();
+        // `ear` (lane SKE) joins the run of a bundle built with the `ear` feature, which is off by default.
+        if options
+            .features
+            .iter()
+            .any(|f| f.split(',').any(|f| f.trim() == "ear"))
+        {
+            all.push(Scenario::Ear);
+        }
+        all
     } else {
         options.scenarios.clone()
     };
@@ -484,6 +503,12 @@ pub fn reaper_test(args: &[String]) -> Result<(), String> {
         home: work.join("home"),
         out: work.join("out"),
         lua: meta.workspace_root.join("xtask/reaper"),
+        features: options
+            .features
+            .iter()
+            .flat_map(|f| f.split(','))
+            .map(|f| f.trim().to_owned())
+            .collect(),
     };
     prepare_sandbox(&sandbox, &bundled)?;
     println!(
@@ -740,6 +765,12 @@ fn run_scenario(
         Scenario::Round => round(sb, report, format)?,
         Scenario::Lesson => lesson(sb, report, format)?,
         Scenario::Duel => duel(sb, report, format)?,
+        Scenario::Ear => ear::ear(
+            sb,
+            report,
+            format,
+            sb.features.iter().any(|f| f == "create"),
+        )?,
     }
     Ok(())
 }

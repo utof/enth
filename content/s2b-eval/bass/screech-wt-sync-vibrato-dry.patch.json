@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Screech: a sync-warped table with vibrato (dry)",
+    "description": "A wavetable with the sync warp falling on a 180 ms envelope and a 6 Hz vibrato.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "screech",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 60,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "basic",
+        "position": 100,
+        "warp": "sync",
+        "warp_amount": 20
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "hp",
+        "cutoff": 180
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2,
+        "decay": 0,
+        "sustain": 100,
+        "release": 90
+      }
+    },
+    {
+      "id": "env2",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 180,
+        "sustain": 15,
+        "release": 100
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 6
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "env2",
+      "dst": "wt1.warp_amount",
+      "depth": 35
+    },
+    {
+      "src": "lfo1",
+      "dst": "wt1.semi",
+      "depth": 0.417
+    }
+  ]
+}

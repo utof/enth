@@ -9,9 +9,11 @@
 //! Layout: `goal` (the set on disk), `wrap` (the wrapper), `stream` (Claude Code transcripts), `fake` (the dry-run
 //! agents), `run` (trials), `report` (summaries), `blind` (the owner's blind check), `audit` (the set's honesty
 //! checks), `structure` (what a goal's final patch must be made of, eval version 4), `util`.
+//! `duel_track` is the agent duel track (lane EV4D): its own set, witness and judge, and no model runner yet.
 
 mod audit;
 mod blind;
+mod duel_track;
 mod fake;
 mod goal;
 mod lesson_fake;
@@ -45,6 +47,8 @@ const USAGE: &str = "usage: cargo xtask agent-eval [run] [options]
   agent-eval goals          list the goals and check their witnesses exist
   agent-eval lesson [--dry-run] [--agent witness|follower] [...]
                             the agent lesson track (lane EV3): whole lessons of the basics pack; `lesson --help`
+  agent-eval duel --dry-run [--goals id,...] | duel goals
+                            the agent duel track (lane EV4D): a duel through `enth duel`; `duel --help`
   agent-eval audit [--goals id,...] [--cross] [--require-discoverable] [--enth PATH]
                             honesty checks, no model: each witness passes both lists (and the goal's `requires`, its
                             structure) with no thin item, and the untouched starting template fails the designer list
@@ -75,6 +79,7 @@ pub fn agent_eval(args: &[String]) -> Result<(), String> {
         Some("goals") => goals(),
         Some("audit") => audit::audit(&args[1..]),
         Some("lesson") => lesson_track::lesson(&args[1..]),
+        Some("duel") => duel_track::duel(&args[1..]),
         Some("--help" | "-h" | "help") => {
             println!("{USAGE}");
             Ok(())

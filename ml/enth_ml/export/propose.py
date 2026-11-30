@@ -98,11 +98,14 @@ def as_stored(model: ProposeV0, weights: str = "f16") -> ProposeV0:
 def load_checkpoint(path: str | pathlib.Path) -> tuple[ProposeV0, dict]:
     """The model of a training checkpoint (``ckpt-best.pt``) in eval mode, and the checkpoint's dict (a file this
     project wrote: it holds numpy arrays and the config, so it loads with ``weights_only=False``)."""
+    from ..train import seam
     from ..train.config import TrainConfig
 
     state = torch.load(path, map_location="cpu", weights_only=False)
     cfg = TrainConfig.from_dict(state["config"])
-    model = ProposeV0(cfg.model)
+    # The class the run's config names (ProposeV0 unless it says otherwise), on the checkpoint's layout (layout 1
+    # unless it carries a block: v0-b's and every earlier checkpoint carry none).
+    model = seam.build_model(cfg, L.of_checkpoint(state))
     model.load_state_dict(state["model"])
     return model.eval(), state
 
@@ -123,6 +126,9 @@ def build_writer(
     """The ``ModelWriter`` holding ``m``'s graph; ``m`` is an :func:`as_stored` model (``BatchNorm`` folded)."""
     cfg = m.cfg
     k, h1, width = cfg.hypotheses, cfg.hyp_hidden, cfg.width
+    if m.layout.id != L.LAYOUT_ID or width != L.WIDTH:
+        # The header, the layout hash and the graph's slices below are layout 1's (S2b step 2 exports layout 2).
+        raise ValueError(f"the exporter writes layout 1 only; the model is layout {m.layout.id}, {width} wide")
     w = E.ModelWriter(model_id, k, engine=engine, flops=count_flops(m), ds1=ds1, manifest_sha256=manifest_sha256)
     for key, value in info:
         w.add_info(key, value)
@@ -445,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
         from ..train.config import TrainConfig
         from ..train.data import DevSet
         from ..train.loop import evaluate
-        from ..train.loss import ProposeLoss
+        from ..train import seam
         from ..train.shards import open_dataset
 
         model, state = load_checkpoint(args.ckpt)
@@ -453,7 +459,7 @@ def main(argv: list[str] | None = None) -> int:
         device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
         dev_ds = open_dataset(args.dev or cfg.dev_dirs, "dev")
         m = model if args.weights == "none" else as_stored(model, args.weights)
-        loss_fn = ProposeLoss(dev_ds.jnd_table, dev_ds.jnd_scale, cfg.loss).to(device)
+        loss_fn = seam.build_loss(cfg, dev_ds.jnd_table, dev_ds.jnd_scale, model.layout).to(device)
         res = evaluate(m.to(device), loss_fn, DevSet(dev_ds.shards, cfg.dev_limit), device, cfg, per_entry=False)
         print(json.dumps(res, indent=1))
         return 0

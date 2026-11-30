@@ -1,0 +1,12 @@
+schema = "enth.agent-eval-duel-witness/1"
+goal = "duel-read-scorecard"
+steps = [
+  ["duel", "verify", "{their_message}"],
+]
+
+[answer]
+challenge = "@1.cards.0.challenge"
+sound = "@1.cards.0.sound"
+passed = "@1.cards.0.passed"
+submits = "@1.cards.0.reported.submits"
+checked = false

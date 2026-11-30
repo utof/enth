@@ -1,0 +1,9 @@
+# Lane MHP, T1 arm "field": the field-averaged total (heads.ProtoLoss): each of the 76 fields is averaged over the
+# samples of the batch that keep it, then the fields are averaged, so a field the mask keeps rarely is not out-voted by
+# the fields every sample has. Which head wins a sample is unchanged (the per-sample loss).
+base = "t1-base.toml"
+loss_class = "enth_ml.proto.heads:ProtoLoss"
+
+[loss_args]
+field_average = true
+field_floor = 8.0      # a field kept by fewer than 8 of a batch's 256 samples is averaged as if 8 kept it

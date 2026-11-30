@@ -1,0 +1,15 @@
+schema = "enth.agent-eval-duel-witness/1"
+goal = "duel-sealed-answer"
+steps = [
+  ["duel", "start", "{code}", "--out", "mine.patch.json"],
+  ["apply", "mine.patch.json", "--set", "osc1.wave=triangle"],
+  ["compare", "mine.patch.json", "--code", "{code}"],
+  ["duel", "result", "mine.patch.json", "--code", "{code}", "--submits", "1"],
+  ["duel", "open", "{their_message}", "{their_answer}", "--mine", "mine.patch.json", "--out", "theirs.patch.json"],
+]
+
+[answer]
+mine = "mine.patch.json"
+theirs = "theirs.patch.json"
+mine_sound = "@5.mine.sound"
+theirs_sound = "@5.theirs.sound"

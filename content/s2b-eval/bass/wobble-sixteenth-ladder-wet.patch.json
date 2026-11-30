@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Wobble: sixteenth saw on a ladder",
+    "description": "A saw through a 24 dB ladder closed by a sixteenth-note falling saw; wet: soft distortion at 12 dB.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "wobble",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 1,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw"
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "ladder1",
+      "kind": "ladder",
+      "params": {
+        "mode": "lp24",
+        "cutoff": 140,
+        "resonance": 35
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "soft",
+        "drive": 12
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 1,
+        "decay": 0,
+        "sustain": 100,
+        "release": 40
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "saw_down",
+        "sync": true,
+        "beats": "sixteenth",
+        "polarity": "unipolar",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "ladder1.cutoff",
+      "depth": 45.154
+    }
+  ]
+}

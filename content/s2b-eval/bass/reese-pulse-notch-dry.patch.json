@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Reese: pulses under a drifting notch (dry)",
+    "description": "Two narrow pulses 40 cents apart and a quiet saw an octave up, a notch drifting on a 0.3 Hz sine.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "reese",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 200,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -10
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "pulse",
+        "pw": 35,
+        "fine": 20
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "pulse",
+        "pw": 35,
+        "fine": -20
+      }
+    },
+    {
+      "id": "osc3",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "semi": 12,
+        "level": 25
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "notch",
+        "cutoff": 900,
+        "resonance": 40
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 8,
+        "decay": 0,
+        "sustain": 100,
+        "release": 160
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 0.3
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "filter1.cutoff",
+      "depth": 15.051
+    }
+  ]
+}

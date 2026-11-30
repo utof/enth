@@ -59,7 +59,7 @@ pub struct FixArgs {
 pub enum Cmd {
     /// Print the agent workflow guide (markdown, about 6 KB).
     Guide {
-        /// A topic page: main, expect, ops or descriptors.
+        /// A topic page: main, expect, ops, descriptors or duel.
         #[arg(long, value_name = "TOPIC")]
         topic: Option<String>,
     },
@@ -238,10 +238,8 @@ pub enum Cmd {
     // R3 command, pre-declared by lane S0s; lane SK3 built it (F2s) in its own file under `cmd/`, then lane CLC.
     /// Create patches from a sound file: the intake, a start portfolio and K searched candidates (lanes SK3, then CLC).
     Create(crate::cmd::create::Args),
-    // R4 and R5 commands, pre-declared by lane S0e, hidden and answering `not_built_yet` until their lane builds them
-    // (lanes SKE, then EV4; lane SKD built `duel` at F2d, then EV4).
-    /// Ear-training games: play and answer questions from the command line (lanes SKE, then EV4).
-    #[command(hide = true)]
+    // R4 and R5 commands, pre-declared by lane S0e (lane SKE built `ear` at F2e, lane SKD `duel` at F2d; then EV4).
+    /// Ear-training games: `list` the games, `start` a set's questions (and its clips as WAVs), `check` your answers.
     Ear(crate::cmd::ear::Args),
     /// Duels: `result` makes a played patch's scorecard and answer code, `verify` checks a friend's on this computer.
     Duel(crate::cmd::duel::Args),

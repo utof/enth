@@ -1,0 +1,57 @@
+---
+source: crates/enth-cli/tests/duel.rs
+expression: "record(&s, &o, true)"
+---
+exit: 0
+--- stdout
+{
+  "base": "mine",
+  "challenge": "1080-1000-0002-D9",
+  "claim": {
+    "as_reported": true,
+    "claimed_combined": "<num>",
+    "claimed_passed": true,
+    "claimed_sound": "<num>",
+    "combined": "<num>",
+    "commitment_matches": true,
+    "engine_differs": false,
+    "passed": true,
+    "scorers_differ": false,
+    "sound": "<num>"
+  },
+  "mine": {
+    "combined": "<num>",
+    "pass_mark": "<num>",
+    "passed": false,
+    "sound": "<num>",
+    "structure": "<num>"
+  },
+  "next": "`enth apply [TMP]/mine.patch.json --ops @[TMP]/theirs.ops.json` loads their answer as one undo step: the `inverse` it prints takes it back",
+  "opened_by": "submitted",
+  "ops": [
+    {
+      "set": "osc1.wave",
+      "to": "triangle"
+    },
+    {
+      "set": "filter1.cutoff",
+      "to": 855.0
+    },
+    {
+      "set": "filter1.resonance",
+      "to": 31.6
+    }
+  ],
+  "schema": "enth.duel-open/1",
+  "theirs": {
+    "combined": "<num>",
+    "pass_mark": "<num>",
+    "passed": true,
+    "sound": "<num>",
+    "structure": "<num>"
+  },
+  "warnings": [],
+  "wrote": "[TMP]/theirs.patch.json",
+  "wrote_ops": "[TMP]/theirs.ops.json"
+}
+--- stderr

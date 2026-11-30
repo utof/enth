@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Riddim: an eighth-note bark through a flanger",
+    "description": "A saw and a narrow pulse chopped by an eighth-note bark shape, through a flanger; wet: hard distortion at 12 dB.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "riddim",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 1,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw"
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "pulse",
+        "pw": 25,
+        "semi": 12,
+        "level": 70
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 2200,
+        "resonance": 20
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "hard",
+        "drive": 12,
+        "keep_lows": 80
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 1,
+        "decay": 0,
+        "sustain": 100,
+        "release": 30
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "mode": "loop",
+        "sync": true,
+        "beats": "eighth",
+        "points": 4,
+        "time1": 0,
+        "level1": 100,
+        "curve1": 0,
+        "time2": 55,
+        "level2": 60,
+        "curve2": 40,
+        "time3": 70,
+        "level3": 0,
+        "curve3": 0,
+        "time4": 100,
+        "level4": 0,
+        "curve4": 0,
+        "polarity": "unipolar"
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "chorus1",
+      "kind": "chorus",
+      "params": {
+        "mode": "flanger",
+        "rate": 0.25,
+        "feedback": 60,
+        "mix": 50
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "mseg1",
+      "dst": "osc1.level",
+      "depth": 100
+    },
+    {
+      "src": "mseg1",
+      "dst": "osc2.level",
+      "depth": 100
+    }
+  ]
+}

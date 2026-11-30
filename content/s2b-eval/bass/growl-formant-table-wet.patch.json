@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Growl: a squeezed formant table",
+    "description": "The formant wavetable, squeezed, its position and warp moved by a dotted-eighth triangle, through a band-pass and a formant filter; wet: asymmetric distortion and OTT 60 %.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "growl",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 25,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": 0
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "formant",
+        "position": 35,
+        "warp": "squeeze",
+        "warp_amount": 20
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "bp",
+        "cutoff": 700,
+        "resonance": 25
+      }
+    },
+    {
+      "id": "formant1",
+      "kind": "formant",
+      "params": {
+        "f1": 363,
+        "f2": 1400,
+        "mix": 50
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "asymmetric",
+        "drive": 14
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2,
+        "decay": 0,
+        "sustain": 100,
+        "release": 60
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "triangle",
+        "sync": true,
+        "beats": "eighth_dotted",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "ott1",
+      "kind": "ott",
+      "params": {
+        "depth": 60
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "wt1.position",
+      "depth": 35
+    },
+    {
+      "src": "lfo1",
+      "dst": "wt1.warp_amount",
+      "depth": 20
+    },
+    {
+      "src": "lfo1",
+      "dst": "filter1.cutoff",
+      "depth": 10.034
+    }
+  ]
+}

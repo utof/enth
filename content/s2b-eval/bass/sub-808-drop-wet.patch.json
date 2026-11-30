@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Sub: 808 with a pitch drop",
+    "description": "A sine whose pitch falls an octave in 60 ms, on a 1.2 s decay; wet: hard clipping at 6 dB and OTT 20 %.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "sub",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 1,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "sine",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "hard",
+        "drive": 6
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 1200,
+        "sustain": 25,
+        "release": 200
+      }
+    },
+    {
+      "id": "env2",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 60,
+        "sustain": 0,
+        "release": 0
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "ott1",
+      "kind": "ott",
+      "params": {
+        "depth": 20
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "env2",
+      "dst": "osc1.semi",
+      "depth": 12.5
+    }
+  ]
+}

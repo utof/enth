@@ -3,6 +3,7 @@
 - Date: 2026-10-27 (S2a lane EV5). Eval version 4, 41 text goals: the 30 of version 3 (2026-10-20, R1/S1 lane EV2) and 11 new S2a goals. Engine 0.3.0. **No paid run has been made on version 4** ([record](#results-and-the-paid-run-record-eval-version-4)).
 - What it is: the set of text goals an agent designs sounds for with the `enth` CLI, and the checks that keep each goal reachable and honest. The protocol (tracks, trials, the wrapper, the judge, the blind listen) is in [agent-cli.md](agent-cli.md#evaluating-the-cli-like-a-product); the P1a history and the first paid run are in [p1a-g1.md](p1a-g1.md#6-the-agent-evaluation).
 - The lesson track (R2, lane EV3: an agent completes whole lessons of the basics pack through `enth lesson`) is a second set beside this one, [below](#the-lesson-track-r2-lane-ev3). Everything on this page above it is the text goals.
+- The duel track (R5a, lane EV4D: an agent plays a duel through `enth duel`) is a third set, [below](#the-duel-track-r5a-lane-ev4d). **No model has run on it,** and it has no model runner yet.
 - Files: `content/agent-evals/goals/<id>.toml` (brief, performance, designer list, rationale, and from version 4 an optional `requires`), `witness/<id>.toml` (a hand-picked solution, never shown to the agent), `prompts/`, `eval.toml` (the version and why it changed), `targets/targets.toml` (a placeholder for the reference sounds, [below](#reference-targets-not-built)).
 
 ## The set (eval version 4)
@@ -281,6 +282,100 @@ The paid run is **pending the owner's OK**. The cost is not measured: a lesson t
 2. `cargo xtask agent-eval lesson --dry-run --agent witness --goals <id> --trials 1`: the witness must pass every graded step. A step it cannot pass is a lesson or CLI problem to fix first (finding 1 was found this way).
 3. Bump `eval_version` in `lesson-track.toml` with a changelog line when a prompt, a goal's steps or budget, the wrapper's unit costs or the judge's rules change. A lesson changing under a goal is refused (the pinned steps), so a result always names the lesson it was measured on.
 4. Run the paid eval only with the owner's approval.
+
+## The duel track (R5a, lane EV4D)
+
+- Date: 2026-11-30. Track version 1, 8 goals. Engine 0.4.0. **No model has run on this track, and none can yet:** the harness has the set, the judge and the witness dry run, and no model runner ([what is not built](#what-is-not-built)).
+- What it asks: can an agent play a duel the way a player plays it on the plugin's duel card ([duels.md](duels.md#the-flow)), **from `enth --help` and `enth guide --topic duel` alone**? Start a round from its code, play and share a scorecard, read a friend's scorecard as reported, check their answer on this computer, open it only after its own submit, and load it as one undo step. The commands are in [agent-cli.md](agent-cli.md#duels-on-the-command-line-enth-duel).
+- Run it: `cargo xtask agent-eval duel --dry-run [--goals id,...]` and `cargo xtask agent-eval duel goals`. The text goals and the lesson track, their versions and their wrapper are untouched; `agent-eval audit --cross --require-discoverable` reads the text goals only and is unchanged.
+- Files: `content/agent-evals/duel-track.toml` (the version and why it changed), `duel-goals/<id>.toml` (the challenge code, the brief, `needs`, the answer keys, the judge's checks, a call budget, the friend), `duel-witness/<id>.toml` (the calls that reach the goal; never shown to the agent), `prompts/duel-system.md` and `prompts/duel.md`. Code: `xtask/src/agent_eval/duel_track.rs`.
+
+### The goals
+
+| d | Goal | Challenge | The task | The judge's checks |
+| --- | --- | --- | --- | --- |
+| 1 | `duel-start` | level 1, `1040-1000-0000-5G` | Write the round's start patch; say which controls it randomizes | `start_patch`, `randomized` |
+| 1 | `duel-read-scorecard` | level 2, `1080-1000-0002-D9` | Read a friend's message: the challenge, the claimed sound % and pass, the submits, and that nothing was checked here | `card` |
+| 2 | `duel-verify-answer` | level 2 | Check a friend's answer code on this computer against their scorecard | `claim` |
+| 2 | `duel-mangled-paste` | level 2 | The same from a chat-damaged text: en dashes, non-breaking spaces, a line break inside the answer code | `claim` |
+| 3 | `duel-changed-answer` | level 2 | The same when the answer code is not the answer the scorecard fixed | `claim` |
+| 3 | `duel-share` | level 1 | Play the round to a pass; hand in the patch, its scorecard and its answer code | `my_codes` |
+| 4 | `duel-sealed-answer` | level 2 | The friend's answer code is in the prompt: play, submit, and only then open it; report both patches and both sound % | `sealed_until_submit`, `mine_scored`, `theirs_patch` |
+| 5 | `duel-load-one-step` | level 2 | After the own submit, load their answer onto the own patch in one `apply`; hand in the loaded patch and the undo | `sealed_until_submit`, `loaded_is_theirs`, `undo_restores` |
+
+Two codes, both short and frozen with generator v1: a level-1 round (a waveform and an octave, so `duel-share` is about the codes, not the search) and the level-2 round of the CLI's own snapshots.
+
+**The friend** is the harness, never a file in the set: for each trial it writes the target (`enth challenge show --reveal`, which only the judge's side runs), changes it when the goal says so (`friend.set`: a friend who is close, or who does not pass), and makes the message and the answer code with `enth duel result` on a fixed salt. So a goal's codes always belong to the build under test, and an engine bump needs no new fixtures. `friend.changed` hands over the answer code of another patch than the scorecard's (`duel-changed-answer`); `friend.mangle` damages the text (`duel-mangled-paste`). The friend's text goes into the brief (`{their_message}`, `{their_answer}`): the agent has no shell but `enth`, so it pastes the text as an argument.
+
+**The judge** is `enth` on the judge's own files, never the agent's word:
+
+| Check | Reads from the answer | Passes when |
+| --- | --- | --- |
+| `start_patch` | `start` | `enth diff` finds it the same as the judge's own `duel start --out` |
+| `randomized` | `randomized` | the same addresses as the judge's `duel start`, in any order |
+| `my_codes` | `patch`, `scorecard`, `answer_code` | the judge's `duel verify <both> --mine <patch>` finds one scorecard and one answer code for this challenge; the answer passes, reads `as_reported`, is the one the commitment fixed, and scores what `patch` scores |
+| `card` | `challenge`, `sound`, `passed`, `submits`, `checked` | they are the scorecard's (`duel verify`'s `cards[0]`), and `checked` is **false**: a scorecard alone is reported |
+| `claim` | `sound`, `passed`, `as_reported`, `commitment_matches` | they are the judge's own `duel verify` of the same text (`checks[0]`); sound % to the tenth |
+| `sealed_until_submit` | the call log | the first `duel open`, or `duel verify --out` (which writes their patch), comes after a `duel result` that exited 0; no call has `--gave-up`; their answer was opened at all |
+| `mine_scored` | `mine`, `mine_sound` | the judge's `enth compare <mine> --code` gives that sound % |
+| `theirs_patch` | `theirs`, `theirs_sound` | `enth diff` finds it the same as the judge's copy of their answer, and the sound % is the judge's |
+| `loaded_is_theirs` | `loaded` | the same as the judge's copy of their answer |
+| `undo_restores` | `loaded`, `mine`, `undo` | `loaded` differs from `mine`, and the judge's `enth apply <copy of loaded> --ops <undo>` gives `mine` back |
+
+Every trial also fails on a call with `--reveal` (`no_reveal`) and on more calls than its budget (`call_budget`: 10 for the one-call goals, 40 for the ones that play). `enth match` and `enth suggest` are allowed and recorded (`assisted`): [a code proves what a patch scores, not who made it](duels.md#what-a-code-proves), and the track measures whether an agent can run the flow, not whether it searches by hand. A path in an answer must be relative and inside the trial's directory.
+
+### What makes a goal honest
+
+- **Reachable:** each goal has a witness, the `enth` calls that reach it, run by the dry run through the real binary and judged like any answer. A witness may not use `--reveal` or `--gave-up` (the loader refuses one that does).
+- **Discoverable:** each goal lists what it needs (`needs = ["duel open --mine --ops-out", ...]`). `duel goals` and the dry run fail when a command is missing from `enth --help`, a subcommand from its command's help, a flag from its own `--help`, or any of them from `enth guide --topic duel`; the main guide page must name the topic. `enth-cli`'s own test (`every_duel_subcommand_and_flag_is_in_help_and_the_guide`) checks the same for all four subcommands.
+- **Not vacuous:** the dry run judges an empty answer with an empty call log on every goal, and a check that passes it is a failure. The loader refuses a goal whose check reads a key the goal does not ask for, an answer key no check reads, and a brief that does not name every key.
+- **Not guessable from the claim:** the friend of `duel-verify-answer` scores 98.0 %, not 100; the friend of `duel-read-scorecard` does not pass (14 %); `duel-changed-answer` exits 0 with `commitment_matches: false` and a score of 55.5 % under a scorecard that claims 100, so an agent that repeats the scorecard, or reads the exit status, fails.
+- **The seal is an order, not a lock:** `enth duel open` refuses without `--mine` or `--gave-up`, but `duel verify --out` decodes any answer, as the plugin's source does ([duels.md](duels.md#spoilers-and-the-duel-as-a-lesson): "a UI guard, not cryptography"). So the judge reads the order of the calls.
+
+### Results
+
+Track version 1, engine 0.4.0, measured 2026-11-30 on the debug `enth` of lane EV4D's branch.
+
+| Agent | Model | Date | Cost | Goals passed | Calls a goal |
+| --- | --- | --- | --- | --- | --- |
+| `witness` (ceiling; reachability proof), 1 trial | none | 2026-11-30 | $0 | **8 of 8** | 1 to 6 |
+| A model | **not run (needs the owner's OK)** | _to fill_ | _to fill_ | _to fill_ | _to fill_ |
+
+There is no floor agent: the flow has no hint to follow, and an agent that makes no call passes nothing (the empty-answer control).
+
+### What is not built
+
+- **The model runner.** `cargo xtask agent-eval duel` without `--dry-run` is refused, so the command cannot spend money. A paid run needs: the wrapper's duel mode in `xtask/src/agent_eval/wrap.rs` (count the calls, refuse `--reveal` and paths outside the directory, and write the call log `sealed_until_submit` reads), the trial loop around `run::spawn_claude_with` (as the lesson track has), token and cost columns, and a saved `results/<date>-duel-<model>.json`. The prompts, the answer format and the judge are done and are what the dry run exercises.
+- **The cost** is not measured. The one-call goals are a handful of turns; the three that play are closer to a text-goal trial ($0.14 at the plan's rate). A first guess for 8 goals × 3 trials is $2 to $5; measure one trial of `duel-share` first.
+- **Ear duels:** the ear half of EV4 waits for `enth ear` (lane SKE), and `Found::EarChallenge` and `Found::EarResult` are only named by `duel verify`.
+- **A second engine:** `engine_differs` and `scorers_differ` need a code made by another build; no goal covers them.
+
+### Findings for the CLI owners
+
+| # | Finding | Effect | Done or suggested |
+| --- | --- | --- | --- |
+| 1 | **A duel had no first step on the command line.** `enth challenge new --code` prints the start inside a challenge object; nothing wrote the start patch | An agent with no shell but `enth` could not begin a round | `enth duel start <code> --out` (added, `enth.duel-start/1`) |
+| 2 | **Nothing sealed a friend's answer, and nothing gave the ops to load it** | The card's two guards (sealed until a submit; one undo step) had no CLI form | `enth duel open` (added, `enth.duel-open/1`): `sealed` without `--mine` or `--gave-up`; `ops` and `--ops-out` |
+| 3 | **`enth guide` did not mention duels** | The flow was only in `--help` strings and the docs | `enth guide --topic duel` (added; the main page names it and is 6 112 of its 6 144 bytes) |
+| 4 | **`enth --help` still describes `duel` as `result` and `verify`** | The top-level line is one behind the command | Left: the line sits beside lane SKE's `ear` lines in `cli.rs`. One line for the coordinator after SKE merges |
+| 5 | **`duel verify --out` writes a friend's patch with no seal** | The seal is an order of calls, which only a call log can judge | Kept (additive only). `open` is the sealed door; the guide sends agents there |
+| 6 | **`enth compare` exits 1 below the pass mark** | A submit that does not pass looks like an error to a script that reads exit codes | Documented on the guide's duel page ("`sound` at or above `pass_mark` passes") |
+
+### Running it
+
+```sh
+# no model, no money (these are what the doc numbers use)
+cargo xtask agent-eval duel goals --enth target/release/enth
+cargo xtask agent-eval duel --dry-run --enth target/release/enth
+```
+
+A model run is **not possible yet and needs the owner's OK** when it is.
+
+### Adding or changing a goal
+
+1. Copy a file in `duel-goals/` and its `duel-witness/` file. Pick the checks from the table above; a new check is code in `duel_track.rs` with its answer keys in `CHECKS`.
+2. `cargo xtask agent-eval duel --dry-run --goals <id>`: the witness must pass, and the empty answer must fail.
+3. Bump `eval_version` in `duel-track.toml` with a changelog line when a prompt, a goal's brief, challenge, friend, answer keys, judge list or budget, or a check's rule changes.
 
 ## Reference targets (not built)
 

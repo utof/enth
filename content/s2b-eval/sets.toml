@@ -1,0 +1,2461 @@
+# content/s2b-eval/sets.toml: the S2b evaluation sets (lane EVD, S2b wave 1). docs/s2b-eval.md is the design;
+# content/s2b-eval/README.md says how to read, check and freeze this file.
+# Targets are specs (a generator-v1 code, or a patch file) plus a performance, never audio: renders are bit-exact.
+# Frozen: never edit an entry. The one allowed amendment fills the ds2 half and the two empty slots (README, "The freeze").
+
+schema = "enth.s2b-eval-sets/1"
+set_version = 1
+frozen_on = "2026-11-30"
+frozen_at_commit = "df8673b"  # the main commit the sets were drawn from
+
+[sizes]
+pairs = 23  # tune: lane TPL's S2a dev pairs (12 sketches, 3 anchor renders, 8 hold-out patches)
+bass_dev = 30  # 15 base recipes x wet and dry
+bass_test = 30  # 15 base recipes x wet and dry
+synth_gen_dev = 60  # generator v1, levels 2-5: 6, 12, 18, 24
+synth_gen_test = 40  # levels 2-5: 4, 8, 12, 16
+synth_ds2_dev = 60  # pending: lane DS2's stream s2/eval/dev
+synth_ds2_test = 40  # pending: s2/eval/test
+dev_total = 150  # bass_dev + synth dev (90 until the ds2 half is filled)
+test_total = 110  # bass_test + synth test (70 until the ds2 half is filled)
+slot_real = 20  # empty: the owner's licensed bass one-shots (decision 21)
+slot_other_synth = 40  # empty: hand-made presets of other synths as audio (decision E3)
+
+[splits]
+tune = "Spent. A knob is swept here: lane TPL tuned the templates on these targets and lanes CRO and SEL tune the objective on them. GR3's 30 dev targets (content/gr3/synth.toml, split dev) are the other tuning set and are not copied here."
+dev = "The adoption sets: one setting, fixed on the tuning sets, takes rule 14's A/B here. Never swept on."
+test = "Sealed: read only at the two gates of docs/s2b-eval.md, every read appended to content/s2b-eval/runs.jsonl."
+
+[seeds]  # create's job seed per set; both arms of an A/B use the same seeds
+ab = { pairs = [1], bass = [1], synth = [1], gr3_dev = [1] }  # every A/B: 203 runs (pairs 23, GR3 dev 30, bass dev 30, synth dev 120); 143 until the ds2 half is filled
+gate = { pairs = [1, 2, 3], bass = [1, 2], synth = [1], gr3_dev = [1] }  # F-obj and T3
+
+[pairs]
+source = "docs/s2a-templates.md, 'Protocol': lane TPL's 23 targets. The patch files are byte copies (content/templates/s2a/sketches/, lane TPL's hold-out folder, content/presets-candidates/bass/); each SHA-256 equals the one in TPL's job files."
+anchors = ["wobble-machine", "warm-reese"]  # GR3 anchor-half presets: ds1 and ds2 perturb them, so they are NOT on the exclusion list; wobble-machine-a and -b are also GR3 dev targets
+overlap_with_gr3_dev = ["wobble-machine-a", "wobble-machine-b"]  # the same preset and performance as GR3's dev-wobble-machine pair: counted once when both sets run
+
+[bass]
+families = ["sub", "wobble", "reese", "growl", "metal", "riddim", "vowel", "screech", "foghorn", "neuro"]  # report 04, section 1, families 1-10
+written = "Thirty base recipes, three a family, written from report 04's family descriptions with recipes other than the ten sketches, the four S2a create templates and TPL's hold-out patches (mk_bass.py is the record). Nothing was run through create, scored or listened to."
+audible_check = "enth describe on each file at its key, engine 0.4.0, 2026-11-30: 60 of 60 load, none silent, integrated loudness -28.8 to -11.2 LUFS (each target's `lufs`)."
+wet = "as written: a dist, an ott, or both (treatment: dist 10, ott 9, dist+ott 11)"
+dry = "the wet file with every dist and ott module removed, and every route into one"
+key_rule = "Sort the 30 base stems by SHA-256 of \"s2b-eval/bass-key/v1:<stem>\" (hex) and deal the keys [28, 29, 31, 33, 34, 36, 38, 40, 41, 43] in turn (E1 to G2, inside the bass register MIDI 24-48). Velocity 100, held 1.5 s of 3 s."
+split_rule = "Per family, sort its three stems by SHA-256 of \"s2b-eval/bass-split/v1:<stem>\". Families at an even position of `families` (0-based) give the first two to dev and the third to test; the others give the first to dev and the last two to test. Both renders of a base stay on one side."
+cluster = "base: a wet and a dry render share a recipe, so intervals resample bases, not renders"
+
+[generator]
+version = 1  # generator v1 is frozen: a spec gives the same fingerprint on every build
+presets = "code v1's level presets 2-5 (difficulty 25, 50, 75, 100; musical 100; template 0); short codes"
+block = [770300000000, 770499999999]  # inside GR3's seed block 770000000000..770999999999, which no training set, bank or prior draws
+dev_seed = "770300000000 + 10000 * level + k"  # k = 1, 2, ...
+test_seed = "770400000000 + 10000 * level + k"
+selection = """For each split (dev, then test) and level 2..5, try k = 1, 2, ... in order and accept the seed unless:
+(1) enth refuses the round (silent target); (2) the generator picked a two-note phrase (create hears and plays one note;
+GR3 keeps the two-note stratum); (3) its target fingerprint equals an accepted target's, a GR3 target's (test or dev),
+GR1's or a golden challenge's; (4) it is within one minimum step (docs/challenge.md, "The minimum step"; the rule of
+content/gr3/synth.toml's [generator]) of an accepted target of the same level, here or in GR3 (test and dev). Stop at
+the level's count. Level 1 is left out: it has 14 distinct targets and all are GR3's. No other filter: nothing was
+rendered through create, scored or listened to."""
+tool = "python3 content/s2b-eval/select_gen.py --enth <an enth build>; python3 content/s2b-eval/check.py --enth <build> [--reselect]"
+
+[generator.skipped]  # seeds tried and skipped, per split and level (all inside the block, so excluded anyway)
+dev_l2 = { two_note = 0, same_fingerprint = 0, near_duplicate = 0, silent = 0, last_seed_tried = 770300020006 }
+dev_l3 = { two_note = 0, same_fingerprint = 0, near_duplicate = 0, silent = 0, last_seed_tried = 770300030012 }
+dev_l4 = { two_note = 0, same_fingerprint = 0, near_duplicate = 0, silent = 0, last_seed_tried = 770300040018 }
+dev_l5 = { two_note = 24, same_fingerprint = 0, near_duplicate = 0, silent = 0, last_seed_tried = 770300050048 }
+test_l2 = { two_note = 0, same_fingerprint = 0, near_duplicate = 0, silent = 0, last_seed_tried = 770400020004 }
+test_l3 = { two_note = 0, same_fingerprint = 0, near_duplicate = 0, silent = 0, last_seed_tried = 770400030008 }
+test_l4 = { two_note = 0, same_fingerprint = 0, near_duplicate = 0, silent = 0, last_seed_tried = 770400040012 }
+test_l5 = { two_note = 17, same_fingerprint = 0, near_duplicate = 0, silent = 0, last_seed_tried = 770400050033 }
+
+[ds2]
+status = "pending"  # lane DS2's sampler does not exist yet; the amendment fills this half after F3m
+streams = { dev = "s2/eval/dev", test = "s2/eval/test" }  # DS2 reserves them: no training, dev-loss or bank run draws s2/eval/*
+run_seed = 1
+ids = { dev = "sd-d-001 .. sd-d-060", test = "sd-t-001 .. sd-t-040" }
+files = "content/s2b-eval/ds2/<id>.patch.json, each with its perf and SHA-256 here, kind preset: the kit needs no new target kind"
+selection = """For each split, take the stream's candidates index 0, 1, 2, ... (ds2 version 1 as frozen at F3m, run seed 1,
+the frozen strata weights) and accept the sample unless: (1) ds2 skips it, by any of its skip codes; (2) its phrase has
+two notes; (3) none of the seven S2a kinds (wt, dist, comb, formant, ott, chorus, mseg) is both on and audible by ds2's
+audibility flag; (4) its register class is full: half of each split has its key in MIDI 24-48 (bass), half above;
+(5) its layout-2 label is within one just-noticeable step (ds2's loss scale, the radius `exclude check` uses) of an
+accepted target's, or of any other target of this file that layout 2 can express. Stop at the split's count. The
+target is the sample's canonical patch and its phrase as a performance. Nothing is rendered through create or scored."""
+tool = "enth-datagen ds2 show --stream s2/eval/<split> --seed 1 --index I (lane DS2), driven by content/s2b-eval/select_ds2.py (lane EVB writes it beside select_gen.py)"
+strata = "register (bass, other) x mixture source (priors, anchors, uniform: as drawn) x the S2a kinds that are on"
+
+[quality]  # docs/s2b-eval.md, "Quality: marks, budgets and cost"
+rank_rule = "Within a stratum, order the ids by SHA-256 of \"s2b-eval/qcore/v1:<id>\" (hex). Strata: the 30 bass dev renders; the 42 generator dev targets of levels 4 and 5; the 60 ds2 dev ids; the 23 pairs with s09-foghorn first (F-obj names it)."
+quota = { q24 = { bass = 6, ds2 = 8, gen = 6, pairs = 4 }, q48 = { bass = 12, ds2 = 16, gen = 12, pairs = 8 }, q24_interim = { bass = 10, gen = 8, pairs = 6 }, q48_interim = { bass = 20, gen = 16, pairs = 12 } }
+marks = [8000, 16000, 32000, 64000, 128000]  # after flash's 250, 500, 1000, 2000, 4000
+budget_rule = "Q_t = min(128000, floor(B / c_t)) renders, with c_t the target's CPU seconds per render in the baseline arm's 4,000-render run (seed 1, the reference machine) and B = 4000 CPU-seconds for an A/B (the 10-minute reading) or 6000 for a gate (the 15-minute reading). Q_t is always a mark."
+budgets_file = "content/s2b-eval/quality-budgets.toml"  # lane EVB's kit writes c_t and both Q_t per target, once per set version
+budgets_tool = "cargo xtask gr3-run --s2b-budgets (lane EVB): reads the baseline flash run's records, writes the table"
+q24 = [
+  "bass-reese-pulse-notch-dry", "bass-screech-wt-sync-vibrato-wet", "bass-riddim-bark-flanger-wet", "bass-vowel-a-to-o-dry", "bass-vowel-a-to-o-wet", "bass-vowel-yoy-downsample-dry",
+  "sd-d-031", "sd-d-037", "sd-d-020", "sd-d-059", "sd-d-048", "sd-d-036",
+  "sd-d-041", "sd-d-051", "sg-d-l4-01", "sg-d-l5-24", "sg-d-l5-02", "sg-d-l5-03",
+  "sg-d-l5-18", "sg-d-l4-04", "s09-foghorn", "s05-riddim", "s03-reese", "s10-sub-drop",
+]
+q48 = [
+  "bass-reese-pulse-notch-dry", "bass-screech-wt-sync-vibrato-wet", "bass-riddim-bark-flanger-wet", "bass-vowel-a-to-o-dry", "bass-vowel-a-to-o-wet", "bass-vowel-yoy-downsample-dry",
+  "bass-neuro-notch-phaser-dry", "bass-neuro-notch-phaser-wet", "bass-vowel-yoy-downsample-wet", "bass-foghorn-saw-swell-wet", "bass-reese-unison-seven-wet", "bass-metal-table-saw-wet",
+  "sd-d-031", "sd-d-037", "sd-d-020", "sd-d-059", "sd-d-048", "sd-d-036",
+  "sd-d-041", "sd-d-051", "sd-d-056", "sd-d-022", "sd-d-015", "sd-d-045",
+  "sd-d-035", "sd-d-055", "sd-d-060", "sd-d-014", "sg-d-l4-01", "sg-d-l5-24",
+  "sg-d-l5-02", "sg-d-l5-03", "sg-d-l5-18", "sg-d-l4-04", "sg-d-l5-14", "sg-d-l5-06",
+  "sg-d-l4-18", "sg-d-l4-06", "sg-d-l5-16", "sg-d-l5-11", "s09-foghorn", "s05-riddim",
+  "s03-reese", "s10-sub-drop", "s07-screech", "s06-yoi", "h-growl-1", "h-growl-2",
+]
+q24_interim = [
+  "bass-reese-pulse-notch-dry", "bass-screech-wt-sync-vibrato-wet", "bass-riddim-bark-flanger-wet", "bass-vowel-a-to-o-dry", "bass-vowel-a-to-o-wet", "bass-vowel-yoy-downsample-dry",
+  "bass-neuro-notch-phaser-dry", "bass-neuro-notch-phaser-wet", "bass-vowel-yoy-downsample-wet", "bass-foghorn-saw-swell-wet", "sg-d-l4-01", "sg-d-l5-24",
+  "sg-d-l5-02", "sg-d-l5-03", "sg-d-l5-18", "sg-d-l4-04", "sg-d-l5-14", "sg-d-l5-06",
+  "s09-foghorn", "s05-riddim", "s03-reese", "s10-sub-drop", "s07-screech", "s06-yoi",
+]
+q48_interim = [
+  "bass-reese-pulse-notch-dry", "bass-screech-wt-sync-vibrato-wet", "bass-riddim-bark-flanger-wet", "bass-vowel-a-to-o-dry", "bass-vowel-a-to-o-wet", "bass-vowel-yoy-downsample-dry",
+  "bass-neuro-notch-phaser-dry", "bass-neuro-notch-phaser-wet", "bass-vowel-yoy-downsample-wet", "bass-foghorn-saw-swell-wet", "bass-reese-unison-seven-wet", "bass-metal-table-saw-wet",
+  "bass-foghorn-saw-swell-dry", "bass-foghorn-fm-twelfth-dry", "bass-sub-octave-pump-dry", "bass-sub-tri-soft-dry", "bass-wobble-triplet-square-wet", "bass-wobble-triplet-square-dry",
+  "bass-growl-saw-bandpass-wet", "bass-reese-unison-seven-dry", "sg-d-l4-01", "sg-d-l5-24", "sg-d-l5-02", "sg-d-l5-03",
+  "sg-d-l5-18", "sg-d-l4-04", "sg-d-l5-14", "sg-d-l5-06", "sg-d-l4-18", "sg-d-l4-06",
+  "sg-d-l5-16", "sg-d-l5-11", "sg-d-l5-23", "sg-d-l5-01", "sg-d-l4-14", "sg-d-l4-11",
+  "s09-foghorn", "s05-riddim", "s03-reese", "s10-sub-drop", "s07-screech", "s06-yoi",
+  "h-growl-1", "h-growl-2", "s10b-riser", "h-fm-1", "s04-fm-growl", "s01-clean-sub",
+]
+test_rule = "The test read's quality core: by the same rank rule over the test ids, 10 bass renders, 8 ds2 ids and 6 generator targets of levels 4 and 5. A target the near-duplicate screen drops gives its place to the next of its stratum."
+tq24 = [
+  "bass-screech-sync-triangle-wet", "bass-neuro-stepped-filters-wet", "bass-foghorn-brass-pulse-dry", "bass-metal-comb-fifth-dry", "bass-reese-27-dry", "bass-growl-fm-triangle-dry",
+  "bass-screech-sync-triangle-dry", "bass-neuro-squeeze-fold-wet", "bass-wobble-volume-eighth-dry", "bass-vowel-ee-oo-dry", "sd-t-009", "sd-t-005",
+  "sd-t-001", "sd-t-022", "sd-t-020", "sd-t-026", "sd-t-017", "sd-t-036",
+  "sg-t-l5-05", "sg-t-l5-04", "sg-t-l4-08", "sg-t-l4-07", "sg-t-l5-14", "sg-t-l5-02",
+]
+
+[flash]
+marks = [250, 500, 1000, 2000, 4000]
+look_rule = "The quick look: every pairs and bass dev target, and of the synthetic dev targets the first 20 generator ids and the first 20 ds2 ids by SHA-256 of \"s2b-eval/look/v1:<id>\" (40 generator ids until the ds2 half is filled)."
+look = [
+  "sg-d-l5-24", "sg-d-l3-05", "sg-d-l5-22", "sg-d-l2-06", "sg-d-l3-08", "sg-d-l5-06",
+  "sg-d-l4-11", "sg-d-l3-07", "sg-d-l5-12", "sg-d-l5-09", "sg-d-l3-03", "sg-d-l4-01",
+  "sg-d-l5-17", "sg-d-l5-13", "sg-d-l5-18", "sg-d-l5-07", "sg-d-l3-12", "sg-d-l4-05",
+  "sg-d-l4-13", "sg-d-l5-19", "sd-d-018", "sd-d-014", "sd-d-025", "sd-d-037",
+  "sd-d-034", "sd-d-008", "sd-d-006", "sd-d-022", "sd-d-058", "sd-d-049",
+  "sd-d-011", "sd-d-044", "sd-d-055", "sd-d-043", "sd-d-039", "sd-d-046",
+  "sd-d-052", "sd-d-009", "sd-d-010", "sd-d-031",
+]
+look_interim = [
+  "sg-d-l5-24", "sg-d-l3-05", "sg-d-l5-22", "sg-d-l2-06", "sg-d-l3-08", "sg-d-l5-06",
+  "sg-d-l4-11", "sg-d-l3-07", "sg-d-l5-12", "sg-d-l5-09", "sg-d-l3-03", "sg-d-l4-01",
+  "sg-d-l5-17", "sg-d-l5-13", "sg-d-l5-18", "sg-d-l5-07", "sg-d-l3-12", "sg-d-l4-05",
+  "sg-d-l4-13", "sg-d-l5-19", "sg-d-l3-01", "sg-d-l4-15", "sg-d-l4-12", "sg-d-l4-14",
+  "sg-d-l4-02", "sg-d-l2-02", "sg-d-l5-08", "sg-d-l4-18", "sg-d-l5-23", "sg-d-l5-21",
+  "sg-d-l4-06", "sg-d-l5-20", "sg-d-l2-05", "sg-d-l4-10", "sg-d-l4-17", "sg-d-l3-11",
+  "sg-d-l3-06", "sg-d-l5-04", "sg-d-l5-05", "sg-d-l5-14",
+]
+
+[slots]  # reserved, empty; a filled slot is part of the amendment and joins the test split only
+real = { ids = "real-01 .. real-20", status = "empty", decision = 21, note = "the owner's licensed bass one-shots: file SHA-256, licence and source per clip; no target patch, so no sound/1" }
+other_synth = { ids = "other-01 .. other-40", status = "empty", decision = "E3", note = "hand-made presets of other synths as audio; the default source is NSynth's test split (CC BY 4.0, read at the source on 2026-11-30), synthetic instruments only; nothing is fetched without the owner's OK" }
+
+# ----- targets: pairs (tune), bass dev, bass test, synth-gen dev, synth-gen test ------------------------------------
+
+[[target]]
+id = "s01-clean-sub"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S1 clean sub"
+stem = "s01-clean-sub"
+file = "content/s2b-eval/pairs/s01-clean-sub.patch.json"
+sha256 = "4c0c227327a8156db3c690a343bd2d58b0fc3d4b3dbd2dac4ed330cc22b1cad0"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = ["wobble"]
+
+[[target]]
+id = "s02-wobble-eighth"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S2 classic 1/8 wobble"
+stem = "s02-wobble-eighth"
+file = "content/s2b-eval/pairs/s02-wobble-eighth.patch.json"
+sha256 = "f447c75f19f80e59c42e777ef382356333362663affbafaeeb1faccb57a3fac6"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = ["wobble"]
+
+[[target]]
+id = "s03-reese"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S3 reese"
+stem = "s03-reese"
+file = "content/s2b-eval/pairs/s03-reese.patch.json"
+sha256 = "12b00e42e29a87c8490555ed5a6c3b96e129ee14d3def0ee842fcaaba7853c98"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = ["reese"]
+
+[[target]]
+id = "s04-fm-growl"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S4 FM growl"
+stem = "s04-fm-growl"
+file = "content/s2b-eval/pairs/s04-fm-growl.patch.json"
+sha256 = "4f1a97c1d8a05604e86aa3c9db1366d5e4ac9c1a1061a5ce0bef730afb78e934"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = ["growl", "fm_bass"]
+
+[[target]]
+id = "s05-riddim"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S5 riddim square"
+stem = "s05-riddim"
+file = "content/s2b-eval/pairs/s05-riddim.patch.json"
+sha256 = "714c3f3675d0c8f266a303579c37f37eb8186162682a67f41347246f348b12de"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = ["wobble"]
+
+[[target]]
+id = "s06-yoi"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S6 yoi"
+stem = "s06-yoi"
+file = "content/s2b-eval/pairs/s06-yoi.patch.json"
+sha256 = "a6df2d1c8b85a2920923234bde5f13859d951fb6ba7905684c7ff5da296f3a19"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = ["growl"]
+
+[[target]]
+id = "s07-screech"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S7 screech"
+stem = "s07-screech"
+file = "content/s2b-eval/pairs/s07-screech.patch.json"
+sha256 = "b12c0827d9b1a2404cf838d46efe49a22c3375b290f223f303374ee30e0efabc"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = []
+
+[[target]]
+id = "s07b-laser"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S7b laser"
+stem = "s07b-laser"
+file = "content/s2b-eval/pairs/s07b-laser.patch.json"
+sha256 = "30ac21af63a26af6e30206f95896f22627cf91be726f9ee39b97a30212ae225a"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = []
+
+[[target]]
+id = "s08-neuro"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S8 neuro"
+stem = "s08-neuro"
+file = "content/s2b-eval/pairs/s08-neuro.patch.json"
+sha256 = "d58e95f700564ffe3480eeda438021ca1c4f4781d53a31515b87b6bbf935e4d6"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = ["growl"]
+
+[[target]]
+id = "s09-foghorn"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S9 foghorn"
+stem = "s09-foghorn"
+file = "content/s2b-eval/pairs/s09-foghorn.patch.json"
+sha256 = "a787d1e2391dc8acc73fc92d44e3c46a04940a3ad623b72c9ba9fc2ea9cd3496"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = ["fm_bass"]
+
+[[target]]
+id = "s10-sub-drop"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S10 sub drop"
+stem = "s10-sub-drop"
+file = "content/s2b-eval/pairs/s10-sub-drop.patch.json"
+sha256 = "629d931ed905a93d38fdbb3d6cb59bf488313eaf1c035cd94e4de0170ccae73d"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "sketch"
+genre = []
+
+[[target]]
+id = "s10b-riser"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "S10b riser"
+stem = "s10b-riser"
+file = "content/s2b-eval/pairs/s10b-riser.patch.json"
+sha256 = "43431ba5f7a9bd45df2d27111a3d94b3702855efb875c1af6e6cbb2ff7201f52"
+perf = { key = 48, velocity = 100, hold_ms = 6900, length_ms = 8500 }
+group = "sketch"
+genre = []
+
+[[target]]
+id = "wobble-machine-a"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "Wobble Machine"
+stem = "wobble-machine"
+file = "content/s2b-eval/pairs/wobble-machine.patch.json"
+sha256 = "6d24a5dfa98667853b2c94657bb23701b7f089816130b2b3faaae8ff4473183e"
+perf = { key = 36, velocity = 100, hold_ms = 2000, length_ms = 3000 }
+group = "anchor"
+genre = ["wobble"]
+
+[[target]]
+id = "wobble-machine-b"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "Wobble Machine"
+stem = "wobble-machine"
+file = "content/s2b-eval/pairs/wobble-machine.patch.json"
+sha256 = "6d24a5dfa98667853b2c94657bb23701b7f089816130b2b3faaae8ff4473183e"
+perf = { key = 43, velocity = 80, hold_ms = 2000, length_ms = 3000 }
+group = "anchor"
+genre = ["wobble"]
+
+[[target]]
+id = "warm-reese-a"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "Warm Reese"
+stem = "warm-reese"
+file = "content/s2b-eval/pairs/warm-reese.patch.json"
+sha256 = "d764b0b8d6ef7fcef710e4fbe15854fc34bbc5735f96c8fe70cc3347200ecd48"
+perf = { key = 36, velocity = 100, hold_ms = 2000, length_ms = 3000 }
+group = "anchor"
+genre = ["reese"]
+
+[[target]]
+id = "h-growl-1"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "H growl 1"
+stem = "h-growl-1"
+file = "content/s2b-eval/pairs/h-growl-1.patch.json"
+sha256 = "020e3ddbf7f2360adc73f6ad47a119d7cf23cd3e89c3fcfdd8409735c9c9f90d"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "hold-out"
+genre = ["growl"]
+
+[[target]]
+id = "h-growl-2"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "H growl 2"
+stem = "h-growl-2"
+file = "content/s2b-eval/pairs/h-growl-2.patch.json"
+sha256 = "b8198c8519d145a6367c01813612ab6d5fe48b6bca9974c6a0a935670dbec5d5"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "hold-out"
+genre = ["growl"]
+
+[[target]]
+id = "h-reese-1"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "H reese 1"
+stem = "h-reese-1"
+file = "content/s2b-eval/pairs/h-reese-1.patch.json"
+sha256 = "6f3dce1b89827146b7866e76ffccacec542eb64ef98331d8a25853a56126f8b2"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "hold-out"
+genre = ["reese"]
+
+[[target]]
+id = "h-reese-2"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "H reese 2"
+stem = "h-reese-2"
+file = "content/s2b-eval/pairs/h-reese-2.patch.json"
+sha256 = "7cb4435f3284e00fbd14e49e797f4fefe5a971d154db2eca04aa3d374c31af60"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "hold-out"
+genre = ["reese"]
+
+[[target]]
+id = "h-wobble-1"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "H wobble 1"
+stem = "h-wobble-1"
+file = "content/s2b-eval/pairs/h-wobble-1.patch.json"
+sha256 = "5e6489c70253af9346491684459bf53f87c64f5b3fda5b245c200ebcd236e76a"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "hold-out"
+genre = ["wobble"]
+
+[[target]]
+id = "h-wobble-2"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "H wobble 2"
+stem = "h-wobble-2"
+file = "content/s2b-eval/pairs/h-wobble-2.patch.json"
+sha256 = "986d70a2bd79fc185c70903ca530e1134c0fc2f592d3d41d53774e189f51b65c"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "hold-out"
+genre = ["wobble"]
+
+[[target]]
+id = "h-fm-1"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "H fm 1"
+stem = "h-fm-1"
+file = "content/s2b-eval/pairs/h-fm-1.patch.json"
+sha256 = "4e718d9171cac5e42c8864cbf2f94b226e20568315eca14da6f9bda81dc0bc01"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "hold-out"
+genre = ["fm_bass"]
+
+[[target]]
+id = "h-fm-2"
+set = "pairs"
+split = "tune"
+kind = "preset"
+preset = "H fm 2"
+stem = "h-fm-2"
+file = "content/s2b-eval/pairs/h-fm-2.patch.json"
+sha256 = "f4ae00c1c2cc33067ef72709c50ea54b60be763b79f2ee1557f5053e6fc1dc7d"
+perf = { key = 48, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+group = "hold-out"
+genre = ["fm_bass"]
+
+[[target]]
+id = "bass-sub-tri-soft-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Sub: filtered triangle"
+stem = "sub-tri-soft-wet"
+file = "content/s2b-eval/bass/sub-tri-soft-wet.patch.json"
+sha256 = "987a1c1a037427d5893082f8c8f2d01c77f849482fc0315009cc79f6de11ced8"
+perf = { key = 36, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "sub"
+base = "sub-tri-soft"
+treatment = "dist"
+lufs = -16.04
+
+[[target]]
+id = "bass-sub-tri-soft-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Sub: filtered triangle (dry)"
+stem = "sub-tri-soft-dry"
+file = "content/s2b-eval/bass/sub-tri-soft-dry.patch.json"
+sha256 = "e5018de0535b282aabe43b309000674c90e3f57a842df4fb6df269580b6dfe1d"
+perf = { key = 36, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "sub"
+base = "sub-tri-soft"
+treatment = "dry"
+lufs = -17.8
+
+[[target]]
+id = "bass-sub-octave-pump-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Sub: two sines with a quarter pump"
+stem = "sub-octave-pump-wet"
+file = "content/s2b-eval/bass/sub-octave-pump-wet.patch.json"
+sha256 = "2a393a98e98e1a9694c64704bae4351e3f49b918fa426ad0b09c44ebd1e02f17"
+perf = { key = 28, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "sub"
+base = "sub-octave-pump"
+treatment = "ott"
+lufs = -22.28
+
+[[target]]
+id = "bass-sub-octave-pump-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Sub: two sines with a quarter pump (dry)"
+stem = "sub-octave-pump-dry"
+file = "content/s2b-eval/bass/sub-octave-pump-dry.patch.json"
+sha256 = "04704ba4cec5531a98b2aa468ad5224235fa48dbadbe6bb35b11eb6b67e16b9a"
+perf = { key = 28, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "sub"
+base = "sub-octave-pump"
+treatment = "dry"
+lufs = -20.33
+
+[[target]]
+id = "bass-wobble-triplet-square-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Wobble: quarter-triplet squares"
+stem = "wobble-triplet-square-wet"
+file = "content/s2b-eval/bass/wobble-triplet-square-wet.patch.json"
+sha256 = "448b7d97fced7f803a4cb09fe2243876ada39de184cac990a26439cf607ed2ba"
+perf = { key = 40, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "wobble"
+base = "wobble-triplet-square"
+treatment = "dist+ott"
+lufs = -22.76
+
+[[target]]
+id = "bass-wobble-triplet-square-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Wobble: quarter-triplet squares (dry)"
+stem = "wobble-triplet-square-dry"
+file = "content/s2b-eval/bass/wobble-triplet-square-dry.patch.json"
+sha256 = "46cb2b0d770606bcbace3f6af385a76d465558c15fd96392a446cf2636b06f35"
+perf = { key = 40, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "wobble"
+base = "wobble-triplet-square"
+treatment = "dry"
+lufs = -14.65
+
+[[target]]
+id = "bass-reese-pulse-notch-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Reese: pulses under a drifting notch"
+stem = "reese-pulse-notch-wet"
+file = "content/s2b-eval/bass/reese-pulse-notch-wet.patch.json"
+sha256 = "82d9db119eed3f92437802ee0f33d7474c87a1945a411347c74f317beed4f38b"
+perf = { key = 34, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "reese"
+base = "reese-pulse-notch"
+treatment = "dist+ott"
+lufs = -16.99
+
+[[target]]
+id = "bass-reese-pulse-notch-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Reese: pulses under a drifting notch (dry)"
+stem = "reese-pulse-notch-dry"
+file = "content/s2b-eval/bass/reese-pulse-notch-dry.patch.json"
+sha256 = "b64fb69939fa4133957cd9ac5d52438ec7c9c1d87101894f1565c5fd0bea8eae"
+perf = { key = 34, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "reese"
+base = "reese-pulse-notch"
+treatment = "dry"
+lufs = -13.46
+
+[[target]]
+id = "bass-reese-unison-seven-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Reese: a seven-voice wavetable"
+stem = "reese-unison-seven-wet"
+file = "content/s2b-eval/bass/reese-unison-seven-wet.patch.json"
+sha256 = "a397f1d9b7fd3048c5b4e5c9ba9526fdadecceaa9b9d61f935306138f0fcd0fa"
+perf = { key = 33, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "reese"
+base = "reese-unison-seven"
+treatment = "ott"
+lufs = -20.56
+
+[[target]]
+id = "bass-reese-unison-seven-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Reese: a seven-voice wavetable (dry)"
+stem = "reese-unison-seven-dry"
+file = "content/s2b-eval/bass/reese-unison-seven-dry.patch.json"
+sha256 = "58e11f915e33c7dfe0c3dd7b3742a5971ab83f301a5430240189a49d127467e6"
+perf = { key = 33, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "reese"
+base = "reese-unison-seven"
+treatment = "dry"
+lufs = -19.37
+
+[[target]]
+id = "bass-growl-saw-bandpass-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Growl: a saw in a moving band-pass"
+stem = "growl-saw-bandpass-wet"
+file = "content/s2b-eval/bass/growl-saw-bandpass-wet.patch.json"
+sha256 = "e1ce8a905e3829e885b0288b1454dbb84b91a866ab7a6569560bebac7d844560"
+perf = { key = 31, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "growl"
+base = "growl-saw-bandpass"
+treatment = "dist+ott"
+lufs = -23.46
+
+[[target]]
+id = "bass-growl-saw-bandpass-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Growl: a saw in a moving band-pass (dry)"
+stem = "growl-saw-bandpass-dry"
+file = "content/s2b-eval/bass/growl-saw-bandpass-dry.patch.json"
+sha256 = "3a92fa092763cd877e9c0100f6d9174c1771e41657ef4a3f967e25758d140a14"
+perf = { key = 31, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "growl"
+base = "growl-saw-bandpass"
+treatment = "dry"
+lufs = -26.53
+
+[[target]]
+id = "bass-metal-ratio-clang-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Metal: a 3.5 ratio"
+stem = "metal-ratio-clang-wet"
+file = "content/s2b-eval/bass/metal-ratio-clang-wet.patch.json"
+sha256 = "6d384896cf9b898791f647a44466f1b255e01d132618f6ceee4876f8c8405677"
+perf = { key = 40, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "metal"
+base = "metal-ratio-clang"
+treatment = "dist"
+lufs = -11.19
+
+[[target]]
+id = "bass-metal-ratio-clang-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Metal: a 3.5 ratio (dry)"
+stem = "metal-ratio-clang-dry"
+file = "content/s2b-eval/bass/metal-ratio-clang-dry.patch.json"
+sha256 = "9728bb519c1d103516780d89fe50f01642d5c06da21df4e327a5b57a1bce5298"
+perf = { key = 40, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "metal"
+base = "metal-ratio-clang"
+treatment = "dry"
+lufs = -11.99
+
+[[target]]
+id = "bass-metal-table-saw-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Metal: the metal table on a falling saw"
+stem = "metal-table-saw-wet"
+file = "content/s2b-eval/bass/metal-table-saw-wet.patch.json"
+sha256 = "7b7932c124609df203d929ef8b18aa54cbffdb91eff6ca2dbc03a989c66d9102"
+perf = { key = 43, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "metal"
+base = "metal-table-saw"
+treatment = "dist+ott"
+lufs = -16.81
+
+[[target]]
+id = "bass-metal-table-saw-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Metal: the metal table on a falling saw (dry)"
+stem = "metal-table-saw-dry"
+file = "content/s2b-eval/bass/metal-table-saw-dry.patch.json"
+sha256 = "80de0d50cd6bff3d74415ee2ff7b3f2a99500d94ea5c69e1b487036183df7ecf"
+perf = { key = 43, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "metal"
+base = "metal-table-saw"
+treatment = "dry"
+lufs = -16.82
+
+[[target]]
+id = "bass-riddim-bark-flanger-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Riddim: an eighth-note bark through a flanger"
+stem = "riddim-bark-flanger-wet"
+file = "content/s2b-eval/bass/riddim-bark-flanger-wet.patch.json"
+sha256 = "0b845ed92299427dbd8cc254cdde3b679532f7faf99bbf58caf66685aa5193c1"
+perf = { key = 33, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "riddim"
+base = "riddim-bark-flanger"
+treatment = "dist"
+lufs = -12.21
+
+[[target]]
+id = "bass-riddim-bark-flanger-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Riddim: an eighth-note bark through a flanger (dry)"
+stem = "riddim-bark-flanger-dry"
+file = "content/s2b-eval/bass/riddim-bark-flanger-dry.patch.json"
+sha256 = "a937574ce6c5d8629ed3442f9270259ab0a2a579af8ea8aa7beb702a3f5b5bd5"
+perf = { key = 33, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "riddim"
+base = "riddim-bark-flanger"
+treatment = "dry"
+lufs = -12.86
+
+[[target]]
+id = "bass-vowel-yoy-downsample-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Vowel: the resonant low-pass and downsampler"
+stem = "vowel-yoy-downsample-wet"
+file = "content/s2b-eval/bass/vowel-yoy-downsample-wet.patch.json"
+sha256 = "883121d8e2f04c595dd64fe8426466a54279e42f212a2fdc3fd097a4d59b2f9d"
+perf = { key = 36, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "vowel"
+base = "vowel-yoy-downsample"
+treatment = "dist"
+lufs = -14.58
+
+[[target]]
+id = "bass-vowel-yoy-downsample-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Vowel: the resonant low-pass and downsampler (dry)"
+stem = "vowel-yoy-downsample-dry"
+file = "content/s2b-eval/bass/vowel-yoy-downsample-dry.patch.json"
+sha256 = "41b7a3cff8edd86652795749aadddedccf57f587f7ac440d031510f8c0fbce96"
+perf = { key = 36, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "vowel"
+base = "vowel-yoy-downsample"
+treatment = "dry"
+lufs = -14.64
+
+[[target]]
+id = "bass-vowel-a-to-o-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Vowel: a to o"
+stem = "vowel-a-to-o-wet"
+file = "content/s2b-eval/bass/vowel-a-to-o-wet.patch.json"
+sha256 = "dc8564257fea1705fe0dbc66c9d6fbefff7d76fb82dd4251c177ddaadde929f0"
+perf = { key = 43, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "vowel"
+base = "vowel-a-to-o"
+treatment = "ott"
+lufs = -19.02
+
+[[target]]
+id = "bass-vowel-a-to-o-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Vowel: a to o (dry)"
+stem = "vowel-a-to-o-dry"
+file = "content/s2b-eval/bass/vowel-a-to-o-dry.patch.json"
+sha256 = "1088447fc6d160215e35f04197e47a551e1e62b59f08718644601e0ddd125dfb"
+perf = { key = 43, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "vowel"
+base = "vowel-a-to-o"
+treatment = "dry"
+lufs = -15.2
+
+[[target]]
+id = "bass-screech-wt-sync-vibrato-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Screech: a sync-warped table with vibrato"
+stem = "screech-wt-sync-vibrato-wet"
+file = "content/s2b-eval/bass/screech-wt-sync-vibrato-wet.patch.json"
+sha256 = "caa301a30f2e5c30b0a41097c82ffe42729b0fef2870a9d77599c67edf0dd4e1"
+perf = { key = 33, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "screech"
+base = "screech-wt-sync-vibrato"
+treatment = "dist"
+lufs = -13.45
+
+[[target]]
+id = "bass-screech-wt-sync-vibrato-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Screech: a sync-warped table with vibrato (dry)"
+stem = "screech-wt-sync-vibrato-dry"
+file = "content/s2b-eval/bass/screech-wt-sync-vibrato-dry.patch.json"
+sha256 = "f012575bf7269da17cbcb2e64096bad144eb4e3034b641355d46a05dc064cbf7"
+perf = { key = 33, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "screech"
+base = "screech-wt-sync-vibrato"
+treatment = "dry"
+lufs = -13.9
+
+[[target]]
+id = "bass-foghorn-saw-swell-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Foghorn: a swelling stack of saws"
+stem = "foghorn-saw-swell-wet"
+file = "content/s2b-eval/bass/foghorn-saw-swell-wet.patch.json"
+sha256 = "fa7fd1cdb037e31258ba343b6486af8f806bb8899ecbb3eb53336e4f8ca735ab"
+perf = { key = 28, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "foghorn"
+base = "foghorn-saw-swell"
+treatment = "dist+ott"
+lufs = -18.42
+
+[[target]]
+id = "bass-foghorn-saw-swell-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Foghorn: a swelling stack of saws (dry)"
+stem = "foghorn-saw-swell-dry"
+file = "content/s2b-eval/bass/foghorn-saw-swell-dry.patch.json"
+sha256 = "fa30102a4d4227973fb7422616e6c2708df9b9d566f238f0f9311d4af8df112f"
+perf = { key = 28, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "foghorn"
+base = "foghorn-saw-swell"
+treatment = "dry"
+lufs = -20.26
+
+[[target]]
+id = "bass-foghorn-fm-twelfth-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Foghorn: a modulator a twelfth up"
+stem = "foghorn-fm-twelfth-wet"
+file = "content/s2b-eval/bass/foghorn-fm-twelfth-wet.patch.json"
+sha256 = "cb12efce1c222220ee654dc51a54810e78faff7b683df2fd5e8dfd09d6b27f0e"
+perf = { key = 40, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "foghorn"
+base = "foghorn-fm-twelfth"
+treatment = "dist"
+lufs = -15.64
+
+[[target]]
+id = "bass-foghorn-fm-twelfth-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Foghorn: a modulator a twelfth up (dry)"
+stem = "foghorn-fm-twelfth-dry"
+file = "content/s2b-eval/bass/foghorn-fm-twelfth-dry.patch.json"
+sha256 = "aa85d4d5d6b50ebc4d21bcb95c62e260311584946873d552c6995989e7c68a77"
+perf = { key = 40, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "foghorn"
+base = "foghorn-fm-twelfth"
+treatment = "dry"
+lufs = -19.31
+
+[[target]]
+id = "bass-neuro-notch-phaser-wet"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Neuro: a warped table and a saw under a moving notch"
+stem = "neuro-notch-phaser-wet"
+file = "content/s2b-eval/bass/neuro-notch-phaser-wet.patch.json"
+sha256 = "73fcb4d6095d5eb58a51bfe7b74a7c5441001f0f7e50a515faddb4bef44d7688"
+perf = { key = 36, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "neuro"
+base = "neuro-notch-phaser"
+treatment = "dist"
+lufs = -16.21
+
+[[target]]
+id = "bass-neuro-notch-phaser-dry"
+set = "bass"
+split = "dev"
+kind = "preset"
+preset = "Neuro: a warped table and a saw under a moving notch (dry)"
+stem = "neuro-notch-phaser-dry"
+file = "content/s2b-eval/bass/neuro-notch-phaser-dry.patch.json"
+sha256 = "17ef4199d2321fd13c80fadee3fbbaed740a2ceabf1cd77a9d59d39067b6ec67"
+perf = { key = 36, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "neuro"
+base = "neuro-notch-phaser"
+treatment = "dry"
+lufs = -15.72
+
+[[target]]
+id = "bass-sub-808-drop-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Sub: 808 with a pitch drop"
+stem = "sub-808-drop-wet"
+file = "content/s2b-eval/bass/sub-808-drop-wet.patch.json"
+sha256 = "08853da0bcdae7bfdc84323f709c28bc07618b4074bbdc3cb7a3165603f63003"
+perf = { key = 38, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "sub"
+base = "sub-808-drop"
+treatment = "dist+ott"
+lufs = -23.92
+
+[[target]]
+id = "bass-sub-808-drop-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Sub: 808 with a pitch drop (dry)"
+stem = "sub-808-drop-dry"
+file = "content/s2b-eval/bass/sub-808-drop-dry.patch.json"
+sha256 = "5b6441d1df9ffd28bd04ec336a5a9e02a915dc9256e6e13734bf672d5b4c6356"
+perf = { key = 38, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "sub"
+base = "sub-808-drop"
+treatment = "dry"
+lufs = -25.72
+
+[[target]]
+id = "bass-wobble-sixteenth-ladder-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Wobble: sixteenth saw on a ladder"
+stem = "wobble-sixteenth-ladder-wet"
+file = "content/s2b-eval/bass/wobble-sixteenth-ladder-wet.patch.json"
+sha256 = "fc6132ed02659d02d3daebda5794bc4edfe0d885c45cfe20f925899891cc35cf"
+perf = { key = 34, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "wobble"
+base = "wobble-sixteenth-ladder"
+treatment = "dist"
+lufs = -16.26
+
+[[target]]
+id = "bass-wobble-sixteenth-ladder-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Wobble: sixteenth saw on a ladder (dry)"
+stem = "wobble-sixteenth-ladder-dry"
+file = "content/s2b-eval/bass/wobble-sixteenth-ladder-dry.patch.json"
+sha256 = "d5d281f2075aa0d768181170e1a8b64a32d80b6680985655084d99cd471df504"
+perf = { key = 34, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "wobble"
+base = "wobble-sixteenth-ladder"
+treatment = "dry"
+lufs = -24.22
+
+[[target]]
+id = "bass-wobble-volume-eighth-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Wobble: an eighth-note volume wobble"
+stem = "wobble-volume-eighth-wet"
+file = "content/s2b-eval/bass/wobble-volume-eighth-wet.patch.json"
+sha256 = "dbd66dca19bb73b84e705d0b1dd529fc594e1dda1504e2c5418b7c66870447d8"
+perf = { key = 38, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "wobble"
+base = "wobble-volume-eighth"
+treatment = "ott"
+lufs = -18.75
+
+[[target]]
+id = "bass-wobble-volume-eighth-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Wobble: an eighth-note volume wobble (dry)"
+stem = "wobble-volume-eighth-dry"
+file = "content/s2b-eval/bass/wobble-volume-eighth-dry.patch.json"
+sha256 = "7418d60bd5213adab2d299d95f26b4882eb38139254e5c4af5618e049d3b4b31"
+perf = { key = 38, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "wobble"
+base = "wobble-volume-eighth"
+treatment = "dry"
+lufs = -15.55
+
+[[target]]
+id = "bass-reese-27-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Reese: two saws 27 cents apart"
+stem = "reese-27-wet"
+file = "content/s2b-eval/bass/reese-27-wet.patch.json"
+sha256 = "4485b0fd86d6c5d245b6b76d4ea8f080df6c2245eb250d902f06e33af34d9be7"
+perf = { key = 31, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "reese"
+base = "reese-27"
+treatment = "dist"
+lufs = -13.36
+
+[[target]]
+id = "bass-reese-27-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Reese: two saws 27 cents apart (dry)"
+stem = "reese-27-dry"
+file = "content/s2b-eval/bass/reese-27-dry.patch.json"
+sha256 = "3703b275928c153403a49f87c78a284c7b41c04e0bbeaeaa447996edaea173ec"
+perf = { key = 31, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "reese"
+base = "reese-27"
+treatment = "dry"
+lufs = -14.62
+
+[[target]]
+id = "bass-growl-formant-table-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Growl: a squeezed formant table"
+stem = "growl-formant-table-wet"
+file = "content/s2b-eval/bass/growl-formant-table-wet.patch.json"
+sha256 = "9bd13f7a40c4f00601f24dc38ede7b4a51783ab110d0bf1fa29c45da7bc188e4"
+perf = { key = 29, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "growl"
+base = "growl-formant-table"
+treatment = "dist+ott"
+lufs = -18.4
+
+[[target]]
+id = "bass-growl-formant-table-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Growl: a squeezed formant table (dry)"
+stem = "growl-formant-table-dry"
+file = "content/s2b-eval/bass/growl-formant-table-dry.patch.json"
+sha256 = "bfa5fc07694479c2e931e891a85773762d8b91c2d8fd2fb8185d31bedcf9220c"
+perf = { key = 29, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "growl"
+base = "growl-formant-table"
+treatment = "dry"
+lufs = -28.79
+
+[[target]]
+id = "bass-growl-fm-triangle-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Growl: a triangle modulating a sine"
+stem = "growl-fm-triangle-wet"
+file = "content/s2b-eval/bass/growl-fm-triangle-wet.patch.json"
+sha256 = "b9761d6357d9bff13a753bf70889ae1f8fe8ae67f0de0d36f9b5b2589b9c47b5"
+perf = { key = 28, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "growl"
+base = "growl-fm-triangle"
+treatment = "dist"
+lufs = -12.71
+
+[[target]]
+id = "bass-growl-fm-triangle-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Growl: a triangle modulating a sine (dry)"
+stem = "growl-fm-triangle-dry"
+file = "content/s2b-eval/bass/growl-fm-triangle-dry.patch.json"
+sha256 = "41a513e472d3144856434fb3494f5df195d6b7aead2df487a2d7ff30959d4bb7"
+perf = { key = 28, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "growl"
+base = "growl-fm-triangle"
+treatment = "dry"
+lufs = -17.12
+
+[[target]]
+id = "bass-metal-comb-fifth-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Metal: feedback into a comb a fifth up"
+stem = "metal-comb-fifth-wet"
+file = "content/s2b-eval/bass/metal-comb-fifth-wet.patch.json"
+sha256 = "b929348551424a34ba8fc5b819f2a806aa6584abcaa7c2d316e4c9b6d5d268d9"
+perf = { key = 31, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "metal"
+base = "metal-comb-fifth"
+treatment = "ott"
+lufs = -25.08
+
+[[target]]
+id = "bass-metal-comb-fifth-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Metal: feedback into a comb a fifth up (dry)"
+stem = "metal-comb-fifth-dry"
+file = "content/s2b-eval/bass/metal-comb-fifth-dry.patch.json"
+sha256 = "f95dcfb38e60c93dcf6d5baad4a375cb27aca1d6166a44af434f525686fbd583"
+perf = { key = 31, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "metal"
+base = "metal-comb-fifth"
+treatment = "dry"
+lufs = -19.17
+
+[[target]]
+id = "bass-riddim-phaser-triplet-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Riddim: a square through four all-pass stages"
+stem = "riddim-phaser-triplet-wet"
+file = "content/s2b-eval/bass/riddim-phaser-triplet-wet.patch.json"
+sha256 = "abc63bf05075848eded690319d2e52eac496f1880748ad78cb20691ddbd2368a"
+perf = { key = 34, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "riddim"
+base = "riddim-phaser-triplet"
+treatment = "ott"
+lufs = -21.63
+
+[[target]]
+id = "bass-riddim-phaser-triplet-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Riddim: a square through four all-pass stages (dry)"
+stem = "riddim-phaser-triplet-dry"
+file = "content/s2b-eval/bass/riddim-phaser-triplet-dry.patch.json"
+sha256 = "6e775f4f942bafa60a1a5d082a7744469a649ba7ab02b1364ea97dcbd50fa264"
+perf = { key = 34, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "riddim"
+base = "riddim-phaser-triplet"
+treatment = "dry"
+lufs = -17.84
+
+[[target]]
+id = "bass-riddim-comb-wonk-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Riddim: a wonky comb"
+stem = "riddim-comb-wonk-wet"
+file = "content/s2b-eval/bass/riddim-comb-wonk-wet.patch.json"
+sha256 = "cfa0b02d13e0333230d4cf9aa9809ac94b6f66f717fc18d8b8144b9fffa70b7a"
+perf = { key = 41, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "riddim"
+base = "riddim-comb-wonk"
+treatment = "dist+ott"
+lufs = -17.98
+
+[[target]]
+id = "bass-riddim-comb-wonk-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Riddim: a wonky comb (dry)"
+stem = "riddim-comb-wonk-dry"
+file = "content/s2b-eval/bass/riddim-comb-wonk-dry.patch.json"
+sha256 = "40a990982d011c71b8480b7e6ed47d5453f528261fcc34e689e025a9b509417b"
+perf = { key = 41, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "riddim"
+base = "riddim-comb-wonk"
+treatment = "dry"
+lufs = -17.87
+
+[[target]]
+id = "bass-vowel-ee-oo-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Vowel: ee to oo and back"
+stem = "vowel-ee-oo-wet"
+file = "content/s2b-eval/bass/vowel-ee-oo-wet.patch.json"
+sha256 = "5cce6d6cde88bf8378c17dc5c8cbdf8111a84af1e5ac7df6586a9182accdf8cb"
+perf = { key = 41, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "vowel"
+base = "vowel-ee-oo"
+treatment = "dist+ott"
+lufs = -16.77
+
+[[target]]
+id = "bass-vowel-ee-oo-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Vowel: ee to oo and back (dry)"
+stem = "vowel-ee-oo-dry"
+file = "content/s2b-eval/bass/vowel-ee-oo-dry.patch.json"
+sha256 = "08b7b2d5df3a65ed03cbb517c9ff3033a3b32819e6f8069ca2f02e21fbeae94b"
+perf = { key = 41, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "vowel"
+base = "vowel-ee-oo"
+treatment = "dry"
+lufs = -18
+
+[[target]]
+id = "bass-screech-sync-triangle-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Screech: a synced saw swept by a triangle"
+stem = "screech-sync-triangle-wet"
+file = "content/s2b-eval/bass/screech-sync-triangle-wet.patch.json"
+sha256 = "916246848f997fa181a4eed1bb76800775f2cd1e9153dc2e9fa52bdfbc35f9fa"
+perf = { key = 29, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "screech"
+base = "screech-sync-triangle"
+treatment = "dist+ott"
+lufs = -19.34
+
+[[target]]
+id = "bass-screech-sync-triangle-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Screech: a synced saw swept by a triangle (dry)"
+stem = "screech-sync-triangle-dry"
+file = "content/s2b-eval/bass/screech-sync-triangle-dry.patch.json"
+sha256 = "741a16156bd53cfc17bacd17123081f8616059bfee0cc7eedcba68d9a5d9e518"
+perf = { key = 29, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "screech"
+base = "screech-sync-triangle"
+treatment = "dry"
+lufs = -18.09
+
+[[target]]
+id = "bass-screech-laser-bass-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Laser: a two-octave dive into the note"
+stem = "screech-laser-bass-wet"
+file = "content/s2b-eval/bass/screech-laser-bass-wet.patch.json"
+sha256 = "2b8173e1243500e501f196236aa24eef0ececfa7facbd8b13b1139a4b5692564"
+perf = { key = 38, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "screech"
+base = "screech-laser-bass"
+treatment = "ott"
+lufs = -18.07
+
+[[target]]
+id = "bass-screech-laser-bass-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Laser: a two-octave dive into the note (dry)"
+stem = "screech-laser-bass-dry"
+file = "content/s2b-eval/bass/screech-laser-bass-dry.patch.json"
+sha256 = "7fa61f0a557df92f8bf48a38bc9f772350d4df9517c670fcc0d9b63f6ee12f94"
+perf = { key = 38, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "screech"
+base = "screech-laser-bass"
+treatment = "dry"
+lufs = -16.09
+
+[[target]]
+id = "bass-foghorn-brass-pulse-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Foghorn: a brassy pulse and saw"
+stem = "foghorn-brass-pulse-wet"
+file = "content/s2b-eval/bass/foghorn-brass-pulse-wet.patch.json"
+sha256 = "6269db448425221f68cf0f2cf0ab19dc9b15a795a375385646af8f382dcc9b64"
+perf = { key = 29, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "foghorn"
+base = "foghorn-brass-pulse"
+treatment = "ott"
+lufs = -27.66
+
+[[target]]
+id = "bass-foghorn-brass-pulse-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Foghorn: a brassy pulse and saw (dry)"
+stem = "foghorn-brass-pulse-dry"
+file = "content/s2b-eval/bass/foghorn-brass-pulse-dry.patch.json"
+sha256 = "be6f11727bd88081bb723a68d62f23327082af9c9b32cabcdb6dfa38953c71d3"
+perf = { key = 29, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "foghorn"
+base = "foghorn-brass-pulse"
+treatment = "dry"
+lufs = -26.35
+
+[[target]]
+id = "bass-neuro-stepped-filters-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Neuro: stepped notch and band-pass"
+stem = "neuro-stepped-filters-wet"
+file = "content/s2b-eval/bass/neuro-stepped-filters-wet.patch.json"
+sha256 = "b0b0a38b014f471e07f91fb7288a663cfd2bc8dccfda72ab9aca3ae1b542c99a"
+perf = { key = 43, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "neuro"
+base = "neuro-stepped-filters"
+treatment = "ott"
+lufs = -23.31
+
+[[target]]
+id = "bass-neuro-stepped-filters-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Neuro: stepped notch and band-pass (dry)"
+stem = "neuro-stepped-filters-dry"
+file = "content/s2b-eval/bass/neuro-stepped-filters-dry.patch.json"
+sha256 = "f3d3af88cb990e03b97069325de676cab405a8691c6dee5b9f90ada982cb4b2b"
+perf = { key = 43, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "neuro"
+base = "neuro-stepped-filters"
+treatment = "dry"
+lufs = -21.41
+
+[[target]]
+id = "bass-neuro-squeeze-fold-wet"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Neuro: a squeezed table under phase modulation"
+stem = "neuro-squeeze-fold-wet"
+file = "content/s2b-eval/bass/neuro-squeeze-fold-wet.patch.json"
+sha256 = "f09b0aee8548f8b36ea08328c3609b3c492b42a74566c8ac1fe509461ed77f94"
+perf = { key = 41, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "neuro"
+base = "neuro-squeeze-fold"
+treatment = "dist+ott"
+lufs = -19.46
+
+[[target]]
+id = "bass-neuro-squeeze-fold-dry"
+set = "bass"
+split = "test"
+kind = "preset"
+preset = "Neuro: a squeezed table under phase modulation (dry)"
+stem = "neuro-squeeze-fold-dry"
+file = "content/s2b-eval/bass/neuro-squeeze-fold-dry.patch.json"
+sha256 = "812dcf5ab473ff08ccb528031d5cc2dd9f1b5b4e9f17e98634968cc6e0850032"
+perf = { key = 41, velocity = 100, hold_ms = 1500, length_ms = 3000 }
+family = "neuro"
+base = "neuro-squeeze-fold"
+treatment = "dry"
+lufs = -19.87
+
+[[target]]
+id = "sg-d-l2-01"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 2
+seed = 770300020001
+code = "1080-1PDC-QB19-1X"
+fingerprint = "b2581f9c32800ae29945cc003a640278b5c36f4a5cbe92a8f994f447befff6d4"
+phrase = 1
+
+[[target]]
+id = "sg-d-l2-02"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 2
+seed = 770300020002
+code = "1080-1PDC-QB19-2V"
+fingerprint = "d139a721c9c36a1960239be15ab7c2f73e6505632d63f455340775a29887be31"
+phrase = 1
+
+[[target]]
+id = "sg-d-l2-03"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 2
+seed = 770300020003
+code = "1080-1PDC-QB19-3S"
+fingerprint = "15cda0237e80a1adb922ebfdbe08c6c721ffc594e37ebd64bd62a7e95d9c7894"
+phrase = 1
+
+[[target]]
+id = "sg-d-l2-04"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 2
+seed = 770300020004
+code = "1080-1PDC-QB19-4Q"
+fingerprint = "eea59bb62b4131738a4abbc03d177acbe29ad85364c61f282f1277e46e36e933"
+phrase = 1
+
+[[target]]
+id = "sg-d-l2-05"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 2
+seed = 770300020005
+code = "1080-1PDC-QB19-5N"
+fingerprint = "69d1cbdda0be3f9443d3151290005307cfbabb27f743a2bf3d03bafcfab84879"
+phrase = 1
+
+[[target]]
+id = "sg-d-l2-06"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 2
+seed = 770300020006
+code = "1080-1PDC-QB19-6K"
+fingerprint = "dc05088860351f0cea9952a378dbc281a346e32eb332cbed44fe754258788582"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-01"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030001
+code = "10C0-1PDC-QBB1-HV"
+fingerprint = "6cc36a22937f55fd901641717efc5510048c0fb977330fe76a4346b4deffafdf"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-02"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030002
+code = "10C0-1PDC-QBB1-JX"
+fingerprint = "4cc4c8310de04942215e1c1a19fd54b139c403b1473a7b5978503479f4b2ee6f"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-03"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030003
+code = "10C0-1PDC-QBB1-KZ"
+fingerprint = "608afe36a242d2c94e5ded16875acd298d2469acac10ee17b9a3ea6f70c9e80a"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-04"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030004
+code = "10C0-1PDC-QBB1-MH"
+fingerprint = "97b176670125afd36c0a43a6ea996ed4ec4f938f1accd449ca222eaef5645e0b"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-05"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030005
+code = "10C0-1PDC-QBB1-NK"
+fingerprint = "96fc9a216090025d7ee4623b14feae2e8620f6941e010cb657970f412014ddaa"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-06"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030006
+code = "10C0-1PDC-QBB1-PN"
+fingerprint = "fdd92e6d5969693c5d3ff0f05f0b1f93f0dab8b66222e062349f852ab8422fb9"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-07"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030007
+code = "10C0-1PDC-QBB1-QQ"
+fingerprint = "8eab1dc8be68cf49a3e0adf9e9672f3c5e1af267f6d8c30fb5889af08319aca7"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-08"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030008
+code = "10C0-1PDC-QBB1-R9"
+fingerprint = "9cb47ade42b58b1f9c363ca61676f82e48990e2f9dd5462584e1d55f6a110bbf"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-09"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030009
+code = "10C0-1PDC-QBB1-SB"
+fingerprint = "51cd17ce2096409fff4c1ec7429d8bb08e459388b276133dadb79e6a9082189a"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-10"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030010
+code = "10C0-1PDC-QBB1-TD"
+fingerprint = "86a55ab6d344755331e81da96719389bd401cc5f7ccaaea8ad4136d971202b63"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-11"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030011
+code = "10C0-1PDC-QBB1-VF"
+fingerprint = "a0372031a72ba647ced54143ec9404f8b0824268e90215bb3509ba9077ba683b"
+phrase = 1
+
+[[target]]
+id = "sg-d-l3-12"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 3
+seed = 770300030012
+code = "10C0-1PDC-QBB1-W1"
+fingerprint = "9f42f6a49b2205fa90c572ee2819cabaccdd178da4b12687bcfe8804b190531c"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-01"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040001
+code = "10G0-1PDC-QBMT-10"
+fingerprint = "3993ac92c5c011823167031cfb334a19b0f02965dfbd75131ef6e9e3b0ee8222"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-02"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040002
+code = "10G0-1PDC-QBMT-26"
+fingerprint = "0849b55e6bd19a887ef356a556790470e45868058c2d2edd6699e5f837d3d95e"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-03"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040003
+code = "10G0-1PDC-QBMT-34"
+fingerprint = "8db06e6d63558c9e8d2aa2d8a3b43377ad02a2a81658af27362ffe24b1c65068"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-04"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040004
+code = "10G0-1PDC-QBMT-4A"
+fingerprint = "38ba4ab67de91ee04bb53758a6ea40a4dac01f7f128973db0a2b455d041e3490"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-05"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040005
+code = "10G0-1PDC-QBMT-58"
+fingerprint = "6fcbfd3f253ba61fc088eb3c73b27432d45d7b182163322bc2a89798ba1957c8"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-06"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040006
+code = "10G0-1PDC-QBMT-6E"
+fingerprint = "4adbed7fd4d91c3170cfc0054bc8457253f46359be42307b343e26307a3d5ce5"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-07"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040007
+code = "10G0-1PDC-QBMT-7C"
+fingerprint = "953164fdf3f2c3bf8d5fd8bd9ae20983a70ba9be44d706cfd4f97ea92f06f47b"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-08"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040008
+code = "10G0-1PDC-QBMT-8J"
+fingerprint = "c50ddda7884477ef060591c1a49111813c763d65b9f567b8cd89ffd382d28ae3"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-09"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040009
+code = "10G0-1PDC-QBMT-9G"
+fingerprint = "fd524cd2a3f4bf7e92c8f9e8302598690110b1d85f9781f2089ae459b5417ab4"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-10"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040010
+code = "10G0-1PDC-QBMT-AP"
+fingerprint = "792ee8e061a699422cac541df6feaa8b19f46a011e72a804407e33ce75319ba5"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-11"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040011
+code = "10G0-1PDC-QBMT-BM"
+fingerprint = "8db290163abfe5c22443fa776bba8cbb8f32347ff088f2216b5db134bd8f062f"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-12"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040012
+code = "10G0-1PDC-QBMT-CT"
+fingerprint = "f88661ea88739970f09fbe045f0fe2eb6b03c0b652a0e18990a52ad197dde4d0"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-13"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040013
+code = "10G0-1PDC-QBMT-DR"
+fingerprint = "14d4fb351ada207652f330a12d5fa6e9d205baced5518ff57d38d1a1a625f29d"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-14"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040014
+code = "10G0-1PDC-QBMT-EY"
+fingerprint = "7b0388d82c1ab65db9e10cacc7afdda71b9497516dd0ae3460457046b45477c9"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-15"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040015
+code = "10G0-1PDC-QBMT-FW"
+fingerprint = "c4f8132e640d4fd256253791fb51159e3c5d47e41a36ef28d403e353b52a6c2d"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-16"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040016
+code = "10G0-1PDC-QBMT-G7"
+fingerprint = "7c34e2eee2bd7695c9866e46eba96323417d273cda487343df9e707e97f44a47"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-17"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040017
+code = "10G0-1PDC-QBMT-H5"
+fingerprint = "3927e30df1778f80300bd4799772d9b2d8a4f63ebdc20d888b34a15821b6a7a3"
+phrase = 1
+
+[[target]]
+id = "sg-d-l4-18"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 4
+seed = 770300040018
+code = "10G0-1PDC-QBMT-J3"
+fingerprint = "c677b4d96624a9a55cfcb8eb499c5349469bdea226676c7bb8d037f95e9de1fb"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-01"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050002
+code = "10M0-1PDC-QBYJ-J0"
+fingerprint = "91f7a9c9c2d46ab4edf9d779f35231cd647debbbf363b76fec59e7b97448b4d6"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-02"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050004
+code = "10M0-1PDC-QBYJ-MC"
+fingerprint = "c6d4683e31bf5bf0373938645a3dcdb67a290f52d3fcafdace614c5e31bd7cf6"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-03"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050008
+code = "10M0-1PDC-QBYJ-RM"
+fingerprint = "e20cf29444f153e3314955401283673cfb18b840e29608c783503c11c5e3d4e6"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-04"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050009
+code = "10M0-1PDC-QBYJ-SP"
+fingerprint = "ff810d4a3abbdd40a9499ee83f83ac75807a393c3b2e6726ff97b4faf92d15eb"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-05"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050011
+code = "10M0-1PDC-QBYJ-VJ"
+fingerprint = "2a2d4eb79b394fd342690aa762fa5175f0fa98404aea7bce55e5871719d6d590"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-06"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050013
+code = "10M0-1PDC-QBYJ-XY"
+fingerprint = "94bc121f53e922cb3c2a6f98c5fc41814e51f25ddb0d760ca88f408699f1b5ce"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-07"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050014
+code = "10M0-1PDC-QBYJ-YR"
+fingerprint = "9d785c0cd313d20f27b782600479481343cbcd634daf0494c7cb77361d8cda51"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-08"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050018
+code = "10M0-1PDC-QBYK-21"
+fingerprint = "98985123b774fdccacb78d06669c6e580a2bef8a31815243a754c4ec94f8c69f"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-09"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050019
+code = "10M0-1PDC-QBYK-33"
+fingerprint = "e61e72bc734c306149eccec8d537a6cd36a7ae1c2d7b05e479251fd2f31a5602"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-10"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050021
+code = "10M0-1PDC-QBYK-5F"
+fingerprint = "b45732e5440540fa6e69eb30886b4f6fb617320660cc47508ae94de2334f6c42"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-11"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050025
+code = "10M0-1PDC-QBYK-9Q"
+fingerprint = "f1f99a94c53ee62a51f11d7d06f5600247ec7803214c2a73d2f8b976dd62f1b1"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-12"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050028
+code = "10M0-1PDC-QBYK-CX"
+fingerprint = "47144f27ccbd06ea57df6a99c0b4dd80b494b86debb210bfe5fdea8d449e42a9"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-13"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050029
+code = "10M0-1PDC-QBYK-DZ"
+fingerprint = "9f9ae73756476106f906b938548d081f48ac90d15b1fa7c3914b75c1644b44c9"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-14"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050030
+code = "10M0-1PDC-QBYK-ES"
+fingerprint = "aceba765c81a033fc20f769bba4acdca457dec684f88a311448dcc2c860d5dd1"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-15"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050031
+code = "10M0-1PDC-QBYK-FV"
+fingerprint = "01c2582e03969bf7608b2bc3081094402e0d949e4afe00a885db6f455f3ba4ca"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-16"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050033
+code = "10M0-1PDC-QBYK-H2"
+fingerprint = "8cd7dce078f4fa98fad7c3fb9a7a51de1499cd4f6d106233e934d39bb5cdea66"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-17"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050034
+code = "10M0-1PDC-QBYK-J4"
+fingerprint = "ce4c113f4e93a62916bf27e5e82d8e39aa3d386c83c25b84718bd370b8d07ddc"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-18"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050035
+code = "10M0-1PDC-QBYK-K6"
+fingerprint = "c6d24f9c6e383b6b8a9073d831d0babc9f8b8913e9cff273ab1cd28fc5373fa8"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-19"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050040
+code = "10M0-1PDC-QBYK-RG"
+fingerprint = "189f94bbc921d3f65f1abe8e48ba582fb1dd8dcde688ae7c1ab388ac2e961b71"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-20"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050041
+code = "10M0-1PDC-QBYK-SJ"
+fingerprint = "745e1f98826a495114547a5cdb867e686d6f76890d2ee12537c7f2f9d00372b4"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-21"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050044
+code = "10M0-1PDC-QBYK-WR"
+fingerprint = "1698910297e47fbb6f1094155ee317f7401513a32bb20e9123c2b04cd4593458"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-22"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050045
+code = "10M0-1PDC-QBYK-XT"
+fingerprint = "3451c2e96391c1fd085a99e3f45ca5292059d8d8ae7a046f45494d0d18e8e219"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-23"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050046
+code = "10M0-1PDC-QBYK-YW"
+fingerprint = "8b537c405713d6b1e157adc1c731bae936777d064a87f398bcec06c6a040623f"
+phrase = 1
+
+[[target]]
+id = "sg-d-l5-24"
+set = "synth-gen"
+split = "dev"
+kind = "generator"
+level = 5
+seed = 770300050048
+code = "10M0-1PDC-QBYM-0S"
+fingerprint = "90c07547987ec9b29c4e8f8784817c2f2273bcb2f8701bf15efff0466e6a1125"
+phrase = 1
+
+[[target]]
+id = "sg-t-l2-01"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 2
+seed = 770400020001
+code = "1080-1PDF-PPSH-1M"
+fingerprint = "6eacf94c99640600c88898879128a2afbce884fbbecf2b4ad22bd6947bd6110b"
+phrase = 1
+
+[[target]]
+id = "sg-t-l2-02"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 2
+seed = 770400020002
+code = "1080-1PDF-PPSH-2J"
+fingerprint = "fb437fff858cd69624f4fd87e50763c39c5c018e83c1d3c2bd683ae368bf0919"
+phrase = 1
+
+[[target]]
+id = "sg-t-l2-03"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 2
+seed = 770400020003
+code = "1080-1PDF-PPSH-3G"
+fingerprint = "f268a7728f1c93ce890f090c1db2b2c00467dc9c45da6c80550ee648a017fa9d"
+phrase = 1
+
+[[target]]
+id = "sg-t-l2-04"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 2
+seed = 770400020004
+code = "1080-1PDF-PPSH-4Y"
+fingerprint = "ec1ac92d851720a57f5a531d47a7518082a0c73a8734db6ae3d8d667781fbc14"
+phrase = 1
+
+[[target]]
+id = "sg-t-l3-01"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 3
+seed = 770400030001
+code = "10C0-1PDF-PQ39-HW"
+fingerprint = "4f67dbef5136ca7afdaabf18cfe2f043207752557c912bcbc650ddd111c86b3d"
+phrase = 1
+
+[[target]]
+id = "sg-t-l3-02"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 3
+seed = 770400030002
+code = "10C0-1PDF-PQ39-JT"
+fingerprint = "9e6bef8b67f2f0f118321d6a54c88c472b996e45bfaa12088ba6dd83e8f382bf"
+phrase = 1
+
+[[target]]
+id = "sg-t-l3-03"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 3
+seed = 770400030003
+code = "10C0-1PDF-PQ39-KR"
+fingerprint = "35d4bf81025688cbff3d9cb6164c397bc5d6ce85d60b62a82d3bba721bef4139"
+phrase = 1
+
+[[target]]
+id = "sg-t-l3-04"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 3
+seed = 770400030004
+code = "10C0-1PDF-PQ39-MP"
+fingerprint = "7a1267711b7c1072ba27520e667a17a7f87e43b40ec65a17c67ff8c6640934fb"
+phrase = 1
+
+[[target]]
+id = "sg-t-l3-05"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 3
+seed = 770400030005
+code = "10C0-1PDF-PQ39-NM"
+fingerprint = "b399a5e9f9253add8bfbe121ac67160ad01aea0dd09abf54247d36c5c4945a63"
+phrase = 1
+
+[[target]]
+id = "sg-t-l3-06"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 3
+seed = 770400030006
+code = "10C0-1PDF-PQ39-PJ"
+fingerprint = "7623e67d3d9e962decf7cafe0d74c5692ae39d5f933a94a4494a2d9b2edef4b3"
+phrase = 1
+
+[[target]]
+id = "sg-t-l3-07"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 3
+seed = 770400030007
+code = "10C0-1PDF-PQ39-QG"
+fingerprint = "95d730a95f542151b597d20a5064491dbdd0c4de0ad947985cae45273eb157b9"
+phrase = 1
+
+[[target]]
+id = "sg-t-l3-08"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 3
+seed = 770400030008
+code = "10C0-1PDF-PQ39-RE"
+fingerprint = "c4a35d1397a30c5bee7391155b7d7c106b266de99c1d731ed5d04f6ea12a62af"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-01"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040001
+code = "10G0-1PDF-PQD2-1H"
+fingerprint = "7037f36740cca9be6d151ccc55fd37a2036f5cef0fd57eef2e787b1af2fe512a"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-02"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040002
+code = "10G0-1PDF-PQD2-2Q"
+fingerprint = "2f29900ea8e99b5d2059acf28b4696a2f2d2fdf8067513de664f0dea8ee96036"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-03"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040003
+code = "10G0-1PDF-PQD2-3N"
+fingerprint = "34f22c4308909db2a0ce67ae11e1952f3f86f61c03b4ae23a71fbe1ec7afe00e"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-04"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040004
+code = "10G0-1PDF-PQD2-4V"
+fingerprint = "74d7d9eddf4efbdac7dcb646559c2f88f43fe26efe74ed3005528a3681923e20"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-05"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040005
+code = "10G0-1PDF-PQD2-5S"
+fingerprint = "788e3a31576d3b32b6097ec54c0dc2d6e68133fab522681ecc3b1896d077c33a"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-06"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040006
+code = "10G0-1PDF-PQD2-6Z"
+fingerprint = "24ab4786c161f613dd96e14f6bea744bee591fb53f6113d80386882c72c6a0ff"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-07"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040007
+code = "10G0-1PDF-PQD2-7X"
+fingerprint = "cae6f8aa76107c3cdae13b228b02316751458894c9f5e8246891e395fff4d704"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-08"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040008
+code = "10G0-1PDF-PQD2-83"
+fingerprint = "9b9c0a86a2859153e5b99c93a159dde0607ff6229a124e9d32a551829a7561ed"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-09"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040009
+code = "10G0-1PDF-PQD2-91"
+fingerprint = "12924e80160507f1ececf927d4b05e4b5aa5a0cf2918fca77e7257393cd6de35"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-10"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040010
+code = "10G0-1PDF-PQD2-A7"
+fingerprint = "e3aca9ec2fd048ca1fd16d13f4d4360e42f0a19a5487e1f8cd1779a94148a831"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-11"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040011
+code = "10G0-1PDF-PQD2-B5"
+fingerprint = "1f4028dbe29d38b7000b4ca96b2af3a2a35bc52e455be96427de93d2b49192ac"
+phrase = 1
+
+[[target]]
+id = "sg-t-l4-12"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 4
+seed = 770400040012
+code = "10G0-1PDF-PQD2-CB"
+fingerprint = "de7addad1f62164b190f74b05c86be6e6a54d1e17a8c3a085ddaf407aa501afa"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-01"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050002
+code = "10M0-1PDF-PQPT-J7"
+fingerprint = "0ae7eacab315cf0a44e82fa86c01e894168fdfafef3ca77d37412ad4bc5b4397"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-02"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050003
+code = "10M0-1PDF-PQPT-K5"
+fingerprint = "ebdbd7f4db77d626778a460268c79f52faa8906c69c1d619a789423ab7b59357"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-03"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050004
+code = "10M0-1PDF-PQPT-MB"
+fingerprint = "83cd49fabd87b7a59a3dad9b6c6b257136db84dc90d44e92de6e7344cae59b37"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-04"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050005
+code = "10M0-1PDF-PQPT-N9"
+fingerprint = "cb47ffa53ddaa5782e84ef763d06dc4e8d0f7fbdc33cb052b4e08f6ce50c0462"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-05"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050008
+code = "10M0-1PDF-PQPT-RK"
+fingerprint = "aeafdd09ec0d9f036da5c46cd92970607f5654b3eb9e8bbc32d6918f964eafa0"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-06"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050012
+code = "10M0-1PDF-PQPT-WV"
+fingerprint = "f3d4698ef41aed9ed9efb9ff699b5386870893e1f5aee7c27df713a2afcf8b9c"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-07"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050014
+code = "10M0-1PDF-PQPT-YZ"
+fingerprint = "8df55b693f7317bb39d7bac7b1dbbeba4249c777fbc9d0d4bf510646d5a3129c"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-08"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050016
+code = "10M0-1PDF-PQPV-02"
+fingerprint = "3d89906b2f25064191fd913686e244fce30d46177430551e32daf1d498972966"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-09"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050019
+code = "10M0-1PDF-PQPV-34"
+fingerprint = "62538938ca6d9df35f7c9e1f190c4d7815de6fa3e28e786b4e043491087e8219"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-10"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050023
+code = "10M0-1PDF-PQPV-7C"
+fingerprint = "ee6930dc60b644cbcfdd22e0a3d0a35233f14c8f42cb42bd11402019c109c89f"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-11"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050025
+code = "10M0-1PDF-PQPV-9G"
+fingerprint = "9e94fd7ef7a0f061fc8604971be2b2d87215e84be21150a80dd887aca0883246"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-12"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050026
+code = "10M0-1PDF-PQPV-AP"
+fingerprint = "d61f3c8d85e6a3d8432aa8f094afa71890ef006972634d9be5def0d4d7fa0f89"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-13"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050029
+code = "10M0-1PDF-PQPV-DR"
+fingerprint = "5aef53c20de8a2e37b48e47685378112baab4308f454d12fcf5e870a2f235ec5"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-14"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050031
+code = "10M0-1PDF-PQPV-FW"
+fingerprint = "f957520081107e4feccb3bdad8052e27a38d87e11ebbbca5f9859de11980a545"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-15"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050032
+code = "10M0-1PDF-PQPV-G7"
+fingerprint = "d075f2d14a6292bdfe061ddb04407264252999a316ce80b20ede4a2dd5f9dabb"
+phrase = 1
+
+[[target]]
+id = "sg-t-l5-16"
+set = "synth-gen"
+split = "test"
+kind = "generator"
+level = 5
+seed = 770400050033
+code = "10M0-1PDF-PQPV-H5"
+fingerprint = "0cd1446242743ea80978fb2fd2e33054f3f111ed16b9b9102f620c0a8257c8be"
+phrase = 1

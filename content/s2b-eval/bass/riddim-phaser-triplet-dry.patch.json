@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Riddim: a square through four all-pass stages (dry)",
+    "description": "A square whose low-pass is closed by an eighth-triplet falling saw, through a four-stage phaser with strong feedback.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "riddim",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 1,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "pulse",
+        "pw": 50
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 300,
+        "resonance": 30,
+        "drive": 6
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 1,
+        "decay": 0,
+        "sustain": 100,
+        "release": 30
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "saw_down",
+        "sync": true,
+        "beats": "eighth_triplet",
+        "polarity": "unipolar",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "phaser1",
+      "kind": "phaser",
+      "params": {
+        "stages": 4,
+        "rate": 0.15,
+        "feedback": 75,
+        "center": 800,
+        "mix": 60
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "filter1.cutoff",
+      "depth": 35.12
+    }
+  ]
+}
