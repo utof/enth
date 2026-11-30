@@ -398,8 +398,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     init_record = None
     if state is not None:
         stats = {k: np.asarray(v) for k, v in state["stats"].items()}
-        if cfg.init_from and (out / "run.json").exists():
-            init_record = json.loads((out / "run.json").read_text()).get("init_from")  # what the first start copied
+        init_record = state.get("init_from")  # what the run's first start copied; a resume or a branch reads no source
     elif cfg.init_from:
         # A warm start (warm.py): the checkpoint's weights by name, and its input standardisation with them.
         init_record, stats = warm.init_run(model, cfg.init_from, layout, train_ds.shards, cfg.stats_shards, cfg.seed, log_line)
@@ -544,7 +543,9 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
             "rng": _rng_state(device_t),
             "stats": {k: np.asarray(v) for k, v in stats.items()},
             "config": cfg.to_dict(),
-        } | ({} if layout.id == L.LAYOUT_ID else {"layout": layout.to_block()})  # no block: layout 1 (L.of_checkpoint)
+        } | ({} if layout.id == L.LAYOUT_ID else {"layout": layout.to_block()}) | ({"init_from": init_record} if init_record else {})
+        # (No layout block: layout 1, L.of_checkpoint. No init_from: a run from scratch. So such a checkpoint's keys are
+        # the ones it always had.)
 
     def save(kind: str, reason: str, dev_loss: float | None = None, must: bool = False) -> dict | None:
         """Write a checkpoint. A failed write is retried; if it keeps failing, training goes on (a periodic one is

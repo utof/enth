@@ -163,8 +163,10 @@ class Warm(unittest.TestCase):
         self.assertEqual(s["state"], "finished")
         resumed = json.loads((out / "run-resume-4.json").read_text())
         self.assertEqual(resumed["init_from"], first["init_from"])
+        self.assertEqual(first["init_from"]["counts"]["widened"], 2)
         self.assertEqual(resumed["resumed_from"]["step"], 4)
         end = torch.load(sorted((out / "ckpt").glob("periodic-*.pt"))[-1], map_location="cpu", weights_only=False)
+        self.assertEqual(end["init_from"], first["init_from"], "the checkpoint carries the record, so a branch of it does too")
         src = torch.load(self.source, map_location="cpu", weights_only=False)
         self.assertFalse(torch.equal(end["model"]["hyp_w"][..., :102], src["model"]["hyp_w"]), "training moved the copied columns")
         self.assertGreater(float(end["model"]["hyp_w"][..., 102:].abs().max()), 0.0, "and the new ones off zero")
@@ -190,6 +192,7 @@ class Warm(unittest.TestCase):
         self.assertEqual(rec["counts"], {"copied": len(src_state["model"]), "widened": 0, "left": 0, "unused": 0, "new_entries": 0, "dropped_entries": 0})
         self.assertNotIn("prior", rec, "no new entry: the labels are not read")
         self.assertNotIn("layout", state, "a layout-1 checkpoint still carries no layout block")
+        self.assertEqual(state["init_from"]["sha256"], rec["sha256"])
         # The run starts fresh otherwise: no optimiser state from the source, step 0, no best dev yet.
         self.assertEqual((state["step"], state["epoch"], state["samples_seen"]), (0, 0, 0))
         self.assertEqual(state["opt"]["state"], {})
