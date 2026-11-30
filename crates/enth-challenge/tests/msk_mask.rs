@@ -1491,10 +1491,10 @@ proptest! {
 }
 
 /// The long form of the test above: 150 fixed patches, both phrases, both ends of every range (about 100,000
-/// renders, 25 minutes of one core). Lane MSK ran it before F1b; run it again after a change to a rule with
+/// renders, about 45 minutes of one core). Lane MSK ran it before F1b (exit 0); run it again after a change to a rule with
 /// `cargo test -p enth-challenge --test msk_mask -- --ignored`.
 #[test]
-#[ignore = "about 25 minutes: the long form of the random sweep, for a change to a mask rule"]
+#[ignore = "about 45 minutes: the long form of the random sweep, for a change to a mask rule"]
 fn what_the_mask_hides_in_150_random_patches_is_not_heard() {
     for seed in 0..150u64 {
         let p = random_patch(seed);
