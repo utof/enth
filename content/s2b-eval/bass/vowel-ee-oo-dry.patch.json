@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Vowel: ee to oo and back (dry)",
+    "description": "The formant table through a formant filter whose second formant swings between ee and oo on a quarter-note sine.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "vowel",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 30,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "formant",
+        "position": 60
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "formant1",
+      "kind": "formant",
+      "params": {
+        "f1": 250,
+        "f2": 1200,
+        "resonance": 70
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 3,
+        "decay": 0,
+        "sustain": 100,
+        "release": 70
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "sync": true,
+        "beats": "quarter",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "formant1.f2",
+      "depth": 30
+    },
+    {
+      "src": "lfo1",
+      "dst": "wt1.position",
+      "depth": 20
+    }
+  ]
+}

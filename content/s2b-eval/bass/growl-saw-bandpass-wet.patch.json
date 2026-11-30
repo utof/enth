@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Growl: a saw in a moving band-pass",
+    "description": "A saw through a band-pass near 1 kHz drawn up and down by a quarter-note shape; wet: downsampling at half mix and OTT 100 %.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "growl",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 20,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": 0
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw"
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "bp",
+        "cutoff": 600,
+        "resonance": 45
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "downsample",
+        "rate": 9000,
+        "mix": 50
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2,
+        "decay": 0,
+        "sustain": 100,
+        "release": 60
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "mode": "loop",
+        "sync": true,
+        "beats": "quarter",
+        "points": 4,
+        "time1": 0,
+        "level1": 10,
+        "curve1": 30,
+        "time2": 30,
+        "level2": 100,
+        "curve2": -40,
+        "time3": 65,
+        "level3": 35,
+        "curve3": 0,
+        "time4": 100,
+        "level4": 10,
+        "curve4": 0,
+        "polarity": "unipolar"
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "ott1",
+      "kind": "ott",
+      "params": {
+        "depth": 100
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "mseg1",
+      "dst": "filter1.cutoff",
+      "depth": 20.069
+    }
+  ]
+}

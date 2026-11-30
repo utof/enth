@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "H growl 1",
+    "description": "Wavetable growl without FM: fm table with a bend warp, a half-note LFO on position and warp, a notch, a formant, hard clipping at 70 %, a flanger, OTT 70 %.",
+    "tags": [
+      "hold-out",
+      "growl"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 30,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -3.9
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "fm",
+        "position": 40,
+        "semi": -17,
+        "warp": "bend",
+        "warp_amount": 30
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "notch",
+        "cutoff": 300,
+        "resonance": 50
+      }
+    },
+    {
+      "id": "formant1",
+      "kind": "formant",
+      "params": {
+        "f1": 363,
+        "f2": 1200,
+        "mix": 50
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "hard",
+        "drive": 12,
+        "mix": 70
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2,
+        "decay": 0,
+        "sustain": 100,
+        "release": 60
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "triangle",
+        "sync": true,
+        "beats": "half"
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "chorus1",
+      "kind": "chorus",
+      "params": {
+        "mode": "flanger",
+        "mix": 40
+      }
+    },
+    {
+      "id": "ott1",
+      "kind": "ott",
+      "params": {
+        "depth": 70
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "wt1.position",
+      "depth": 30
+    },
+    {
+      "src": "lfo1",
+      "dst": "wt1.warp_amount",
+      "depth": 25
+    }
+  ]
+}

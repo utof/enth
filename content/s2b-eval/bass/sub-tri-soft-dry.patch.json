@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Sub: filtered triangle (dry)",
+    "description": "A triangle through a 200 Hz low-pass with a slow attack.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "sub",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 1,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "triangle"
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 200,
+        "resonance": 5
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 12,
+        "decay": 0,
+        "sustain": 100,
+        "release": 90
+      }
+    }
+  ]
+}

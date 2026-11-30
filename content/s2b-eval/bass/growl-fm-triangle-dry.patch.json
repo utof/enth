@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Growl: a triangle modulating a sine (dry)",
+    "description": "A sine carrier phase-modulated by a silent triangle 7 cents off the same pitch, the index swept by an eighth-note sine.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "growl",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 1,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "basic",
+        "position": 0,
+        "pm_index": 1.5
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "triangle",
+        "fine": 7,
+        "level": 0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "hp",
+        "cutoff": 90
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2,
+        "decay": 0,
+        "sustain": 100,
+        "release": 70
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "sync": true,
+        "beats": "eighth",
+        "polarity": "unipolar",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "osc2",
+      "dst": "wt1.pm",
+      "depth": 100
+    },
+    {
+      "src": "lfo1",
+      "dst": "wt1.pm_index",
+      "depth": 45
+    }
+  ]
+}

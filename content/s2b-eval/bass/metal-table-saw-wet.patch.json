@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Metal: the metal table on a falling saw",
+    "description": "The metal wavetable with feedback, its position pulled down by a sixteenth-note saw, above a 150 Hz high-pass; wet: hard distortion at 10 dB and OTT 40 %.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "metal",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 1,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "metal",
+        "position": 60,
+        "feedback": 50
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "hp",
+        "cutoff": 150
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "hard",
+        "drive": 10
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 1,
+        "decay": 0,
+        "sustain": 100,
+        "release": 40
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "saw_down",
+        "sync": true,
+        "beats": "sixteenth",
+        "polarity": "unipolar",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "ott1",
+      "kind": "ott",
+      "params": {
+        "depth": 40
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "wt1.position",
+      "depth": -50
+    }
+  ]
+}
