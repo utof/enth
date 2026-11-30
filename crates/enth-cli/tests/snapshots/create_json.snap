@@ -196,7 +196,7 @@ exit: 0
     "lambda": 0,
     "min_spread": 0.25,
     "neighbours": 16,
-    "objective": "logmel-pool85-robust/1",
+    "objective": "logmel-pool85-robust-guard/1",
     "seed": 1,
     "stop_at": null,
     "templates": [
