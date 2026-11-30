@@ -460,6 +460,16 @@ bins = 16
 
 **Not built yet (step 2, after F2b):** the pad that widens a `ds1` label at load, mixing `ds1` and `ds2` parts by a recorded share, per-segment loss weights and metrics, old-dev and new-dev read apart, the head-column norms, and export for layout 2.
 
+## DPL: the differentiable polish (an experiment)
+
+`enth_ml/polish/` (lane DPL, S2b wave 1; the design, the numbers and the verdict are in [docs/s2b-polish.md](../docs/s2b-polish.md)). A differentiable twin of the engine's smooth end (generator levels, the state-variable filter's cutoff and resonance, ADSR envelopes, the amp stage) and differentiable copies of two objectives, used to polish create's finalists by gradient steps. **Every candidate it keeps is rendered by the real engine and judged on that render.**
+
+- **This package is the one exception to two of the rules below,** by the owner's ruling of 2026-11-30 ([phase-s2b.md](../docs/phase-s2b.md#your-part), decision 25): it re-implements part of the engine and of `enth-analysis`' features in Python. **Nothing outside `enth_ml/polish/` may import it, and no training feature or label ever comes from it.** It is not listed in `enth_ml/__init__.py`'s packages for that reason.
+- **It reaches the engine only through the `enth` CLI** (`engine.py`): `ENTH_BIN` names a release build (`cargo build --release -p enth-cli`). It edits no Rust and links nothing.
+- **Dependencies:** the `train` group (torch, numpy). It runs on a CPU; no GPU is used or needed.
+- **Tests:** `uv run --group train python -m unittest discover -s tests -p 'test_polish_*.py'`. `test_polish_twin.py` needs torch only and checks the envelope, the filter, the metric and the scope against plain reference implementations. `test_polish_engine.py` also needs `ENTH_BIN` and checks the twin, the probes, the metric's copy and the polish against the real engine; it is skipped without a binary, so the suite still runs with no Rust build.
+- **Runs:** `python -m enth_ml.polish fidelity | prepare | measure | measure-create | report` ([the commands](../docs/s2b-polish.md#reproduce)). Their outputs are JSON lines in a scratch folder, never in the repository.
+
 ## The ML rules
 
 From [docs/phase-3.md](../docs/phase-3.md#rules-for-every-lane) ("ML rules" and "Held-out hygiene"); they bind every lane that writes here.
