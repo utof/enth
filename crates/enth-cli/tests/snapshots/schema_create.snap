@@ -556,7 +556,7 @@ expression: v
           "type": "integer"
         },
         "objective": {
-          "description": "The objective's metric id: `logmel-pool85-robust/1`.",
+          "description": "The objective's metric id: `logmel-pool85-robust-guard/1`.",
           "type": "string"
         },
         "seed": {
@@ -1082,7 +1082,7 @@ expression: v
   "$id": "enth.create/1",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.create/1`: a sound file in, K candidate patches out, and everything needed to replay the run.\n\nNumbers are printed exactly. Distances are the objective's (`settings.objective`, lane OBJ's\n`logmel-pool85-robust/1`: 0 is identical, smaller is closer) and are **not** on `enth compare`'s or\n`enth match`'s scale (`logmel-l1/1`). The run is a pure function of the decoded clip (`input.audio_sha256`), the\nsettings and the renders: the same for any `--workers`, and `rounds[].seconds`, `elapsed_s` and `cap_s` are the\nonly clock. A run stopped by `--seconds` repeats on any machine as the same job with its `renders` as the budget.",
+  "description": "`enth.create/1`: a sound file in, K candidate patches out, and everything needed to replay the run.\n\nNumbers are printed exactly. Distances are the objective's (`settings.objective`, lane OBJ's\n`logmel-pool85-robust-guard/1`: 0 is identical, smaller is closer) and are **not** on `enth compare`'s or\n`enth match`'s scale (`logmel-l1/1`). The run is a pure function of the decoded clip (`input.audio_sha256`), the\nsettings and the renders: the same for any `--workers`, and `rounds[].seconds`, `elapsed_s` and `cap_s` are the\nonly clock. A run stopped by `--seconds` repeats on any machine as the same job with its `renders` as the budget.",
   "properties": {
     "best": {
       "description": "The closest candidate: its index in `candidates` (null when no candidate has a distance).",

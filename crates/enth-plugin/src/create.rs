@@ -17,9 +17,12 @@
 //!   plugin crashes the host); [`search_workers`] = `min(available_parallelism / 2, 8)`, at normal priority, never
 //!   real-time. Each worker keeps its own scorer (lane OBJ's `RobustWorker`: FFT plans, buffers); a batch's distances
 //!   come back by index, so the result is the same for any worker count.
-//! - **The objective** is lane OBJ's robust distance ([`OBJECTIVE`], `logmel-pool85-robust/1`):
-//!   `RobustMetricTarget::from_intake(&target, &intake.report)`, so the search compares a candidate with the upload
-//!   only where the intake says the upload still carries information. The job's intake post names it in its notes.
+//! - **The objective** is lane OBJ's robust distance plus lane CRO's pitch guard ([`OBJECTIVE`],
+//!   `logmel-pool85-robust-guard/1`): `RobustMetricTarget::from_intake(&target, &intake.report)`, so the search
+//!   compares a candidate with the upload only where the intake says the upload still carries information, and
+//!   `ClipGuard::from_target(&target, GuardCfg::default())`, so a candidate at another pitch than the upload's, or
+//!   with no pitch where the upload has one, pays for it (a loudness-matched log-mel barely sees pitch). The job's
+//!   intake post names it in its notes.
 //! - **Cancel within one batch:** a job's `AtomicBool` is checked before every render in the pool and after each round.
 //!   A cancelled batch is dropped and never told (`CreateJob::cancel`), so a cancelled run is a prefix of the full one.
 //!   The latency is one render per worker (tens of ms with effects on a 3 s clip).
@@ -68,6 +71,7 @@ use enth_render::{RenderSpec, render};
 use enth_session::create::{
     CreateIntake, CreateJobId, CreatePost, CreateProgress, CreateRequest, CreateRun,
 };
+use enth_solver::create::guard::{ClipGuard, GuardCfg, METRIC_ROBUST_GUARD};
 use enth_solver::create::{
     Candidate, CreateCfg, CreateJob, CreateResult, CreateStop, Inputs, ModelProposals, Portfolio,
     Provenance, Target, Template,
@@ -82,9 +86,10 @@ use crate::presets::{Environment, Os, SystemEnv, documents_dir};
 
 /// The k-NN bank's file name (`cargo xtask bank` writes it; docs/r3.md, "The bank").
 pub const BANK_FILE: &str = "enth-bank-v1.bin";
-/// The objective a job scores with: lane OBJ's robust distance (`logmel-pool85-robust/1`; docs/r3.md, "The robust
-/// objective"), the default since main merged OBJ.
-pub const OBJECTIVE: &str = METRIC_ROBUST;
+/// The objective a job scores with: lane OBJ's robust distance (docs/r3.md, "The robust objective") with lane CRO's
+/// pitch guard (`logmel-pool85-robust-guard/1`; docs/r3.md, "The pitch guard"), since
+/// 2026-11-30. It was the robust distance alone ([`METRIC_ROBUST`]) since main merged OBJ.
+pub const OBJECTIVE: &str = METRIC_ROBUST_GUARD;
 /// Metric v1's id (the solver's `MetricWorker`), the objective before lane OBJ's: [`Objective::metric_v1`].
 pub const METRIC_V1: &str = "logmel-l1/1";
 
@@ -93,9 +98,9 @@ pub type Scorer<'a> = Box<dyn FnMut(&Patch) -> f64 + Send + 'a>;
 
 /// What a create job scores its candidates with: the objective's id (recorded) and a scorer per pool thread, each a
 /// pure function of its candidate, so a batch's distances are the same for any worker count. **A parameter of the
-/// search**, built in one place (where a job builds its objective): lane OBJ's robust distance
-/// ([`Objective::robust`]) since main merged OBJ (the coordinator, 2026-10-21); metric v1 ([`Objective::metric_v1`])
-/// before it.
+/// search**, built in one place (where a job builds its objective): lane OBJ's robust distance with lane CRO's guard
+/// ([`Objective::robust_guard`]) since 2026-11-30; the robust distance alone ([`Objective::robust`]) since main
+/// merged OBJ (the coordinator, 2026-10-21); metric v1 ([`Objective::metric_v1`]) before it.
 pub struct Objective<'a> {
     /// The objective's metric id, as `enth.create/1` records it.
     pub id: &'static str,
@@ -111,11 +116,22 @@ impl<'a> Objective<'a> {
         }
     }
 
-    /// Lane OBJ's robust distance ([`OBJECTIVE`], `logmel-pool85-robust/1`) against `scoring`
-    /// (`RobustMetricTarget::from_intake(&target, &intake.report)`): one `RobustWorker` per thread.
+    /// Lane OBJ's robust distance alone ([`METRIC_ROBUST`], `logmel-pool85-robust/1`) against `scoring`
+    /// (`RobustMetricTarget::from_intake(&target, &intake.report)`): one `RobustWorker` per thread. The objective
+    /// from 2026-10-21 until the guard joined it.
     pub fn robust(scoring: &'a RobustMetricTarget) -> Self {
-        Objective::new(OBJECTIVE, move || {
+        Objective::new(METRIC_ROBUST, move || {
             let mut w = scoring.worker();
+            Box::new(move |p: &Patch| w.distance(p))
+        })
+    }
+
+    /// The robust distance with lane CRO's pitch guard ([`OBJECTIVE`], `logmel-pool85-robust-guard/1`)
+    /// against `scoring` and `guard` (`ClipGuard::from_target(&target, GuardCfg::default())`): one guarded
+    /// `RobustWorker` per thread. What a job scores with since 2026-11-30.
+    pub fn robust_guard(scoring: &'a RobustMetricTarget, guard: &'a ClipGuard) -> Self {
+        Objective::new(OBJECTIVE, move || {
+            let mut w = scoring.guarded_worker(guard);
             Box::new(move |p: &Patch| w.distance(p))
         })
     }
@@ -1113,7 +1129,8 @@ fn run_job(inner: &Inner, run: &CreateRun, cancel: &AtomicBool, models: &mut mod
     // 4. The search, on a pool of its own whose threads are joined before this returns, scored by lane OBJ's robust
     //    distance from what the intake found ([`Objective`]).
     let scoring = RobustMetricTarget::from_intake(&target, &intake.report);
-    let objective = Objective::robust(&scoring);
+    let guard = ClipGuard::from_target(&target, GuardCfg::default());
+    let objective = Objective::robust_guard(&scoring, &guard);
     let workers = match inner.workers.load(Ordering::Acquire) {
         0 => search_workers(),
         n => n,

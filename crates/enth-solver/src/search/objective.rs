@@ -33,12 +33,13 @@
 //! ([`SearchCfg::lambda`](super::SearchCfg::lambda)).
 
 use enth_analysis::descriptors::Want;
-use enth_analysis::distance::metric_v1;
+use enth_analysis::distance::{SILENT, metric_v1};
 use enth_analysis::features::{FeatureCfg, FeatureExtractor, Features};
 use enth_analysis::{Describer, Descriptors};
 use enth_patch::Patch;
 use enth_render::{Performance, RenderSpec, render};
 
+use crate::create::guard::{ClipGuard, GuardWorker};
 use crate::eval::{EvalError, note_timing};
 
 /// The distance of a candidate that could not be rendered (above every real distance, and above
@@ -143,6 +144,18 @@ impl MetricTarget {
         MetricWorker {
             target: self,
             fx: FeatureExtractor::new(self.cfg),
+            guard: None,
+        }
+    }
+
+    /// A worker whose distance is metric v1 plus `guard`'s penalty (lane CRO: the create objective's pitch guard,
+    /// [`crate::create::guard`]). `guard` must be built from this target's clip and performance.
+    #[must_use]
+    pub fn guarded_worker<'a>(&'a self, guard: &'a ClipGuard) -> MetricWorker<'a> {
+        MetricWorker {
+            target: self,
+            fx: FeatureExtractor::new(self.cfg),
+            guard: Some((guard, guard.worker())),
         }
     }
 }
@@ -152,6 +165,7 @@ impl MetricTarget {
 pub struct MetricWorker<'a> {
     target: &'a MetricTarget,
     fx: FeatureExtractor,
+    guard: Option<(&'a ClipGuard, GuardWorker)>,
 }
 
 impl MetricWorker<'_> {
@@ -161,8 +175,15 @@ impl MetricWorker<'_> {
         let Ok(out) = render(patch, &self.target.perf, &self.target.spec) else {
             return FAILED;
         };
-        let features = self.fx.extract(&out.mid());
-        let d = metric_v1(&self.target.features, &features);
+        let mid = out.mid();
+        let features = self.fx.extract(&mid);
+        let mut d = metric_v1(&self.target.features, &features);
+        if let Some((guard, w)) = &mut self.guard
+            && d.is_finite()
+            && d < SILENT
+        {
+            d += guard.penalty(w, &mid);
+        }
         if d.is_finite() { d } else { FAILED }
     }
 }

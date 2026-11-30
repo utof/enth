@@ -20,7 +20,7 @@ use super::types::{PatchDoc, PerfFile};
 /// `enth.create/1`: a sound file in, K candidate patches out, and everything needed to replay the run.
 ///
 /// Numbers are printed exactly. Distances are the objective's (`settings.objective`, lane OBJ's
-/// `logmel-pool85-robust/1`: 0 is identical, smaller is closer) and are **not** on `enth compare`'s or
+/// `logmel-pool85-robust-guard/1`: 0 is identical, smaller is closer) and are **not** on `enth compare`'s or
 /// `enth match`'s scale (`logmel-l1/1`). The run is a pure function of the decoded clip (`input.audio_sha256`), the
 /// settings and the renders: the same for any `--workers`, and `rounds[].seconds`, `elapsed_s` and `cap_s` are the
 /// only clock. A run stopped by `--seconds` repeats on any machine as the same job with its `renders` as the budget.
@@ -136,7 +136,7 @@ pub struct CreateSettingsOut {
     pub eta: usize,
     /// How many branches pruning keeps at least (2).
     pub finalists: usize,
-    /// The objective's metric id: `logmel-pool85-robust/1`.
+    /// The objective's metric id: `logmel-pool85-robust-guard/1`.
     pub objective: String,
     /// The k-NN embedding's id: `knn-logmel-rel/1`.
     pub embedding: String,

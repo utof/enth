@@ -25,7 +25,8 @@
 //!    parsed before the clock starts, as the plugin parses one once for all its jobs. A refused model file is not an
 //!    error: the job runs search alone, and a note gives the code and the hint (docs/r3.md, "Refusals").
 //! 4. **`create`**: K branches refined by successive halving on the CLI's rayon pool, scored by lane OBJ's robust
-//!    distance (`logmel-pool85-robust/1`, `RobustMetricTarget::from_intake_scored`, one `RobustWorker` per thread;
+//!    distance plus lane CRO's pitch guard (`logmel-pool85-robust-guard/1`:
+//!    `RobustMetricTarget::from_intake_scored` and `ClipGuard::from_target`, one guarded `RobustWorker` per thread;
 //!    recorded as the record's `settings.objective`), distances by index, so the result is the same for any
 //!    `--workers`. `--budget` caps the renders (the schedule never depends on it); `--stop-at` ends the job once a
 //!    candidate is that close; the wall-clock cap (`--seconds`, at most 300) is checked before every render, and a
@@ -57,9 +58,9 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use enth_analysis::intake::{Intake, IntakeCfg};
-use enth_analysis::robust::METRIC_ROBUST;
 use enth_patch::Patch;
 use enth_render::DEFAULT_SEED;
+use enth_solver::create::guard::{ClipGuard, GuardCfg, METRIC_ROBUST_GUARD};
 use enth_solver::create::record::{CandidateRecord, CreateRecord, RecordContext};
 use enth_solver::create::{
     CreateCfg, CreateJob, CreateStop, Inputs, Model, ModelProposals, Portfolio, Provenance,
@@ -86,21 +87,23 @@ const MAX_CANDIDATES: usize = 16;
 type Scorer<'a> = Box<dyn FnMut(&Patch) -> f64 + Send + 'a>;
 
 /// What the job scores with: the id `enth.create/1` records and a scorer per thread. **A parameter of the search**,
-/// built where [`run`] builds it: lane OBJ's robust distance since main merged OBJ (the coordinator, 2026-10-21; it
-/// was metric v1, `logmel-l1/1`). The plugin's `create.rs` has the same seam.
+/// built where [`run`] builds it: lane OBJ's robust distance with lane CRO's guard since 2026-11-30 (it was the
+/// robust distance alone, `logmel-pool85-robust/1`, since 2026-10-21, and metric v1, `logmel-l1/1`, before). The
+/// plugin's `create.rs` has the same seam.
 struct Objective<'a> {
     id: &'static str,
     scorer: Box<dyn Fn() -> Scorer<'a> + Sync + 'a>,
 }
 
 impl<'a> Objective<'a> {
-    /// Lane OBJ's robust distance (`logmel-pool85-robust/1`) against `scoring`
-    /// (`RobustMetricTarget::from_intake_scored(&target, &intake.report, score_s)`): one `RobustWorker` per thread.
-    fn robust(scoring: &'a RobustMetricTarget) -> Self {
+    /// Lane OBJ's robust distance with lane CRO's pitch guard (`logmel-pool85-robust-guard/1`) against
+    /// `scoring` (`RobustMetricTarget::from_intake_scored(&target, &intake.report, score_s)`) and `guard`
+    /// (`ClipGuard::from_target(&target, GuardCfg::default())`): one guarded `RobustWorker` per thread.
+    fn robust_guard(scoring: &'a RobustMetricTarget, guard: &'a ClipGuard) -> Self {
         Objective {
-            id: METRIC_ROBUST,
+            id: METRIC_ROBUST_GUARD,
             scorer: Box::new(move || {
-                let mut w = scoring.worker();
+                let mut w = scoring.guarded_worker(guard);
                 Box::new(move |p: &Patch| w.distance(p))
             }),
         }
@@ -130,7 +133,7 @@ pub struct Args {
     #[arg(long, value_name = "N")]
     pub budget: Option<usize>,
     /// Stop the job as soon as a candidate's distance is at or below this (`stop` reads `goal`). The distance is the
-    /// objective's, `settings.objective` (`logmel-pool85-robust/1`: 0 is identical, and the patch that made a clean
+    /// objective's, `settings.objective` (`logmel-pool85-robust-guard/1`: 0 is identical, and the patch that made a clean
     /// sound scores under 0.02), not `enth compare`'s.
     #[arg(long, value_name = "D", allow_negative_numbers = true)]
     pub stop_at: Option<f64>,
@@ -659,10 +662,11 @@ pub fn run(args: &Args, stdin: &str) -> Res {
     let mut job = CreateJob::new(&target, &analysis, portfolio, &ccfg)
         .map_err(|e| error::invalid(e.code(), e.to_string(), e.hint()))?;
     // 4. The search on the CLI's pool, the cap checked before every render, scored by lane OBJ's robust distance from
-    //    what the intake found ([`Objective`]).
+    //    what the intake found, plus lane CRO's pitch guard ([`Objective`]).
     let scoring =
         RobustMetricTarget::from_intake_scored(&target, &intake.report, args.score_seconds);
-    let objective = Objective::robust(&scoring);
+    let guard = ClipGuard::from_target(&target, GuardCfg::default());
+    let objective = Objective::robust_guard(&scoring, &guard);
     let mut stamps: Vec<f64> = Vec::new();
     let capped = game::with_workers(args.workers, || {
         search(&mut job, &objective, &late, &mut || {
