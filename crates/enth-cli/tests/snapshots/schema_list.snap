@@ -184,6 +184,21 @@ exit: 0
       "name": "duel-verify"
     },
     {
+      "describes": "the output of enth ear list (R4: the ear games this build has)",
+      "id": "enth.ear-list/1",
+      "name": "ear-list"
+    },
+    {
+      "describes": "the output of enth ear start (R4: a set's questions, without their keys)",
+      "id": "enth.ear/1",
+      "name": "ear"
+    },
+    {
+      "describes": "the output of enth ear check (R4: a set's answers judged, with the keys)",
+      "id": "enth.ear-check/1",
+      "name": "ear-check"
+    },
+    {
       "describes": "the output of enth duel start (R5a: a duel's round from its challenge code)",
       "id": "enth.duel-start/1",
       "name": "duel-start"

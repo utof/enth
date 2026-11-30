@@ -137,6 +137,12 @@ pub struct TargetLoop {
     /// (`left` and `right` are empty), so a round's A/B never plays it.
     #[cfg(feature = "learn")]
     examples: Box<[Channels]>,
+    /// **"Play from the top"** (lane SKE, feature `ear`; additive): not 0 for a set of examples that play once from
+    /// their first frame instead of looping position-locked, an ear question's clips. The number is the set's id:
+    /// the player starts the example [`EarShared`] names for this very set, at frame 0 once the engine has faded
+    /// out, and goes back to the engine at the clip's end. 0 for every other loop, which plays exactly as before.
+    #[cfg(feature = "ear")]
+    top: u32,
 }
 
 /// One example loop's left and right channels (lane SKL, feature `learn`).
@@ -176,6 +182,8 @@ impl TargetLoop {
             notes,
             #[cfg(feature = "learn")]
             examples: Box::default(),
+            #[cfg(feature = "ear")]
+            top: 0,
         }
     }
 
@@ -205,7 +213,36 @@ impl TargetLoop {
             right: Box::default(),
             notes: Box::default(),
             examples,
+            #[cfg(feature = "ear")]
+            top: 0,
         }
+    }
+
+    /// The same set of examples played **from the top** (lane SKE, feature `ear`): `set` (not 0) is its id, the one
+    /// [`EarShared::play`] names. See the field's docs.
+    #[cfg(feature = "ear")]
+    #[must_use]
+    pub fn from_the_top(mut self, set: u32) -> TargetLoop {
+        self.top = set;
+        self
+    }
+
+    /// Example `index`'s left and right channels (lane SKE: tests).
+    #[cfg(feature = "ear")]
+    pub fn example(&self, index: usize) -> Option<(&[f32], &[f32])> {
+        self.examples.get(index).map(|(l, r)| (&l[..], &r[..]))
+    }
+
+    /// How many frames example `index` holds (lane SKE: tests).
+    #[cfg(feature = "ear")]
+    pub fn frames_of(&self, index: usize) -> usize {
+        self.examples.get(index).map_or(0, |(l, _)| l.len())
+    }
+
+    /// The set's id when it plays from the top (lane SKE), else 0.
+    #[cfg(feature = "ear")]
+    pub fn top(&self) -> u32 {
+        self.top
     }
 
     /// How many example loops it holds (0 for a round's loop).
@@ -215,7 +252,7 @@ impl TargetLoop {
     }
 
     /// The empty loop: handed over when the round's target goes, so the audio thread drops (hands back) its loop.
-    fn empty() -> TargetLoop {
+    pub(crate) fn empty() -> TargetLoop {
         TargetLoop {
             round: None,
             sample_rate: 0,
@@ -224,6 +261,8 @@ impl TargetLoop {
             notes: Box::default(),
             #[cfg(feature = "learn")]
             examples: Box::default(),
+            #[cfg(feature = "ear")]
+            top: 0,
         }
     }
 
@@ -260,6 +299,10 @@ pub struct Mailbox {
     /// atomics, read by the audio thread with the loops it picks from.
     #[cfg(feature = "learn")]
     pub(crate) listen: ListenShared,
+    /// Which clip of which from-the-top set plays (lane SKE, feature `ear`): one atomic the audio thread reads with
+    /// the loops it picks from.
+    #[cfg(feature = "ear")]
+    pub(crate) ear: EarShared,
 }
 
 impl Default for Mailbox {
@@ -276,7 +319,15 @@ impl Mailbox {
             retired: AtomicPtr::new(ptr::null_mut()),
             #[cfg(feature = "learn")]
             listen: ListenShared::default(),
+            #[cfg(feature = "ear")]
+            ear: EarShared::default(),
         }
+    }
+
+    /// The audio thread: whether a loop waits in the incoming slot (one load; lane SKE).
+    #[cfg(feature = "ear")]
+    fn waiting(&self) -> bool {
+        !self.incoming.load(Ordering::Acquire).is_null()
     }
 
     /// Not the audio thread: free the loop the audio thread handed back, if any.
@@ -414,6 +465,38 @@ impl ListenShared {
             example: Some(i),
             gain: f32::from_bits(self.gains[i].load(Ordering::Relaxed)).min(1.0),
         }
+    }
+}
+
+/// The ear games' play command (lane SKE, feature `ear`), one atomic the audio thread loads per block while a
+/// from-the-top set is its loop: the set's id and the clip of it to play, or nothing. Every **Play** publishes a
+/// fresh set ([`TargetLoop::from_the_top`]) and names it here, so a command never starts a clip of a set that has not
+/// arrived yet or of one that is gone, in whichever order the two reach the audio thread.
+#[cfg(feature = "ear")]
+#[derive(Debug, Default)]
+pub struct EarShared {
+    /// `set << 8 | example`; 0 for nothing (a set's id is never 0).
+    command: AtomicU64,
+}
+
+#[cfg(feature = "ear")]
+impl EarShared {
+    /// Play clip `example` of set `set` (not 0) from the top, once.
+    pub fn play(&self, set: u32, example: u8) {
+        self.command
+            .store(u64::from(set) << 8 | u64::from(example), Ordering::Release);
+    }
+
+    /// Stop: the clip fades out and the engine comes back.
+    pub fn stop(&self) {
+        self.command.store(0, Ordering::Release);
+    }
+
+    /// This block's reading (the audio thread: one load): the set and the clip to play.
+    pub fn load(&self) -> Option<(u32, usize)> {
+        let c = self.command.load(Ordering::Acquire);
+        let set = (c >> 8) as u32;
+        (set != 0).then_some((set, (c & 0xFF) as usize))
     }
 }
 
@@ -847,22 +930,23 @@ enum Msg {
     /// The Listen state is no longer ready: drop a set of example loops the player holds (not a round's loop).
     #[cfg(feature = "learn")]
     ClearExamples,
-    /// A shell task (lane SKD's duel jobs, feature `duel`): [`Game::run_task`].
-    #[cfg(feature = "duel")]
+    /// A shell task (lane SKD's duel jobs, feature `duel`; lane SKE's ear jobs, feature `ear`): [`Game::run_task`].
+    #[cfg(any(feature = "duel", feature = "ear"))]
     Task(WorkerTask),
 }
 
 /// A task another part of the shell runs on the game worker (lane SKD's duel jobs: the codes, verify, an audition):
 /// called with the worker's [`Runner`] and the host's rate (0 before the first activation); a loop it returns is
-/// published to the player. It posts its own result; the worker asks the editor for a repaint after it.
-#[cfg(feature = "duel")]
+/// published to the player. It posts its own result; the worker asks the editor for a repaint after it. Lane SKE's
+/// ear jobs (feature `ear`) run the same way.
+#[cfg(any(feature = "duel", feature = "ear"))]
 pub struct WorkerTask(pub Box<TaskFn>);
 
 /// What a [`WorkerTask`] runs.
-#[cfg(feature = "duel")]
+#[cfg(any(feature = "duel", feature = "ear"))]
 pub type TaskFn = dyn FnOnce(&mut Runner, u32) -> Option<Box<TargetLoop>> + Send;
 
-#[cfg(feature = "duel")]
+#[cfg(any(feature = "duel", feature = "ear"))]
 impl std::fmt::Debug for WorkerTask {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("WorkerTask")
@@ -1026,7 +1110,7 @@ fn work(inner: &Inner) {
                 }
             }
             // A shell task (lane SKD): a panic is caught here too (the task posts its own result first if it can).
-            #[cfg(feature = "duel")]
+            #[cfg(any(feature = "duel", feature = "ear"))]
             Msg::Task(WorkerTask(task)) => {
                 let rate = inner.host_rate.load(Ordering::Acquire);
                 if let Ok(Some(l)) =
@@ -1059,6 +1143,10 @@ pub struct Game {
     /// the editor glue that hands the worker's results back each frame reaches it.
     #[cfg(feature = "duel")]
     pub duel: crate::duel::Duel,
+    /// The ear shell (lane SKE, feature `ear`): the run's questions and clips, the worker's posts, the ear log. Here
+    /// for the same reason.
+    #[cfg(feature = "ear")]
+    pub ear: crate::ear::Ear,
 }
 
 impl std::fmt::Debug for Game {
@@ -1110,6 +1198,8 @@ impl Game {
             log: RoundLog::default(),
             #[cfg(feature = "duel")]
             duel: crate::duel::Duel::default(),
+            #[cfg(feature = "ear")]
+            ear: crate::ear::Ear::default(),
         }
     }
 
@@ -1222,9 +1312,22 @@ impl Game {
     }
 
     /// Queue a shell task on the worker (lane SKD's duel jobs): it runs after the jobs queued before it.
-    #[cfg(feature = "duel")]
+    #[cfg(any(feature = "duel", feature = "ear"))]
     pub fn run_task(&self, task: WorkerTask) {
         self.send(Msg::Task(task));
+    }
+
+    /// Whether something else holds the Target slot (lane SKE): a round's target, or a lesson step's examples. An ear
+    /// clip does not play over either.
+    #[cfg(feature = "ear")]
+    pub fn slot_taken(&self) -> bool {
+        self.ab.load().ready || self.inner.mailbox.listen.ready.load(Ordering::Acquire)
+    }
+
+    /// The ear games' play command (lane SKE): [`EarShared`], beside the loops in the mailbox.
+    #[cfg(feature = "ear")]
+    pub fn ear_command(&self) -> &EarShared {
+        &self.inner.mailbox.ear
     }
 
     // --- Learn (lane SKL, feature `learn`) ---------------------------------------------------------------------
@@ -1362,6 +1465,18 @@ impl RoundLog {
 // The audio thread's player
 // ---------------------------------------------------------------------------------------------------------------
 
+/// Where the player stands with a from-the-top set (lane SKE, feature `ear`).
+#[cfg(feature = "ear")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct TopState {
+    /// The set whose clip was last started (0: none).
+    played: u32,
+    /// That clip reached its end.
+    done: bool,
+    /// It fades out because another loop waits in the mailbox.
+    yielding: bool,
+}
+
 /// The audio thread's side of the A/B (see the module docs). Allocated at construction; `process()` only reuses it.
 #[derive(Debug)]
 pub struct Player {
@@ -1389,6 +1504,10 @@ pub struct Player {
     /// to 0, so a flip between examples keeps its position without a click.
     #[cfg(feature = "learn")]
     example: Option<usize>,
+    /// The from-the-top set whose clip the player last started (lane SKE, feature `ear`; 0: none), whether that clip
+    /// reached its end, and whether it is fading out to let a waiting loop in.
+    #[cfg(feature = "ear")]
+    top: TopState,
     /// The `ab-toggle` measurement harness.
     #[cfg(feature = "ab-toggle")]
     pub harness: harness::Toggle,
@@ -1413,6 +1532,8 @@ impl Player {
             next_id: 0,
             #[cfg(feature = "learn")]
             example: None,
+            #[cfg(feature = "ear")]
+            top: TopState::default(),
             #[cfg(feature = "ab-toggle")]
             harness: harness::Toggle::default(),
         }
@@ -1433,6 +1554,10 @@ impl Player {
         #[cfg(feature = "learn")]
         {
             self.example = None;
+        }
+        #[cfg(feature = "ear")]
+        {
+            self.top = TopState::default();
         }
     }
 
@@ -1464,6 +1589,19 @@ impl Player {
         {
             self.pending = Some(old);
             return;
+        }
+        // A from-the-top clip that still sounds fades out before the next loop takes its place (lane SKE): swapping
+        // the buffers under it would click.
+        #[cfg(feature = "ear")]
+        if self.top_sounds() {
+            if self.mailbox.waiting() {
+                self.top.yielding = true;
+            }
+            if self.top.yielding {
+                return;
+            }
+        } else {
+            self.top.yielding = false;
         }
         if let Some(next) = self.mailbox.take() {
             if let Some(old) = self.current.replace(next)
@@ -1542,6 +1680,13 @@ impl Player {
             self.running = false;
             release_all(&mut self.held, events, 0);
         }
+        #[cfg(feature = "ear")]
+        if let Some(set) = self.current.as_deref().map(TargetLoop::top)
+            && set != 0
+        {
+            self.begin_from_top(set, count);
+            return true;
+        }
         let listen = self.mailbox.listen.load();
         if let Some(want) = listen.example.filter(|e| *e < count) {
             if self.example.is_none() || self.w == 0.0 {
@@ -1566,6 +1711,50 @@ impl Player {
             }
         }
         true
+    }
+
+    /// A from-the-top set (lane SKE, feature `ear`): the clip [`EarShared`] names for this set starts once, at frame
+    /// 0 (the mix holds it there until the engine has faded out), and at its end, on a stop or when another loop
+    /// waits, the engine comes back. A set is played at most once: a replay is a new set.
+    #[cfg(feature = "ear")]
+    fn begin_from_top(&mut self, set: u32, count: usize) {
+        let wanted = self
+            .mailbox
+            .ear
+            .load()
+            .filter(|(s, e)| *s == set && *e < count)
+            .map(|(_, e)| e);
+        match wanted {
+            Some(e) if self.top.played != set => {
+                self.top = TopState {
+                    played: set,
+                    done: false,
+                    yielding: false,
+                };
+                self.example = Some(e);
+                self.pos = 0;
+                if self.w == 0.0 {
+                    // Not heard: the gain may jump.
+                    self.target_gain = 1.0;
+                }
+                self.want = (1.0, 1.0, 1.0);
+            }
+            Some(_) if !self.top.done && !self.top.yielding => self.want = (1.0, 1.0, 1.0),
+            _ => {
+                self.want = (0.0, 1.0, self.target_gain);
+                if self.w == 0.0 {
+                    self.example = None;
+                }
+            }
+        }
+    }
+
+    /// Whether a from-the-top clip is heard (lane SKE).
+    #[cfg(feature = "ear")]
+    fn top_sounds(&self) -> bool {
+        self.w > 0.0
+            && self.example.is_some()
+            && self.current.as_deref().is_some_and(|l| l.top != 0)
     }
 
     /// Mine's phrase notes in `[pos, pos + frames)`, wrapping at the loop's end (where any note still held is
@@ -1635,23 +1824,44 @@ impl Player {
         let len = tl.len().min(tr.len());
         let (want_w, want_engine, want_target) = self.want;
         let mut p = if len > 0 { self.pos % len } else { 0 };
+        // A from-the-top clip (lane SKE): held at its first frame until the engine has faded out, and silent from its
+        // last frame on. `top` is false for every other loop, and the arithmetic below is then what it always was.
+        #[cfg(feature = "ear")]
+        let (top, mut ended) = {
+            let top = example.is_some() && self.current.as_deref().is_some_and(|l| l.top != 0);
+            (top, top && self.top.done)
+        };
+        #[cfg(not(feature = "ear"))]
+        let (top, mut ended) = (false, false);
         for i in 0..n {
             self.w = approach(self.w, want_w, self.step);
             self.engine_gain = approach(self.engine_gain, want_engine, self.step);
             self.target_gain = approach(self.target_gain, want_target, self.step);
             let e = self.engine_gain * (1.0 - self.w);
             let t = self.target_gain * self.w;
-            let (a, b) = if len > 0 { (tl[p], tr[p]) } else { (0.0, 0.0) };
+            let hold = top && (ended || (p == 0 && self.w < 1.0 && want_w == 1.0));
+            let (a, b) = if len > 0 && !hold {
+                (tl[p], tr[p])
+            } else {
+                (0.0, 0.0)
+            };
             left[i] = left[i] * e + a * t;
             right[i] = right[i] * e + b * t;
-            if len > 0 {
+            if len > 0 && !hold {
                 p += 1;
                 if p == len {
                     p = 0;
+                    ended = top;
                 }
             }
         }
         self.pos = p;
+        #[cfg(feature = "ear")]
+        if ended {
+            self.top.done = true;
+        }
+        #[cfg(not(feature = "ear"))]
+        let _ = ended;
     }
 }
 
@@ -1883,6 +2093,8 @@ mod tests {
             .into_boxed_slice(),
             #[cfg(feature = "learn")]
             examples: Box::default(),
+            #[cfg(feature = "ear")]
+            top: 0,
         }
     }
 

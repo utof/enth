@@ -1,0 +1,100 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "items": [
+    {
+      "answer": {
+        "index": 3,
+        "label": "M3"
+      },
+      "item": 0,
+      "key": {
+        "index": 3,
+        "label": "M3"
+      },
+      "right": true,
+      "skill": "ear.interval.M3"
+    },
+    {
+      "answer": {
+        "index": 0,
+        "label": "m2"
+      },
+      "item": 1,
+      "key": {
+        "index": 9,
+        "label": "m7"
+      },
+      "right": false,
+      "skill": "ear.interval.m7"
+    },
+    {
+      "answer": {
+        "index": 11,
+        "label": "P8"
+      },
+      "item": 2,
+      "key": {
+        "index": 11,
+        "label": "P8"
+      },
+      "right": true,
+      "skill": "ear.interval.p8"
+    },
+    {
+      "answer": {
+        "index": 8,
+        "label": "M6"
+      },
+      "item": 3,
+      "key": {
+        "index": 8,
+        "label": "M6"
+      },
+      "right": true,
+      "skill": "ear.interval.M6"
+    },
+    {
+      "item": 4,
+      "key": {
+        "index": 10,
+        "label": "M7"
+      },
+      "right": false,
+      "skill": "ear.interval.M7"
+    },
+    {
+      "answer": {
+        "index": 0,
+        "label": "m2"
+      },
+      "item": 5,
+      "key": {
+        "index": 0,
+        "label": "m2"
+      },
+      "right": true,
+      "skill": "ear.interval.m2"
+    }
+  ],
+  "next": "another set: `enth ear start --game interval --level 9 --seed 43` (a new seed gives new questions)",
+  "pass_mark": 80,
+  "passed": false,
+  "percent": 66.67,
+  "right": 4,
+  "schema": "enth.ear-check/1",
+  "scorer": "ear/1",
+  "spec": {
+    "count": 6,
+    "game": 5,
+    "generator": 1,
+    "level": 9,
+    "seed": 42
+  },
+  "title": "Interval stacks"
+}
+--- stderr

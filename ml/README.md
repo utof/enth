@@ -419,6 +419,57 @@ python -m enth_ml.export.propose fixture   --out ../crates/enth-solver/tests/fix
 
 Tests: `tests/test_export_propose.py` needs torch (`uv run --group train python -m unittest discover -s tests -p 'test_export_*.py'`; skipped without it); the rest of `test_export_*.py` is standard library or the `parity` group. The pilot model file stays outside the repository.
 
+## MLW: the seam, the layout from the data, and `--init-from` (S2b step 1)
+
+Lane MLW ([docs/phase-s2b.md](../docs/phase-s2b.md), the MLW row; 2026-11-30). Three additions to `enth_ml/model/` and `enth_ml/train/`. **A config that uses none of them trains bit for bit as before:** a tiny run, a run with TR2's loss options, a smoke and the export fixture give the same weights, optimiser state, logged losses, per-sample files, `config.json`, `run.json` keys, checkpoint keys and model file as main at `df8673b`. A new key at its default is left out of `config.json` and `run.json`.
+
+**The seam** (`train/seam.py`). A config may name the classes it trains, so an experiment under `enth_ml/proto/` runs through the same loop, checkpoints, `smoke`, `eval` and `compare`:
+
+```toml
+model_class = "enth_ml.proto.heads:Binned"      # "" (the default): enth_ml.model.net:ProposeV0
+loss_class = "enth_ml.proto.loss:FieldAveraged" # "": enth_ml.train.loss:ProposeLoss
+metrics_class = "enth_ml.proto.metrics:Extra"   # "": enth_ml.train.metrics:DevMetrics
+[model_args]                                     # free keywords for the model class
+bins = 16
+[loss_args]                                      # free keywords for the loss class
+```
+
+- **Constructors:** `Model(cfg: ModelConfig, layout=None, **model_args)`, `Loss(jnd_table, jnd_scale, cfg: LossConfig, layout=None, **loss_args)`, `Metrics(loss, k, persample=False)`. `seam.py`'s docstring lists what the loop calls on each; subclassing the defaults is the short way (`tests/seam_support.py`).
+- **The classes are the run's identity:** a resume must name the same ones, and `run.json` records them under `model.classes`.
+- **Export writes `ProposeV0`'s graph only.** A class that is not a `ProposeV0` reports its own `exported_parameter_count()`, `count_flops()` and `audit_ops()`, or `smoke`'s budget check fails.
+
+**The layout from the data** (`model/layout.py`). The network, the loss and the metrics read a `Layout`: the row's segments by kind, the categorical groups, the entry names and the interchangeable slots. `check_layout_block` builds it from the shard manifest's `layout` block.
+
+| | Layout 1 | Any other id |
+| --- | --- | --- |
+| The block holds | `id`, `width`, `sha256`, `entries`, as `ds1 gen` writes today | the same, plus `segments`, `groups` and `swaps` (`Layout.to_block()` is the shape) |
+| Offsets come from | the constants pinned in `layout.py` (the block names none) | the block |
+| Refused when | the width, the hash or an entry name is not layout 1's | the segments do not tile the row, a kind has no loss here, an entry's name contradicts its segment, the groups do not tile the categorical entries, or a swap exchanges unlike entries or splits a group |
+
+- **Kinds:** `continuous` and `depth` (values in 0–1, a sigmoid), `categorical`, `structure` and `presence` (logits). The JND block must hold one scale per entry and one table row per continuous entry.
+- **The swap** is the minimum over every labelling the listed pairs allow: one pair gives two (layout 1's LFO swap), n pairs give 2ⁿ, at most four pairs.
+- **The width is the data's.** The loop sets `model.width` from the layout before anything is built. `run.json` records the layout, and a checkpoint of a layout other than 1 carries its block; a layout-1 checkpoint carries none, which is how v0-b's still loads.
+- **Still constants:** the feature set (`mel` 3 × 128 × 64, `context` 5), the 17 points of a JND row, layout 1's own offsets, and the exporter, which writes layout 1 only and refuses another.
+
+**A warm start** (`train/warm.py`): `python -m enth_ml.train run --config C --init-from CKPT`, or `init_from = "CKPT"` in the config; without the key a run starts from scratch.
+
+- **Tensors are matched by name.** One of the same shape is copied: the trunk, the embedding, `hyp_in`, the confidence head, the BatchNorm statistics and the input standardisation, which is the checkpoint's and is not recomputed.
+- **The columns of `hyp_w` and `hyp_b` are matched by entry name** between the two layouts. A column the checkpoint has no entry for starts at zero weight with its bias at the label prior (the masked mean of the training labels), so every hypothesis proposes the prior there.
+- **Anything else is left as initialised and named.** `run.json`'s `init_from` holds the checkpoint's file name, SHA-256 and step, and every tensor copied, widened, left and unused, with the new entries.
+- **Measured on v0-b** (`b-best.pt`, 512 real dev samples, into a 287-wide stand-in for layout 2, before any step): every copied weight and the confidence are bit-equal; of the first 102 outputs, 96 entries are bit-equal on every sample and six (the route depths at 96–101) differ on some by at most 1.8e-7. The product over 287 columns rounds those six differently from the product over 102; over the 102 columns alone it is bit-equal.
+
+**Not built yet (step 2, after F2b):** the pad that widens a `ds1` label at load, mixing `ds1` and `ds2` parts by a recorded share, per-segment loss weights and metrics, old-dev and new-dev read apart, the head-column norms, and export for layout 2.
+
+## DPL: the differentiable polish (an experiment)
+
+`enth_ml/polish/` (lane DPL, S2b wave 1; the design, the numbers and the verdict are in [docs/s2b-polish.md](../docs/s2b-polish.md)). A differentiable twin of the engine's smooth end (generator levels, the state-variable filter's cutoff and resonance, ADSR envelopes, the amp stage) and differentiable copies of two objectives, used to polish create's finalists by gradient steps. **Every candidate it keeps is rendered by the real engine and judged on that render.**
+
+- **This package is the one exception to two of the rules below,** by the owner's ruling of 2026-11-30 ([phase-s2b.md](../docs/phase-s2b.md#your-part), decision 25): it re-implements part of the engine and of `enth-analysis`' features in Python. **Nothing outside `enth_ml/polish/` may import it, and no training feature or label ever comes from it.** It is not listed in `enth_ml/__init__.py`'s packages for that reason.
+- **It reaches the engine only through the `enth` CLI** (`engine.py`): `ENTH_BIN` names a release build (`cargo build --release -p enth-cli`). It edits no Rust and links nothing.
+- **Dependencies:** the `train` group (torch, numpy). It runs on a CPU; no GPU is used or needed.
+- **Tests:** `uv run --group train python -m unittest discover -s tests -p 'test_polish_*.py'`. `test_polish_twin.py` needs torch only and checks the envelope, the filter, the metric and the scope against plain reference implementations. `test_polish_engine.py` also needs `ENTH_BIN` and checks the twin, the probes, the metric's copy and the polish against the real engine; it is skipped without a binary, so the suite still runs with no Rust build.
+- **Runs:** `python -m enth_ml.polish fidelity | prepare | measure | measure-create | report` ([the commands](../docs/s2b-polish.md#reproduce)). Their outputs are JSON lines in a scratch folder, never in the repository.
+
 ## The ML rules
 
 From [docs/phase-3.md](../docs/phase-3.md#rules-for-every-lane) ("ML rules" and "Held-out hygiene"); they bind every lane that writes here.

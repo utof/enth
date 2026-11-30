@@ -61,6 +61,9 @@ Every error object has `error`, `message`, `exit`, `hint` and `did_you_mean` (po
 | `enth challenge new\|show\|decode` | Make, regenerate and read Recreate challenges and their codes (`enth.challenge-new/2`, `enth.challenge-show/2`, `enth.challenge-decode/1`) |
 | `enth lesson list\|show\|start\|check\|hint\|closest <pack> …` | A lesson pack's lessons and steps; what a step loads; one do step's check against a patch file; a step's hint; a round's nearest passing patch (`enth.lesson-list/1`, `-show/1`, `-start/1`, `-check/1`, `-hint/1`, `-closest/1`; [below](#lessons-on-the-command-line-enth-lesson)) |
 | `enth create --target <wav\|flac\|ogg\|mp3> [--candidates K] [--seconds S] [--budget N] [--stop-at D] [--score-seconds S] [--bank F] [--perf …] [--out P] [--record F]` | Patches that sound like a recording: the intake finds the sound in the file, a portfolio of starts is screened, K branches are refined by the robust distance; K candidates with their provenance and traces, every start as a patch, and what to do next (`enth.create/1`; [below](#creating-patches-from-a-sound-enth-create)) |
+| `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`) |
+| `enth ear list` / `enth ear start --game G [--level N] [--seed S] [--count N] [--out DIR] [--rate HZ]` / `enth ear check … --answers 0,2,-` | Ear games (R4): the games this build has; a set's questions without their keys, the clips as WAVs; the answers judged, with the keys ([below](#ear-games-on-the-command-line-enth-ear); `enth.ear-list/1`, `enth.ear/1`, `enth.ear-check/1`) |
+
 | `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` / `enth duel start <code> [--out p]` / `enth duel open <text>… (--mine p \| --gave-up) [--out p] [--ops-out f]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer; a round's start patch from its code; a friend's answer opened after your own submit, with the ops that load it as one undo step ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`, `enth.duel-start/1`, `enth.duel-open/1`) |
 | `enth validate` / `enth migrate` | Check and upgrade patch files |
 | `enth bench [--patch p] [--voices 8] [--seconds 10]` | Engine speed: ×realtime per core, ns per voice per frame (wall-clock, information only; the regression gate is instruction counts in `xtask`) |
@@ -570,6 +573,35 @@ enth duel verify - --mine mine.patch.json < their-answer.txt      # their answer
 Errors teach: `bad_salt` (not 16 hex digits), `bad_submits`, `bad_seconds`, `bad_hints`, `one_answer` (`--out` with no or several answer codes; `open` with no or several), `sealed` (`open` with neither `--mine` nor `--gave-up`) are exit 2; `no_code` (nothing code-like in the text), a code's own refusal (`bad_check`, `bad_length`, `code_too_new`, `answer_too_new`, `answer_mismatch`, `target_mismatch`, `not_the_same_challenge`, `unencodable` for a patch an answer code cannot carry) exit 3; a render that fails exit 4; a missing file exit 5. The snapshots are `crates/enth-cli/tests/snapshots/duel_*.snap` and `err_duel_*.snap`. `enth guide --topic duel` is the flow as one page for agents, and the [agent duel track](agent-evals.md#the-duel-track-r5a-lane-ev4d) checks that every subcommand and flag is in `--help` and on that page.
 
 **A code proves what a patch scores, not who made it or how long it took:** `enth match` passes many challenges in seconds and `enth challenge show --reveal` writes the target, so a duel is for friends (docs/duels.md, "What a code proves").
+
+## Ear games on the command line (`enth ear`)
+
+R4 (lane SKE, freeze point F2e; lane EV4 adds the agent track and the rest of the command). The plugin's ear games on the command line, on the same functions (`enth_challenge::ear::question` over the frozen generators, the scorer `ear/1` through `EarSet::judge`), so the CLI asks and judges exactly what the plugin does ([ear.md](ear.md), [plugin.md](plugin.md#ear-games-lane-ske-r4)). Like `enth lesson` it is **stateless**: a set is five integers (game, generator, level, seed, count), and the same five give the same questions on every machine. **A set's keys are computable by anyone who holds it, and `check` prints them: this is practice, never proof.**
+
+| Command | Output | Does |
+| --- | --- | --- |
+| `enth ear list` | `enth.ear-list/1` | The games this build has, in id order: `id`, the short name `key` (`spot`, `dial`, `check`, `band`, `interval`, `chord`, `rhythm`, `progression`, `pitch`, `tap`), `title`, `generator`, `levels`, `answer` (`choice`, `taps` or `patch`) and `playable`. Every choice game plays; Dial it in (a Recreate round on one knob) and Tap back (taps) say why not in `note` |
+| `enth ear start --game G [--level N] [--seed S] [--count N] [--out DIR] [--rate HZ]` | `enth.ear/1` | A set's questions, in order: `item`, the `clips` to listen to (`A` and `B` for Spot the change, `1` to `3` for Ear check, `Play` otherwise) and the `options`. **No key and no skill** (a skill names the answer). `--game` takes the short name or the id; the defaults are level 1, seed 1, 10 questions. `--out` writes every clip as a stereo 32-bit float WAV (`q01-a.wav`, `q01-b.wav`, `q02-play.wav`, …; `file` and `seconds` in the output) at `--rate` (48,000), **level-matched as the plugin plays it** and with no `enth` chunk (a clip's notes would give an interval away), for `enth describe`: a command line cannot play them. `code` is the set as an ear-challenge code when its seed is below 2^40 |
+| `enth ear check --game G … --answers 0,2,-,1` | `enth.ear-check/1` | One answer per question: an option's index from 0, as `start` lists them, or `-` for none. Each `items` row has the `answer` and the `key` (index and label), `right`, the Review `skill` it trains (`osc.wave`, `ear.interval.p5`) and, for a parameter game, how far the control moved in parameter `steps`; then `right`, `percent`, `pass_mark` (80) and `passed` |
+
+Both `start` and `check` take `--code CODE` instead of the four set options (what `start` printed).
+
+```sh
+enth ear list                                                        # which games, how many levels
+enth ear start --game spot --level 3 --seed 7 --count 4 --out clips  # four questions, eight WAVs
+enth describe clips/q01-a.wav && enth describe clips/q01-b.wav       # "listen": what changed between A and B?
+enth ear check --game spot --level 3 --seed 7 --count 4 --answers 1,0,-,2
+```
+
+```json
+{"schema":"enth.ear/1","title":"Spot the change","spec":{"game":1,"generator":1,"level":3,"seed":7,"count":4},"code":"F320-810C-0000-000W-20F",
+ "questions":[{"item":0,"clips":[{"label":"A"},{"label":"B"}],"options":["Sustain","Mode","Wave","Semitones"]},…],
+ "next":"add --out DIR to get the clips as WAVs; then `enth ear check --game spot --level 3 --seed 7 --count 4 --answers ...`: one option index (from 0) per question, `-` for none"}
+```
+
+Errors teach: `unknown_game` (the hint lists the names) and `bad_answers` (the wrong number of answers, or an index a question does not have) are exit 2; `not_playable_here` (Dial it in, Tap back), `code_too_new` (a level above the game's ladder: the hint says how many it has), `bad_field` (a count of 0) and an ear code's own refusals (`bad_check`, `bad_length`, `wrong_kind`) are exit 3; a clip that cannot be rendered or written is exit 4. The snapshots are `crates/enth-cli/tests/snapshots/ear_*.snap` and `err_ear_*.snap`; `ear list` is checked by its fields, because the ladder lanes still add levels.
+
+**Not built yet (lane EV4's):** a run that starts at a burst's item (`first`), labels as answers, a drill (the staircase choosing each level) and the agent track.
 
 ## Three typical workflows
 

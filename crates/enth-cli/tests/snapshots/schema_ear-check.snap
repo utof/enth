@@ -1,0 +1,202 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "EarItemOut": {
+      "additionalProperties": false,
+      "description": "One judged question.",
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EarPickOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The option answered (its index and its label); absent when none was given."
+        },
+        "item": {
+          "description": "Its number in the set, from 0.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "key": {
+          "$ref": "#/$defs/EarPickOut",
+          "description": "The right option."
+        },
+        "right": {
+          "description": "Whether the answer is the key.",
+          "type": "boolean"
+        },
+        "skill": {
+          "description": "The Review skill the question trains (`svf.cutoff`, `ear.interval.p5`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steps": {
+          "description": "For a parameter game, how far the moved control moved, in its parameter steps.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "item",
+        "key",
+        "right"
+      ],
+      "type": "object"
+    },
+    "EarPickOut": {
+      "additionalProperties": false,
+      "description": "An option of a question.",
+      "properties": {
+        "index": {
+          "description": "Its index, from 0.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "label": {
+          "description": "Its label.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "label"
+      ],
+      "type": "object"
+    },
+    "EarSpecOut": {
+      "additionalProperties": false,
+      "description": "The set a command played: `enth-music`'s `EarSpec`, the same five integers everywhere.",
+      "properties": {
+        "count": {
+          "description": "How many questions.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "game": {
+          "description": "The game's id.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generator": {
+          "description": "The generator version.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "The level, 1 = the easiest.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "The seed (below 2^53).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "game",
+        "generator",
+        "level",
+        "seed",
+        "count"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.ear-check/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.ear-check/1`: a set's answers judged by the game's scorer, with the keys.",
+  "properties": {
+    "items": {
+      "description": "Each question, in order.",
+      "items": {
+        "$ref": "#/$defs/EarItemOut"
+      },
+      "type": "array"
+    },
+    "next": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "pass_mark": {
+      "description": "The percentage a set passes at.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "passed": {
+      "description": "Whether the percentage reaches it.",
+      "type": "boolean"
+    },
+    "percent": {
+      "description": "The share of right answers, 0 to 100.",
+      "format": "double",
+      "type": "number"
+    },
+    "right": {
+      "description": "How many are right.",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schema": {
+      "const": "enth.ear-check/1",
+      "description": "`enth.ear-check/1`.",
+      "type": "string"
+    },
+    "scorer": {
+      "description": "The scorer that judged it (`ear/1`).",
+      "type": "string"
+    },
+    "spec": {
+      "$ref": "#/$defs/EarSpecOut",
+      "description": "The set."
+    },
+    "title": {
+      "description": "The game's title.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "title",
+    "spec",
+    "scorer",
+    "items",
+    "right",
+    "percent",
+    "pass_mark",
+    "passed",
+    "next"
+  ],
+  "title": "EarCheckOut",
+  "type": "object"
+}

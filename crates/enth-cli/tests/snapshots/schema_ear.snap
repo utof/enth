@@ -1,0 +1,173 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "EarClipOut": {
+      "additionalProperties": false,
+      "description": "One clip of a question.",
+      "properties": {
+        "file": {
+          "description": "The WAV written for it (`--out`), level-matched as the plugin plays it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "What it is called: `A` and `B` (Spot the change), `1` to `3` (Ear check), `Play`.",
+          "type": "string"
+        },
+        "seconds": {
+          "description": "Its length in seconds, when it was rendered (`--out`).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "EarQuestionOut": {
+      "additionalProperties": false,
+      "description": "One question: what to listen to and what to pick from.",
+      "properties": {
+        "clips": {
+          "description": "The clips, in the order they are played.",
+          "items": {
+            "$ref": "#/$defs/EarClipOut"
+          },
+          "type": "array"
+        },
+        "item": {
+          "description": "Its number in the set, from 0.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "options": {
+          "description": "The options: an answer is the index of one, from 0.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "item",
+        "clips",
+        "options"
+      ],
+      "type": "object"
+    },
+    "EarSpecOut": {
+      "additionalProperties": false,
+      "description": "The set a command played: `enth-music`'s `EarSpec`, the same five integers everywhere.",
+      "properties": {
+        "count": {
+          "description": "How many questions.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "game": {
+          "description": "The game's id.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generator": {
+          "description": "The generator version.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "The level, 1 = the easiest.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "The seed (below 2^53).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "game",
+        "generator",
+        "level",
+        "seed",
+        "count"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.ear/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.ear/1`: a set's questions, without their keys.",
+  "properties": {
+    "code": {
+      "description": "The set as an ear-challenge code (`--code`), when its seed fits one (below 2^40).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "next": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "questions": {
+      "description": "The questions, in order.",
+      "items": {
+        "$ref": "#/$defs/EarQuestionOut"
+      },
+      "type": "array"
+    },
+    "sample_rate": {
+      "description": "The sample rate of the clips written (`--out`), else absent.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "schema": {
+      "const": "enth.ear/1",
+      "description": "`enth.ear/1`.",
+      "type": "string"
+    },
+    "spec": {
+      "$ref": "#/$defs/EarSpecOut",
+      "description": "The set."
+    },
+    "title": {
+      "description": "The game's title.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "title",
+    "spec",
+    "questions",
+    "next"
+  ],
+  "title": "EarStartOut",
+  "type": "object"
+}

@@ -94,17 +94,22 @@ class Stage(nn.Module):
 
 
 class ProposeV0(nn.Module):
-    """``forward(mel [B, 3, 128, 64], context [B, 5]) -> (hypotheses [B, K, 102], confidence [B, K])``.
+    """``forward(mel [B, 3, 128, 64], context [B, 5]) -> (hypotheses [B, K, W], confidence [B, K])``; W is the
+    layout's width (102 for layout 1, the default).
 
-    ``hypotheses`` holds layout 1's rows as decoding reads them (0-1 values where the layout has values, logits
+    ``hypotheses`` holds the layout's rows as decoding reads them (0-1 values where the layout has values, logits
     elsewhere); ``confidence`` holds K logits (create orders proposals by them, descending). ``embed`` returns the
     embedding the heads read (for retrieval later).
     """
 
-    def __init__(self, cfg: ModelConfig | None = None) -> None:
+    def __init__(self, cfg: ModelConfig | None = None, layout: L.Layout | None = None) -> None:
         super().__init__()
         cfg = cfg or ModelConfig()
         self.cfg = cfg
+        # The layout says which outputs are 0-1 values (a sigmoid) and which are logits; None is layout 1.
+        self.layout = layout or L.LAYOUT_1
+        if cfg.width != self.layout.width:
+            raise ValueError(f"model width {cfg.width}, but layout {self.layout.id} is {self.layout.width} wide")
         res, t, f = cfg.mel_shape
         if len(cfg.widths) != len(cfg.blocks):
             raise ValueError("widths and blocks must have the same length")
@@ -176,9 +181,16 @@ class ProposeV0(nn.Module):
         b = e.shape[0]
         h = self.act(self.hyp_in(e)).reshape(b, k, h1)
         raw = torch.matmul(h.transpose(0, 1), self.hyp_w).transpose(0, 1) + self.hyp_b  # [B, K, W]
-        c0, c1 = L.CONTINUOUS
-        d0, d1 = L.DEPTH
-        hyp = torch.cat([torch.sigmoid(raw[..., c0:c1]), raw[..., c1:d0], torch.sigmoid(raw[..., d0:d1])], dim=-1)
+        # Sigmoid on the layout's 0-1 ranges, logits between them. Layout 1: sigmoid(0:33), 33:86, sigmoid(86:102).
+        pieces, at = [], 0
+        for a, b in self.layout.sigmoid_ranges:
+            if a > at:
+                pieces.append(raw[..., at:a])
+            pieces.append(torch.sigmoid(raw[..., a:b]))
+            at = b
+        if at < w:
+            pieces.append(raw[..., at:w])
+        hyp = torch.cat(pieces, dim=-1)
         conf = self.conf_out(self.act(self.conf_in(e)))
         return hyp, conf
 
@@ -240,7 +252,7 @@ def count_flops(model: ProposeV0) -> int:
         flops += 2 * a * b
     flops += 2 * cfg.embed + k * h1 + cfg.conf_hidden  # silu outputs
     flops += 2 * k * h1 * wd + k * wd  # MatMul, Add
-    flops += (L.CONTINUOUS[1] - L.CONTINUOUS[0] + L.DEPTH[1] - L.DEPTH[0]) * k  # sigmoids
+    flops += sum(b - a for a, b in model.layout.sigmoid_ranges) * k  # sigmoids
     return flops
 
 

@@ -1,0 +1,90 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "code": "F320-810C-0000-000W-20F",
+  "next": "add --out DIR to get the clips as WAVs; then `enth ear check --game spot --level 3 --seed 7 --count 4 --answers ...`: one option index (from 0) per question, `-` for none",
+  "questions": [
+    {
+      "clips": [
+        {
+          "label": "A"
+        },
+        {
+          "label": "B"
+        }
+      ],
+      "item": 0,
+      "options": [
+        "Sustain",
+        "Mode",
+        "Wave",
+        "Semitones"
+      ]
+    },
+    {
+      "clips": [
+        {
+          "label": "A"
+        },
+        {
+          "label": "B"
+        }
+      ],
+      "item": 1,
+      "options": [
+        "Attack",
+        "Cutoff",
+        "Sustain",
+        "Semitones"
+      ]
+    },
+    {
+      "clips": [
+        {
+          "label": "A"
+        },
+        {
+          "label": "B"
+        }
+      ],
+      "item": 2,
+      "options": [
+        "Sustain",
+        "Wave",
+        "Attack",
+        "Cutoff"
+      ]
+    },
+    {
+      "clips": [
+        {
+          "label": "A"
+        },
+        {
+          "label": "B"
+        }
+      ],
+      "item": 3,
+      "options": [
+        "Mode",
+        "Semitones",
+        "Wave",
+        "Cutoff"
+      ]
+    }
+  ],
+  "schema": "enth.ear/1",
+  "spec": {
+    "count": 4,
+    "game": 1,
+    "generator": 1,
+    "level": 3,
+    "seed": 7
+  },
+  "title": "Spot the change"
+}
+--- stderr

@@ -1,0 +1,8 @@
+# Lane MHP, T1 arm "base": proxy-v0 exactly (full-v0-b's network, loss and optimiser, 12,500 steps), with the prototype's
+# dev metrics (head similarity, the oracle gap, the semis' errors, the field-averaged dev loss). The metrics class reads
+# outputs only, so this arm trains what proxy-v0.toml trains (tests/test_proto_heads.py). Every other arm is this file
+# plus its keys; all are compared by `python -m enth_ml.train compare` on the reference loss (docs/s2b-heads.md).
+#   python -m enth_ml.train run --config enth_ml/proto/t1-base.toml --no-resume \
+#     --set 'train_dirs=[P1,...,P7]' --set 'dev_dirs=["DEV"]' --set seed=1 --set 'out="RUNS/mhp-base-s1"'
+base = "../train/proxy-v0.toml"
+metrics_class = "enth_ml.proto.heads:ProtoMetrics"
