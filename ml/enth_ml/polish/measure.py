@@ -203,14 +203,33 @@ def run(
 # ----- statistics ------------------------------------------------------------------------------------------------
 
 
-def bootstrap(values: list[float], seed: int = 1, draws: int = 10_000) -> tuple[float, float, float]:
-    """The mean and its 95 % percentile-bootstrap interval."""
+def bootstrap(values: list[float], clusters: list | None = None, seed: int = 1, draws: int = 5_000) -> tuple[float, float, float]:
+    """The mean and its 95 % percentile-bootstrap interval.
+
+    With ``clusters`` (one label per value: the target's id) whole targets are resampled, because a target's two
+    finalists are not independent observations.
+    """
     if not values:
         return (float("nan"),) * 3
     rng = random.Random(seed)
-    n = len(values)
-    means = sorted(sum(values[rng.randrange(n)] for _ in range(n)) / n for _ in range(draws))
-    return sum(values) / n, means[int(0.025 * draws)], means[int(0.975 * draws) - 1]
+    if clusters is None:
+        groups = [[v] for v in values]
+    else:
+        by_label: dict = {}
+        for v, c in zip(values, clusters):
+            by_label.setdefault(c, []).append(v)
+        groups = list(by_label.values())
+    n = len(groups)
+    means = []
+    for _ in range(draws):
+        total, count = 0.0, 0
+        for _ in range(n):
+            g = groups[rng.randrange(n)]
+            total += sum(g)
+            count += len(g)
+        means.append(total / count)
+    means.sort()
+    return sum(values) / len(values), means[int(0.025 * draws)], means[int(0.975 * draws) - 1]
 
 
 def sign_test(wins: int, losses: int) -> float:
@@ -240,45 +259,60 @@ def summarise(rows: list[dict], tie: float = 5e-5) -> dict:
             key = reason.split(":")[0]
             out["reasons"][key] = out["reasons"].get(key, 0) + 1
     for tag in ("from_finalist", "tail"):
-        rs = [r[tag] for r in inside if tag in r]
-        block = {"n": len(rs)}
+        pairs = [(r["id"], r[tag]) for r in inside if tag in r]
+        ids = [i for i, _ in pairs]
+        rs = [x for _, x in pairs]
+        block = {"n": len(rs), "targets": len(set(ids))}
+
+        def paired(a: str, b: str, need_both: bool = True) -> tuple[list[float], list]:
+            keep = [(i, x) for i, x in pairs if x.get(a) is not None and x.get(b) is not None]
+            return [x[a] - x[b] for _, x in keep], [i for i, _ in keep]
+
         for name, key in (("equal_renders", "cmaes_equal_renders"), ("equal_time", "cmaes_equal_time"), ("equal_time_cli", "cmaes_equal_time_cli")):
             diff = [x[key] - x["polish"] for x in rs]
             wins = sum(1 for d in diff if d > tie)
             losses = sum(1 for d in diff if d < -tie)
-            mean, lo, hi = bootstrap(diff)
+            mean, lo, hi = bootstrap(diff, ids)
             block[name] = {
                 "mean_cmaes_minus_polish": mean, "ci95": [lo, hi], "polish_wins": wins, "ties": len(diff) - wins - losses,
                 "polish_loses": losses, "sign_test_p": sign_test(wins, losses),
             }
         for name, key in (("polish", "polish"), ("cmaes_equal_renders", "cmaes_equal_renders"), ("cmaes_equal_time", "cmaes_equal_time")):
             gain = [x["start"] - x[key] for x in rs]
-            mean, lo, hi = bootstrap(gain)
-            rel = [(x["start"] - x[key]) / x["start"] for x in rs if x["start"] > 0]
-            block[f"gain_{name}"] = {"mean": mean, "ci95": [lo, hi], "mean_relative": sum(rel) / len(rel) if rel else float("nan")}
+            mean, lo, hi = bootstrap(gain, ids)
+            rel = sorted((x["start"] - x[key]) / x["start"] for x in rs if x["start"] > 0)
+            block[f"gain_{name}"] = {
+                "mean": mean, "ci95": [lo, hi], "mean_relative": sum(rel) / len(rel) if rel else float("nan"),
+                "median_relative": rel[len(rel) // 2] if rel else float("nan"), "improved": sum(1 for g in gain if g > tie),
+            }
         for a, b, name in (("sound_polish", "sound_cmaes", "sound1_polish_minus_cmaes_patch"), ("sound_polish", "sound_start", "sound1_polish_minus_start"), ("sound_cmaes", "sound_start", "sound1_cmaes_patch_minus_start")):
-            d = [x[a] - x[b] for x in rs if x.get(a) is not None and x.get(b) is not None]
-            mean, lo, hi = bootstrap(d)
-            block[name] = {"n": len(d), "mean": mean, "ci95": [lo, hi]}
-        for a, b, name in (("mfcc_cmaes", "mfcc_polish", "mfcc_cmaes_minus_polish"), ("mfcc_start", "mfcc_polish", "mfcc_start_minus_polish")):
-            d = [x[a] - x[b] for x in rs if a in x and b in x]
-            mean, lo, hi = bootstrap(d)
-            block[name] = {"n": len(d), "mean": mean, "ci95": [lo, hi]}
+            d, who = paired(a, b)
+            mean, lo, hi = bootstrap(d, who)
+            up, down = sum(1 for v in d if v > 0.05), sum(1 for v in d if v < -0.05)
+            block[name] = {"n": len(d), "mean": mean, "ci95": [lo, hi], "up": up, "down": down, "sign_test_p": sign_test(up, down)}
+        for a, b, name in (("mfcc_cmaes", "mfcc_polish", "mfcc_cmaes_minus_polish"), ("mfcc_start", "mfcc_polish", "mfcc_start_minus_polish"), ("mfcc_start", "mfcc_cmaes", "mfcc_start_minus_cmaes")):
+            d, who = paired(a, b)
+            mean, lo, hi = bootstrap(d, who)
+            block[name] = {"n": len(d), "mean": mean, "ci95": [lo, hi], "positive": sum(1 for v in d if v > 0), "negative": sum(1 for v in d if v < 0)}
         if rs:
             block["polish_renders_mean"] = sum(x["polish_renders"] for x in rs) / len(rs)
             block["polish_cpu_s_mean"] = sum(x["polish_cpu_s"] for x in rs) / len(rs)
-            block["polish_twin_cpu_share"] = sum(x["polish_twin_cpu_s"] for x in rs) / max(sum(x["polish_cpu_s"] for x in rs), 1e-9)
+            block["polish_twin_cpu_s_mean"] = sum(x["polish_twin_cpu_s"] for x in rs) / len(rs)
             block["equal_time_renders_mean"] = sum(x["cmaes_equal_time_renders"] for x in rs) / len(rs)
+            block["equal_time_cli_renders_mean"] = sum(x["cmaes_equal_time_cli_renders"] for x in rs) / len(rs)
             block["censored"] = sum(1 for x in rs if x["cmaes_censored"])
             block["cmaes_patch_time_ratio_mean"] = sum(x["cmaes_patch_time_ratio"] for x in rs) / len(rs)
             diff = [x["cmaes_patch_distance"] - x["polish"] for x in rs]
-            mean, lo, hi = bootstrap(diff)
+            mean, lo, hi = bootstrap(diff, ids)
             block["cmaes_patch_minus_polish"] = {"mean": mean, "ci95": [lo, hi]}
         out[tag] = block
+    if inside:
+        out["cmaes_cpu_per_render_mean"] = sum(r["cmaes_cpu_per_render"] for r in inside) / len(inside)
+        out["params_mean"] = sum(len(r["free"]) for r in inside) / len(inside)
     deep = [r["with_depths"] for r in inside if "with_depths" in r]
     if deep:
         same = [r["from_finalist"]["polish"] - r["with_depths"]["polish"] for r in inside if "with_depths" in r and "from_finalist" in r]
-        mean, lo, hi = bootstrap(same)
+        mean, lo, hi = bootstrap(same, [r["id"] for r in inside if "with_depths" in r and "from_finalist" in r])
         out["with_depths"] = {"n": len(deep), "mean_gain_over_polish_without_depths": mean, "ci95": [lo, hi]}
     out["prefix_property_holds"] = sum(1 for r in inside if r.get("tail_start", {}).get("prefix_of_long"))
     return out

@@ -49,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     rep = sub.add_parser("report")
     rep.add_argument("--rows", type=pathlib.Path, nargs="+", required=True)
     rep.add_argument("--kind", choices=("measure", "measure-create"), default="measure")
+    rep.add_argument("--continued", type=pathlib.Path, default=None, help="measure-create: the cases directory, to read create continued from the longer runs")
+    rep.add_argument("--longer", type=int, default=5000)
     args = parser.parse_args(argv)
 
     if args.command == "report":
@@ -56,6 +58,12 @@ def main(argv: list[str] | None = None) -> int:
 
         rows = [json.loads(line) for path in args.rows for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         summary = measure.summarise(rows) if args.kind == "measure" else measure_create.summarise(rows)
+        if args.kind == "measure-create" and args.continued is not None:
+            from .engine import Engine
+
+            cache = args.rows[0].with_name(args.rows[0].stem + f"-continued-b{args.longer}.jsonl")
+            cont = measure_create.continued(Engine(args.enth), args.continued, rows, cache, longer=args.longer)
+            summary["create_continued"] = measure_create.summarise_continued(rows, cont)
         print(json.dumps(summary, indent=1))
         return 0
 

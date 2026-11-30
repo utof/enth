@@ -133,18 +133,113 @@ def summarise(rows: list[dict], tie: float = 2e-4) -> dict:
         snd = [r[tag]["sound_polish"] - r["sound_start"] for r in rs if r[tag].get("sound_polish") is not None and r.get("sound_start") is not None]
         up = sum(1 for d in snd if d > 0.05)
         down = sum(1 for d in snd if d < -0.05)
-        g, glo, ghi = bootstrap(gain)
-        t, tlo, thi = bootstrap(tails)
-        d, dlo, dhi = bootstrap(paired)
-        s, slo, shi = bootstrap(snd)
+        ids = [r["id"] for r in rs]
+        with_tail = [r["id"] for r in rs if r["tail"]["gain_in_window"] is not None]
+        with_sound = [r["id"] for r in rs if r[tag].get("sound_polish") is not None and r.get("sound_start") is not None]
+        g, glo, ghi = bootstrap(gain, ids)
+        t, tlo, thi = bootstrap(tails, with_tail)
+        d, dlo, dhi = bootstrap(paired, with_tail)
+        s, slo, shi = bootstrap(snd, with_sound)
         out[tag] = {
             "n": len(rs),
             "improved": sum(1 for x in gain if x > tie),
-            "polish_gain": {"mean": g, "ci95": [glo, ghi], "mean_relative": sum(rel) / len(rel) if rel else None},
+            "polish_gain": {"mean": g, "ci95": [glo, ghi], "mean_relative": sum(rel) / len(rel) if rel else None, "median_relative": sorted(rel)[len(rel) // 2] if rel else None},
             "create_last_window_gain": {"n": len(tails), "mean": t, "ci95": [tlo, thi]},
             "polish_minus_create_window": {"mean": d, "ci95": [dlo, dhi], "polish_wins": wins, "ties": len(paired) - wins - losses, "polish_loses": losses, "sign_test_p": sign_test(wins, losses)},
             "sound1_change": {"n": len(snd), "mean": s, "ci95": [slo, shi], "up": up, "down": down, "sign_test_p": sign_test(up, down)},
             "renders_mean": sum(r[tag]["renders"] for r in rs) / len(rs),
             "cpu_s_mean": sum(r[tag]["cpu_s"] for r in rs) / len(rs),
+        }
+    return out
+
+
+# ----- create continued, from a longer run of the same job --------------------------------------------------------
+
+
+def continued(engine: Engine, cases_dir: pathlib.Path, rows: list[dict], out: pathlib.Path, budget: int = 4000, longer: int = 5000) -> list[dict]:
+    """For every polished finalist: where the same branch stands in a ``longer`` run of the same create job.
+
+    ``enth create``'s schedule never depends on its budget, so the ``longer`` run's first ``budget`` renders are the
+    shorter run (checked per row: ``prefix``), and the branch's distance at the end is what create's own search
+    made of the extra renders, by the real objective. ``sound/1`` of its patch is read through the engine. Rows
+    are cached in ``out``.
+    """
+    done = {}
+    if out.exists():
+        for line in out.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line)
+            done[(r["id"], r["branch"])] = r
+    result = []
+    with out.open("a", encoding="utf-8") as f:
+        for row in rows:
+            if not row.get("in_scope") or "same_parameters" not in row:
+                continue
+            key = (row["id"], row["branch"])
+            if key in done:
+                result.append(done[key])
+                continue
+            base = cases_dir / row["id"]
+            long_path = base / f"create-b{longer}-s1.json"
+            case_path = base / f"case-b{budget}-s1.json"
+            if not long_path.exists() or not case_path.exists():
+                continue
+            case = json.loads(case_path.read_text(encoding="utf-8"))
+            short = json.loads(pathlib.Path(case["record"]).read_text(encoding="utf-8"))
+            record = json.loads(long_path.read_text(encoding="utf-8"))
+            candidate = next(c for c in record["candidates"] if c["branch"] == row["branch"])
+            at_budget = [t for t in candidate["trace"] if t["job_renders"] <= short["renders"]]
+            item = {
+                "id": row["id"],
+                "branch": row["branch"],
+                "renders_short": short["renders"],
+                "renders_long": record["renders"],
+                "stop_long": record["stop"],
+                "prefix": bool(at_budget) and abs(at_budget[-1]["best"] - row["recorded"]) < 1e-12,
+                "branch_renders_added": candidate["renders"] - next(c for c in short["candidates"] if c["branch"] == row["branch"])["renders"],
+                "distance_short": row["recorded"],
+                "distance_long": candidate["distance"],
+                "sound_long": sound(engine, case, candidate["patch"]),
+            }
+            f.write(json.dumps(item) + "\n")
+            f.flush()
+            result.append(item)
+    return result
+
+
+def summarise_continued(rows: list[dict], cont: list[dict], tie: float = 2e-4) -> dict:
+    """The polish against create continued, paired by finalist, on create's objective and on ``sound/1``."""
+    by_key = {(c["id"], c["branch"]): c for c in cont if c["prefix"]}
+    out = {"pairs_with_a_longer_run": len(cont), "prefix_holds": len(by_key)}
+    for tag in ("same_parameters", "with_depths"):
+        pairs = [(r, by_key[(r["id"], r["branch"])]) for r in rows if r.get("in_scope") and tag in r and (r["id"], r["branch"]) in by_key]
+        if not pairs:
+            continue
+        polish_gain = [r[tag]["start"] - r[tag]["polish"] for r, _ in pairs]
+        create_gain = [c["distance_short"] - c["distance_long"] for _, c in pairs]
+        diff = [p - c for p, c in zip(polish_gain, create_gain)]
+        wins = sum(1 for d in diff if d > tie)
+        losses = sum(1 for d in diff if d < -tie)
+        snd = [
+            r[tag]["sound_polish"] - c["sound_long"]
+            for r, c in pairs
+            if r[tag].get("sound_polish") is not None and c.get("sound_long") is not None
+        ]
+        snd_create = [c["sound_long"] - r["sound_start"] for r, c in pairs if c.get("sound_long") is not None and r.get("sound_start") is not None]
+        up = sum(1 for d in snd if d > 0.05)
+        down = sum(1 for d in snd if d < -0.05)
+        ids = [r["id"] for r, _ in pairs]
+        pg, plo, phi = bootstrap(polish_gain, ids)
+        cg, clo, chi = bootstrap(create_gain, ids)
+        dg, dlo, dhi = bootstrap(diff, ids)
+        sg, slo, shi = bootstrap(snd, [r["id"] for r, c in pairs if r[tag].get("sound_polish") is not None and c.get("sound_long") is not None])
+        scg, sclo, schi = bootstrap(snd_create, [r["id"] for r, c in pairs if c.get("sound_long") is not None and r.get("sound_start") is not None])
+        out[tag] = {
+            "n": len(pairs),
+            "polish_gain": {"mean": pg, "ci95": [plo, phi]},
+            "create_continued_gain": {"mean": cg, "ci95": [clo, chi], "improved": sum(1 for x in create_gain if x > tie)},
+            "polish_minus_create": {"mean": dg, "ci95": [dlo, dhi], "polish_wins": wins, "ties": len(diff) - wins - losses, "polish_loses": losses, "sign_test_p": sign_test(wins, losses)},
+            "sound1_polish_minus_create": {"n": len(snd), "mean": sg, "ci95": [slo, shi], "polish_higher": up, "polish_lower": down, "sign_test_p": sign_test(up, down)},
+            "sound1_create_continued_minus_start": {"n": len(snd_create), "mean": scg, "ci95": [sclo, schi]},
+            "branch_renders_added_mean": sum(c["branch_renders_added"] for _, c in pairs) / len(pairs),
         }
     return out
