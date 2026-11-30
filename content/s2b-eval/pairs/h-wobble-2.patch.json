@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "H wobble 2",
+    "description": "Two saws an octave apart through a low-pass swept by a dotted-eighth sine, then a serial comb and soft distortion.",
+    "tags": [
+      "hold-out",
+      "wobble"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 40,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6.3
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "semi": -19
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "semi": -31
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 250,
+        "resonance": 55
+      }
+    },
+    {
+      "id": "comb1",
+      "kind": "comb",
+      "params": {
+        "semi": 0,
+        "feedback": 60,
+        "mix": 40
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "soft",
+        "drive": 14
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2,
+        "decay": 0,
+        "sustain": 100,
+        "release": 80
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "polarity": "unipolar",
+        "sync": true,
+        "beats": "eighth_dotted",
+        "phase": 270
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "filter1.cutoff",
+      "depth": 45
+    }
+  ]
+}

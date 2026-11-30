@@ -374,6 +374,13 @@ impl Clip {
     /// stimulus with a peak or shelf band is rendered by the engine without it and then filtered by `enth-dsp`'s
     /// offline biquad, one section per channel (a band-pass band is already in the timbre's filter).
     pub fn render(&self) -> Result<RenderOutput, StimulusError> {
+        self.render_at(SCORING_SAMPLE_RATE)
+    }
+
+    /// The same render at `sample_rate` (lane SKE, additive): what a shell plays through the Target slot when the
+    /// host runs at another rate than the scored one. The seed is [`SCORING_SEED`]; a peak or shelf band is designed
+    /// at `sample_rate`. At [`SCORING_SAMPLE_RATE`] it is [`Clip::render`] bit for bit.
+    pub fn render_at(&self, sample_rate: u32) -> Result<RenderOutput, StimulusError> {
         let (patch, perf) = match self {
             Clip::Patch { patch, phrase } => {
                 let p = crate::phrases::phrase(*phrase).ok_or_else(|| StimulusError::Notes {
@@ -383,20 +390,41 @@ impl Clip {
             }
             Clip::Stimulus(s) => (s.patch()?, s.performance()),
         };
-        let mut out = enth_render::render(
-            &patch,
-            &perf,
-            &RenderSpec::new(SCORING_SAMPLE_RATE, SCORING_SEED),
-        )
-        .map_err(|e| StimulusError::Render {
-            message: e.to_string(),
-        })?;
+        let mut out =
+            enth_render::render(&patch, &perf, &RenderSpec::new(sample_rate, SCORING_SEED))
+                .map_err(|e| StimulusError::Render {
+                    message: e.to_string(),
+                })?;
         if let Clip::Stimulus(s) = self
             && let Some(band) = s.post()
         {
             apply_post_band(&mut out, band);
         }
         Ok(out)
+    }
+}
+
+/// **Playback's level match** (docs/ear.md, "Rendering and playback"; lane SKE, additive): bring a rendered clip to the
+/// level the sound scorer compares clips at ([`crate::loudness::SCORING_LUFS`], on the mid channel, through the
+/// scorer's own gain function), with the gain capped so no sample passes full scale. Silence stays silence. Every
+/// shell that plays or exports a clip calls it, so two clips of a question never differ by their level; no game makes
+/// level the cue today (one that does skips this).
+pub fn level_match(out: &mut RenderOutput) {
+    let Some(gain) = crate::loudness::scoring_gain(&out.mid(), out.sample_rate) else {
+        return;
+    };
+    let peak = out
+        .left
+        .iter()
+        .chain(&out.right)
+        .fold(0.0f32, |m, x| m.max(x.abs()));
+    let gain = if peak > 0.0 {
+        (gain as f32).min(1.0 / peak)
+    } else {
+        gain as f32
+    };
+    for x in out.left.iter_mut().chain(&mut out.right) {
+        *x *= gain;
     }
 }
 

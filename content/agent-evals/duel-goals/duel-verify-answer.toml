@@ -1,0 +1,30 @@
+schema = "enth.agent-eval-duel/1"
+id = "duel-verify-answer"
+added = "2026-11-30"
+difficulty = 2
+tags = ["duel", "verify", "checked"]
+challenge = "1080-1000-0002-D9"
+brief = """
+You and a friend both played the duel round {code}. Earlier they sent this message:
+
+{their_message}
+
+Now they sent their answer code:
+
+{their_answer}
+
+Check their answer on this computer.
+
+Answer keys: `sound`, the sound % their patch scores on this computer; `passed`, whether it passes here; `as_reported`, whether that is what their scorecard claimed; `commitment_matches`, whether the answer code is the answer their scorecard fixed."""
+needs = ["duel verify"]
+answer = ["sound", "passed", "as_reported", "commitment_matches"]
+judge = ["claim"]
+rationale = "Steps 4 to 6 of the flow: the receiver's own re-score decides. The friend's patch is close to the target, not the target, so the sound % has to be read from the check and cannot be guessed as 100."
+budget = { calls = 10, turns = 20, usd = 0.5 }
+
+[friend]
+set = "filter1.resonance=20"
+submits = 3
+seconds = 95.0
+hints = 0
+salt = "0123456789abcdef"

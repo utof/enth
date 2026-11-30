@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Foghorn: a swelling stack of saws (dry)",
+    "description": "A five-voice wavetable saw and a sine an octave down through a 24 dB ladder at 180 Hz that a slow envelope opens and closes, with reverb.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "foghorn",
+      "dry"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 1,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "basic",
+        "position": 100,
+        "unison": 5,
+        "detune": 30
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "sine",
+        "semi": -12,
+        "level": 60
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "ladder1",
+      "kind": "ladder",
+      "params": {
+        "mode": "lp24",
+        "cutoff": 180,
+        "resonance": 20
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 10,
+        "decay": 0,
+        "sustain": 100,
+        "release": 400
+      }
+    },
+    {
+      "id": "env2",
+      "kind": "adsr",
+      "params": {
+        "attack": 300,
+        "decay": 2500,
+        "sustain": 0,
+        "release": 400
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "reverb1",
+      "kind": "reverb",
+      "params": {
+        "wet": -14,
+        "decay": 2000
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "env2",
+      "dst": "ladder1.cutoff",
+      "depth": 30.103
+    }
+  ]
+}

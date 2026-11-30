@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Vowel: the resonant low-pass and downsampler",
+    "description": "A saw through a 300 Hz low-pass at 50 % resonance that a half-note sine opens two octaves; wet: a downsampler at half mix whose rate the same sine moves.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "vowel",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 40,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw"
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 300,
+        "resonance": 50
+      }
+    },
+    {
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "mode": "downsample",
+        "rate": 8000,
+        "mix": 50
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 3,
+        "decay": 0,
+        "sustain": 100,
+        "release": 80
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "sync": true,
+        "beats": "half",
+        "polarity": "unipolar",
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "filter1.cutoff",
+      "depth": 20.069
+    },
+    {
+      "src": "lfo1",
+      "dst": "dist1.rate",
+      "depth": 20
+    }
+  ]
+}

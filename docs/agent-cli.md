@@ -43,7 +43,7 @@ Every error object has `error`, `message`, `exit`, `hint` and `did_you_mean` (po
 
 | Command | Purpose |
 | --- | --- |
-| `enth guide [--topic expect\|ops\|descriptors]` | Print the agent workflow guide (one markdown page, at most about 6 KB) |
+| `enth guide [--topic expect\|ops\|descriptors\|duel]` | Print the agent workflow guide (one markdown page, at most about 6 KB) |
 | `enth schema [patch\|ops\|perf\|describe\|check\|…]` | JSON Schemas for files and outputs (the list without a name) |
 | `enth modules` / `enth params <kind\|voice\|master\|id> [--patch p]` | Catalogue: module kinds; params with units, ranges (shown prominently: agents in the Phase 0 probe were surprised by range limits), defaults, accepted spellings, one-line descriptions, perceptual effect, and `reads_as` where a knob and its descriptor differ (2026-10-20: `envelope.release_ms` reads about half the `release` knob). A module id (`filter1`) resolves to its kind |
 | `enth new --template <name> --out p.patch.json` / `enth new --list` | Start from a template (`init`, `pluck_1osc`, `pad_2osc`, `bass_sub`); the file is written dense and stamped with the engine version |
@@ -62,6 +62,9 @@ Every error object has `error`, `message`, `exit`, `hint` and `did_you_mean` (po
 | `enth lesson list\|show\|start\|check\|hint\|closest <pack> …` | A lesson pack's lessons and steps; what a step loads; one do step's check against a patch file; a step's hint; a round's nearest passing patch (`enth.lesson-list/1`, `-show/1`, `-start/1`, `-check/1`, `-hint/1`, `-closest/1`; [below](#lessons-on-the-command-line-enth-lesson)) |
 | `enth create --target <wav\|flac\|ogg\|mp3> [--candidates K] [--seconds S] [--budget N] [--stop-at D] [--score-seconds S] [--bank F] [--perf …] [--out P] [--record F]` | Patches that sound like a recording: the intake finds the sound in the file, a portfolio of starts is screened, K branches are refined by the robust distance; K candidates with their provenance and traces, every start as a patch, and what to do next (`enth.create/1`; [below](#creating-patches-from-a-sound-enth-create)) |
 | `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`) |
+| `enth ear list` / `enth ear start --game G [--level N] [--seed S] [--count N] [--out DIR] [--rate HZ]` / `enth ear check … --answers 0,2,-` | Ear games (R4): the games this build has; a set's questions without their keys, the clips as WAVs; the answers judged, with the keys ([below](#ear-games-on-the-command-line-enth-ear); `enth.ear-list/1`, `enth.ear/1`, `enth.ear-check/1`) |
+
+| `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` / `enth duel start <code> [--out p]` / `enth duel open <text>… (--mine p \| --gave-up) [--out p] [--ops-out f]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer; a round's start patch from its code; a friend's answer opened after your own submit, with the ops that load it as one undo step ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`, `enth.duel-start/1`, `enth.duel-open/1`) |
 | `enth validate` / `enth migrate` | Check and upgrade patch files |
 | `enth bench [--patch p] [--voices 8] [--seconds 10]` | Engine speed: ×realtime per core, ns per voice per frame (wall-clock, information only; the regression gate is instruction counts in `xtask`) |
 
@@ -93,7 +96,7 @@ Version 2 (2026-10-20, P1b lane EV, the G1 eval findings in [p1a-g1.md](p1a-g1.m
 - **Clipping first.** When an item about `clipping`, `clipped_pct`, `peak` or `true_peak` fails and lowering `master.level` makes every such item pass without failing a passing one (checked on the judged readings, since gain at the end of the chain moves only the level readings), the fix starts with exactly that: `master.level` lowered by the overshoot plus 1 dB (1.5 dB for `peak`/`true_peak` bounds), frozen while the search continues on the rest. When it is the whole fix it costs one render. Otherwise the solver searches the whole space as usual.
 - **`step`.** Writes the patch (in place without `--out`) and a WAV beside it (`--wav` to choose), echoes a flat `describe` map of the features named in `--expect` plus a headline (`pitch.note`, `spectrum.centroid_hz`, `envelope.attack_ms`, `envelope.sustain_db`, `envelope.duration_ms`, `loudness.peak_dbfs`, `loudness.clipping`; everything with `--full`), the applied changes and the inverse ops.
 - **Templates** live in `content/templates/*.patch.json` (sparse files, embedded in the binary), each with one piece of modulation so an agent meets routes and voice modes in a working patch (2026-10-19, P1a integration pass). `pluck_1osc`: a second envelope `env2` (1 ms attack, 220 ms decay, no sustain) routed to `filter1.cutoff` at 45 % (about +4 octaves) over a 1 kHz cutoff, so the note starts bright and closes. `pad_2osc`: a per-voice sine `lfo1` at 0.3 Hz routed to the cutoff at 10 % (about an octave either way) over 1 kHz, on top of the two detuned saws. `bass_sub`: `voice.mode = mono` with a 40 ms glide in `legato` glide mode (notes played while another is held slide; a single note is unaffected). `init` is unchanged. 2026-10-20: `pad_2osc` and `bass_sub` have `master.level` −6 dB (`pad_2osc` peaked at +1.9 dBFS at C3, `bass_sub` near 0 dBFS with 2.8 dB of phase noise); both now peak at −3.8 dBFS or lower.
-- **The guide** is `enth guide` (6.0 KB of markdown in `enth.guide/1`'s `text`, raw markdown on a terminal) with topic pages `expect`, `ops` and `descriptors` (the last generated from `enth-analysis`'s vocabulary). 2026-10-20: it states how envelope knobs read (release about 0.5 × the knob), what a route's `means` is, `tonal_pitch` and the filter-sweep features.
+- **The guide** is `enth guide` (6.0 KB of markdown in `enth.guide/1`'s `text`, raw markdown on a terminal) with topic pages `expect`, `ops`, `descriptors` (generated from `enth-analysis`'s vocabulary) and `duel` (lane EV4D, 2026-11-30: the duel flow). 2026-10-20: it states how envelope knobs read (release about 0.5 × the knob), what a route's `means` is, `tonal_pitch` and the filter-sweep features.
 
 ## Files
 
@@ -545,11 +548,16 @@ R5a (lane SKD, freeze point F2d; lane EV4 adds the agent track and the rest of t
 | --- | --- | --- |
 | `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` | `enth.duel-result/1` | A played patch's two codes. The **answer code** (`AnswerCode::new`: the patch as a diff from the round's start, its `meta`, labels, macro names and slots stripped, so no name survives), the round prepared once and the **canonical answer** scored on it (`score`: what any receiver re-scores), the **scorecard** with the answer's salted commitment, and the share `message` (two human lines and the scorecard). `--submits` (1–127, default 1: the submits up to the compared one), `--seconds` (the time to the pass) and `--hints` (0–15) are what the scorecard reports. The `salt` is 64 bits of OS randomness (std's `RandomState` keys), **never a clock**; keep it with the codes: `--salt` makes the same answer code again, the one the scorecard fixed. A patch that does not pass still gets codes, marked "not passed" (a note says so); exit 0 whenever the codes were made |
 | `enth duel verify <text>… [--mine p] [--out p]` | `enth.duel-verify/1` | Every code in the text (a whole chat message: paste-anything undoes smart dashes, odd spaces, full-width letters and line breaks inside a code; `-` reads stdin): `found` (each code's kind and canonical text), `refused` (code-looking tokens that did not decode, with their code and hint: "a typo", "update enth"), `cards` (each scorecard **as reported**: the claim, the engine, the scorer set, the reported submits, time and assists) and `checks`: each answer code decoded (the challenge regenerated, the ops applied, the 40-bit tail checked), the round prepared once with its scorecard's scorer set when this build has it (else this build's), the answer scored (`theirs`), and the claim beside it (`as_reported`, `engine_differs`, `scorers_differ`, `commitment_matches`: false means the answer was changed after the scorecard; flagged, never refused). `--mine` scores your patch as its canonical answer on the same round (`mine`), so both numbers come from one machine; `--out` writes their answer's patch (one answer code in the text). Exit 0 when the text held a code |
+| `enth duel start <code> [--out p]` | `enth.duel-start/1` | Lane EV4D (2026-11-30). Where a duel begins: the round regenerated from its code, its **start patch** written to `--out`, and `level`, `pass_mark` and `randomized` (the controls the target moved: where to look, never what to set). Never the target. Without `--out` nothing is written and `next` says how |
+| `enth duel open <text>… (--mine p \| --gave-up) [--out p] [--ops-out f]` | `enth.duel-open/1` | Lane EV4D. The card's **sealed answer**: the one answer code in the text opens only with the patch you submitted (`--mine`) or a give-up (`--gave-up`); with neither it is refused before anything is decoded (`sealed`, exit 2). Then as `verify`: the round prepared once, their answer scored (`theirs`), yours on the same round (`mine`), the scorecard's `claim` when one is in the text. `ops` are the ops from your patch (`base: "mine"`; the round's start after a give-up, `base: "start"`) to their answer, and `--ops-out` writes them: `enth apply <your patch> --ops @FILE` loads their answer in **one call**, and the `inverse` it prints takes it back, which is the card's "one undo step". `--out` writes their patch. The seal is the card's guard, not cryptography: `verify --out` still decodes any answer |
 
 ```sh
 enth challenge new --level 2 --seed 77                           # both play 1080-1000-0002-D9
 enth duel result mine.patch.json --code 1080-1000-0002-D9 --submits 3 --seconds 161
 #   send `message` now; keep `answer` and `salt`; send `answer` once your friend has played
+enth duel start 1080-1000-0002-D9 --out mine.patch.json          # or begin here: the round's start patch
+enth duel open "$(cat their-answer.txt)" --mine mine.patch.json --ops-out theirs.ops.json
+enth apply mine.patch.json --ops @theirs.ops.json --out loaded.patch.json   # their answer, as one undo step
 enth duel verify "$(cat their-message.txt)"                       # their scorecard: as reported
 enth duel verify - --mine mine.patch.json < their-answer.txt      # their answer, checked here, beside yours
 ```
@@ -562,9 +570,38 @@ enth duel verify - --mine mine.patch.json < their-answer.txt      # their answer
  "next":"the scores above were checked on your computer; times and assists are reported by their app, and enth can't check them"}
 ```
 
-Errors teach: `bad_salt` (not 16 hex digits), `bad_submits`, `bad_seconds`, `bad_hints`, `one_answer` (`--out` with no or several answer codes) are exit 2; `no_code` (nothing code-like in the text), a code's own refusal (`bad_check`, `bad_length`, `code_too_new`, `answer_too_new`, `answer_mismatch`, `target_mismatch`, `not_the_same_challenge`, `unencodable` for a patch an answer code cannot carry) exit 3; a render that fails exit 4; a missing file exit 5. The snapshots are `crates/enth-cli/tests/snapshots/duel_*.snap` and `err_duel_*.snap`.
+Errors teach: `bad_salt` (not 16 hex digits), `bad_submits`, `bad_seconds`, `bad_hints`, `one_answer` (`--out` with no or several answer codes; `open` with no or several), `sealed` (`open` with neither `--mine` nor `--gave-up`) are exit 2; `no_code` (nothing code-like in the text), a code's own refusal (`bad_check`, `bad_length`, `code_too_new`, `answer_too_new`, `answer_mismatch`, `target_mismatch`, `not_the_same_challenge`, `unencodable` for a patch an answer code cannot carry) exit 3; a render that fails exit 4; a missing file exit 5. The snapshots are `crates/enth-cli/tests/snapshots/duel_*.snap` and `err_duel_*.snap`. `enth guide --topic duel` is the flow as one page for agents, and the [agent duel track](agent-evals.md#the-duel-track-r5a-lane-ev4d) checks that every subcommand and flag is in `--help` and on that page.
 
 **A code proves what a patch scores, not who made it or how long it took:** `enth match` passes many challenges in seconds and `enth challenge show --reveal` writes the target, so a duel is for friends (docs/duels.md, "What a code proves").
+
+## Ear games on the command line (`enth ear`)
+
+R4 (lane SKE, freeze point F2e; lane EV4 adds the agent track and the rest of the command). The plugin's ear games on the command line, on the same functions (`enth_challenge::ear::question` over the frozen generators, the scorer `ear/1` through `EarSet::judge`), so the CLI asks and judges exactly what the plugin does ([ear.md](ear.md), [plugin.md](plugin.md#ear-games-lane-ske-r4)). Like `enth lesson` it is **stateless**: a set is five integers (game, generator, level, seed, count), and the same five give the same questions on every machine. **A set's keys are computable by anyone who holds it, and `check` prints them: this is practice, never proof.**
+
+| Command | Output | Does |
+| --- | --- | --- |
+| `enth ear list` | `enth.ear-list/1` | The games this build has, in id order: `id`, the short name `key` (`spot`, `dial`, `check`, `band`, `interval`, `chord`, `rhythm`, `progression`, `pitch`, `tap`), `title`, `generator`, `levels`, `answer` (`choice`, `taps` or `patch`) and `playable`. Every choice game plays; Dial it in (a Recreate round on one knob) and Tap back (taps) say why not in `note` |
+| `enth ear start --game G [--level N] [--seed S] [--count N] [--out DIR] [--rate HZ]` | `enth.ear/1` | A set's questions, in order: `item`, the `clips` to listen to (`A` and `B` for Spot the change, `1` to `3` for Ear check, `Play` otherwise) and the `options`. **No key and no skill** (a skill names the answer). `--game` takes the short name or the id; the defaults are level 1, seed 1, 10 questions. `--out` writes every clip as a stereo 32-bit float WAV (`q01-a.wav`, `q01-b.wav`, `q02-play.wav`, …; `file` and `seconds` in the output) at `--rate` (48,000), **level-matched as the plugin plays it** and with no `enth` chunk (a clip's notes would give an interval away), for `enth describe`: a command line cannot play them. `code` is the set as an ear-challenge code when its seed is below 2^40 |
+| `enth ear check --game G … --answers 0,2,-,1` | `enth.ear-check/1` | One answer per question: an option's index from 0, as `start` lists them, or `-` for none. Each `items` row has the `answer` and the `key` (index and label), `right`, the Review `skill` it trains (`osc.wave`, `ear.interval.p5`) and, for a parameter game, how far the control moved in parameter `steps`; then `right`, `percent`, `pass_mark` (80) and `passed` |
+
+Both `start` and `check` take `--code CODE` instead of the four set options (what `start` printed).
+
+```sh
+enth ear list                                                        # which games, how many levels
+enth ear start --game spot --level 3 --seed 7 --count 4 --out clips  # four questions, eight WAVs
+enth describe clips/q01-a.wav && enth describe clips/q01-b.wav       # "listen": what changed between A and B?
+enth ear check --game spot --level 3 --seed 7 --count 4 --answers 1,0,-,2
+```
+
+```json
+{"schema":"enth.ear/1","title":"Spot the change","spec":{"game":1,"generator":1,"level":3,"seed":7,"count":4},"code":"F320-810C-0000-000W-20F",
+ "questions":[{"item":0,"clips":[{"label":"A"},{"label":"B"}],"options":["Sustain","Mode","Wave","Semitones"]},…],
+ "next":"add --out DIR to get the clips as WAVs; then `enth ear check --game spot --level 3 --seed 7 --count 4 --answers ...`: one option index (from 0) per question, `-` for none"}
+```
+
+Errors teach: `unknown_game` (the hint lists the names) and `bad_answers` (the wrong number of answers, or an index a question does not have) are exit 2; `not_playable_here` (Dial it in, Tap back), `code_too_new` (a level above the game's ladder: the hint says how many it has), `bad_field` (a count of 0) and an ear code's own refusals (`bad_check`, `bad_length`, `wrong_kind`) are exit 3; a clip that cannot be rendered or written is exit 4. The snapshots are `crates/enth-cli/tests/snapshots/ear_*.snap` and `err_ear_*.snap`; `ear list` is checked by its fields, because the ladder lanes still add levels.
+
+**Not built yet (lane EV4's):** a run that starts at a burst's item (`first`), labels as answers, a drill (the staircase choosing each level) and the agent track.
 
 ## Three typical workflows
 

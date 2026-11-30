@@ -14,7 +14,7 @@ use enth_challenge::answer::AnswerCode;
 use enth_challenge::result::{SCORECARD_SYMBOLS, Scorecard};
 use enth_challenge::spec::{LATEST_GENERATOR, SpecPreset};
 use enth_challenge::{ChallengeCode, prepare_round};
-use enth_cli::schema::{DuelResultOut, DuelVerifyOut, ErrorOut};
+use enth_cli::schema::{DuelOpenOut, DuelResultOut, DuelStartOut, DuelVerifyOut, ErrorOut};
 use insta::assert_snapshot;
 
 const SALT: &str = "0123456789abcdef";
@@ -248,6 +248,177 @@ fn duel_is_listed_in_help_and_its_schemas_in_enth_schema() {
     let help = run(&["--help"]).stdout;
     assert!(help.contains("  duel "), "{help}");
     for name in ["duel-result", "duel-verify"] {
+        let o = run(&["schema", name]);
+        assert_eq!(o.code, 0, "{name}: {}", o.stdout);
+        assert!(o.stdout.contains(&format!("enth.{name}/1")), "{}", o.stdout);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lane EV4D (2026-11-30): `enth duel start` and `enth duel open`, and the guide page the agent duel track reads.
+// ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn duel_start_writes_the_rounds_start_and_never_the_target() {
+    let s = Scratch::new("duel_start");
+    let code = level2();
+    let mine = s.path("mine.patch.json");
+    let o = run(&["duel", "start", &code.to_string(), "--out", &mine]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let out: DuelStartOut = round_trip(&o);
+    let round = prepare_round(code.spec()).unwrap();
+    assert_eq!(out.code, code.to_string());
+    assert_eq!(out.level, 2);
+    assert!(out.randomized.len() >= 2, "{:?}", out.randomized);
+    // The file carries this build's engine stamp ("authored on"); everything else is the round's start.
+    let mut written = enth_patch::file::load(&std::fs::read_to_string(&mine).unwrap())
+        .unwrap()
+        .patch;
+    written.engine.clone_from(&round.start().engine);
+    assert_eq!(&written, round.start(), "the file is the round's start");
+    assert_ne!(&written, round.target(), "never the target");
+    s.settings()
+        .bind(|| assert_snapshot!("duel_start", record(&s, &o, false)));
+    // Without --out nothing is written, and `next` says how to get the patch.
+    let bare: DuelStartOut = round_trip(&run(&["duel", "start", &code.to_string()]));
+    assert_eq!(bare.wrote, None);
+    assert!(bare.next.contains("--out"), "{}", bare.next);
+}
+
+#[test]
+fn duel_open_is_sealed_until_a_submit_and_loads_theirs_as_one_undo_step() {
+    let s = Scratch::new("duel_open");
+    let code = level2();
+    let theirs_out = result(&s, &code);
+    let mine = s.path("mine.patch.json");
+    assert_eq!(
+        run(&["duel", "start", &code.to_string(), "--out", &mine]).code,
+        0
+    );
+    let text = format!("{}\n{}", theirs_out.message.join("\n"), theirs_out.answer);
+    // Sealed: no patch of yours and no give-up, so nothing is decoded or written.
+    let theirs = s.path("theirs.patch.json");
+    let sealed = run(&["duel", "open", &text, "--out", &theirs]);
+    let e: ErrorOut = round_trip(&sealed);
+    assert_eq!(
+        (sealed.code, e.error.as_str()),
+        (2, "sealed"),
+        "{}",
+        sealed.stdout
+    );
+    assert!(!std::path::Path::new(&theirs).exists());
+    s.settings()
+        .bind(|| assert_snapshot!("err_duel_sealed", record(&s, &sealed, false)));
+    // Opened by your submitted patch: both scored on one round, their patch and the ops written.
+    let ops = s.path("theirs.ops.json");
+    let o = run(&[
+        "duel",
+        "open",
+        &text,
+        "--mine",
+        &mine,
+        "--out",
+        &theirs,
+        "--ops-out",
+        &ops,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let out: DuelOpenOut = round_trip(&o);
+    assert_eq!(
+        (out.opened_by.as_str(), out.base.as_str()),
+        ("submitted", "mine")
+    );
+    assert!(out.theirs.passed);
+    assert!(out.mine.as_ref().unwrap().sound < out.theirs.sound);
+    let claim = out.claim.as_ref().expect("their scorecard was in the text");
+    assert!(claim.as_reported && claim.commitment_matches, "{claim:?}");
+    assert!(out.ops.len() >= 2, "{:?}", out.ops);
+    s.settings()
+        .bind(|| assert_snapshot!("duel_open", record(&s, &o, true)));
+    // One undo step: one `apply` of the ops turns mine into theirs, and its inverse turns it back.
+    let loaded = s.path("loaded.patch.json");
+    let applied = run(&[
+        "apply",
+        &mine,
+        "--ops",
+        &format!("@{ops}"),
+        "--out",
+        &loaded,
+    ]);
+    assert_eq!(applied.code, 0, "{}", applied.stdout);
+    let same = |a: &str, b: &str| common::json(&run(&["diff", a, b]))["same"] == true;
+    assert!(same(&loaded, &theirs), "the load gives their answer");
+    let undo = s.write(
+        "undo.ops.json",
+        &common::json(&applied)["inverse"].to_string(),
+    );
+    let back = s.path("back.patch.json");
+    let undone = run(&[
+        "apply",
+        &loaded,
+        "--ops",
+        &format!("@{undo}"),
+        "--out",
+        &back,
+    ]);
+    assert_eq!(undone.code, 0, "{}", undone.stdout);
+    assert!(same(&back, &mine), "the inverse takes it back");
+    // A give-up opens it too, with the ops from the round's start.
+    let o = run(&["duel", "open", &theirs_out.answer, "--gave-up"]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let gave_up: DuelOpenOut = round_trip(&o);
+    assert_eq!(
+        (gave_up.opened_by.as_str(), gave_up.base.as_str()),
+        ("gave_up", "start")
+    );
+    assert_eq!(gave_up.ops, out.ops, "mine was the start here");
+    assert!(gave_up.mine.is_none() && gave_up.claim.is_none() && gave_up.wrote.is_none());
+    s.settings()
+        .bind(|| assert_snapshot!("duel_open_gave_up", record(&s, &o, true)));
+    // A scorecard alone has nothing to open.
+    let o = run(&["duel", "open", &theirs_out.scorecard, "--gave-up"]);
+    let e: ErrorOut = round_trip(&o);
+    assert_eq!(
+        (o.code, e.error.as_str()),
+        (2, "one_answer"),
+        "{}",
+        o.stdout
+    );
+    s.settings()
+        .bind(|| assert_snapshot!("err_duel_open_no_answer", record(&s, &o, false)));
+}
+
+/// Every `duel` subcommand and every flag of each is in `enth duel --help` and on the guide's duel page, the main
+/// guide page names the topic, and the new schemas are published: what the agent duel track's goals rely on
+/// (docs/agent-evals.md, "The duel track").
+#[test]
+fn every_duel_subcommand_and_flag_is_in_help_and_the_guide() {
+    let top = run(&["--help"]).stdout;
+    assert!(top.contains("  duel "), "{top}");
+    assert!(run(&["guide"]).stdout.contains("duel"));
+    let page = common::json(&run(&["guide", "--topic", "duel"]))["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let help = run(&["duel", "--help"]).stdout;
+    for (sub, flags) in [
+        ("start", vec!["--out"]),
+        (
+            "result",
+            vec!["--code", "--submits", "--seconds", "--hints", "--salt"],
+        ),
+        ("verify", vec!["--mine", "--out"]),
+        ("open", vec!["--mine", "--gave-up", "--out", "--ops-out"]),
+    ] {
+        assert!(help.contains(&format!("  {sub} ")), "{sub}: {help}");
+        assert!(page.contains(&format!("enth duel {sub}")), "{sub}");
+        let sub_help = run(&["duel", sub, "--help"]).stdout;
+        for flag in flags {
+            assert!(sub_help.contains(flag), "{sub} {flag}: {sub_help}");
+            assert!(page.contains(flag), "the guide lacks {sub} {flag}");
+        }
+    }
+    for name in ["duel-start", "duel-open"] {
         let o = run(&["schema", name]);
         assert_eq!(o.code, 0, "{name}: {}", o.stdout);
         assert!(o.stdout.contains(&format!("enth.{name}/1")), "{}", o.stdout);

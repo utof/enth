@@ -473,6 +473,96 @@ fn the_note_naming_ladder_grows_in_wongs_order() {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Frequency finder's ladder (lane G3)
+
+/// Every level of Frequency finder holds its row: the form of its block, the pool, the number of options, the spacing,
+/// the source and its key; the band played is the answer's.
+#[test]
+fn the_bands_ladder_holds_its_rows() {
+    use ear::{EqKind, timbre};
+    use ladder::bands::{EQ_LEVELS, LEVELS, MAX_LEVEL, SAW_KEY, SVF_LEVELS};
+    assert_eq!(usize::from(MAX_LEVEL), LEVELS.len());
+    assert_eq!(*SVF_LEVELS.start(), 1);
+    assert_eq!(*SVF_LEVELS.end() + 1, *EQ_LEVELS.start());
+    assert_eq!(*EQ_LEVELS.end(), MAX_LEVEL);
+    assert!(SVF_LEVELS.count() >= 4 && EQ_LEVELS.count() >= 4);
+    for level in 1..=MAX_LEVEL {
+        let l = &LEVELS[usize::from(level) - 1];
+        // The form: the synth's band-pass with no gain, or a peak that boosts or cuts.
+        if SVF_LEVELS.contains(&level) {
+            assert_eq!((l.kind, l.gain_cdb), (EqKind::BandPass, 0), "level {level}");
+            assert!((500..=25_000).contains(&l.q_milli), "level {level}");
+        } else {
+            assert_eq!(l.kind, EqKind::Peak, "level {level}");
+            assert!(l.gain_cdb != 0 && l.gain_cdb.abs() <= 2400, "level {level}");
+        }
+        // Nothing under 80 Hz, for small monitors; the pool can fill the options at the level's spacing.
+        assert!(
+            l.pool.iter().all(|f| (80..=20_000).contains(f)),
+            "level {level}"
+        );
+        assert!(l.pool.windows(2).all(|w| w[0] < w[1]), "level {level}");
+        assert!((2..=l.pool.len()).contains(&l.options), "level {level}");
+        // A sustained source: noise, or the saw on a key under the lowest band.
+        assert!(
+            l.timbre == timbre::NOISE || (l.timbre == timbre::SAW_LOW_PASS && l.key == SAW_KEY),
+            "level {level}"
+        );
+        let mut answers = std::collections::BTreeSet::new();
+        for item in 0..300 {
+            let q = ear::question(Game::FrequencyFinder, level, 11, item).unwrap();
+            assert_eq!(q.validate(), Ok(()));
+            assert_eq!(q.options.kind, OptionKind::Band);
+            assert_eq!(q.options.ids.len(), l.options, "level {level} item {item}");
+            assert!(q.options.ids.iter().all(|f| l.pool.contains(f)));
+            assert!(
+                q.options.ids.windows(2).all(|w| w[1] >= l.min_ratio * w[0]),
+                "level {level} item {item}: {:?}",
+                q.options.ids
+            );
+            let Answer::Choice(i) = q.answer else {
+                panic!()
+            };
+            let band = q.post.unwrap();
+            assert_eq!(u32::from(band.freq_hz), q.options.ids[usize::from(i)]);
+            assert_eq!(
+                (band.kind, band.q_milli, band.gain_cdb),
+                (l.kind, l.q_milli, l.gain_cdb)
+            );
+            assert_eq!(
+                (q.timbre, q.notes.len(), q.notes[0].key),
+                (l.timbre, 1, l.key)
+            );
+            answers.insert(band.freq_hz);
+        }
+        // Every band of the pool is asked.
+        assert_eq!(answers.len(), l.pool.len(), "level {level}");
+    }
+}
+
+/// The ladder goes the way docs/ear.md says: options never fall from one level to the next, the svf's Q never rises,
+/// a boost comes before the first cut, and the EQ form begins in noise.
+#[test]
+fn the_bands_ladder_goes_one_way() {
+    use ladder::bands::{EQ_LEVELS, LEVELS, SVF_LEVELS};
+    assert!(LEVELS.windows(2).all(|w| w[0].options <= w[1].options));
+    let svf = &LEVELS[..usize::from(*SVF_LEVELS.end())];
+    assert!(svf.windows(2).all(|w| w[0].q_milli >= w[1].q_milli));
+    let eq = &LEVELS[usize::from(*EQ_LEVELS.start()) - 1..];
+    assert!(eq[0].gain_cdb > 0 && eq[0].timbre == ear::timbre::NOISE);
+    assert!(eq.iter().any(|l| l.gain_cdb < 0));
+    // In each source the first cut is at least as deep as the boost before it (boosts are the easier to hear).
+    for (i, l) in eq.iter().enumerate().filter(|(_, l)| l.gain_cdb < 0) {
+        let boost = eq[..i]
+            .iter()
+            .rev()
+            .find(|b| b.gain_cdb > 0 && b.timbre == l.timbre && b.q_milli == l.q_milli)
+            .unwrap();
+        assert!(l.gain_cdb.abs() >= boost.gain_cdb, "{l:?}");
+    }
+}
+
 /// Lane G2's chord ladder: what the module docs' table says, row by row.
 #[test]
 fn the_chord_ladder_is_what_its_table_says() {

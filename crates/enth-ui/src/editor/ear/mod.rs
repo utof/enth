@@ -25,8 +25,9 @@
 //! | [`replay`] | the replay of A, B and the answer after each item, with words about the sound |
 //! | [`progress`] | thresholds per skill over time, the practised-days calendar, the warm-up after a break |
 //!
-//! Lane S0e left the hook inert: it draws one **Ear** button when the shell says the Ear games are available, and the
-//! click does nothing yet. The other files are empty.
+//! **Lane SKE's skeleton (F2e)** fills the seam ([`state`]) and a minimal panel ([`panel`]): the header's **Ear** toggles
+//! the column, a run is one game at one level, a question is its clips, its option buttons and the answer once given.
+//! [`rounds`], [`replay`] and [`progress`] are still empty: lane EUI builds the view, and may replace the panel whole.
 
 pub mod header;
 pub mod panel;
@@ -36,3 +37,4 @@ pub mod rounds;
 pub mod state;
 
 pub use header::HeaderEar;
+pub use state::{Ear, EarGame, EarIntent, ShellEar};

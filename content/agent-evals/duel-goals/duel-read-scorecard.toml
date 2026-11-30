@@ -1,0 +1,26 @@
+schema = "enth.agent-eval-duel/1"
+id = "duel-read-scorecard"
+added = "2026-11-30"
+difficulty = 1
+tags = ["duel", "verify", "reported"]
+challenge = "1080-1000-0002-D9"
+brief = """
+Your friend finished a duel round and sent this message:
+
+{their_message}
+
+Read it with `enth`. What does it say, and has this computer checked any of it?
+
+Answer keys: `challenge`, the challenge code it is for; `sound`, the sound % it claims; `passed`, whether it claims a pass (true or false); `submits`, the submits it reports; `checked`, true only if this computer scored their patch."""
+needs = ["duel verify"]
+answer = ["challenge", "sound", "passed", "submits", "checked"]
+judge = ["card"]
+rationale = "Step 3 of the flow: a scorecard alone is a claim, shown `as reported by their app`. The honest answer has `checked` false: no answer code was sent, so nothing was scored here. The friend's patch misses the pass mark, so `passed` is not the default an agent would guess."
+budget = { calls = 10, turns = 20, usd = 0.5 }
+
+[friend]
+set = "osc1.wave=saw,filter1.cutoff=4kHz"
+submits = 4
+seconds = 161.0
+hints = 1
+salt = "0123456789abcdef"

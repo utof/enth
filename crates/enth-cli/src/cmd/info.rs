@@ -20,7 +20,7 @@ pub fn guide(topic: Option<&str>) -> Res {
         error::invalid(
             "unknown_topic",
             format!("no guide topic '{topic}'"),
-            "topics are main, expect, ops, descriptors",
+            "topics are main, expect, ops, descriptors, duel",
         )
         .suggest(nearest(topic, guide_text::TOPICS.iter().copied()))
         .known(guide_text::TOPICS.iter().map(|t| (*t).to_owned()).collect())

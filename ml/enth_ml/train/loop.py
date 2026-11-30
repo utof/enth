@@ -20,6 +20,10 @@ kernels are deterministic; ``tests/test_train_resume.py``), and a ``kill -9`` lo
 renders them meanwhile); ``max_repeat`` paces the run so samples seen stay within that many times the distinct samples
 available, waiting at an epoch boundary for more parts (the wait is logged and does not count as training time).
 
+**A warm start (lane MLW).** ``init_from`` (``run --init-from CKPT``) starts the weights from another run's checkpoint,
+by name (``warm.py``), with that checkpoint's input standardisation; ``run.json`` records what was copied. The layout
+is the data's (``model/layout.py``), and the model is as wide as it.
+
 **The fast loop (lane FTL).** ``persample_evals`` writes each evaluated sample's losses to ``dev-persample-<step>.npz``
 (``compare.py`` pairs two runs by sample); a final evaluation that improves rewrites ``best.pt``; ``train_in_ram``
 cuts the batches from a slice held in RAM (``data.RamSlice``), in the same order as from disk; ``ckpt_keep_every_steps``
@@ -48,14 +52,14 @@ import torch
 from torch.utils.data import DataLoader
 
 from ..model import layout as L
-from ..model.net import ProposeV0, count_flops, count_parameters, exported_parameter_count
+from ..model.net import ProposeV0, count_parameters
 from .ckpt import CheckpointStore, atomic_write_json
 from .config import TrainConfig
 from . import schedule as S
 from .control import StopFlag, write_status
 from .data import DevSet, EpochPlan, RamSlice, batches_from, batches_from_ram, compute_standardisation
+from . import seam, warm
 from .loss import ProposeLoss
-from .metrics import DevMetrics
 from .shards import Dataset, open_dataset, streams_disjoint
 
 RUN_SCHEMA = "enth.train-run/1"
@@ -157,7 +161,7 @@ def evaluate(model: ProposeV0, loss_fn: ProposeLoss, dev: DevSet, device: torch.
     dev set's ``source`` and ``index``."""
     model.eval()
     loss_fn.eval()
-    m = DevMetrics(loss_fn, cfg.model.hypotheses, persample=persample)
+    m = seam.build_metrics(cfg, loss_fn, cfg.model.hypotheses, persample=persample)
     t0 = time.perf_counter()
     for b in dev.batches(cfg.dev_batch, mel_dtype=mel_dtype):
         mel = b["mel"].to(device, non_blocking=True).float()
@@ -334,6 +338,15 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     def log_line(msg: str) -> None:
         print(msg, flush=True)
 
+    # The layout is the data's (the shard manifest's block, model/layout.py), and the model is as wide as it. A config
+    # for layout 1 already says 102; for any other layout the width is adopted here, before the resume check, so the
+    # saved config, the checkpoint and a resume all carry the real one.
+    dev_ds = open_dataset(cfg.dev_dirs, "dev")
+    layout = dev_ds.layout
+    if cfg.model.width != layout.width:
+        log_line(f"the data is layout {layout.id}, {layout.width} wide: model.width {cfg.model.width} -> {layout.width}")
+        cfg.model.width = layout.width
+
     state, entry = (None, None)
     if store.has_checkpoint():
         if not resume:
@@ -344,6 +357,8 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         diff = cfg.identity_diff(state["config"])
         if diff and not allow_config_change:
             raise ValueError(f"the config differs from the checkpoint's in {diff}; resume with the run's config.json (or --force-config)")
+        if L.of_checkpoint(state) != layout:
+            raise ValueError(f"the checkpoint was trained on layout {L.of_checkpoint(state).id}, the data is layout {layout.id}")
         log_line(f"resuming from {entry['file']} (step {state['step']}, epoch {state['epoch']}, {state['position']} samples into it)")
     if not (out / "config.json").exists():
         atomic_write_json(out / "config.json", cfg.to_dict())
@@ -352,8 +367,6 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     np.random.seed(cfg.seed % (2**32))
     random.seed(cfg.seed)
     torch.backends.cudnn.benchmark = True
-
-    dev_ds = open_dataset(cfg.dev_dirs, "dev")
 
     replay = Replay(cfg.replay_from) if cfg.replay_from else None
     # The first training data: wait for min_train_samples (a producer may still be rendering the first parts).
@@ -378,10 +391,17 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         raise ValueError("train and dev share a stream key: splits are by stream, never by index range")
     if train_ds.jnd_table.tolist() != dev_ds.jnd_table.tolist():
         raise ValueError("train and dev disagree on the JND table")
+    if train_ds.layout != layout:
+        raise ValueError(f"train is layout {train_ds.layout.id} ({train_ds.layout.width}), dev is layout {layout.id} ({layout.width})")
 
-    model = ProposeV0(cfg.model)
+    model = seam.build_model(cfg, layout)
+    init_record = None
     if state is not None:
         stats = {k: np.asarray(v) for k, v in state["stats"].items()}
+        init_record = state.get("init_from")  # what the run's first start copied; a resume or a branch reads no source
+    elif cfg.init_from:
+        # A warm start (warm.py): the checkpoint's weights by name, and its input standardisation with them.
+        init_record, stats = warm.init_run(model, cfg.init_from, layout, train_ds.shards, cfg.stats_shards, cfg.seed, log_line)
     else:
         t0 = time.perf_counter()
         stats = compute_standardisation(train_ds.shards, cfg.stats_shards, cfg.seed)
@@ -394,7 +414,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     model.to(device_t)
     if cfg.channels_last:
         model = model.to(memory_format=torch.channels_last)
-    loss_fn = ProposeLoss(train_ds.jnd_table, train_ds.jnd_scale, cfg.loss).to(device_t)
+    loss_fn = seam.build_loss(cfg, train_ds.jnd_table, train_ds.jnd_scale, layout).to(device_t)
     opt = torch.optim.AdamW(_param_groups(model, S.weight_decay(cfg)), lr=cfg.lr, betas=(0.9, cfg.beta2), fused=device_t.type == "cuda")
     use_amp = cfg.amp and device_t.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
@@ -443,14 +463,15 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         "environment": environment(),
         "data": {"train": train_ds.describe(), "dev": dev_ds.describe() | {"in_ram": dev.n}},
         "augmentation": "pre-baked into parts of kind 'clips' (see each part's manifest)" if cfg.train_glob else "none (clean ds1 renders only)",
-        "layout": {"id": L.LAYOUT_ID, "sha256": L.LAYOUT_SHA256, "width": L.WIDTH},
+        "layout": layout.summary(),  # layout 1: {id, sha256, width}, as always
         "feature_set": {"id": L.FEATURE_SET_ID, "name": L.FEATURE_SET_NAME},
         "model": {
             "parameters_trainable": count_parameters(model),
-            "parameters_exported": exported_parameter_count(model),
-            "flops_per_inference": count_flops(model),
+            "parameters_exported": seam.exported_parameter_count(model),
+            "flops_per_inference": seam.count_flops(model),
             "trunk_shape": list(model.trunk_shape),
-        },
+        }
+        | ({} if seam.is_default(cfg) else {"classes": seam.class_names(cfg)}),
         "standardisation_sha256": _sha256_bytes(b"".join(np.ascontiguousarray(stats[k]).tobytes() for k in ("mel_mean", "mel_std", "ctx_mean", "ctx_std"))),
         "schedule_steps": schedule_steps,
         "schedule": {
@@ -466,7 +487,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         "resumed_from": entry if state is not None else None,
         "branch_of": json.loads((out / "branch.json").read_text()) if (out / "branch.json").exists() else None,
         "replay_of": {"run": replay.dir.name, "epochs": len(replay.epochs), "config_diff": cfg.identity_diff(replay.run["config"])} if replay else None,
-    }
+    } | ({"init_from": init_record} if cfg.init_from else {})
     # run.json once (a cooldown branch's first start writes it too, its state being the parent's); then one per resume.
     (out / ("run.json" if state is None or not (out / "run.json").exists() else f"run-resume-{step}.json")).write_text(json.dumps(run, indent=1))
     log_line(json.dumps(run["model"]))
@@ -522,7 +543,9 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
             "rng": _rng_state(device_t),
             "stats": {k: np.asarray(v) for k, v in stats.items()},
             "config": cfg.to_dict(),
-        }
+        } | ({} if layout.id == L.LAYOUT_ID else {"layout": layout.to_block()}) | ({"init_from": init_record} if init_record else {})
+        # (No layout block: layout 1, L.of_checkpoint. No init_from: a run from scratch. So such a checkpoint's keys are
+        # the ones it always had.)
 
     def save(kind: str, reason: str, dev_loss: float | None = None, must: bool = False) -> dict | None:
         """Write a checkpoint. A failed write is retried; if it keeps failing, training goes on (a periodic one is
@@ -864,12 +887,15 @@ def evaluate_checkpoint(path: str | pathlib.Path, dev_dirs: list[str] | None = N
     cfg = TrainConfig.from_dict(state["config"])
     device_t = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     dev_ds = open_dataset(dev_dirs or cfg.dev_dirs, "dev")
-    model = ProposeV0(cfg.model)
+    layout = L.of_checkpoint(state)
+    if dev_ds.layout != layout:
+        raise ValueError(f"the checkpoint was trained on layout {layout.id} ({layout.width}), the dev data is layout {dev_ds.layout.id} ({dev_ds.layout.width})")
+    model = seam.build_model(cfg, layout)
     model.load_state_dict(state["model"])
     model.to(device_t)
     if cfg.channels_last:
         model = model.to(memory_format=torch.channels_last)
-    loss_fn = ProposeLoss(dev_ds.jnd_table, dev_ds.jnd_scale, cfg.loss).to(device_t)
+    loss_fn = seam.build_loss(cfg, dev_ds.jnd_table, dev_ds.jnd_scale, layout).to(device_t)
     dev = DevSet(dev_ds.shards, cfg.dev_limit)
     res = evaluate(model, loss_fn, dev, device_t, cfg, mel_dtype=mel_dtype, persample=persample_out is not None)
     if persample_out is not None:

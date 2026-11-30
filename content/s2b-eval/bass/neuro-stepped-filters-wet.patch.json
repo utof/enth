@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Neuro: stepped notch and band-pass",
+    "description": "The metal wavetable and a narrow pulse an octave down, a notch stepped at random every sixteenth and a ladder band-pass in parallel mix, with chorus; wet: OTT 60 %.",
+    "tags": [
+      "bass",
+      "s2b-eval",
+      "neuro",
+      "wet"
+    ]
+  },
+  "voice": {
+    "mode": "legato",
+    "polyphony": 1,
+    "glide": 100,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -6
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "metal",
+        "position": 20
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "pulse",
+        "pw": 20,
+        "semi": -12
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "notch",
+        "cutoff": 600,
+        "resonance": 60
+      }
+    },
+    {
+      "id": "ladder1",
+      "kind": "ladder",
+      "params": {
+        "mode": "bp",
+        "cutoff": 1200,
+        "resonance": 30,
+        "mix": 50
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2,
+        "decay": 0,
+        "sustain": 100,
+        "release": 70
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sample_hold",
+        "sync": true,
+        "beats": "sixteenth",
+        "phase_mode": "seeded",
+        "seed": 7
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "chorus1",
+      "kind": "chorus",
+      "params": {
+        "mix": 30
+      }
+    },
+    {
+      "id": "ott1",
+      "kind": "ott",
+      "params": {
+        "depth": 60
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "filter1.cutoff",
+      "depth": 15.051
+    },
+    {
+      "src": "lfo1",
+      "dst": "ladder1.cutoff",
+      "depth": -10.034
+    }
+  ]
+}

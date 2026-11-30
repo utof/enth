@@ -257,7 +257,7 @@ Not settled by the research; each is owned by a lane, by you or by a later miles
 | Paste survival across chat apps, iOS smart punctuation, phone data detectors underlining codes. **2026-11-29: the corpus test is the automated half; the real apps and the phone are step 5 of [owner sheet 6](r5-owner.md#5-paste-survival-and-phone-detectors-10-min)** | INT5; your duel check | Wave 4 |
 | `sound/1`'s deaf spots in the parameter games: the *not measured* list and its listening review | G4, ECK | Waves 3–4 |
 | 3-down/1-up in simulation: 75–85 % success, thresholds pooled 90 % within one level on ~1-JND ladders, every cell 75 %, flat ladders 90 % within two (ruled at F1e; DRL measured 92.2 % pooled, worst cell 77.3 %, flat 97 % within two) | DRL | Done (F1e) |
-| Every REAPER setup runs effects with the transport stopped (Target ▶ already relies on it) | SKE | F2e |
+| Every REAPER setup runs effects with the transport stopped (Target ▶ already relies on it). **Measured 2026-11-30 (lane SKE):** in REAPER 7.82 on Linux an ear clip sounded with the transport stopped on the defaults and with "Run FX when stopped" off; the REAPER `ear` scenario repeats both readings on every run. Other hosts, Windows and macOS are not covered ([plugin.md](plugin.md#effects-with-the-transport-stopped)) | SKE | F2e |
 | The Ear column's overflow at 1200 × 800 | EUI | Wave 6 |
 | The daily formula and the UTC day boundary (as Review's, it turns at local midnight only in UTC) | RC | F1e |
 | **macOS's local-network permission** for later live play: behaviour when the DAW lacks the usage key; Windows' first-listen alert naming the DAW; unloading an async runtime in a plugin | A live-duel research session | Before any live-duel lane |

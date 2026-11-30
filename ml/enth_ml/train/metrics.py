@@ -5,6 +5,11 @@ patches", since decoding canonicalises in Rust under the job's performance). Two
 
 * ``best``: the oracle winner (the lowest loss of the Kₘ), what create gets when it renders all Kₘ and keeps the best;
 * ``top``: the hypothesis the confidence head ranks first, what a single proposal would be.
+
+The segments, the categorical groups and the entry names come from the loss's ``Layout`` (``model/layout.py``, read from
+the shard manifest), so a wider layout is scored by the same code; layout 1's records are unchanged. ``summary`` returns
+a plain dict: S2b step 2 adds its readings (old and new entries apart, head-column norms, head similarity, the oracle
+gap) as new keys beside these, and ``metrics_class`` (``seam.py``) lets an experiment add its own first.
 """
 
 from __future__ import annotations
@@ -14,8 +19,7 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from ..model import layout as L
-from .loss import ProposeLoss
+from .loss import ProposeLoss, take
 
 
 def _rank_desc(x: torch.Tensor) -> torch.Tensor:
@@ -32,6 +36,7 @@ class DevMetrics:
 
     def __init__(self, loss: ProposeLoss, k: int, persample: bool = False) -> None:
         self.loss = loss
+        self.layout = loss.layout  # the layout the loss was built for: the segments, the groups and their names
         self.k = k
         self.keep = persample
         self.reset()
@@ -39,17 +44,18 @@ class DevMetrics:
     def reset(self) -> None:
         self.n = 0
         self.sums: dict[str, float] = defaultdict(float)
-        self.cont_err = {w: [[] for _ in range(L.CONTINUOUS[1])] for w in ("best", "top")}
+        lay = self.layout
+        self.cont_err = {w: [[] for _ in range(lay.count("continuous"))] for w in ("best", "top")}
         self.depth_err = {w: [] for w in ("best", "top")}
-        self.cat = {w: np.zeros((len(L.GROUPS), 2)) for w in ("best", "top")}  # correct, count
-        self.struct = {w: np.zeros((4, 2)) for w in ("best", "top")}
-        self.pres = {w: np.zeros((16, 4)) for w in ("best", "top")}  # tp, fp, fn, tn
+        self.cat = {w: np.zeros((len(lay.groups), 2)) for w in ("best", "top")}  # correct, count
+        self.struct = {w: np.zeros((lay.count("structure"), 2)) for w in ("best", "top")}
+        self.pres = {w: np.zeros((lay.count("presence"), 4)) for w in ("best", "top")}  # tp, fp, fn, tn
         self.win = np.zeros(self.k, dtype=np.int64)
         self.topk = np.zeros(self.k, dtype=np.int64)
         self.rank_of_winner = np.zeros(self.k, dtype=np.int64)
         self.spearman: list[float] = []
         self.distinct = 0.0  # summed over samples: distinct joint discrete choices among the K hypotheses
-        self.cat_oracle = np.zeros((len(L.GROUPS), 2))  # some hypothesis right, count
+        self.cat_oracle = np.zeros((len(lay.groups), 2))  # some hypothesis right, count
         self.per: dict[str, list[np.ndarray]] = defaultdict(list)
 
     @torch.no_grad()
@@ -78,11 +84,11 @@ class DevMetrics:
         self.spearman.extend(rho.cpu().tolist())
 
         # Do the K hypotheses explore discrete alternatives? (TR2: the pilot's agreed on them.)
-        s0, s1 = L.STRUCTURE
-        p0, p1 = L.PRESENCE
+        groups = self.layout.groups
+        rs, rp = self.layout.ranges("structure"), self.layout.ranges("presence")
         code = torch.cat(
-            [torch.stack([hyp[..., a:bnd].argmax(-1) for _, a, bnd in L.GROUPS], -1), (hyp[..., s0:s1] > 0).long(), (hyp[..., p0:p1] > 0).long()], -1
-        )  # [B, K, G + 4 + 16]
+            [torch.stack([hyp[..., a:bnd].argmax(-1) for _, a, bnd in groups], -1), (take(hyp, rs) > 0).long(), (take(hyp, rp) > 0).long()], -1
+        )  # [B, K, G + 4 + 16] for layout 1
         eq = (code.unsqueeze(2) == code.unsqueeze(1)).all(-1)  # [B, K, K]
         earlier = torch.tril(torch.ones(self.k, self.k, dtype=torch.bool, device=hyp.device), diagonal=-1)
         firsts = ~(eq & earlier).any(-1)  # [B, K]: the first hypothesis of each distinct choice
@@ -93,17 +99,20 @@ class DevMetrics:
             self.per["meank"].append(losses.mean(1).cpu().numpy().astype(np.float32))
             self.per["winner"].append(winner.cpu().numpy().astype(np.uint8))
             self.per["distinct"].append(firsts.sum(-1).cpu().numpy().astype(np.uint8))
-        for g, (_, a, bnd) in enumerate(L.GROUPS):
+        for g, (_, a, bnd) in enumerate(groups):
             gm = mask[:, a] > 0.5
             ok = (hyp[..., a:bnd].argmax(-1) == label[:, a:bnd].argmax(-1).unsqueeze(1)).any(1)
             self.cat_oracle[g, 0] += (ok & gm).sum().item()
             self.cat_oracle[g, 1] += gm.sum().item()
 
-        perm = self.loss.perm
         for which, idx in (("best", winner), ("top", top)):
+            # Score each chosen hypothesis against the labelling it won under (0: as written; p: perms[p - 1]).
             sw = swapped[ar, idx]
-            lab = torch.where(sw.unsqueeze(1), label[:, perm], label)
-            msk = torch.where(sw.unsqueeze(1), mask[:, perm], mask)
+            lab, msk = label, mask
+            for p, perm in enumerate(self.loss.perms):
+                on = (sw == p + 1).unsqueeze(1)
+                lab = torch.where(on, label[:, perm], lab)
+                msk = torch.where(on, mask[:, perm], msk)
             h = hyp[ar, idx]
             t = self.loss.terms(h.unsqueeze(1), lab, msk)
             e = t["e_cont"][:, 0].abs().cpu().numpy()
@@ -113,20 +122,18 @@ class DevMetrics:
             ed = t["e_depth"][:, 0].abs().cpu().numpy()
             md = t["m_depth"][:, 0].cpu().numpy() > 0.5
             self.depth_err[which].append(ed[md])
-            for g, (_, a, bnd) in enumerate(L.GROUPS):
+            for g, (_, a, bnd) in enumerate(groups):
                 gm = msk[:, a] > 0.5
                 ok = h[:, a:bnd].argmax(1) == lab[:, a:bnd].argmax(1)
                 self.cat[which][g, 0] += (ok & gm).sum().item()
                 self.cat[which][g, 1] += gm.sum().item()
-            s0, s1 = L.STRUCTURE
-            sm = msk[:, s0:s1] > 0.5
-            sok = (h[:, s0:s1] > 0) == (lab[:, s0:s1] > 0.5)
+            sm = take(msk, rs) > 0.5
+            sok = (take(h, rs) > 0) == (take(lab, rs) > 0.5)
             self.struct[which][:, 0] += (sok & sm).sum(0).cpu().numpy()
             self.struct[which][:, 1] += sm.sum(0).cpu().numpy()
-            p0, p1 = L.PRESENCE
-            pm = msk[:, p0:p1] > 0.5
-            pp = h[:, p0:p1] > 0
-            pt = lab[:, p0:p1] > 0.5
+            pm = take(msk, rp) > 0.5
+            pp = take(h, rp) > 0
+            pt = take(lab, rp) > 0.5
             for col, val in enumerate(((pp & pt), (pp & ~pt), (~pp & pt), (~pp & ~pt))):
                 self.pres[which][:, col] += (val & pm).sum(0).cpu().numpy()
 
@@ -160,7 +167,8 @@ class DevMetrics:
             "spearman": float(np.mean(self.spearman)) if self.spearman else 0.0,
             "regret": out["loss_top"] - out["loss_best"],
         }
-        oracle = {name: (float(c / t) if t else None) for (name, _, _), (c, t) in zip(L.GROUPS, self.cat_oracle)}
+        lay = self.layout
+        oracle = {name: (float(c / t) if t else None) for (name, _, _), (c, t) in zip(lay.groups, self.cat_oracle)}
         known = [v for v in oracle.values() if v is not None]
         out["discrete"] = {
             "distinct_mean": self.distinct / n,
@@ -179,10 +187,10 @@ class DevMetrics:
                 "depth_mean_jnd": float(dep.mean()) if dep.size else None,
                 "depth_median_jnd": float(np.median(dep)) if dep.size else None,
                 "categorical_acc": {
-                    name: (float(c / t) if t else None) for (name, _, _), (c, t) in zip(L.GROUPS, self.cat[which])
+                    name: (float(c / t) if t else None) for (name, _, _), (c, t) in zip(lay.groups, self.cat[which])
                 },
                 "structure_acc": {
-                    name: (float(c / t) if t else None) for name, (c, t) in zip(L.STRUCTURE_NAMES, self.struct[which])
+                    name: (float(c / t) if t else None) for name, (c, t) in zip(lay.names("structure"), self.struct[which])
                 },
             }
             p = self.pres[which].sum(0)
@@ -197,7 +205,7 @@ class DevMetrics:
                         "median": float(np.median(e)) if e.size else None,
                         "n": int(e.size),
                     }
-                    for name, e in zip(L.CONTINUOUS_NAMES, errs)
+                    for name, e in zip(lay.names("continuous"), errs)
                 }
             out[which] = seg
         return out
