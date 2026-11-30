@@ -4,11 +4,25 @@
 
 use std::path::PathBuf;
 
+use enth_analysis::distance::METRIC_V1;
+use enth_analysis::robust::METRIC_ROBUST;
+use enth_solver::create::guard::METRIC_ROBUST_GUARD;
 use enth_solver::create::{CreateCfg, SCORE_S};
 use serde::{Deserialize, Serialize};
 
 /// The job's schema id.
 pub const SCHEMA: &str = "enth.gr3-job/1";
+
+/// What a run's search minimises ([`Job::objective`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectiveKind {
+    /// Metric v1 on the scored window: the kit's own.
+    MetricV1,
+    /// Lane OBJ's robust distance.
+    Robust,
+    /// The robust distance with the create guard: the product's.
+    RobustGuard,
+}
 
 /// Which arm (docs/r3.md, "GR3 and its hygiene").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,6 +233,13 @@ pub struct Job {
     /// empty list is `init` alone.
     #[serde(default)]
     pub templates: Option<Vec<String>>,
+    /// The objective the search minimises, by its metric id (S2 lane CRO). Absent: metric v1 (`logmel-l1/1`), the
+    /// kit's own since F1s, so every earlier job runs as it did. `logmel-pool85-robust/1`: lane OBJ's robust
+    /// distance. `logmel-pool85-robust-guard/1`: the robust distance with the pitch and waveform guard, what
+    /// `enth create` and the plugin minimise (`enth_solver::create::guard`). Checkpoints still record the objective's
+    /// own distance, so compare `objective` columns only between runs of one objective.
+    #[serde(default)]
+    pub objective: Option<String>,
     /// `test` or `dev`.
     pub split: String,
     /// What xtask knows and the tool copies into the run's first line: the build, the set's hashes, the command,
@@ -270,7 +291,20 @@ impl Job {
         if self.targets.is_empty() {
             return Err("the job has no targets".to_owned());
         }
+        self.objective_kind()?;
         Ok(())
+    }
+
+    /// Which objective the job names ([`Job::objective`]).
+    pub fn objective_kind(&self) -> Result<ObjectiveKind, String> {
+        match self.objective.as_deref() {
+            None | Some(METRIC_V1) => Ok(ObjectiveKind::MetricV1),
+            Some(METRIC_ROBUST) => Ok(ObjectiveKind::Robust),
+            Some(METRIC_ROBUST_GUARD) => Ok(ObjectiveKind::RobustGuard),
+            Some(other) => Err(format!(
+                "unknown objective {other}: use {METRIC_V1}, {METRIC_ROBUST} or {METRIC_ROBUST_GUARD}"
+            )),
+        }
     }
 
     /// A target's render budget (wall mode: one it never reaches).

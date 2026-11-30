@@ -8,15 +8,17 @@ use std::time::Instant;
 use enth_analysis::intake::Intake;
 use enth_patch::Patch;
 use enth_render::DEFAULT_SEED;
+use enth_solver::create::guard::{ClipGuard, GuardCfg};
 use enth_solver::create::{
     Analysis, CreateJob, Inputs, Portfolio, Provenance, Start, Target, Template, run as drive,
 };
 use enth_solver::nearest::Bank;
+use enth_solver::robust::{RobustMetricTarget, RobustWorker};
 use enth_solver::search::{MetricTarget, MetricWorker, Objective};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use super::job::{Arm, Job, Mode, TargetJob};
+use super::job::{Arm, Job, Mode, ObjectiveKind, TargetJob};
 use super::machine::{QuietLock, Window, now_utc};
 use super::record::{Checkpoint, FinalOut, IntakeOut, MachineOut, PatchesLine, TargetRecord};
 use super::target::{Gr3Target, ScoreOut, patch_sha256, transpose};
@@ -154,25 +156,42 @@ impl Proposer for FileProposer {
     }
 }
 
-/// Metric v1 over a pool of workers, distances by index (what `enth match` and the plugin's create pool do), so the
-/// result never depends on the worker count.
+/// The run's objective over a pool of workers, distances by index (what `enth match` and the plugin's create pool
+/// do), so the result never depends on the worker count: metric v1 (the kit's own), or, when the job names it
+/// ([`Job::objective`], S2 lane CRO), lane OBJ's robust distance with or without the create guard.
 struct PoolObjective<'a> {
-    target: &'a MetricTarget,
+    metric: &'a MetricTarget,
+    robust: Option<&'a RobustMetricTarget>,
+    guard: Option<&'a ClipGuard>,
     pool: &'a rayon::ThreadPool,
 }
 
 impl Objective for PoolObjective<'_> {
     fn distances(&mut self, candidates: &[Patch]) -> Vec<f64> {
-        let target = self.target;
-        self.pool.install(|| {
-            candidates
-                .par_iter()
-                .map_init(
-                    || target.worker(),
-                    |w: &mut MetricWorker<'_>, p| w.distance(p),
-                )
-                .collect()
-        })
+        let (metric, guard) = (self.metric, self.guard);
+        match self.robust {
+            Some(robust) => self.pool.install(|| {
+                candidates
+                    .par_iter()
+                    .map_init(
+                        || match guard {
+                            Some(g) => robust.guarded_worker(g),
+                            None => robust.worker(),
+                        },
+                        |w: &mut RobustWorker<'_>, p| w.distance(p),
+                    )
+                    .collect()
+            }),
+            None => self.pool.install(|| {
+                candidates
+                    .par_iter()
+                    .map_init(
+                        || metric.worker(),
+                        |w: &mut MetricWorker<'_>, p| w.distance(p),
+                    )
+                    .collect()
+            }),
+        }
     }
 }
 
@@ -327,8 +346,15 @@ pub fn run_target(
     let mut cjob =
         CreateJob::new(&ct, &analysis, portfolio, &cfg).map_err(|e| format!("create: {e}"))?;
     let metric = ct.metric_target();
+    let kind = job.objective_kind()?;
+    let robust = (kind != ObjectiveKind::MetricV1)
+        .then(|| RobustMetricTarget::from_intake_scored(&ct, &intake.report, job.cfg.score_s));
+    let guard = (kind == ObjectiveKind::RobustGuard)
+        .then(|| ClipGuard::from_target(&ct, GuardCfg::default()));
     let mut objective = PoolObjective {
-        target: &metric,
+        metric: &metric,
+        robust: robust.as_ref(),
+        guard: guard.as_ref(),
         pool: ctx.pool,
     };
     let cap_s = job.seconds.unwrap_or(f64::INFINITY);

@@ -344,6 +344,7 @@ mod tests {
             bank_entries: None,
             proposals: None,
             templates: None,
+            objective: None,
             split: "dev".into(),
             header: serde_json::Value::Null,
             targets: vec![dev_target()],
