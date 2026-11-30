@@ -465,6 +465,92 @@ The functions arrive in the order of `theory::PROGRESSIONS` (tonic, subdominant 
 
 **Open.** (1) Level 1 of Chord quality and of Progressions: a listening review, above. (2) None of the three games has a simulated staircase. A listener model in each game's own steps (tones, grid steps, chords) for `ear-check` would give them one; it is lane ECK's to add, and the same request as G1's for Interval stacks. (3) Rhythm's level order, above. (4) Chord quality's level 7 drops two categories; a ladder that keeps the suspended chords in root position only would hold 11 options, at the cost of a voicing that tells which family the chord is in.
 
+## The Frequency finder's bands (lane G3)
+
+**Built 2026-11-29.** Frequency finder has 10 levels (`enth-music/src/ladder/bands.rs`): the svf form on levels 1 to 4 (`SVF_LEVELS`) and the EQ form on levels 5 to 10 (`EQ_LEVELS`), a peak on the [offline biquad](#the-offline-biquad-as-built-lane-bq), not the engine's `eq` module. Level 1 is lane MUS's and did not move. `cargo xtask ear-check --only frequency --strict` exits 0: every pair of every level is measured, and the staircase check passes.
+
+**Every level.** The question is always "which band?", and the options are octave centres from 125 Hz to 8 kHz. `ear-check --only frequency`, 24 items a level, seed `0x45434B5F7631`; the distance is each item's closest pair of options under `sound/1`:
+
+| L | Form | Source | Band | Options | Closest pair, min / 10th percentile / median (JND) | Needed | Pairs not measured |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (MUS) | svf | noise | band-pass, Q 8 | 2 of 125, 250, 500, 2k, 4k, 8k, three octaves apart or more | 9.4 / 9.4 / 11.4 | 6 | 0 of 24 |
+| 2 | svf | noise | band-pass, Q 8 | 3 of the seven octaves, two octaves apart or more | 7.2 / 7.5 / 8.2 | 2 | 0 of 72 |
+| 3 | svf | noise | band-pass, Q 2 | 125, 500, 2k and 8k, always these four | 6.1 / 6.1 / 6.6 | 2 | 0 of 144 |
+| 4 | svf | saw on C2 | band-pass, Q 2 | 4 of the seven octaves, an octave apart or more | 3.7 / 4.3 / 4.8 | 2 | 0 of 144 |
+| 5 | EQ | noise | +9 dB, Q 1.4 | 1k, 2k, 4k and 8k, always these four | 4.4 / 4.4 / 4.6 | 2 | 0 of 144 |
+| 6 | EQ | noise | −9 dB, Q 1.4 | the same four | 3.7 / 3.7 / 3.7 | 2 | 0 of 144 |
+| 7 | EQ | saw on C2 | +18 dB, Q 1.4 | all seven octaves | 3.0 / 3.0 / 3.3 | 2 | 0 of 504 |
+| 8 | EQ | saw on C2 | +15 dB, Q 1.4 | all seven | 2.5 / 2.5 / 2.8 | 2 | 0 of 504 |
+| 9 | EQ | saw on C2 | −20 dB, Q 1.4 | all seven | 2.2 / 2.2 / 2.4 | 2 | 0 of 504 |
+| 10 | EQ | saw on C2 | −19 dB, Q 1.4 | all seven | 2.1 / 2.1 / 2.1 | 2 | 0 of 504 |
+
+Q 1.4 is a band one octave wide. The ideal observer scores 100 % at every level (95 % is needed at the top), and the bias bots stay within 1.1 % of chance over 10,000 items. Simulated listeners over the ladder: flat (0.55 JND a level), monotone, 99.0 % of 40-trial estimates within two levels (90 % is needed on a flat ladder; 83.8 % are within one, worst cell 76.3 %), success at threshold 78.4 to 82.2 %, and three of five acuities (0.5, 0.7 and 1) have a threshold on it. The same checks pass under four other seeds (7, 12345, and 99 and 3 with 12 and 8 items a level), and in the full run, which measures 8 items a level.
+
+**The top of the ladder is tight.** Levels 9 and 10 sit 0.1 to 0.2 JND over the 2-JND floor, and they differ by 1 dB: the simulated listener of acuity 1 has a threshold on the ladder only when both top levels are under about 2.4 JND with seven options. A change to `sound/1` or to the saw timbre can push them under the floor, and `ear-check` will say so. A first draft had a +13 dB boost two octaves wide (Q 0.7) at level 9; its closest pair depends on which band is the answer (median 2.2 to 2.7 JND by sample), and under seed 7 the staircase check failed on it.
+
+**What `sound/1` hears of a band.** Probed on one clip per band (2.5 s held), every pair measured both ways and the smaller taken. Neighbouring octaves, from 125 against 250 Hz up to 4 against 8 kHz, in JND:
+
+| Band | 125/250 | 250/500 | 500/1k | 1k/2k | 2k/4k | 4k/8k |
+| --- | --- | --- | --- | --- | --- | --- |
+| svf band-pass on noise, Q 8 | 48.8 | 49.6 | 53.0 | 4.1 | 4.8 | 5.1 |
+| svf on noise, Q 2 | 2.7 | 3.2 | 3.5 | 4.0 | 5.1 | 5.7 |
+| svf on noise, Q 0.7 | 2.4 | 2.5 | 2.7 | 3.2 | 4.2 | 5.0 |
+| svf on the saw (C2), Q 2 | 5.3 | 4.4 | 4.3 | 4.4 | 4.7 | 4.1 |
+| EQ peak on noise, Q 1.4, +12 dB | 0.0 | 1.7 | 4.2 | 7.4 | 9.1 | 9.6 |
+| the same, +9 dB | — | 0.1 | 2.0 | 4.4 | 5.7 | 6.0 |
+| the same, +6 dB | 0.0 | 0.0 | 0.0 | 1.4 | 2.2 | 2.5 |
+| the same, +3 dB | — | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| the same, −12 dB | 0.0 | 1.1 | 3.7 | 6.2 | 7.9 | 8.3 |
+| the same, −9 dB | — | 0.0 | 1.8 | 3.7 | 5.0 | 5.4 |
+| EQ peak on the saw (C2), Q 1.4, +18 dB | 4.3 | 3.6 | 3.4 | 4.1 | 3.4 | 3.0 |
+| the same, +15 dB | 3.7 | 2.8 | 2.8 | 3.3 | 2.8 | 2.5 |
+| the same, +12 dB | 3.0 | 2.0 | 2.1 | 2.4 | 2.1 | 1.9 |
+| the same, +9 dB | 2.2 | 1.2 | 1.4 | 1.6 | 1.4 | 1.3 |
+| the same, −18 dB | 2.8 | 2.1 | 2.5 | 2.9 | 3.1 | 2.8 |
+| the same, −12 dB | 2.0 | 1.3 | 1.6 | 1.8 | 2.0 | 1.8 |
+| EQ peak on the pad (C3), Q 1.4, +12 dB | 2.0 | 1.9 | 1.0 | 1.3 | 0.9 | 0.7 |
+
+Third-octave neighbours between 1 and 4 kHz: 1.3 to 1.7 JND for the svf on noise at Q 8, and 0.0 to 0.4 for a +12 dB peak of Q 4.3 on noise. The raw tables are in the lane's scratch (`r45/g3/runs/p1.log` to `p3.log`).
+
+Three things follow, and they shaped the ladder:
+
+- **A narrow band of noise under about 1 kHz reads as a pitch.** At Q 8 the pitch guard adds about 50 JND an octave there, so levels 1 and 2 are limited by their pairs that cross 1 kHz (7 to 12 JND), and from level 3 the band is wide (Q 2), where the distance is the spectrum's alone.
+- **`sound/1` hears a cut as a smaller change than a boost of the same size:** 0.84 times in noise (6.2 against 7.4 JND at 12 dB), and on the saw an 18 dB cut is worth about a 13 dB boost. So each cut level comes after the boost of its source, and the saw's cuts are deeper than its boosts.
+- **A peak in noise is measured only from 1 kHz up and from 9 dB.** That is `sound/1`'s limit, not the ear's ([below](#what-sound1-cannot-rule-on-for-bands)). The saw gives all seven octaves, at larger gains.
+
+**Sources for the choices.**
+
+| Choice | Source |
+| --- | --- |
+| Octave bands, boosts that shrink, the weak bands found per person | Kim 2015's course ([JASA-EL 138](https://pubs.aip.org/asa/jasa/article/138/1/EL110/916336/An-assessment-of-individualized-technical-ear), report 01): 7 octave bands, boosts from +12 to +3 dB. The ladder takes the bands; it cannot follow the gains under 9 dB |
+| Boosts before cuts, cuts deeper | Bücklein 1981, "The audibility of frequency response irregularities" (JAES 29 (3), 126–131; the abstract, read 2026-11-29): peaks are heard where valleys of the same size are not. Moore, Oldfield and Dooley 1989 ([PMID 2925997](https://pubmed.ncbi.nlm.nih.gov/2925997/), the abstract, read 2026-11-29): detection and discrimination are worse for notches than for peaks, more so for narrow ones |
+| Bands an octave wide (Q 1.4), nothing narrower | Moore, Oldfield and Dooley 1989: the threshold height of a peak or depth of a notch in noise rises as it narrows (widths of 0.125, 0.25 and 0.5 times the centre), most for notches. Toole and Olive 1988 (JAES 36 (3), 122–142) measure the same against Q; only its abstract was read, so no number is taken from it |
+| The top of the band range is not the easy end | Moore, Oldfield and Dooley 1989: performance was generally worse at 8 kHz than at 1 kHz. `sound/1` says the opposite in noise (9.6 JND at 4k/8k against 4.2 at 500/1k), so no level is made of the top bands alone |
+| Noise, then the saw | [The games](#the-games): noise → saw → patch → chord. The patch and the chord are not built (the pad measures 0.7 to 2.0 JND at +12 dB) |
+
+None of these papers gives a threshold for *naming* one of several octave bands, which is what the game asks; the levels are placed by `sound/1`, and the papers set the order of the forms only.
+
+### What `sound/1` cannot rule on, for bands
+
+No pair of the shipped levels is unmeasured. These are kept out of the ladder because `sound/1` cannot place them; each needs a listening review, or another ruler, before it can be a level:
+
+| Item | What `sound/1` says | Why that is not a ruling |
+| --- | --- | --- |
+| An EQ peak in noise under 1 kHz | 0.0 JND for 125 against 250 Hz at ±12 dB, an octave wide; 1.7 for 250 against 500 | The distance is taken net of the noise's own seed-to-seed spread, and the low octaves are few mel bands: a 12 dB change there is under that floor. An ear hears it |
+| An EQ gain under 9 dB in noise; on the saw a boost under 15 dB or a cut under 19 | +6 dB in noise: 0.0 to 2.5 JND; +3 dB: 0.0 everywhere. Saw: 1.2 to 2.2 at +9 dB, 1.9 at the least at +12, 2.0 at −18 over seven options | The same floor. Kim 2015 trains people down to +3 dB, so the ear's range goes on where the ruler stops |
+| Third-octave bands in the EQ form | 0.0 to 0.4 JND at +12 dB, Q 4.3 | The same |
+| Third-octave bands in the svf form above 1 kHz | 1.3 to 1.7 JND at Q 8 | Measured, and under the 2-JND floor: held back, not listed as unmeasured |
+| Svf bands on noise under 1 kHz at Q 8 | 13 to 17 JND a third of an octave, about 50 an octave | The pitch guard's number, not the spectrum's. Real (a narrow band has a pitch), but not on the scale of the other levels; only levels 1 and 2 use Q 8 |
+| Which of two sources is harder | Levels 7 to 10 (saw, 15 to 20 dB) measure harder than levels 5 and 6 (noise, 9 dB) | The two sources have different floors and scales under `sound/1`. To an ear an 18 dB boost may well be easier than a 9 dB one. **Needs your ear:** the taste-check WAVs hold both |
+
+**It differs from the plan's ladder** ([The games](#the-games)): 7 bands at most, not 10, and no thirds; the gain falls only as far as `sound/1` follows it, and on the saw the gains are large; no log slider (generator v1 has no value answer), no resonant low-pass form (`EqKind` has none), no shelves, no patch or chord source. The svf form comes first and the EQ form second because that order is monotone under `sound/1`; an easy EQ level (+12 dB, two far bands, 12 to 14 JND) would sit beside level 1.
+
+**The golden moved on purpose, append only.** `crates/enth-music/tests/golden/ear-v1.txt` gained 9 blocks (1,368 lines: `g=04 l=02` to `l=10`) and `tools/lesson/src/ear/golden/items-v1.txt` the same 9 lines. No existing line changed in either.
+
+**Taste check.** 30 WAVs (never played by the lane) and `MANIFEST.tsv` are in `~/code/enth-scratch/r45/g3/wav/`: per level, a question, the option next to its answer, and a second question. Clips are matched to one RMS level, as playback matches them.
+
+**Open.** (1) The listening review of levels 5 to 10, above: whether the saw levels are really the hard end. (2) Whether to add EQ levels `sound/1` cannot measure (+6 and +3 dB, the low octaves in noise, thirds), placed by parameter steps and listed as not measured, as G4 did for the attack and the sustain; it needs one rule in `ear-check`'s `audibility.rs` and a listening review. (3) A longer noise clip or more calibration seeds may lower the noise floor enough to measure the low octaves; not tried. (4) The log slider needs a value answer in the generator, which is ear generator v2 after INT4's freeze.
+
 ## Rhythm input
 
 **The facts** (report 02 §4, *measured* in the vendored source): egui-baseview sets the frame's input time once per frame and events wait for that frame, so at about 30 fps an editor tap is quantised to up to about 33 ms. Fork patch 4 gives keyboard focus only while a text field is edited, so keys reach the host unless a tap pad takes focus; clicks always arrive. Host notes reach `process()` with a sample offset in the buffer. People also tap tens of milliseconds early (Repp 2005), so tap scoring needs an offset anyway.
