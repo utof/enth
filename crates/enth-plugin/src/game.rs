@@ -233,6 +233,12 @@ impl TargetLoop {
         self.examples.get(index).map(|(l, r)| (&l[..], &r[..]))
     }
 
+    /// How many frames example `index` holds (lane SKE: tests).
+    #[cfg(feature = "ear")]
+    pub fn frames_of(&self, index: usize) -> usize {
+        self.examples.get(index).map_or(0, |(l, _)| l.len())
+    }
+
     /// The set's id when it plays from the top (lane SKE), else 0.
     #[cfg(feature = "ear")]
     pub fn top(&self) -> u32 {

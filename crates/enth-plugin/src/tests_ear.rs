@@ -3,7 +3,7 @@
 //!
 //! What is checked: Spot the change and Interval stacks each play a whole run (prepared on the worker, asked,
 //! answered, judged, done); the clips are at the host's rate, level-matched, and never more than two questions' are
-//! kept; a clip plays **from the top, once**, starts at its first frame only when the engine has faded out, and hands
+//! kept, and a host rate change renders the next clip at the new rate; a clip plays **from the top, once**, starts at its first frame only when the engine has faded out, and hands
 //! the block back to the engine at its end; a replay starts at the top again; a stop fades out; a clip does not play
 //! over a round's target; a game answered by taps and a level this build lacks fail with their codes; a cancelled
 //! preparation leaves nothing behind, whichever of the worker and the cancel comes first; a closed run frees its
@@ -327,6 +327,26 @@ fn clips_are_level_matched_and_never_clip() {
             );
         }
     }
+}
+
+#[test]
+fn a_host_rate_change_renders_the_next_clip_at_the_new_rate() {
+    let mut sh = Shell::new();
+    sh.start(spec(SPOT_THE_CHANGE, 1, 2));
+    sh.play(0);
+    sh.until_set(sh.game.ear.newest_set());
+    let at_44k = sh.player.current().unwrap().frames_of(0);
+    assert_eq!(sh.player.current().unwrap().sample_rate(), RATE);
+    // The host reactivates at 48 kHz mid-run: the next Play renders the question again at that rate.
+    sh.game.set_host_rate(48_000.0);
+    sh.player.activate(48_000.0);
+    sh.play(0);
+    sh.until_set(sh.game.ear.newest_set());
+    let l = sh.player.current().unwrap();
+    assert_eq!(l.sample_rate(), 48_000);
+    let ratio = l.frames_of(0) as f64 / at_44k as f64;
+    assert!((ratio - 48_000.0 / 44_100.0).abs() < 1e-3, "{ratio}");
+    assert!(sh.game.ear.kept_questions() <= 2);
 }
 
 #[test]

@@ -501,8 +501,11 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
     }
     let view = EarEdit::ear(session);
     if view.is_none() {
-        // No run: its questions and clips go (a closed or finished run; a new one's arrive with its own post).
-        ear.inner.store.lock().take();
+        // No run: its questions and clips go (a closed run; a new one's arrive with its own post). Never waited for
+        // under the session lock: while the worker renders a clip it holds the store, and a later frame frees it.
+        if let Some(mut store) = ear.inner.store.try_lock() {
+            store.take();
+        }
     }
     ear.log_state(view.as_ref());
     editor.set_ear(
