@@ -1,0 +1,178 @@
+priors-v2/1
+generator 2 template 1
+kinds 7:
+dist1 switch v2=50% wanted=22% anchors=4/15 | the commonest S2a module: nine of report 04's ten sketches and all four create templates distort
+wt1 switch v2=48% wanted=20% anchors=2/15 | the only source of FM, AM, warps and unison; it carries 29 entries and four audio cells, the most to learn
+ott1 switch v2=35% wanted=16% anchors=2/15 | six of the ten sketches end in OTT; rarer than distortion outside bass music
+mseg1 routed v2=29% wanted=14% anchors=1/15 | 33 entries behind one source; routed often enough to learn shapes, less often than an LFO or env2
+chorus1 switch v2=18% wanted=10% anchors=1/15 | one or two sketches; heard in a mono clip only through its comb and pitch wobble
+comb1 switch v2=18% wanted=9% anchors=0/15 | two sketches; no anchor has it, so the v2 source carries all of it
+formant1 switch v2=15% wanted=9% anchors=1/15 | two sketches; a vowel filter is easily confused with a band-pass, so it stays the rarest
+params 75:
+wt1.table range=values [0.0, 1.0, 2.0, 3.0, 4.0] prior=pick(0.0:40 1.0:20 3.0:15 4.0:15 2.0:10) gate=on | basic first: its first frame is the sine an FM carrier wants, and it is the osc's own table; the others share the rest
+wt1.position range=0.0..100.0 prior=linear(0.0..100.0) gate=on | every frame of a table is a usable timbre, so the prior is flat, as generator v1's osc position is
+wt1.warp range=values [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] prior=pick(0.0:70 1.0:8 4.0:7 2.0:6 3.0:5 5.0:4) gate=on | a warp is a special effect: on in 30 %, as the S2b note proposed; sync and bend are the commonest in bass patches
+wt1.warp_amount range=-100.0..100.0 prior=by wt1.warp [4.0: linear(15.0..90.0); 5.0: linear(15.0..90.0); else: signed(40% negative, linear(15.0..90.0))] gate=wt1.warp in [1.0, 2.0, 3.0, 4.0, 5.0] | at 0 every warp is the identity, so a warp that is on is drawn at least 10 % away (rule warp-amount); sync and quantize read only the magnitude, so their sign is a gauge and stays positive
+wt1.semi range=whole -24..24 prior=pick(0.0:55 -12.0:15 12.0:12 7.0:6 19.0:4 24.0:4 -24.0:4) gate=on | whole semitones only, within two octaves: the search research found pitch axes need discrete, bounded values (octave errors on 17 of 30 targets); intervals as generator v1's oscillators. It joins the told-key rule
+wt1.fine range=-50.0..50.0 prior=60%:0.0 else signed(50% negative, linear(3.0..20.0)) gate=on | within half a semitone, so a pitch has one (semi, fine) label; a few cents against osc1 or an FM modulator is the slow churn, and 0 is the commonest
+wt1.level range=5.0..100.0 prior=linear(40.0..100.0) gate=on | a carrier that is on is meant to be heard; the floor is generator v1's level floor
+wt1.pm_index range=0.0..6.0 prior=linear(0.5..4.0) gate=audio into wt1.pm cap(pitch>72: 2.5) | the FM amount: 1 is gentle, 5 a growl; above 6 everything is noise. Without a PM route it does nothing and is not drawn. Above C5 an index over 2.5 aliases (docs/dsp/wt.md, Limitations)
+wt1.am range=0.0..100.0 prior=50%:100.0 else 60%:0.0 else linear(0.0..100.0) gate=audio into wt1.am | 100 is AM and 0 is ring modulation, the two named settings; without an AM route it is a second level knob, so it is a gauge and not drawn
+wt1.feedback range=0.0..70.0 prior=70%:0.0 else linear(10.0..60.0) gate=on cap(pitch>72: 50.0) | on in 30 %; above 70 % it is a noisy edge, and above C5 more than 50 % aliases (docs/dsp/wt.md, Limitations)
+wt1.unison range=whole 1..8 prior=pick(1.0:70 2.0:8 3.0:8 4.0:6 7.0:5 5.0:2 8.0:1) gate=on | more than one copy in 30 %, weighted to 2, 3, 4 and 7 (a reese, a three-voice bass, a supersaw), as the S2b note proposed
+wt1.detune range=5.0..50.0 prior=linear(8.0..35.0) gate=wt1.unison >= 2 | under 5 ct the copies do not beat inside a 2 s clip; over 50 ct they are a chord. With one copy it does nothing
+wt1.blend range=0.0..100.0 prior=linear(50.0..100.0) gate=wt1.unison >= 3 | the side copies' level; it does nothing with one or two copies (docs/dsp/wt.md, Limitations)
+dist1.mode range=values [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] prior=pick(0.0:30 1.0:20 2.0:15 3.0:10 5.0:10 6.0:10 4.0:5) gate=on | soft and hard clipping are in most recipes; the folds and the two digital modes are colours
+dist1.drive range=0.0..36.0 prior=linear(3.0..24.0) gate=on | the top 12 dB of the catalogue's 48 all sound like a square; the templates use 8 to 18 dB
+dist1.bias range=-60.0..60.0 prior=55%:0.0 else signed(50% negative, linear(10.0..60.0)) gate=on | beyond 60 % the signal sits on one rail and thins out; most patches leave it at 0
+dist1.bits range=2.0..12.0 prior=linear(3.0..10.0) gate=dist1.mode in [5.0] | only the bitcrusher reads it; above 12 bits it is clean, below 2 a buzz
+dist1.rate range=500.0..12000.0 prior=log(1000.0..10000.0) gate=dist1.mode in [6.0] | only the downsampler reads it; at or above the render's rate it is the identity, and the lowest render rate is 16 kHz, so the range stops at 12 kHz (the S2b note's 24 kHz would be unheard there)
+dist1.tone range=1000.0..20000.0 prior=50%:20000.0 else log(1500.0..12000.0) gate=on | open (20 kHz) in half; below 1 kHz it is a second filter1
+dist1.keep_lows range=20.0..300.0 prior=50%:20.0 else log(60.0..250.0) gate=on | off (20 Hz) in half; the templates spare the sub at 120 and 200 Hz, and above 300 Hz little is left to distort on a bass
+dist1.mix range=20.0..100.0 prior=60%:100.0 else linear(30.0..100.0) gate=on | below 20 % the module is nearly off and its other labels are noise
+comb1.semi range=whole -24..24 prior=pick(0.0:40 12.0:20 -12.0:10 7.0:10 19.0:8 24.0:7 5.0:5) gate=on | whole semitones from the played key (keytrack is fixed at 100 %): the teeth sit on harmonics at 0, 12, 19 and 24, which is where the search research puts a comb's basins
+comb1.feedback range=-90.0..90.0 prior=signed(25% negative, linear(40.0..85.0)) gate=on | above 90 % the ring outlasts the clip; a comb that is on rings (the sketches use 60 and 70 %), and negative is the hollow variant
+comb1.damping range=1000.0..20000.0 prior=log(3000.0..16000.0) gate=on | below 1 kHz the teeth are gone and the comb is a dull delay
+comb1.mix range=20.0..100.0 prior=linear(40.0..100.0) gate=on | below 20 % the module is nearly off and its other labels are noise
+formant1.f1 range=100.0..1000.0 prior=vowel(f1, +-2.0st) gate=on | the catalogue's full range; the prior is report 04's vowel table with a little jitter, so vowels and the plane between them are both seen
+formant1.f2 range=400.0..4000.0 prior=vowel(f2, +-2.0st) gate=on | as f1; f2 is kept at least 1.2 times f1 (rule formant-order), as in every vowel
+formant1.resonance range=10.0..100.0 prior=linear(30.0..80.0) gate=on | below about 25 % the peaks are humps that pull together (docs/dsp/formant.md); the floor keeps two peaks to label
+formant1.mix range=20.0..100.0 prior=linear(40.0..100.0) gate=on | below 20 % the module is nearly off and its other labels are noise
+ott1.depth range=10.0..100.0 prior=linear(20.0..80.0) gate=on | the intensity; under 10 % it is a band split and nothing else. The templates use 30 and 50 %
+ott1.time range=30.0..300.0 prior=50%:100.0 else log(30.0..300.0) gate=on | the reference timing in half; a third to three times covers the gritty and the smooth ends, and beyond that a 2 s clip cannot tell
+ott1.upward range=0.0..100.0 prior=70%:100.0 else linear(0.0..100.0) gate=on | each curve's gain is depth times this, so depth and the two amounts share one degree of freedom: the larger of upward and downward is always 100 (rule ott-balance) and depth carries the intensity
+ott1.downward range=0.0..100.0 prior=70%:100.0 else linear(0.0..100.0) gate=on | as upward (rule ott-balance)
+ott1.low_gain range=-12.0..12.0 prior=50%:0.0 else linear(-9.0..9.0) gate=on | the low band against the mid band, whose gain is a gauge at 0 dB; half the draws leave it flat
+ott1.high_gain range=-12.0..12.0 prior=50%:0.0 else linear(-9.0..9.0) gate=on | the high band against the mid band, as low_gain
+chorus1.mode range=values [0.0, 1.0, 2.0] prior=pick(0.0:50 1.0:25 2.0:25) gate=on | the plain chorus is the default and the commonest; the flanger is why chorus took the last effect slot
+chorus1.rate range=0.05..8.0 prior=50%:grid(SlowHz) else log(0.1..3.0) gate=on | half on the slow tempo grid (a sweep per bar or two), half free; under 0.05 Hz a 2 s clip sees a standing comb, over 8 Hz it is a vibrato
+chorus1.depth range=10.0..100.0 prior=linear(20.0..70.0) gate=on | a share of the delay; under 10 % nothing moves
+chorus1.delay range=0.5..25.0 prior=by chorus1.mode [2.0: log(0.5..5.0); else: log(5.0..20.0)] gate=on | 5 to 20 ms is a chorus and 0.5 to 5 ms a flanger (docs/dsp/chorus.md)
+chorus1.feedback range=-80.0..80.0 prior=by chorus1.mode [2.0: signed(30% negative, linear(30.0..80.0)); else: 80%:0.0 else linear(5.0..40.0)] gate=on | a flanger rings, a chorus mostly does not; beyond 80 % it whistles
+chorus1.mix range=20.0..100.0 prior=linear(30.0..100.0) gate=on | below 20 % the module is nearly off and its other labels are noise
+mseg1.mode range=values [0.0, 1.0, 2.0] prior=pick(0.0:55 1.0:35 2.0:10) gate=routed | a loop is a drawn LFO and a one-shot an envelope; the sustain loop holds at point 2 (both loop points stay at the template's 2)
+mseg1.length range=50.0..4000.0 prior=50%:grid(Ms) else log(100.0..2000.0) gate=routed | half on the tempo grid, half free; the model hears 2 s, so the free draw stops there and the range at two passes of it (lane MSK measures where a longer shape goes unseen)
+mseg1.points range=whole 2..8 prior=shape gate=routed | 8 of the 16 points are labelled; the count comes with the shape's family
+mseg1.level1 range=0.0..100.0 prior=shape gate=routed | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.curve1 range=-100.0..100.0 prior=shape gate=routed | the bend of the first segment, drawn with the MSEG's shape (rule mseg-shape)
+mseg1.time2 range=0.0..100.0 prior=shape gate=mseg1.points >= 2 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.level2 range=0.0..100.0 prior=shape gate=mseg1.points >= 2 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.curve2 range=-100.0..100.0 prior=shape gate=mseg1.points >= 3 | the bend of the segment leaving this point; the last live point's curve bends nothing and is not drawn
+mseg1.time3 range=0.0..100.0 prior=shape gate=mseg1.points >= 3 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.level3 range=0.0..100.0 prior=shape gate=mseg1.points >= 3 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.curve3 range=-100.0..100.0 prior=shape gate=mseg1.points >= 4 | the bend of the segment leaving this point; the last live point's curve bends nothing and is not drawn
+mseg1.time4 range=0.0..100.0 prior=shape gate=mseg1.points >= 4 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.level4 range=0.0..100.0 prior=shape gate=mseg1.points >= 4 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.curve4 range=-100.0..100.0 prior=shape gate=mseg1.points >= 5 | the bend of the segment leaving this point; the last live point's curve bends nothing and is not drawn
+mseg1.time5 range=0.0..100.0 prior=shape gate=mseg1.points >= 5 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.level5 range=0.0..100.0 prior=shape gate=mseg1.points >= 5 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.curve5 range=-100.0..100.0 prior=shape gate=mseg1.points >= 6 | the bend of the segment leaving this point; the last live point's curve bends nothing and is not drawn
+mseg1.time6 range=0.0..100.0 prior=shape gate=mseg1.points >= 6 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.level6 range=0.0..100.0 prior=shape gate=mseg1.points >= 6 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.curve6 range=-100.0..100.0 prior=shape gate=mseg1.points >= 7 | the bend of the segment leaving this point; the last live point's curve bends nothing and is not drawn
+mseg1.time7 range=0.0..100.0 prior=shape gate=mseg1.points >= 7 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.level7 range=0.0..100.0 prior=shape gate=mseg1.points >= 7 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.curve7 range=-100.0..100.0 prior=shape gate=mseg1.points >= 8 | the bend of the segment leaving this point; the last live point's curve bends nothing and is not drawn
+mseg1.time8 range=0.0..100.0 prior=shape gate=mseg1.points >= 8 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+mseg1.level8 range=0.0..100.0 prior=shape gate=mseg1.points >= 8 | drawn with the MSEG's shape (rule mseg-shape); beyond `points` it keeps the template's value
+lfo1.phase range=values [0.0, 90.0, 180.0, 270.0] prior=by lfo1.shape [2.0: pick(0.0:55 90.0:15 180.0:15 270.0:15); 3.0: pick(0.0:55 90.0:15 180.0:15 270.0:15); else: pick(0.0:65 90.0:35)] gate=routed | where in the cycle a note starts decides a wobble (the Wobble Machine anchor moved 0.775 nepers in ds1 for lack of it); quarter turns make it a choice, so no circular loss; a sine, triangle or square draws only 0 and 90 degrees, because 180 and 270 are the same sound as a negated depth (rule lfo-phase)
+lfo1.one_shot range=values [0.0, 1.0] prior=pick(0.0:90 1.0:10) gate=routed | an LFO that plays one cycle is an envelope shape; rare in presets, so 10 %
+lfo2.phase range=values [0.0, 90.0, 180.0, 270.0] prior=by lfo2.shape [2.0: pick(0.0:55 90.0:15 180.0:15 270.0:15); 3.0: pick(0.0:55 90.0:15 180.0:15 270.0:15); else: pick(0.0:65 90.0:35)] gate=routed | where in the cycle a note starts decides a wobble (the Wobble Machine anchor moved 0.775 nepers in ds1 for lack of it); quarter turns make it a choice, so no circular loss; a sine, triangle or square draws only 0 and 90 degrees, because 180 and 270 are the same sound as a negated depth (rule lfo-phase)
+lfo2.one_shot range=values [0.0, 1.0] prior=pick(0.0:90 1.0:10) gate=routed | an LFO that plays one cycle is an envelope shape; rare in presets, so 10 %
+lfo1.rate (old) range=0.25..20.0 prior=50%:grid(Hz) else v1 gate=routed | half on the tempo grid, because a synced LFO and a free one at the same speed are one sound and the model predicts Hz; otherwise generator v1's draw by destination. The range is v1's
+lfo2.rate (old) range=0.25..20.0 prior=50%:grid(Hz) else v1 gate=routed | half on the tempo grid, because a synced LFO and a free one at the same speed are one sound and the model predicts Hz; otherwise generator v1's draw by destination. The range is v1's
+osc2.semi (old) range=whole -24..24 prior=pick(0.0:40 12.0:25 19.0:12 24.0:10 -12.0:8 7.0:5) gate=osc2 => wt1.pm | as a PM modulator its interval above the carrier is the FM ratio: drawn on low-order ratios (1:1, 2:1, 3:1, 4:1, 1:2, 3:2), relative to wt1.semi, because the loss has ridges at rational ratios and a search cannot cross them
+osc2.wave (old) range=values [0.0, 1.0, 2.0, 3.0, 4.0] prior=pick(0.0:70 1.0:20 2.0:10) gate=osc2 => wt1.pm | an FM operator is a sine in both FM templates; a bright modulator is noise at any index
+osc2.level (old) range=0.0..100.0 prior=50%:0.0 else v1 gate=osc2 => wt1.pm | half the modulators are silent operators (level 0, still modulating: the route is pre-level), as in the growl and fm_bass templates. v1's level floor is 5 %, so this is the one draw that reaches 0
+cells 28 (mseg extra 12%):
+mseg1->filter1.cutoff 25%
+mseg1->osc1.fine 3%
+mseg1->osc1.level 10%
+mseg1->osc1.pw 4%
+mseg1->wt1.position 15%
+mseg1->wt1.pm_index 15%
+mseg1->wt1.level 4%
+mseg1->dist1.drive 8%
+mseg1->formant1.f1 6%
+mseg1->formant1.f2 10%
+env2->wt1.position 15%
+env2->wt1.pm_index 30%
+env2->wt1.level 4%
+env2->dist1.drive 8%
+env2->formant1.f1 5%
+env2->formant1.f2 8%
+lfo1->wt1.position 15%
+lfo1->wt1.pm_index 12%
+lfo1->wt1.level 5%
+lfo1->dist1.drive 6%
+lfo1->formant1.f1 4%
+lfo1->formant1.f2 8%
+lfo2->wt1.position 15%
+lfo2->wt1.pm_index 12%
+lfo2->wt1.level 5%
+lfo2->dist1.drive 6%
+lfo2->formant1.f1 4%
+lfo2->formant1.f2 8%
+depths 10:
+wt1.position 10.0..60.0% negative=30% | a moving table position is the wavetable sound; the templates use 15 and 25 %
+wt1.pm_index 10.0..50.0% negative=15% | 1 to 5 radians of swing; the growl uses 40 % and fm_bass 20 %
+wt1.level 10.0..40.0% negative=50% | a tremolo or a pump, as generator v1's level routes
+dist1.drive 10.0..40.0% negative=20% | 5 to 19 dB of rhythmic grit
+formant1.f1 10.0..50.0% negative=50% | a vowel move: report 04's yoi moves f1 by 18 % and the growl by 30 %
+formant1.f2 10.0..60.0% negative=50% | report 04's yoi swings f2 by 57 %
+filter1.cutoff 5.0..50.0% negative=30% | half an octave to five, the ranges of generator v1's LFO and env2 routes together
+osc1.fine 10.0..30.0% negative=50% | as generator v1's vibrato
+osc1.level 10.0..40.0% negative=50% | as generator v1's tremolo
+osc1.pw 10.0..30.0% negative=50% | as generator v1's PWM
+audio cells 4:
+osc2=>wt1.pm 32% depth=fixed 100 | two-operator FM is the reason wt1 exists for bass music; the S2b note proposed 35 % across both sources
+osc1=>wt1.pm 6% depth=fixed 100 | the sounding oscillator as the modulator: rarer, and never a silent operator (osc1 is always heard)
+osc2=>wt1.am 6% depth=20.0..100.0 | AM and ring modulation are rare colours (10 % across both sources); the depth is the sideband level and is labelled, positive only because its sign is a half-cycle shift of the modulator
+osc1=>wt1.am 4% depth=20.0..100.0 | as osc2's AM cell, with the sounding oscillator as the modulator
+gauges 27:
+wt1.pm =100.0 | a trim on everything routed into pm; pm_index is the amount
+wt1.spread =50.0 | stereo only; the model hears a mono clip
+wt1.phase_mode =1.0 | reset: PM, warps and feedback make the start phase part of the timbre, so it must repeat
+wt1.phase =0.0 | start phases and seeds are nuisances, as generator v1 treats them
+wt1.seed =0.0 | start phases and seeds are nuisances, as generator v1 treats them
+dist1.oversample =1.0 | quality, not timbre: 2x, the catalogue's default
+comb1.keytrack =100.0 | at 100 % semi is relative to the played key; any other value trades against semi
+formant1.shift =0.0 | it moves f1 and f2 together, which f1 and f2 already say
+ott1.input =0.0 | a level before the bands; loudness normalisation hides it against depth
+ott1.output =0.0 | a level; loudness normalisation hides it
+ott1.mid_gain =0.0 | the three band gains moved together are the output gain, which is hidden; the mid band is the reference and low_gain and high_gain are labelled against it. (The S2b note listed it; this removes one entry)
+ott1.low_split =88.3 | the reference crossover; hard to hear apart from the band gains
+ott1.high_split =2500.0 | the reference crossover, as low_split
+ott1.mix =100.0 | it overlaps depth, and a dry blend notches the crossovers (docs/dsp/ott.md)
+chorus1.width =100.0 | stereo only; the model hears a mono clip
+chorus1.sync =0.0 | the data has no tempo: a synced speed and a free one are one sound
+chorus1.beats =17.0 | the data has no tempo: a synced speed and a free one are one sound
+mseg1.sync =0.0 | off, unlike the catalogue's default: the data has no tempo, so the length is `length` in ms
+mseg1.beats =17.0 | the data has no tempo: a synced speed and a free one are one sound
+mseg1.polarity =1.0 | unipolar: a bipolar shape at half the depth around a moved base value is the same sound, so polarity is a gauge and the signed route depth carries it. (The S2b note listed it; this removes a two-way choice)
+mseg1.scope =0.0 | per voice: the six new destinations and the four old ones are all voice-rate
+mseg1.phase =0.0 | start phases and seeds are nuisances, as generator v1 treats them
+mseg1.velocity =0.0 | under one note velocity is a level, hidden by the route depth
+mseg1.loop_start =2.0 | with loop_end at the same point a sustain loop holds point 2's level: the one sustain shape drawn
+mseg1.loop_end =2.0 | as loop_start: both stay on point 2
+mseg1.time1 =0.0 | every drawn shape starts at 0 % (rule mseg-shape), so it is never drawn and has no entry. (The S2b note listed it; this removes one entry)
+mseg1.curve8 =0.0 | the last labelled point's curve bends nothing: a ninth point would be needed, and points stop at 8
+rules 13:
+old-draws: the 40 parameters, 4 switches and 16 route cells of layout 1 are drawn by generator v1's table on template 1's old modules, unchanged, except the five rows marked old here; the new rows are then drawn on top, each from its own keyed stream | layout 1 is a prefix; a v2 draw never moves a v1 draw
+ott-balance: after drawing ott1.upward and ott1.downward, the one named by the stream `ott1/side` (50 % each) is set to 100; in the uniform source too | each curve's gain is depth times its amount, so (depth 50, 100, 100) and (depth 100, 50, 50) are one sound; with the larger amount at 100 it has one label
+formant-order: formant1.f2 is raised to 1.2 times formant1.f1 when it is drawn below that | every vowel has F2 at least 1.25 times F1; two peaks closer than that merge into one hump with two labels
+warp-amount: a drawn wt1.warp_amount has a magnitude of at least 10 %; for sync and quantize it is positive | amount 0 is the identity for every warp (the same sound as warp off), and sync and quantize read only the magnitude
+whole-semis: wt1.semi, comb1.semi and an operator's osc2.semi are whole semitones; an operator's osc2.semi is wt1.semi plus the drawn interval, clamped to within 24 of 0 | discrete, bounded pitch axes, and FM ratios on low-order rationals (the search research note, 2026-11-30)
+key-caps: when the played key plus wt1.semi is above MIDI 72 (C5), wt1.pm_index is at most 2.5 and wt1.feedback at most 50 %, in every source | above that they alias (docs/dsp/wt.md, Limitations) and the model would learn the artefact
+operator: a drawn audio route from osc2 switches osc2 on; with the route into wt1.pm, osc2's wave, semi and level are redrawn by their old rows here. A PM route's depth is 100. osc1 is never silenced | a module that is off sends nothing; a silent operator is the FM pattern of two of the four S2a templates
+mseg-shape: a routed mseg1 draws a family from FAMILIES by weight and its points from mseg_shape: times rise strictly from 0 to 100 %, the levels span exactly 0 to 100 %, the last live point's curve stays 0, and points beyond `points` keep the template's values. The uniform source uses the `random` family with `points` uniform over 2 to 8 | a shape scaled by c at a depth divided by c is the same sound, and so is a shape with its points permuted in time: a full-span, time-ordered shape has one label
+lfo-phase: lfo phase is drawn in quarter turns; a sine, triangle or square draws 0 or 90 only (in the uniform source too), the saws any of the four. A one-shot LFO's rate is at least 0.5 Hz | for a symmetric shape a half turn is the negated depth, which the signed depth already labels; a one-shot cycle longer than the 2 s clip is not seen whole
+first-route: an LFO whose first route is a new cell draws its shape by generator v1's prior and its rate by its row here | generator v1 draws an LFO's rate and shape only when one of its own four destinations is routed
+rounding: continuous values are rounded to 3 significant digits, route depths to 5 % steps and never 0, MSEG times, levels and curves to whole percent, as generator v1's reachable values | labels a person could have set
+headroom: generator v1's headroom rule counts wt1.level among the enabled sources' levels | master.level is a gauge the sampler may lower; a fourth source must not clip the render
+anchors: the preset source perturbs a random subset of an anchor's non-default layout entries, k uniform over 1 to their count, not all of them; the perturbed patch then obeys every rule above | it gives near-anchor and far-from-anchor samples in one source (Sylenth1-10K's design; the training-data research note, 2026-11-30)
+tempos: 140:20 174:15 128:15 120:12 100:8 150:8 110:6 160:6 70:5 87:5
+divisions (key/ticks:weight, a quarter is 24): eighth/12:22 quarter/24:22 sixteenth/6:18 half/48:8 bar/96:8 eighth_triplet/8:6 eighth_dotted/18:5 quarter_triplet/16:4 quarter_dotted/36:4 sixteenth_triplet/4:3
+slow divisions (key/ticks:weight, a quarter is 24): bar/96:30 two_bars/192:25 half/48:20 four_bars/384:10 quarter/24:10 bar_dotted/144:5
+vowels: i=240.0/2400.0 e=390.0/2300.0 a=850.0/1610.0 open_a=750.0/940.0 o=360.0/640.0 u=250.0/595.0
+families: RampDown:20 Steps:20 RampUp:15 Triangle:15 Bump:15 Random:15

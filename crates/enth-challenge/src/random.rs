@@ -52,6 +52,7 @@
 //! generator v2.
 
 mod mask;
+pub mod v2;
 
 pub use mask::{Dead, Mask, Visibility, observable, observable_view};
 
