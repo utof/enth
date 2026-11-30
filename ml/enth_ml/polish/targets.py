@@ -5,8 +5,8 @@ does it (docs/gr3.md, "One target, step by step"). ``enth create`` runs on the u
 record supplies the finalists, the performance create played (``played``) and the span the intake kept; the clip
 every arm is judged against is that span, rebuilt here from the upload (the lead pad, then the kept part).
 
-Only the **dev** split is read (content/gr3/README.md: all tuning happens on dev). When lane EVD's sets land
-(``content/s2b-eval/``), ``load_targets`` is the one function that has to learn their manifest.
+Two manifests have this shape: GR3's (``content/gr3/synth.toml``, whose **dev** split is a tuning set) and lane
+EVD's (``content/s2b-eval/sets.toml``: ``tune`` and ``dev``). The **test** split of either is never read here.
 """
 
 from __future__ import annotations
@@ -22,12 +22,40 @@ from .engine import Engine, write_wav_f32
 PHRASES = {1: "held", 2: "octave_pair", 3: "legato_pair"}
 
 
-def load_targets(repo: pathlib.Path, split: str = "dev") -> list[dict]:
-    """The GR3 synth manifest's targets of one split (never ``test`` from this lane)."""
-    if split != "dev":
-        raise ValueError("lane DPL reads the dev split only")
-    manifest = tomllib.loads((repo / "content" / "gr3" / "synth.toml").read_text(encoding="utf-8"))
-    return [t for t in manifest["target"] if t.get("split") == split]
+GR3_MANIFEST = "content/gr3/synth.toml"
+OPEN_SPLITS = ("dev", "tune")
+
+
+def load_targets(
+    repo: pathlib.Path,
+    split: str = "dev",
+    manifest: str = GR3_MANIFEST,
+    sets: tuple[str, ...] = (),
+    ids_key: str | None = None,
+) -> list[dict]:
+    """A manifest's targets that this lane may run: never the ``test`` split.
+
+    With neither ``sets`` nor ``ids_key``: every target of ``split``. Otherwise the union of the targets of ``split``
+    whose ``set`` is in ``sets`` and the targets named by the manifest's list at ``ids_key`` (a dotted key, such as
+    ``quality.q24_interim`` in lane EVD's manifest), whatever open split they are in. An id the list names and the
+    manifest does not hold yet (the ds2 half) is skipped; a named test target is refused.
+    """
+    if split not in OPEN_SPLITS:
+        raise ValueError("lane DPL reads the dev and tune splits only")
+    data = tomllib.loads((repo / manifest).read_text(encoding="utf-8"))
+    targets = data["target"]
+    if not sets and ids_key is None:
+        return [t for t in targets if t.get("split") == split]
+    named: list[str] = []
+    if ids_key is not None:
+        node = data
+        for part in ids_key.split("."):
+            node = node[part]
+        named = list(node)
+        sealed = [t["id"] for t in targets if t["id"] in named and t.get("split") not in OPEN_SPLITS]
+        if sealed:
+            raise ValueError(f"{ids_key} names targets outside the open splits: {sealed[:3]}")
+    return [t for t in targets if (t.get("split") == split and t.get("set") in sets) or t["id"] in named]
 
 
 def resolve(engine: Engine, repo: pathlib.Path, target: dict) -> tuple[dict, dict, str | None]:

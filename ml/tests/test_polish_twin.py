@@ -252,3 +252,54 @@ class Scope(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Targets(unittest.TestCase):
+    """The manifest reader needs neither torch nor the engine (``targets`` imports numpy only)."""
+
+    MANIFEST = """
+[quality]
+core = ["a-tune", "b-dev", "not-there-yet"]
+sealed = ["c-test"]
+
+[[target]]
+id = "a-tune"
+set = "pairs"
+split = "tune"
+
+[[target]]
+id = "b-dev"
+set = "bass"
+split = "dev"
+
+[[target]]
+id = "b2-dev"
+set = "synth-gen"
+split = "dev"
+
+[[target]]
+id = "c-test"
+set = "bass"
+split = "test"
+"""
+
+    def test_the_test_split_is_never_read(self) -> None:
+        import pathlib
+        import tempfile
+
+        try:
+            from enth_ml.polish import targets
+        except ImportError as e:  # numpy lives in the train group
+            self.skipTest(f"the train dependency group is not synced: {e}")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = pathlib.Path(tmp)
+            (repo / "sets.toml").write_text(self.MANIFEST, encoding="utf-8")
+            ids = lambda **kw: [t["id"] for t in targets.load_targets(repo, manifest="sets.toml", **kw)]  # noqa: E731
+            self.assertEqual(ids(), ["b-dev", "b2-dev"])
+            self.assertEqual(ids(sets=("bass",)), ["b-dev"])
+            self.assertEqual(ids(sets=("bass",), ids_key="quality.core"), ["a-tune", "b-dev"])
+            self.assertEqual(ids(split="tune"), ["a-tune"])
+            with self.assertRaises(ValueError):
+                ids(split="test")
+            with self.assertRaises(ValueError):
+                ids(ids_key="quality.sealed")

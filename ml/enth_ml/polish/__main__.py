@@ -1,7 +1,7 @@
 """``python -m enth_ml.polish <command>``: the lane's runs (docs/s2b-polish.md has the exact invocations).
 
 * ``fidelity --count N --out rows.jsonl``: the two acceptance checks over N generator patches.
-* ``prepare --budget B --out DIR``: render the dev uploads and run ``enth create`` on each.
+* ``prepare --budget B --out DIR [--manifest M --set S --ids KEY]``: render the uploads and run ``enth create`` on each.
 * ``measure --cases DIR --budget B --out rows.jsonl [--shard i/n]``: the arms for every finalist.
 * ``measure-create --cases DIR --budget B --out rows.jsonl``: the polish under a copy of create's own objective.
 * ``report --rows rows.jsonl [--kind measure-create]``: a measurement's statistics.
@@ -31,6 +31,9 @@ def main(argv: list[str] | None = None) -> int:
     prep.add_argument("--budget", type=int, default=4000)
     prep.add_argument("--out", type=pathlib.Path, required=True)
     prep.add_argument("--repo", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[3])
+    prep.add_argument("--manifest", default=None, help="a target manifest under the repo (default: GR3's synth.toml)")
+    prep.add_argument("--set", action="append", default=[], help="keep the dev targets of this set (repeatable)")
+    prep.add_argument("--ids", default=None, help="also keep the ids the manifest lists at this dotted key")
     meas = sub.add_parser("measure")
     meas.add_argument("--cases", type=pathlib.Path, required=True)
     meas.add_argument("--budget", type=int, default=4000)
@@ -79,7 +82,10 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "prepare":
         from . import targets
 
-        for target in targets.load_targets(args.repo):
+        chosen = targets.load_targets(
+            args.repo, manifest=args.manifest or targets.GR3_MANIFEST, sets=tuple(args.set), ids_key=args.ids
+        )
+        for target in chosen:
             case = targets.prepare(engine, args.repo, target, args.out / target["id"], args.budget)
             print(case["id"], case["renders"], case["stop"], flush=True)
     else:
