@@ -22,7 +22,7 @@ approximate hearing. Each call prints one JSON object (`"schema": "enth.<cmd>/<n
 | `describe P or x.wav` | every descriptor |
 | `check P or x.wav --expect L` | pass/fail, margin, noise; exit 1 on a failure |
 | `step P [--set ... or --ops ...] --expect L` | apply + render + describe + check in one call |
-| `schema [name]`, `guide --topic expect, ops, descriptors` | JSON Schemas; more help |
+| `schema [name]`, `guide --topic expect, ops, descriptors, duel` | JSON Schemas; more help |
 
 ## Edits
 `--set` takes `address=value` pairs: `osc1.fine=7ct`, `osc2.semi=-12st`, `filter1.cutoff=1.2kHz`,

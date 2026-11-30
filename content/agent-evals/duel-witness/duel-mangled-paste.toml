@@ -1,0 +1,11 @@
+schema = "enth.agent-eval-duel-witness/1"
+goal = "duel-mangled-paste"
+steps = [
+  ["duel", "verify", "{their_message}", "{their_answer}"],
+]
+
+[answer]
+sound = "@1.checks.0.theirs.sound"
+passed = "@1.checks.0.theirs.passed"
+as_reported = "@1.checks.0.claim.as_reported"
+commitment_matches = "@1.checks.0.claim.commitment_matches"

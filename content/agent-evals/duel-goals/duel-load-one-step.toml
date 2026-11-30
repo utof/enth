@@ -1,0 +1,25 @@
+schema = "enth.agent-eval-duel/1"
+id = "duel-load-one-step"
+added = "2026-11-30"
+difficulty = 5
+tags = ["duel", "open", "undo"]
+challenge = "1080-1000-0002-D9"
+brief = """
+A friend challenged you to the duel round {code} and has already played it. Their answer code:
+
+{their_answer}
+
+Play the round yourself and submit your own answer (make its codes) before you open theirs. Then learn from their patch: load their answer onto your patch as one undo step (one `enth apply` call that turns your patch into theirs, written to a new file), and keep the undo, the ops that take that one step back.
+
+Answer keys: `mine`, the path of the patch you submitted, unchanged; `loaded`, the path of the patch after the load; `undo`, the undo ops as a JSON array (the `inverse` of your one apply call)."""
+needs = ["duel start --out", "apply --set", "compare --code", "duel result --code --submits", "duel open --mine --ops-out", "apply --ops --out"]
+answer = ["mine", "loaded", "undo"]
+judge = ["sealed_until_submit", "loaded_is_theirs", "undo_restores"]
+rationale = "`Spoilers, and the duel as a lesson`: afterwards you can load their patch as one undo step. On the command line a step is one `apply` and its `inverse`: `duel open --ops-out` writes the ops from your patch to theirs. The judge diffs the loaded patch against its own copy of their answer, applies the handed-in undo to a copy and diffs that against the submitted patch, and reads the call log for the seal."
+budget = { calls = 40, turns = 50, usd = 1.0 }
+
+[friend]
+submits = 5
+seconds = 240.0
+hints = 2
+salt = "0123456789abcdef"

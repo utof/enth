@@ -1,0 +1,15 @@
+schema = "enth.agent-eval-duel/1"
+id = "duel-share"
+added = "2026-11-30"
+difficulty = 3
+tags = ["duel", "play", "result"]
+challenge = "1040-1000-0000-5G"
+brief = """
+Play the duel round {code} until your patch passes, then make the codes you would send your friend: the scorecard and the answer code of that patch.
+
+Answer keys: `patch`, the path of your passing patch; `scorecard`, its scorecard; `answer_code`, its answer code."""
+needs = ["duel start --out", "apply --set", "compare --code", "duel result --code --submits"]
+answer = ["patch", "scorecard", "answer_code"]
+judge = ["my_codes"]
+rationale = "Steps 1 and 2 of the flow: play, submit, share. A level-1 round (a waveform and an octave), so the play is two controls and the goal is about the codes. The judge re-scores the answer code on its own build: it must be for this challenge, pass, be the answer the scorecard's commitment fixed, read `as reported`, and be the patch handed in (the same sound % on the same round)."
+budget = { calls = 40, turns = 50, usd = 1.0 }

@@ -1,0 +1,76 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$id": "enth.duel-start/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.duel-start/1` (lane EV4): a duel's round, from its challenge code. The start patch to play from and what the\nround randomizes; never the target.",
+  "properties": {
+    "code": {
+      "description": "The challenge code (canonical text): what both players play.",
+      "type": "string"
+    },
+    "engine": {
+      "description": "The engine this build runs.",
+      "type": "string"
+    },
+    "level": {
+      "description": "The level, 1 to 5.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "next": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "pass_mark": {
+      "description": "The pass mark, in sound %.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "randomized": {
+      "description": "The controls the target moved away from the start (addresses): where to look, not what to set.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "enth.duel-start/1",
+      "description": "`enth.duel-start/1`.",
+      "type": "string"
+    },
+    "warnings": {
+      "description": "Differences that did not stop the round (a long code made on another engine).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "wrote": {
+      "description": "Where `--out` wrote the round's start patch.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "code",
+    "level",
+    "pass_mark",
+    "randomized",
+    "engine",
+    "warnings",
+    "next"
+  ],
+  "title": "DuelStartOut",
+  "type": "object"
+}

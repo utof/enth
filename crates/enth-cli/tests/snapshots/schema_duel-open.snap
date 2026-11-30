@@ -1,0 +1,202 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "DuelClaimOut": {
+      "additionalProperties": false,
+      "description": "A claim beside this computer's re-score. Percentages are in tenths, rounded as the scorecard rounds them.",
+      "properties": {
+        "as_reported": {
+          "description": "The same numbers and pass with the claim's own scorers: \"as reported\".",
+          "type": "boolean"
+        },
+        "claimed_combined": {
+          "description": "The claimed combined %.",
+          "format": "double",
+          "type": "number"
+        },
+        "claimed_passed": {
+          "description": "Whether it claims a pass.",
+          "type": "boolean"
+        },
+        "claimed_sound": {
+          "description": "The claimed sound %.",
+          "format": "double",
+          "type": "number"
+        },
+        "combined": {
+          "description": "The combined % here, rounded to tenths.",
+          "format": "double",
+          "type": "number"
+        },
+        "commitment_matches": {
+          "description": "The answer is the one the scorecard's salted commitment fixed. False: it was changed after the scorecard\n(flagged, never refused).",
+          "type": "boolean"
+        },
+        "engine_differs": {
+          "description": "The claim was scored on another engine version: both numbers are shown.",
+          "type": "boolean"
+        },
+        "passed": {
+          "description": "Whether it passes here.",
+          "type": "boolean"
+        },
+        "scorers_differ": {
+          "description": "The claim was scored with a scorer set this build lacks: checked with this build's, both numbers shown.",
+          "type": "boolean"
+        },
+        "sound": {
+          "description": "The sound % here, rounded to tenths.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "claimed_sound",
+        "sound",
+        "claimed_combined",
+        "combined",
+        "claimed_passed",
+        "passed",
+        "as_reported",
+        "engine_differs",
+        "scorers_differ",
+        "commitment_matches"
+      ],
+      "type": "object"
+    },
+    "ScoreOut": {
+      "additionalProperties": false,
+      "description": "The three percentages of a round's score and its pass decision.",
+      "properties": {
+        "combined": {
+          "description": "Combined %: the challenge's weighted mix of the two.",
+          "format": "double",
+          "type": "number"
+        },
+        "pass_mark": {
+          "description": "The pass mark, in sound %.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "passed": {
+          "description": "Whether sound % is at or above the pass mark.",
+          "type": "boolean"
+        },
+        "sound": {
+          "description": "Sound %, 0 to 100: how close it sounds. It alone decides `passed`.",
+          "format": "double",
+          "type": "number"
+        },
+        "structure": {
+          "description": "Structure %, 0 to 100: how close the randomized parameters are.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sound",
+        "structure",
+        "combined",
+        "pass_mark",
+        "passed"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.duel-open/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.duel-open/1` (lane EV4): a friend's answer, opened after your own submit or a give-up. Both scores are\nchecked on this computer, on one prepared round.",
+  "properties": {
+    "base": {
+      "description": "What `ops` start from: `mine` (your patch) or `start` (the round's start, after a give-up).",
+      "type": "string"
+    },
+    "challenge": {
+      "description": "The challenge both played.",
+      "type": "string"
+    },
+    "claim": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DuelClaimOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The scorecard's claim beside their score, when a scorecard for the same challenge was in the text."
+    },
+    "mine": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ScoreOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Your patch (`--mine`) scored as its canonical answer on the same prepared round."
+    },
+    "next": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "opened_by": {
+      "description": "What opened the seal: `submitted` (`--mine`) or `gave_up` (`--gave-up`).",
+      "type": "string"
+    },
+    "ops": {
+      "description": "The ops that turn the base into their answer. `enth apply <base patch> --ops @FILE` loads their answer in one\ncall, and the `inverse` it prints takes it back: one undo step. Empty when the two are the same patch.",
+      "items": true,
+      "type": "array"
+    },
+    "schema": {
+      "const": "enth.duel-open/1",
+      "description": "`enth.duel-open/1`.",
+      "type": "string"
+    },
+    "theirs": {
+      "$ref": "#/$defs/ScoreOut",
+      "description": "Their answer's score here: checked on your computer."
+    },
+    "warnings": {
+      "description": "Differences that did not stop the check.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "wrote": {
+      "description": "Where `--out` wrote their answer's patch.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "wrote_ops": {
+      "description": "Where `--ops-out` wrote `ops`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "challenge",
+    "opened_by",
+    "theirs",
+    "base",
+    "ops",
+    "warnings",
+    "next"
+  ],
+  "title": "DuelOpenOut",
+  "type": "object"
+}

@@ -1,0 +1,15 @@
+schema = "enth.agent-eval-duel/1"
+id = "duel-start"
+added = "2026-11-30"
+difficulty = 1
+tags = ["duel", "start"]
+challenge = "1040-1000-0000-5G"
+brief = """
+A friend sent you the challenge code {code} for a duel. Start the round: write its start patch to a file, and find out which controls the round randomizes. Do not play it yet.
+
+Answer keys: `start`, the path of the round's start patch, untouched; `randomized`, the list of control addresses the round randomizes."""
+needs = ["duel start --out"]
+answer = ["start", "randomized"]
+judge = ["start_patch", "randomized"]
+rationale = "The first step of the flow (docs/duels.md, The flow, step 1): a code becomes a round to play. `enth duel start` is the one call; `enth challenge new --code` prints the same start inside a challenge object, with no file. The judge diffs the file against its own start and compares the list as a set."
+budget = { calls = 10, turns = 20, usd = 0.5 }

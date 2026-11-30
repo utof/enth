@@ -1,0 +1,10 @@
+# The agent duel track (lane EV4D, docs/agent-evals.md "The duel track"): an agent plays a duel through `enth duel` and
+# the patch CLI, the way a player plays it on the plugin's duel card. `cargo xtask agent-eval duel`.
+# `eval_version` changes whenever a prompt, a goal's brief, challenge, friend, answer keys, judge list or budget, or a
+# judge check's rule changes: results from different versions are not comparable. It is not the text goals' version
+# (`eval.toml`) or the lesson track's (`lesson-track.toml`), which this track leaves alone.
+schema = "enth.agent-eval-duel-set/1"
+eval_version = 1
+changelog = [
+  "1 (2026-11-30, R5a lane EV4D): eight goals on the duel flow of docs/duels.md: start a round from its code, play and share a scorecard, read a friend's scorecard as reported, check a friend's answer on this computer, spot an answer changed after its scorecard, read a chat-mangled paste, open a sealed answer only after the own submit, and load it as one undo step. The friend's codes are made by the harness with `enth` itself; the judge is `enth` (`duel verify`, `compare`, `diff`, `apply`) and the call log. No model has run and the track has no model runner yet.",
+]

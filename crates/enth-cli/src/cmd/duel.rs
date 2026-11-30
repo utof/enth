@@ -1,5 +1,5 @@
 //! **Owner: lane SKD** (`enth duel result|verify`, freeze point F2d), then **EV4** (the rest of the command and the agent
-//! tracks, additive).
+//! tracks, additive; lane EV4D built `start` and `open` on 2026-11-30).
 //!
 //! `enth duel` (docs/duels.md, "The flow" and "Verification"; docs/agent-cli.md, "Duels on the command line"): the
 //! plugin's duel card on the command line, on the same `enth-challenge` functions, so the CLI checks what the plugin
@@ -18,6 +18,15 @@
 //!   scorer set flagged, the commitment checked). `--mine` scores your patch as its canonical answer on the same round,
 //!   so both numbers come from one machine; `--out` writes their answer's patch (one answer only).
 //!
+//! - `enth duel start <CODE> [--out PATCH]` (lane EV4, `enth.duel-start/1`) is where a duel begins on the command
+//!   line: the round's start patch written to a file, the pass mark and the controls the round randomizes. Never the
+//!   target.
+//! - `enth duel open <TEXT>... (--mine PATCH | --gave-up) [--out PATCH] [--ops-out FILE]` (lane EV4,
+//!   `enth.duel-open/1`) is the card's sealed answer: a friend's answer opens only with your own played patch or a
+//!   give-up (`sealed`, exit 2, otherwise). Both answers are scored on one prepared round, their patch is written, and
+//!   `ops` turn your patch into theirs, so `enth apply --ops` loads it as **one undo step** (the `inverse` it prints
+//!   takes it back). The seal is the card's guard, not cryptography: `verify --out` still decodes any answer.
+//!
 //! The wording is the duel card's: scores are "checked on your computer", times and assists "reported".
 
 use std::hash::{BuildHasher, Hasher};
@@ -26,15 +35,15 @@ use std::path::{Path, PathBuf};
 use enth_challenge::answer::AnswerCode;
 use enth_challenge::paste::{self, Found};
 use enth_challenge::result::{CardAssists, ResultError, Scorecard, ScorerSet};
-use enth_challenge::verify::{self, VerifyError};
+use enth_challenge::verify::{self, ClaimCheck, VerifyError};
 use enth_challenge::{AssistsUsed, EngineVersion, score_round};
 
 use super::{Reply, Res, game};
 use crate::error::{self, CliError};
 use crate::patchio;
 use crate::schema::{
-    DuelCardOut, DuelCheckOut, DuelClaimOut, DuelFoundOut, DuelRefusedOut, DuelReportedOut,
-    DuelResultOut, DuelSymbolsOut, DuelVerifyOut, ids,
+    DuelCardOut, DuelCheckOut, DuelClaimOut, DuelFoundOut, DuelOpenOut, DuelRefusedOut,
+    DuelReportedOut, DuelResultOut, DuelStartOut, DuelSymbolsOut, DuelVerifyOut, ids,
 };
 
 /// `enth duel`'s arguments.
@@ -80,6 +89,33 @@ pub enum Sub {
         #[arg(long, value_name = "PATCH")]
         out: Option<PathBuf>,
     },
+    /// Start a duel from its challenge code: the round's start patch to play from, and what the round randomizes.
+    Start {
+        /// The challenge code you and your friend play (case, hyphens and spaces are ignored).
+        code: String,
+        /// Write the round's start patch here: edit it with `enth apply`, score it with `enth compare --code`.
+        #[arg(long, value_name = "PATCH")]
+        out: Option<PathBuf>,
+    },
+    /// Open a friend's answer after your own submit (or a give-up): both scored here, theirs as one undo step.
+    Open {
+        /// The pasted text holding their answer code (a whole chat message is fine); `-` reads it from stdin.
+        #[arg(required = true, num_args = 1.., value_name = "TEXT")]
+        text: Vec<String>,
+        /// The patch you submitted: it opens the seal, and is scored on the same round as theirs.
+        #[arg(long, value_name = "PATCH", conflicts_with = "gave_up")]
+        mine: Option<PathBuf>,
+        /// You gave up on the round: opens the seal without a patch of yours.
+        #[arg(long)]
+        gave_up: bool,
+        /// Write their answer's patch here.
+        #[arg(long, value_name = "PATCH")]
+        out: Option<PathBuf>,
+        /// Write the ops that turn your patch (the round's start after a give-up) into their answer here:
+        /// `enth apply <your patch> --ops @FILE` loads it as one undo step.
+        #[arg(long, value_name = "FILE")]
+        ops_out: Option<PathBuf>,
+    },
 }
 
 /// Run `enth duel`.
@@ -103,6 +139,21 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         Sub::Verify { text, mine, out } => {
             verify_text(text, stdin, mine.as_deref(), out.as_deref())
         }
+        Sub::Start { code, out } => start(code, out.as_deref()),
+        Sub::Open {
+            text,
+            mine,
+            gave_up,
+            out,
+            ops_out,
+        } => open(&OpenArgs {
+            text,
+            stdin,
+            mine: mine.as_deref(),
+            gave_up: *gave_up,
+            out: out.as_deref(),
+            ops_out: ops_out.as_deref(),
+        }),
     }
 }
 
@@ -316,6 +367,21 @@ fn card_out(card: &Scorecard) -> DuelCardOut {
     }
 }
 
+fn claim_out(c: &ClaimCheck) -> DuelClaimOut {
+    DuelClaimOut {
+        claimed_sound: f64::from(c.claimed_sound_tenths) / 10.0,
+        sound: f64::from(c.sound_tenths) / 10.0,
+        claimed_combined: f64::from(c.claimed_combined_tenths) / 10.0,
+        combined: f64::from(c.combined_tenths) / 10.0,
+        claimed_passed: c.claimed_passed,
+        passed: c.passed,
+        as_reported: c.as_reported(),
+        engine_differs: c.engine_differs(),
+        scorers_differ: c.scorers_differ(),
+        commitment_matches: c.commitment_matches,
+    }
+}
+
 fn verify_text(text: &[String], stdin: &str, mine: Option<&Path>, out: Option<&Path>) -> Res {
     let pasted = paste::paste(&joined(text, stdin));
     let refused: Vec<DuelRefusedOut> = pasted
@@ -399,18 +465,7 @@ fn verify_text(text: &[String], stdin: &str, mine: Option<&Path>, out: Option<&P
             ops: answer.ops(),
             theirs: game::score_out(&v.report),
             scorers: v.scorers.index(),
-            claim: v.claim.map(|c| DuelClaimOut {
-                claimed_sound: f64::from(c.claimed_sound_tenths) / 10.0,
-                sound: f64::from(c.sound_tenths) / 10.0,
-                claimed_combined: f64::from(c.claimed_combined_tenths) / 10.0,
-                combined: f64::from(c.combined_tenths) / 10.0,
-                claimed_passed: c.claimed_passed,
-                passed: c.passed,
-                as_reported: c.as_reported(),
-                engine_differs: c.engine_differs(),
-                scorers_differ: c.scorers_differ(),
-                commitment_matches: c.commitment_matches,
-            }),
+            claim: v.claim.as_ref().map(claim_out),
             mine,
             warnings: v
                 .warnings
@@ -443,6 +498,190 @@ fn verify_text(text: &[String], stdin: &str, mine: Option<&Path>, out: Option<&P
         next,
     };
     Ok(Reply::new(&out).columns(&["found", "checks"]))
+}
+
+/// `enth duel start`: the round a code names, as a player meets it (lane EV4).
+fn start(text: &str, out: Option<&Path>) -> Res {
+    let code = game::decode(text)?;
+    let (round, warnings) = game::regenerate(&code)?;
+    let g = round.generated();
+    let wrote = match out {
+        Some(path) => {
+            patchio::write(path, round.start())?;
+            Some(patchio::show(path))
+        }
+        None => None,
+    };
+    let canonical = code.to_string();
+    let next = match &wrote {
+        Some(p) => format!(
+            "edit {p} with `enth apply`, score it with `enth compare {p} --code {canonical}`; once it is your answer, `enth duel result {p} --code {canonical} --submits N` makes the scorecard to send"
+        ),
+        None => format!(
+            "`enth duel start {canonical} --out mine.patch.json` writes the start patch to play from"
+        ),
+    };
+    let out = DuelStartOut {
+        schema: ids::DUEL_START.to_owned(),
+        code: canonical,
+        level: g.level,
+        pass_mark: round.challenge().scoring.pass_mark,
+        randomized: g.params.iter().map(ToString::to_string).collect(),
+        engine: EngineVersion::CURRENT.to_string(),
+        wrote,
+        warnings: warnings.clone(),
+        next,
+    };
+    let mut reply = Reply::new(&out).columns(&["code", "level", "pass_mark"]);
+    for w in &warnings {
+        reply = reply.note(w);
+    }
+    Ok(reply)
+}
+
+/// What `duel open` was asked for.
+struct OpenArgs<'a> {
+    text: &'a [String],
+    stdin: &'a str,
+    mine: Option<&'a Path>,
+    gave_up: bool,
+    out: Option<&'a Path>,
+    ops_out: Option<&'a Path>,
+}
+
+/// `enth duel open`: the card's sealed answer (lane EV4). The seal is checked before anything is decoded.
+fn open(a: &OpenArgs<'_>) -> Res {
+    if a.mine.is_none() && !a.gave_up {
+        return Err(error::usage(
+            "sealed",
+            "a friend's answer stays sealed until you have submitted or given up",
+            "pass --mine <the patch you submitted> (make its codes first with `enth duel result`), or --gave-up",
+        ));
+    }
+    let pasted = paste::paste(&joined(a.text, a.stdin));
+    let cards: Vec<&Scorecard> = pasted
+        .found
+        .iter()
+        .filter_map(|f| match f {
+            Found::Scorecard(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    let answers: Vec<&AnswerCode> = pasted
+        .found
+        .iter()
+        .filter_map(|f| match f {
+            Found::Answer(a) => Some(&**a),
+            _ => None,
+        })
+        .collect();
+    let [answer] = answers.as_slice() else {
+        if let (true, Some(r)) = (answers.is_empty(), pasted.refused.first()) {
+            return Err(error::invalid(
+                r.error.code(),
+                format!(
+                    "'{}' looks like a code and does not read: {}",
+                    r.text, r.error
+                ),
+                r.error.hint(),
+            ));
+        }
+        return Err(error::usage(
+            "one_answer",
+            format!(
+                "open takes one answer code; the text holds {}",
+                answers.len()
+            ),
+            "paste the answer code your friend sent (their scorecard may come with it)",
+        ));
+    };
+    let mine = match a.mine {
+        Some(path) => Some(patchio::load(path)?.0),
+        None => None,
+    };
+    let card = cards
+        .iter()
+        .copied()
+        .find(|c| c.challenge() == answer.challenge());
+    let round = verify::prepare(answer, verify::scorer_set(card)).map_err(|e| from_verify(&e))?;
+    let v = verify::verify_prepared(&round, answer, card).map_err(|e| from_verify(&e))?;
+    let mine_score = match &mine {
+        Some(patch) => {
+            let canonical = AnswerCode::new(*answer.challenge(), 0, patch)
+                .map_or_else(|_| patch.clone(), |c| c.answer().clone());
+            Some(game::score_out(
+                &score_round(&round, &canonical).map_err(|e| game::from_score(&e))?,
+            ))
+        }
+        None => None,
+    };
+    let mut warnings: Vec<String> = v
+        .warnings
+        .iter()
+        .map(|w| format!("{}: {}", w.code(), w.hint()))
+        .collect();
+    // The ops from the patch the player holds (their own, or the round's start after a give-up) to the answer.
+    let base = mine.as_ref().unwrap_or_else(|| round.start());
+    let mut theirs = answer.answer().clone();
+    theirs.engine.clone_from(&base.engine);
+    let ops = if let Some(ops) = enth_patch::ops_between(base, &theirs) {
+        super::common::as_array(enth_patch::wire::to_json(base, &ops))
+    } else {
+        warnings.push(
+            "no_ops: their answer cannot be written as ops from this patch; load the --out patch instead"
+                .to_owned(),
+        );
+        Vec::new()
+    };
+    let wrote = match a.out {
+        Some(path) => {
+            patchio::write(path, answer.answer())?;
+            Some(patchio::show(path))
+        }
+        None => None,
+    };
+    let wrote_ops = match a.ops_out {
+        Some(path) => {
+            let text = serde_json::to_string_pretty(&ops).unwrap_or_default() + "\n";
+            std::fs::write(path, text)
+                .map_err(|e| error::write_failed(&patchio::show(path), &e))?;
+            Some(patchio::show(path))
+        }
+        None => None,
+    };
+    let base_file = a
+        .mine
+        .map_or_else(|| "<the start patch>".to_owned(), patchio::show);
+    let next = match &wrote_ops {
+        Some(f) => format!(
+            "`enth apply {base_file} --ops @{f}` loads their answer as one undo step: the `inverse` it prints takes it back"
+        ),
+        None => "add --ops-out FILE, then `enth apply <your patch> --ops @FILE` loads their answer as one undo step".to_owned(),
+    };
+    let out = DuelOpenOut {
+        schema: ids::DUEL_OPEN.to_owned(),
+        challenge: answer.challenge().to_string(),
+        opened_by: if mine.is_some() {
+            "submitted"
+        } else {
+            "gave_up"
+        }
+        .to_owned(),
+        theirs: game::score_out(&v.report),
+        mine: mine_score,
+        claim: v.claim.as_ref().map(claim_out),
+        base: if mine.is_some() { "mine" } else { "start" }.to_owned(),
+        ops,
+        wrote,
+        wrote_ops,
+        warnings: warnings.clone(),
+        next,
+    };
+    let mut reply = Reply::new(&out).columns(&["challenge", "opened_by", "theirs", "mine"]);
+    for w in &warnings {
+        reply = reply.note(w);
+    }
+    Ok(reply)
 }
 
 #[cfg(test)]

@@ -1,0 +1,9 @@
+schema = "enth.agent-eval-duel-witness/1"
+goal = "duel-start"
+steps = [
+  ["duel", "start", "{code}", "--out", "start.patch.json"],
+]
+
+[answer]
+start = "start.patch.json"
+randomized = "@1.randomized"
