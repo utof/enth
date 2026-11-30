@@ -2,7 +2,7 @@
 
 A shard (format 1) is ``ENTHSHRD``, a ``u32`` format, a ``u32`` header length, the header JSON (``enth.ds1-shard/1``)
 padded to byte 1024, then structure-of-arrays at multiples of 64: ``mel`` ``<f4 [n, 3, 128, 64]``, ``context``
-``<f4 [n, 5]``, ``label`` ``<f4 [n, 102]``, ``mask`` ``<f4 [n, 102]`` (0 or 1), ``index``, ``seed``, ``gen_seed``
+``<f4 [n, 5]``, ``label`` ``<f4 [n, W]``, ``mask`` ``<f4 [n, W]`` (0 or 1; W is the layout's width, 102 for layout 1), ``index``, ``seed``, ``gen_seed``
 ``<u8 [n]``, ``rate`` ``<u4 [n]``, ``source`` ``|u1 [n]``. A run directory has ``manifest.json``
 (``enth.ds1-shards/1``): the ids a model's header copies, the per-entry JND scale and its table, and per shard the file,
 counts and SHA-256.
@@ -41,12 +41,18 @@ ARRAYS = (
 SOURCES = ("v1", "preset", "uniform")
 
 
+def arrays_for(width: int) -> tuple:
+    """Format 1's arrays for a layout ``width`` entries wide (``ARRAYS`` is layout 1's: 102)."""
+    return tuple((name, dtype, (width,) if name in ("label", "mask") else shape) for name, dtype, shape in ARRAYS)
+
+
 class ShardError(ValueError):
     """A file that is not a format-1 shard, or a run that disagrees with itself or with this reader."""
 
 
-def read_header(path: pathlib.Path | str) -> dict:
-    """The shard's header (its arrays' offsets included), from the first 1024 bytes."""
+def read_header(path: pathlib.Path | str, width: int | None = None) -> dict:
+    """The shard's header (its arrays' offsets included), from the first 1024 bytes. The label and the mask are as
+    wide as the run's layout (102 for layout 1); ``width`` refuses any other."""
     with open(path, "rb") as fh:
         head = fh.read(DATA_START)
     if len(head) < DATA_START or head[:8] != MAGIC:
@@ -60,10 +66,14 @@ def read_header(path: pathlib.Path | str) -> dict:
     if header.get("schema") != HEADER_SCHEMA or header.get("format") != FORMAT:
         raise ShardError(f"{path}: unknown shard header {header.get('schema')}")
     n = int(header["n"])
-    want = [(name, dtype, [n, *shape]) for name, dtype, shape in ARRAYS]
     got = [(a["name"], a["dtype"], list(a["shape"])) for a in header["arrays"]]
+    w = width
+    if w is None:  # the label's own width, which the mask must share
+        label = [shape for name, _, shape in got if name == "label"]
+        w = label[0][1] if label and len(label[0]) == 2 and isinstance(label[0][1], int) and label[0][1] > 0 else L.WIDTH
+    want = [(name, dtype, [n, *shape]) for name, dtype, shape in arrays_for(w)]
     if got != want:
-        raise ShardError(f"{path}: the header's arrays are not format 1's")
+        raise ShardError(f"{path}: the header's arrays are not format 1's" + (f" for a layout {width} wide" if width is not None else ""))
     return header
 
 
@@ -113,6 +123,7 @@ class Run:
     path: pathlib.Path
     manifest: dict
     manifest_sha256: str
+    layout: L.Layout = L.LAYOUT_1  # what the manifest's layout block describes (model/layout.py)
 
     @property
     def shards(self) -> list[tuple[pathlib.Path, int]]:
@@ -124,18 +135,20 @@ class Run:
 
 
 def load_run(path: pathlib.Path | str) -> Run:
-    """Read ``manifest.json`` and check it is a ds1 run on layout 1 and feature set 1."""
+    """Read ``manifest.json`` and check it is a ds1 run on feature set 1 and a layout this code reads: layout 1, or
+    one whose block spells its segments out (``Layout.from_block``). The JND block must fit the layout."""
     path = pathlib.Path(path)
     mpath = path / "manifest.json"
     raw = mpath.read_bytes()
     m = json.loads(raw)
     if m.get("schema") != MANIFEST_SCHEMA:
         raise ShardError(f"{mpath}: schema {m.get('schema')}, not {MANIFEST_SCHEMA}")
-    L.check_layout_block(m["layout"], m["feature_set"])
+    layout = L.check_layout_block(m["layout"], m["feature_set"])
     jnd = m["jnd"]
-    if len(jnd["scale"]) != L.WIDTH or len(jnd["table"]) != L.CONTINUOUS[1] or any(len(r) != 17 for r in jnd["table"]):
-        raise ShardError(f"{mpath}: the JND block is not 102 scales and a 33 x 17 table")
-    return Run(path=path, manifest=m, manifest_sha256=hashlib.sha256(raw).hexdigest())
+    n_cont = layout.count("continuous")
+    if len(jnd["scale"]) != layout.width or len(jnd["table"]) != n_cont or any(len(r) != 17 for r in jnd["table"]):
+        raise ShardError(f"{mpath}: the JND block is not {layout.width} scales and a {n_cont} x 17 table")
+    return Run(path=path, manifest=m, manifest_sha256=hashlib.sha256(raw).hexdigest(), layout=layout)
 
 
 @dataclass
@@ -160,6 +173,11 @@ class Dataset:
     @property
     def n(self) -> int:
         return sum(n for _, n in self.shards)
+
+    @property
+    def layout(self) -> L.Layout:
+        """The runs' layout (they agree on the block: ``__post_init__``)."""
+        return self.runs[0].layout
 
     @property
     def jnd_scale(self) -> np.ndarray:
@@ -213,9 +231,10 @@ def streams_disjoint(a: Dataset, b: Dataset) -> bool:
 def write_shard(path: pathlib.Path | str, arrays: dict[str, np.ndarray], meta: dict | None = None) -> int:
     """Write a format-1 shard with DG's layout (for tests and fixtures). Returns the file's size."""
     n = int(arrays["label"].shape[0])
+    spec = arrays_for(int(arrays["label"].shape[1]))
     infos = []
     at = DATA_START
-    for name, dtype, shape in ARRAYS:
+    for name, dtype, shape in spec:
         nbytes = int(np.prod([n, *shape])) * np.dtype(dtype).itemsize
         infos.append({"name": name, "dtype": dtype, "shape": [n, *shape], "offset": at, "bytes": nbytes})
         at = (at + nbytes + 63) // 64 * 64
@@ -228,7 +247,7 @@ def write_shard(path: pathlib.Path | str, arrays: dict[str, np.ndarray], meta: d
     buf[8:16] = struct.pack("<II", FORMAT, len(js))
     buf[16 : 16 + len(js)] = js
     buf.extend(b"\0" * (end - DATA_START))
-    for info, (name, dtype, shape) in zip(infos, ARRAYS):
+    for info, (name, dtype, shape) in zip(infos, spec):
         a = np.ascontiguousarray(arrays[name], dtype=dtype).reshape([n, *shape])
         buf[info["offset"] : info["offset"] + info["bytes"]] = a.tobytes()
     pathlib.Path(path).write_bytes(bytes(buf))
