@@ -1,0 +1,140 @@
+chorus1.beats key=beats unit=None enum [sixty_fourth,thirty_second_triplet,thirty_second,sixteenth_triplet,thirty_second_dotted,sixteenth,eighth_triplet,sixteenth_dotted,eighth,quarter_triplet,eighth_dotted,quarter,half_triplet,quarter_dotted,half,bar_triplet,half_dotted,bar,two_bars_triplet,bar_dotted,two_bars,two_bars_dotted,four_bars,eight_bars,sixteen_bars] default=17.0 flags=-a--- template=17.0
+chorus1.delay key=delay unit=Ms float 0.1..30.0 Log default=7.0 flags=ma--- template=7.0
+chorus1.depth key=depth unit=Percent float 0.0..100.0 Linear default=50.0 flags=ma--- template=50.0
+chorus1.feedback key=feedback unit=Percent float -99.0..99.0 Linear default=0.0 flags=ma--- template=0.0
+chorus1.mix key=mix unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+chorus1.mode key=mode unit=None enum [chorus,ensemble,flanger] default=0.0 flags=-a--- template=0.0
+chorus1.rate key=rate unit=Hz float 0.01..20.0 Log default=0.5 flags=ma--- template=0.5
+chorus1.sync key=sync unit=None toggle default=0.0 flags=-a--- template=0.0
+chorus1.width key=width unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--- template=100.0
+comb1.damping key=damping unit=Hz float 500.0..20000.0 Log default=10000.0 flags=ma--- template=10000.0
+comb1.feedback key=feedback unit=Percent float -99.0..99.0 Linear default=50.0 flags=ma--- template=50.0
+comb1.keytrack key=keytrack unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--- template=100.0
+comb1.mix key=mix unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+comb1.semi key=semi unit=Semitones float -48.0..48.0 Linear default=0.0 flags=ma--- template=0.0
+comp1.attack key=attack unit=Ms float 0.1..100.0 Log default=10.0 flags=-a--- template=10.0
+comp1.ratio key=ratio unit=Ratio float 1.0..20.0 Log default=4.0 flags=ma--- template=4.0
+comp1.release key=release unit=Ms float 10.0..2000.0 Log default=200.0 flags=-a--- template=200.0
+comp1.threshold key=threshold unit=Db float -60.0..0.0 Linear default=-18.0 flags=ma--- template=-18.0
+dist1.bias key=bias unit=Percent float -100.0..100.0 Linear default=0.0 flags=ma--- template=0.0
+dist1.bits key=bits unit=None float 1.0..16.0 Linear default=8.0 flags=ma--- template=8.0
+dist1.drive key=drive unit=Db float 0.0..48.0 Linear default=6.0 flags=ma--- template=6.0
+dist1.keep_lows key=keep_lows unit=Hz float 20.0..1000.0 Log default=20.0 flags=-a--- template=20.0
+dist1.mix key=mix unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+dist1.mode key=mode unit=None enum [soft,hard,asymmetric,sine_fold,triangle_fold,bitcrush,downsample] default=0.0 flags=-a--- template=0.0
+dist1.oversample key=oversample unit=None enum [off,x2,x4] default=1.0 flags=--s-- template=1.0
+dist1.rate key=rate unit=Hz float 100.0..192000.0 Log default=6000.0 flags=ma--- template=6000.0
+dist1.tone key=tone unit=Hz float 100.0..20000.0 Log default=20000.0 flags=ma--- template=20000.0
+env1.attack key=attack unit=Ms float 0.0..10000.0 Power(4.0) default=5.0 flags=ma--- template=5.0
+env1.decay key=decay unit=Ms float 0.0..10000.0 Power(4.0) default=300.0 flags=ma--- template=300.0
+env1.release key=release unit=Ms float 0.0..20000.0 Power(4.0) default=400.0 flags=ma--- template=400.0
+env1.sustain key=sustain unit=Percent float 0.0..100.0 Linear default=70.0 flags=ma--- template=70.0
+env1.velocity key=velocity unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+env2.attack key=attack unit=Ms float 0.0..10000.0 Power(4.0) default=5.0 flags=ma--- template=5.0
+env2.decay key=decay unit=Ms float 0.0..10000.0 Power(4.0) default=300.0 flags=ma--- template=300.0
+env2.release key=release unit=Ms float 0.0..20000.0 Power(4.0) default=400.0 flags=ma--- template=400.0
+env2.sustain key=sustain unit=Percent float 0.0..100.0 Linear default=70.0 flags=ma--- template=70.0
+filter1.cutoff key=cutoff unit=Hz float 20.0..20000.0 Log default=2000.0 flags=ma--- template=2000.0
+filter1.drive key=drive unit=Db float 0.0..24.0 Linear default=0.0 flags=ma--- template=0.0
+filter1.keytrack key=keytrack unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+filter1.mode key=mode unit=None enum [lp,bp,hp,notch] default=0.0 flags=-a--- template=0.0
+filter1.resonance key=resonance unit=Percent float 0.0..100.0 Linear default=10.0 flags=ma--- template=10.0
+formant1.f1 key=f1 unit=Hz float 100.0..1000.0 Log default=850.0 flags=ma--- template=850.0
+formant1.f2 key=f2 unit=Hz float 400.0..4000.0 Log default=1610.0 flags=ma--- template=1610.0
+formant1.mix key=mix unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+formant1.resonance key=resonance unit=Percent float 0.0..100.0 Linear default=50.0 flags=ma--- template=50.0
+formant1.shift key=shift unit=Semitones float -24.0..24.0 Linear default=0.0 flags=ma--- template=0.0
+lfo1.one_shot key=one_shot unit=None toggle default=0.0 flags=-a--- template=0.0
+lfo1.phase key=phase unit=Degrees float 0.0..360.0 Linear default=0.0 flags=-a-p- template=0.0
+lfo1.rate key=rate unit=Hz float 0.01..50.0 Log default=2.0 flags=ma--- template=2.0
+lfo1.shape key=shape unit=None enum [sine,triangle,saw_up,saw_down,square,sample_hold,smooth_random] default=0.0 flags=-a--- template=0.0
+lfo2.one_shot key=one_shot unit=None toggle default=0.0 flags=-a--- template=0.0
+lfo2.phase key=phase unit=Degrees float 0.0..360.0 Linear default=0.0 flags=-a-p- template=0.0
+lfo2.rate key=rate unit=Hz float 0.01..50.0 Log default=2.0 flags=ma--- template=2.0
+lfo2.shape key=shape unit=None enum [sine,triangle,saw_up,saw_down,square,sample_hold,smooth_random] default=0.0 flags=-a--- template=0.0
+master.level key=level unit=Db float -36.0..12.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.beats key=beats unit=None enum [sixty_fourth,thirty_second_triplet,thirty_second,sixteenth_triplet,thirty_second_dotted,sixteenth,eighth_triplet,sixteenth_dotted,eighth,quarter_triplet,eighth_dotted,quarter,half_triplet,quarter_dotted,half,bar_triplet,half_dotted,bar,two_bars_triplet,bar_dotted,two_bars,two_bars_dotted,four_bars,eight_bars,sixteen_bars] default=17.0 flags=-a--- template=17.0
+mseg1.curve1 key=curve1 unit=Percent float -100.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.curve2 key=curve2 unit=Percent float -100.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.curve3 key=curve3 unit=Percent float -100.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.curve4 key=curve4 unit=Percent float -100.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.curve5 key=curve5 unit=Percent float -100.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.curve6 key=curve6 unit=Percent float -100.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.curve7 key=curve7 unit=Percent float -100.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.curve8 key=curve8 unit=Percent float -100.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.length key=length unit=Ms float 10.0..60000.0 Log default=1000.0 flags=ma--- template=1000.0
+mseg1.level1 key=level1 unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.level2 key=level2 unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--- template=100.0
+mseg1.level3 key=level3 unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.level4 key=level4 unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.level5 key=level5 unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.level6 key=level6 unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.level7 key=level7 unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.level8 key=level8 unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.loop_end key=loop_end unit=None int 1..16 default=2.0 flags=-a--- template=2.0
+mseg1.loop_start key=loop_start unit=None int 1..16 default=2.0 flags=-a--- template=2.0
+mseg1.mode key=mode unit=None enum [loop,one_shot,sustain_loop] default=0.0 flags=-a--- template=0.0
+mseg1.phase key=phase unit=Degrees float 0.0..360.0 Linear default=0.0 flags=-a-p- template=0.0
+mseg1.points key=points unit=None int 2..16 default=3.0 flags=-a--- template=3.0
+mseg1.polarity key=polarity unit=None enum [bipolar,unipolar] default=1.0 flags=-a--- template=1.0
+mseg1.scope key=scope unit=None enum [voice,global] default=0.0 flags=--s-- template=0.0
+mseg1.sync key=sync unit=None toggle default=1.0 flags=-a--- template=0.0
+mseg1.time1 key=time1 unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+mseg1.time2 key=time2 unit=Percent float 0.0..100.0 Linear default=50.0 flags=-a--- template=50.0
+mseg1.time3 key=time3 unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--- template=100.0
+mseg1.time4 key=time4 unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--- template=100.0
+mseg1.time5 key=time5 unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--- template=100.0
+mseg1.time6 key=time6 unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--- template=100.0
+mseg1.time7 key=time7 unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--- template=100.0
+mseg1.time8 key=time8 unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--- template=100.0
+mseg1.velocity key=velocity unit=Percent float 0.0..100.0 Linear default=0.0 flags=-a--- template=0.0
+noise1.color key=color unit=None enum [white,pink] default=0.0 flags=-a--- template=0.0
+noise1.level key=level unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+osc1.fine key=fine unit=Cents float -100.0..100.0 Linear default=0.0 flags=ma--- template=0.0
+osc1.level key=level unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+osc1.position key=position unit=Percent float 0.0..100.0 Linear default=0.0 flags=ma--- template=0.0
+osc1.pw key=pw unit=Percent float 5.0..95.0 Linear default=50.0 flags=ma--- template=50.0
+osc1.semi key=semi unit=Semitones float -48.0..48.0 Linear default=0.0 flags=ma--- template=0.0
+osc1.wave key=wave unit=None enum [sine,triangle,saw,pulse,table] default=2.0 flags=-a--- template=2.0
+osc2.fine key=fine unit=Cents float -100.0..100.0 Linear default=0.0 flags=ma--- template=0.0
+osc2.level key=level unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+osc2.position key=position unit=Percent float 0.0..100.0 Linear default=0.0 flags=ma--- template=0.0
+osc2.pw key=pw unit=Percent float 5.0..95.0 Linear default=50.0 flags=ma--- template=50.0
+osc2.semi key=semi unit=Semitones float -48.0..48.0 Linear default=0.0 flags=ma--- template=0.0
+osc2.wave key=wave unit=None enum [sine,triangle,saw,pulse,table] default=2.0 flags=-a--- template=2.0
+ott1.depth key=depth unit=Percent float 0.0..100.0 Linear default=30.0 flags=ma--- template=30.0
+ott1.downward key=downward unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+ott1.high_gain key=high_gain unit=Db float -24.0..24.0 Linear default=0.0 flags=ma--- template=0.0
+ott1.high_split key=high_split unit=Hz float 500.0..10000.0 Log default=2500.0 flags=-a--- template=2500.0
+ott1.input key=input unit=Db float -24.0..24.0 Linear default=0.0 flags=ma--- template=0.0
+ott1.low_gain key=low_gain unit=Db float -24.0..24.0 Linear default=0.0 flags=ma--- template=0.0
+ott1.low_split key=low_split unit=Hz float 40.0..500.0 Log default=88.3 flags=-a--- template=88.3
+ott1.mid_gain key=mid_gain unit=Db float -24.0..24.0 Linear default=0.0 flags=ma--- template=0.0
+ott1.mix key=mix unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+ott1.output key=output unit=Db float -24.0..24.0 Linear default=0.0 flags=ma--- template=0.0
+ott1.time key=time unit=Percent float 10.0..1000.0 Log default=100.0 flags=-a--- template=100.0
+ott1.upward key=upward unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+reverb1.decay key=decay unit=Ms float 100.0..30000.0 Log default=3000.0 flags=-a--- template=3000.0
+reverb1.high_cut key=high_cut unit=Hz float 1000.0..20000.0 Log default=12000.0 flags=ma--- template=12000.0
+reverb1.room key=room unit=Ms float 10.0..200.0 Linear default=80.0 flags=-a--- template=80.0
+reverb1.wet key=wet unit=Db float -60.0..6.0 Linear default=-6.0 flags=ma--- template=-6.0
+voice.glide key=glide unit=Ms float 0.0..10000.0 Power(4.0) default=0.0 flags=-a--- template=0.0
+voice.mode key=mode unit=None enum [poly,mono,legato] default=0.0 flags=--s-- template=0.0
+wt1.am key=am unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--u template=100.0
+wt1.blend key=blend unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+wt1.detune key=detune unit=Cents float 0.0..100.0 Linear default=20.0 flags=ma--- template=20.0
+wt1.feedback key=feedback unit=Percent float 0.0..100.0 Linear default=0.0 flags=ma--- template=0.0
+wt1.fine key=fine unit=Cents float -100.0..100.0 Linear default=0.0 flags=ma--- template=0.0
+wt1.level key=level unit=Percent float 0.0..100.0 Linear default=100.0 flags=ma--- template=100.0
+wt1.phase key=phase unit=Degrees float 0.0..360.0 Linear default=0.0 flags=-a-p- template=0.0
+wt1.phase_mode key=phase_mode unit=None enum [free,reset,seeded] default=1.0 flags=-a--- template=1.0
+wt1.pm key=pm unit=Percent float 0.0..100.0 Linear default=100.0 flags=-a--u template=100.0
+wt1.pm_index key=pm_index unit=None float 0.0..10.0 Linear default=1.0 flags=ma--- template=1.0
+wt1.position key=position unit=Percent float 0.0..100.0 Linear default=0.0 flags=ma--- template=0.0
+wt1.seed key=seed unit=None int 0..65535 default=0.0 flags=----- template=0.0
+wt1.semi key=semi unit=Semitones float -48.0..48.0 Linear default=0.0 flags=ma--- template=0.0
+wt1.spread key=spread unit=Percent float 0.0..100.0 Linear default=50.0 flags=ma--- template=50.0
+wt1.table key=table unit=None enum [basic,fm,fm_octave,formant,metal] default=0.0 flags=--s-- template=0.0
+wt1.unison key=unison unit=None int 1..8 default=1.0 flags=--s-- template=1.0
+wt1.warp key=warp unit=None enum [off,bend,asymmetric,squeeze,sync,quantize] default=0.0 flags=-a--- template=0.0
+wt1.warp_amount key=warp_amount unit=Percent float -100.0..100.0 Linear default=0.0 flags=ma--- template=0.0
