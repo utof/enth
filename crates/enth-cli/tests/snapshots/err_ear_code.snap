@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 3
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_check",
+  "exit": 3,
+  "hint": "give the `code` an `enth ear start` printed, or name the set with --game, --level, --seed and --count",
+  "message": "--code F320-810C-0000-000W-20G: the check does not match",
+  "schema": "enth.error/1"
+}
+--- stderr

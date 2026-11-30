@@ -70,6 +70,8 @@ pub mod state;
 mod tests_create;
 #[cfg(all(test, feature = "duel"))]
 mod tests_duel;
+#[cfg(all(test, feature = "ear"))]
+mod tests_ear;
 #[cfg(test)]
 mod tests_game;
 #[cfg(test)]
@@ -218,6 +220,8 @@ impl Shared {
             let create: Vec<CreateRequest> = session.drain_create_requests().collect();
             // The duel's requests (lane SKD): acted on with the `duel` feature, dropped without it (no duel opens there).
             let duel: Vec<DuelRequest> = session.drain_duel_requests().collect();
+            // The ear run's requests (lane SKE): acted on with the `ear` feature, dropped without it (no run starts there).
+            let ear: Vec<enth_session::ear::EarRequest> = session.drain_ear_requests().collect();
             if requests
                 .iter()
                 .any(|r| matches!(r, ShellRequest::RenameParams))
@@ -226,11 +230,11 @@ impl Shared {
             }
             (
                 result,
-                (requests, game, learn, create, duel),
+                (requests, game, learn, create, duel, ear),
                 session.status().compile_pending,
             )
         };
-        let (requests, game, learn, create, duel) = requests;
+        let (requests, game, learn, create, duel, ear) = requests;
         let host = self.settle(requests, game, learn, pending);
         #[cfg(feature = "create")]
         self.create.act(create);
@@ -240,6 +244,10 @@ impl Shared {
         self.game.duel.act(&self.game, duel);
         #[cfg(not(feature = "duel"))]
         drop(duel);
+        #[cfg(feature = "ear")]
+        self.game.ear.act(&self.game, ear);
+        #[cfg(not(feature = "ear"))]
+        drop(ear);
         (result, host)
     }
 

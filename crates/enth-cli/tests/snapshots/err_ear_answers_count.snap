@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_answers",
+  "exit": 2,
+  "hint": "give one answer per question, comma-separated; `-` for a question you leave out",
+  "message": "--answers has 2 answers and the set has 3 questions",
+  "schema": "enth.error/1"
+}
+--- stderr

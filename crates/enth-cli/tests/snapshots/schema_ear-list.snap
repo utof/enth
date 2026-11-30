@@ -1,0 +1,92 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "EarGameOut": {
+      "additionalProperties": false,
+      "description": "One ear game.",
+      "properties": {
+        "answer": {
+          "description": "What a question is answered with: `choice`, `taps` or `patch`.",
+          "type": "string"
+        },
+        "generator": {
+          "description": "The generator version this build plays for it.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The id (`--game 5`).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "key": {
+          "description": "The short name (`--game interval`).",
+          "type": "string"
+        },
+        "levels": {
+          "description": "How many levels its ladder has (`--level 1` to this).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "description": "Why not, when it is not.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "playable": {
+          "description": "Whether `enth ear start` and `check` play it (a choice game).",
+          "type": "boolean"
+        },
+        "title": {
+          "description": "The title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "key",
+        "title",
+        "generator",
+        "levels",
+        "answer",
+        "playable"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.ear-list/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.ear-list/1`: the ear games this build has.",
+  "properties": {
+    "games": {
+      "description": "The games, in id order.",
+      "items": {
+        "$ref": "#/$defs/EarGameOut"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "enth.ear-list/1",
+      "description": "`enth.ear-list/1`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "games"
+  ],
+  "title": "EarListOut",
+  "type": "object"
+}

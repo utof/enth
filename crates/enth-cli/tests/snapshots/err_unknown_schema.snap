@@ -47,6 +47,9 @@ exit: 3
     "create",
     "duel-result",
     "duel-verify",
+    "ear-list",
+    "ear",
+    "ear-check",
     "duel-start",
     "duel-open"
   ],

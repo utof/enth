@@ -245,7 +245,7 @@ impl Glue {
         // The ear games' and the duel card's read models (lanes SKE and SKD, pre-declared by S0e; the duel's worker posts
         // come back here, lane SKD).
         #[cfg(feature = "ear")]
-        crate::ear::before_frame(&mut self.editor, session);
+        crate::ear::before_frame(&mut self.editor, session, game);
         #[cfg(feature = "duel")]
         crate::duel::before_frame(&mut self.editor, session, game);
         self.frame(ui, theme, session, pointer_down);
@@ -256,7 +256,7 @@ impl Glue {
         #[cfg(feature = "create")]
         self.editor.apply_create(session);
         #[cfg(feature = "ear")]
-        crate::ear::after_frame(&mut self.editor, session);
+        crate::ear::after_frame(&mut self.editor, session, game);
         #[cfg(feature = "duel")]
         crate::duel::after_frame(&mut self.editor, session, game);
         // The Create view's folder browser (lane PUI): the folder it asked for, listed here (the editor does no I/O).
