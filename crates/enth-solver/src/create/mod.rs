@@ -23,6 +23,7 @@
 //! | [`candidate`] | [`Candidate`] (patch, distance, provenance, trace), [`Provenance`], [`CreateResult`] | TP |
 //! | [`portfolio`] | the start set: the heuristic start (always kept), the templates, k-NN retrieval over the bank (R3a runs without it), later the model's hypotheses | TP |
 //! | [`schedule`] | [`CreateJob`]: the screening round, K branches, merged ask/tell batches, deterministic successive halving; MS adds the model's proposals here | TP; MS |
+//! | [`guard`] | the objective's pitch and waveform guard ([`guard::ClipGuard`]): `sound/1`'s two guard readings on the upload and on each candidate's render, a penalty a shell adds to its log-mel distance (`logmel-pool85-robust-guard/1`) | CRO (S2) |
 //! | [`record`] | `enth.create/1`: everything a run needs to replay, the K starts recorded as patches | TP |
 //!
 //! # The determinism contract (docs/r3.md, points 2–4)
@@ -57,6 +58,7 @@
 //! [`Intake`]: enth_analysis::intake::Intake
 
 pub mod candidate;
+pub mod guard;
 pub mod portfolio;
 pub mod record;
 pub mod s2a;

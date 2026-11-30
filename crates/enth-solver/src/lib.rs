@@ -36,6 +36,12 @@
 //! | --- | --- | --- |
 //! | [`robust`] | the robust distance (`enth_analysis::robust`, `logmel-pool85-robust/1`) as a create job's objective: `RobustMetricTarget::from_intake`, one `RobustWorker` per thread | OBJ |
 //!
+//! S2 file added by lane CRO (additive):
+//!
+//! | File | Holds | Lane |
+//! | --- | --- | --- |
+//! | [`create::guard`] | the create objective's pitch and waveform guard: `ClipGuard::from_target`, used through `RobustMetricTarget::guarded_worker` (`logmel-pool85-robust-guard/1`) | CRO |
+//!
 //! The solver spawns no threads, reads no clocks and does no I/O: parallelism comes from the caller's evaluator (an
 //! [`Objective`](search::Objective) for a match), which returns results by job index, so a hint or a match is
 //! identical for any worker count.

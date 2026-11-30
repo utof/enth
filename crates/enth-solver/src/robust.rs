@@ -28,6 +28,7 @@
 //! that does not render scores [`FAILED`], a distance is a pure function of its candidate (scalar FFT path, no shared
 //! state), so a create job gives the same result for any worker count.
 
+use enth_analysis::distance::SILENT;
 use enth_analysis::features::{FeatureCfg, FeatureExtractor};
 use enth_analysis::intake::IntakeReport;
 use enth_analysis::robust::{Damage, RobustTarget, Settings};
@@ -36,6 +37,7 @@ use enth_render::{Performance, RenderSpec, render};
 
 use enth_analysis::intake::trim::SEGMENT_FRAMES;
 
+use crate::create::guard::{ClipGuard, GuardWorker};
 use crate::create::{SCORE_S, Target};
 use crate::search::{FAILED, Objective};
 
@@ -52,6 +54,8 @@ pub struct RobustMetricTarget {
     skip: usize,
     spec: RenderSpec,
     cfg: FeatureCfg,
+    /// The clip's length in samples: what a guard reads of a candidate's render.
+    clip_len: usize,
 }
 
 impl RobustMetricTarget {
@@ -169,6 +173,7 @@ impl RobustMetricTarget {
             skip,
             spec: target.render_spec(),
             cfg,
+            clip_len: target.audio.len(),
         }
     }
 
@@ -190,6 +195,19 @@ impl RobustMetricTarget {
         RobustWorker {
             target: self,
             fx: FeatureExtractor::new(self.cfg),
+            guard: None,
+        }
+    }
+
+    /// A worker whose distance is the robust distance plus `guard`'s penalty (lane CRO: the create objective's pitch
+    /// and waveform guard, [`crate::create::guard`]). `guard` must be built from the same [`Target`]
+    /// ([`ClipGuard::from_target`]).
+    #[must_use]
+    pub fn guarded_worker<'a>(&'a self, guard: &'a ClipGuard) -> RobustWorker<'a> {
+        RobustWorker {
+            target: self,
+            fx: FeatureExtractor::new(self.cfg),
+            guard: Some((guard, guard.worker())),
         }
     }
 }
@@ -198,6 +216,7 @@ impl RobustMetricTarget {
 pub struct RobustWorker<'a> {
     target: &'a RobustMetricTarget,
     fx: FeatureExtractor,
+    guard: Option<(&'a ClipGuard, GuardWorker)>,
 }
 
 impl RobustWorker<'_> {
@@ -208,11 +227,16 @@ impl RobustWorker<'_> {
             return FAILED;
         };
         let mid = out.mid();
-        let pooled = self
-            .target
-            .robust
-            .candidate(&mut self.fx, mid.get(self.target.skip..).unwrap_or(&[]));
-        let d = self.target.robust.distance(&pooled);
+        let heard = mid.get(self.target.skip..).unwrap_or(&[]);
+        let pooled = self.target.robust.candidate(&mut self.fx, heard);
+        let mut d = self.target.robust.distance(&pooled);
+        if let Some((guard, w)) = &mut self.guard
+            && d.is_finite()
+            && d < SILENT
+        {
+            // The clip's own span: the silence compared past the clip is not part of the note's readings.
+            d += guard.penalty(w, &heard[..heard.len().min(self.target.clip_len)]);
+        }
         if d.is_finite() { d } else { FAILED }
     }
 }
