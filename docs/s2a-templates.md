@@ -299,11 +299,110 @@ Counts by budget (covered, with "pass in any seed" in brackets):
 
 ### Findings
 
-1. **The objective overshoots.** Create keeps lowering its own objective after `sound/1` has peaked. For the pairs whose winner has an S2a structure at 500 renders (14 pairs), mean `sound/1` is 91.7, 92.9, 92.7, 85.5 and 81.7 % at 250, 500, 1,000, 2,000 and 4,000 renders while the mean objective falls from 0.664 to 0.528; for the 20 pairs with an S2a winner at 4,000 renders it is 66.2, 82.1, 75.3, 67.8 and 70.4 % (objective 0.909 to 0.682). S9 with fm_bass is the sharpest case: the template's own start scores 94.9 % at 500 renders in all three seeds; at 4,000 renders seeds 2 and 3 have a lower objective (0.470 and 0.451 against 0.478) and `sound/1` 2.1 % and 4.8 %: the search left an almost exact structure for a marginal logmel gain (the `wt` `semi` moved by +36.9 and +5.9 st). The same disagreement explains S10 sub drop without the bank (70.5 to 27.1 % on average): in seeds 1 and 2 the S2a winner ends at 4.3 % and 3.1 % with a lower objective (0.428 and 0.410) than today's templates (0.630 and 0.606) or init (0.517), and `enth compare`'s logmel distance of the seed-1 patch to the reference is 0.357 against 0.435 for init's and 0.530 for today's; in seed 3 the heuristic start wins (74.0 %). Template design cannot fix it; whoever owns the create objective or the stopping rule should know. A stop at about 500 renders would have kept the templates' early result.
+1. **The objective overshoots.** Create keeps lowering its own objective after `sound/1` has peaked. For the pairs whose winner has an S2a structure at 500 renders (14 pairs), mean `sound/1` is 91.7, 92.9, 92.7, 85.5 and 81.7 % at 250, 500, 1,000, 2,000 and 4,000 renders while the mean objective falls from 0.664 to 0.528; for the 20 pairs with an S2a winner at 4,000 renders it is 66.2, 82.1, 75.3, 67.8 and 70.4 % (objective 0.909 to 0.682). S9 with fm_bass is the sharpest case: the template's own start scores 94.9 % at 500 renders in all three seeds; at 4,000 renders seeds 2 and 3 have a lower objective (0.470 and 0.451 against 0.478) and `sound/1` 2.1 % and 4.8 %: the search left an almost exact structure for a marginal logmel gain (the `wt` `semi` moved by +36.9 and +5.9 st). The same disagreement explains S10 sub drop without the bank (70.5 to 27.1 % on average): in seeds 1 and 2 the S2a winner ends at 4.3 % and 3.1 % with a lower objective (0.428 and 0.410) than today's templates (0.630 and 0.606) or init (0.517), and `enth compare`'s logmel distance of the seed-1 patch to the reference is 0.357 against 0.435 for init's and 0.530 for today's; in seed 3 the heuristic start wins (74.0 %). Template design cannot fix it; whoever owns the create objective or the stopping rule should know. A stop at about 500 renders would have kept the templates' early result. **Followed up on 2026-11-30:** the cause is `sound/1`'s pitch guard, which the objective lacked, and a stopping rule does not help; see [Why the objective overshoots](#why-the-objective-overshoots-and-the-guard-lane-cro).
 2. **Free axes.** The templates leave 134 (growl), 45 (reese), 44 (wobble) and 75 (fm_bass) axes under the dev-target performance; 59 of growl's are the MSEG's (11 global and 3 per point for 16 points), which the observability mask counts all of (it does not know `points`); only the 12 of the four drawn points are live. A `lfo` has six. The mask rule is a small change in `crates/enth-challenge/src/random/mask.rs` (a shared hotspot, not touched).
 3. **Intake keys.** The intake's key is erratic on these sounds (S2, S4 and S8 unpitched: key 48; S6: 53; S7: 60; S10: 37; S1, S3, S5, S9: 29), so the kit's register shift is large (-19 to +12 st) and the +-48 st clamp in `transpose` can wreck a patch that scored well before the shift. `enth_solver::nearest::transpose` (the k-NN neighbours' shift) and the heuristic (it tunes the first `osc` only) still know nothing about `wt`.
 4. **Structure alone does not guarantee a pass.** The oracle arm (each sketch's own structure at default values, no bank) passes 4 of 15 dev targets at 4,000 renders; S9 reaches 93.7 % with its own structure and 94.9 % with fm_bass (at 500 renders).
 5. **Seed variance is large.** S5 riddim with init only: 46.5 % in one seed, 7.7 % in another; S9 with fm_bass: 94.9 or 2 %. All counts above are three-seed counts and move by one sketch with a fourth seed.
+
+### Why the objective overshoots, and the guard (lane CRO)
+
+*2026-11-30. The follow-up to finding 1 and to owner sheet 8's decision 7.*
+
+**The cause: `sound/1` prices pitch and create's objective did not.** `sound/1`'s `jnd` is its log-mel distance in JND units plus a guard: the pitch difference in units of 25 ct and the odd-share difference in units of 0.25 ([challenge.md](challenge.md#the-pitch-and-waveform-guard)). Create's objective was log-mel alone (metric v1 in the kit, the robust distance in the product), and a loudness-matched log-mel barely sees pitch on these sounds. So the search trades pitch for a little log-mel, and the guard then fails the result.
+
+**The evidence.** TPL's grid was run again with every improvement of the best candidate scored and `sound/1` taken apart (23 targets, 3 seeds, today's templates plus the four S2a ones, no bank: 69 pairs; `enth-datagen gr3` on main `d087bbe`, engine 0.4.0).
+
+- **It reproduces to the digit:** 71.8, 63.0 and 72.0 % at 250, 500 and 4,000 renders, TPL's row. S9 with `fm_bass` alone ends at 94.9, 2.1 and 4.8 % in seeds 1, 2 and 3, as TPL found.
+- **S9, seed 2:** from 38 to 3,101 renders the best candidate is the template's own start (objective 0.4780, 94.9 %). At 3,102 renders a candidate 966 ct lower wins by 0.006 (0.4719): its log-mel JND is *better* (0.35 against 0.42), its pitch term is 38.6 JND, and it scores 5.9 %. At 3,854 another, 2,202 ct higher, wins by 0.002: pitch term 88.1, 2.1 %.
+- **Over the grid,** 24 of the 69 pairs fall by 10 points or more from their best `sound/1` to 4,000 renders. Of the JND they gain, **98 % is the pitch term**, 3 % the odd-share term, and the log-mel part falls a little.
+- **The product's objective has the same fault.** With the robust distance: 22 of 69 pairs fall, 97 % of the JND is the pitch term; `warm-reese-a` goes from 100.0 % to 4.7 % for 0.023 of distance. At 4,000 renders 19 of the 51 pitched targets' results read more than 100 ct off the upload.
+
+The four candidate causes of the brief: it is a feature `sound/1` weighs and the objective ignores (pitch, and a little the odd share). It is not a level term (both sides are loudness-matched), not a degenerate patch (no silence or DC), and not noise: the wrong-pitch patches really are closer in log-mel.
+
+**The options, measured** on the product's robust distance, 69 pairs, at equal renders. Each cell is mean `sound/1` %, median JND, passes. "Lost pitch" counts results at 4,000 renders with no pitch reading where the upload has one; MFCC is the median MFCC error to the upload at 4,000 renders, the measure no arm optimises.
+
+*Rules applied to the recorded runs (no new search):*
+
+| Option | 500 renders | 1,000 | 4,000 |
+| --- | --- | --- | --- |
+| Robust distance, as it was | 68.5, 2.28, 31 | 77.0, 1.74, 30 | 75.3, 1.42, 31 |
+| Stop when the objective gains under 1 % in 500 renders | 68.5, 2.28, 31 | 76.5, 1.89, 31 | 75.5, 1.49, 29 (1,421 renders used) |
+| Stop when it gains under 3 % in 1,000 renders | 68.5, 2.28, 31 | 77.0, 1.74, 30 | 76.6, 1.42, 30 (2,041 used) |
+| Keep the checkpoint (250 to 4,000) with the least MFCC error to the upload | 66.9, 2.28, 30 | 73.3, 1.88, 31 | 72.4, 1.88, 28 |
+| Keep the checkpoint with the least envelope error | 67.5, 2.19, 30 | 72.4, 1.89, 29 | 73.4, 1.88, 30 |
+| Keep the last best candidate whose pitch reads within 25 ct of the upload's | 76.7, 2.18, 28 | 82.3, 1.89, 30 | 83.5, 1.00, 34 |
+| Keep the best `sound/1` seen (an oracle: needs the target patch) | 81.2, 1.70, 33 | 87.1, 0.84, 37 | 89.8, 0.55, 42 |
+
+*New searches:*
+
+| Option | 500 renders | 1,000 | 4,000 | Fell 10 points from their peak | Lost pitch | MFCC |
+| --- | --- | --- | --- | --- | --- | --- |
+| Robust distance, as it was | 68.5, 2.28, 31 | 77.0, 1.74, 30 | 75.3, 1.42, 31 | 22 | 2 | 4.68 |
+| Every generator's `semi` left out of the search | 70.7, 1.45, 33 | 69.1, 1.95, 31 | 63.8, 2.22, 25 | 32 | 3 | 6.36 |
+| + pitch term, `sound/1`'s rule (both readings or nothing) | 81.5, 1.33, 30 | 81.0, 1.79, 26 | 84.6, 1.30, 32 | 12 | 8 | 4.35 |
+| **+ pitch term, a missing pitch charged (built)** | **80.6, 1.79, 28** | **82.7, 1.48, 28** | **84.0, 1.33, 31** | **12** | **0** | **4.58** |
+| + pitch and odd-share terms, `sound/1`'s rule | 88.9, 0.64, 44 | 90.3, 0.71, 47 | 91.4, 0.52, 53 | 3 | 20 | 15.56 |
+| the same at a fifth of the weight | 82.0, 1.43, 30 | 87.8, 0.83, 37 | 90.6, 0.58, 43 | 8 | 11 | 11.51 |
+| + pitch and odd-share terms, a missing pitch charged | 89.4, 0.79, 42 | 91.5, 0.73, 46 | 92.2, 0.57, 50 | 1 | 0 | 15.72 |
+
+Reading:
+
+- **A stopping rule does nothing.** The objective does not flatten before the fall: the wrong-pitch candidate arrives as one more small gain, sometimes after 3,000 quiet renders.
+- **A held-out measure on the same audio does not see it either.** MFCC and the level envelope are as blind to pitch as log-mel is; picking the checkpoint by them is worse than taking the last.
+- **Freezing `semi` makes it worse.** The pitch reading moves through other axes (fine tuning, a second oscillator's level, the PM pair), and the search loses the axis that fixes a wrong octave.
+- **`sound/1` inside create is not possible,** and would not be fair. It needs the target patch (its nuisance floor and its JND scale come from renders of it), and create has only a sound. The oracle row is a ceiling for checkpoint rules.
+- **The guard's readings can be taken from audio alone:** the upload's pitch, and each candidate's. On the 956 best-so-far states of the metric v1 runs the clip's pitch term and `sound/1`'s agree on 847 (104 where only the clip's fires: targets whose own pitch floor switches `sound/1`'s term off; 5 the other way). As a checkpoint rule that recovers about half of the oracle's gain. **In the objective it does as well, and the search then spends its renders at the right pitch:** the mean pitch term at 4,000 renders falls from 4.74 JND to 0.23, with the log-mel part unchanged (0.54 to 0.55).
+- **`sound/1`'s own rule has a hole, and the search finds it.** `sound/1` charges the pitch term only when both sounds have a pitch. Under that rule 8 results (pitch term) or 20 (both terms) of 51 end with **no pitch at all**: a second oscillator at a non-integer interval (−19.06 or −25.53 semitones, with a fine offset), where YIN finds no period. `sound/1` passes most of them. So a missing pitch is charged like an octave; with both terms on, 24 units instead of 48 give the same result (92.2 %, 50 passes, none lost). The 28 to 31 passes of the built row all keep their pitch; of the old objective's 31 at 500 renders, 30 do.
+- **The odd-share term is the larger gain by `sound/1` and is not built.** It adds 8 to 9 points and 14 to 19 passes, and the readings are honest (3 results lose the reading, all the sine sub). But it pays for them elsewhere: the log-mel part of `sound/1` rises from 0.54 to 0.69 JND, and the median MFCC error from 4.7 to 15.7 (`h-fm-1` 2.1 to 33.3, `s06-yoi` 12.8 to 48.9). MFCC here is frame by frame and jumps with a wobble's phase, so this may be nothing, but it is the one measure the search does not see and it says "further". **That is a listening question, and yours:** the same 23 targets are exported three ways (below).
+
+**What was built:** the pitch term with the missing-pitch charge, as `logmel-pool85-robust-guard/1`. The committed code, run through the kit's `objective` field, gives the experiment's 69 runs again bit for bit (every checkpoint's objective, patch hash and `sound/1`), with 9 workers against 8. The design is in [r3.md](r3.md#the-pitch-guard-lane-cro). `enth create` and the plugin use it; the kit keeps metric v1 unless a job's new `objective` field names another. The odd-share term is one setting away (`GuardCfg::wave`), under a new metric id if it becomes the default.
+
+Per target, mean `sound/1` % of three seeds:
+
+| Target | Robust, 500 | Pitch guard (built), 500 | + odd-share term, 500 | Robust, 4,000 | Pitch guard (built), 4,000 | + odd-share term, 4,000 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `s01-clean-sub` | 51.3 | 51.3 | 67.0 | 73.8 | 68.4 | 70.0 |
+| `s02-wobble-eighth` | 99.9 | 99.9 | 99.9 | 99.8 | 99.8 | 99.8 |
+| `s03-reese` | 100.0 | 100.0 | 100.0 | 100.0 | 100.0 | 100.0 |
+| `s04-fm-growl` | 95.4 | 95.4 | 95.4 | 90.9 | 90.9 | 90.9 |
+| `s05-riddim` | 50.7 | 74.2 | 89.2 | 76.5 | 81.7 | 96.6 |
+| `s06-yoi` | 68.2 | 86.9 | 88.1 | 82.4 | 91.1 | 93.5 |
+| `s07-screech` | 23.3 | 72.9 | 82.2 | 37.8 | 75.7 | 84.9 |
+| `s07b-laser` | 69.4 | 69.4 | 98.9 | 99.4 | 69.4 | 97.8 |
+| `s08-neuro` | 99.4 | 99.4 | 99.4 | 97.1 | 97.1 | 97.1 |
+| `s09-foghorn` | 94.9 | 94.9 | 96.1 | 39.0 | 95.6 | 96.2 |
+| `s10-sub-drop` | 55.3 | 71.2 | 89.6 | 63.2 | 74.0 | 91.0 |
+| `s10b-riser` | 81.3 | 63.2 | 78.3 | 78.9 | 80.0 | 75.9 |
+| `wobble-machine-a` | 25.4 | 54.6 | 54.8 | 49.5 | 67.2 | 84.1 |
+| `wobble-machine-b` | 17.1 | 76.4 | 84.7 | 61.9 | 78.1 | 84.3 |
+| `warm-reese-a` | 97.9 | 99.3 | 98.5 | 42.1 | 100.0 | 100.0 |
+| `h-growl-1` | 8.3 | 57.7 | 71.7 | 38.9 | 62.2 | 80.8 |
+| `h-growl-2` | 97.0 | 97.0 | 97.0 | 98.5 | 98.5 | 98.5 |
+| `h-reese-1` | 70.0 | 79.1 | 87.5 | 69.5 | 61.6 | 95.1 |
+| `h-reese-2` | 100.0 | 100.0 | 100.0 | 100.0 | 100.0 | 100.0 |
+| `h-wobble-1` | 55.6 | 75.8 | 98.3 | 99.4 | 99.4 | 99.0 |
+| `h-wobble-2` | 96.6 | 96.6 | 96.6 | 97.2 | 97.2 | 97.2 |
+| `h-fm-1` | 74.6 | 74.6 | 92.4 | 82.4 | 75.1 | 93.7 |
+| `h-fm-2` | 44.1 | 65.0 | 91.3 | 54.1 | 69.4 | 95.3 |
+| **all 23** | **68.5** | **80.6** | **89.4** | **75.3** | **84.0** | **92.2** |
+
+The ten sketches alone (30 pairs; mean %, median JND, passes): the old objective 73.8, 0.66, 17 at 500 renders and 76.1, 1.10, 14 at 4,000; the built guard 84.6, 0.85, 15 and 87.4, 0.91, 16; with the odd-share term 90.7, 0.73, 17 and 92.0, 0.67, 23.
+
+**Where the built guard loses,** by `sound/1`:
+
+- **S7b laser at 4,000 renders (99.4 to 69.4 %),** `h-fm-1` (82.4 to 75.1) and `h-reese-1` (69.5 to 61.6): all on the odd-share term (1.7 to 3.4 JND), which the built guard does not hold. The old objective's laser passes were results without a pitch, where `sound/1` drops both terms.
+- **`s10b-riser` at 500 renders (81.3 to 63.2 %),** level again by 4,000 (80.0): a rising pitch has no one f0, and the median the guard reads moves with the rise.
+- **Passes at 500 renders: 28 against 31.** Four are lost (`s06-yoi` twice, at 86.5 and 85.8 % from 93.1 and 90.3; `h-reese-1` and `h-wobble-1` on the odd-share term) and one is gained. The mean rises by 12 points and the median JND falls from 2.28 to 1.79.
+- **12 pairs still fall by 10 points from their peak,** 71 % of it now the odd-share term.
+
+**What it costs:** On the desktop runner (12 threads) the grid ran at a median 335 renders a second without a guard (the frozen-`semi` run), 201 with the guard reading through the full analysis, and 237 as built: **about 40 % more time per render.** At equal time the guard still wins: 4,000 unguarded renders buy about 2,800 guarded ones, which score 82.7 % (at 1,000) to 84.0 % (at 4,000) against 75.3 %. So it suits the flash mode and the quality mode alike, and needs no GPU.
+
+**The WAVs for your ear** are in `~/code/enth-scratch/r45/cro/wav/<target>/` (seed 1, 4,000 renders, rendered and never played): `target.wav`, `base-robust-s1.wav` (the old objective), `rob-g10pm48-s1.wav` (the built guard) and `rob-g10m48-s1.wav` (with the odd-share term), each beside its patch; `wav/INDEX.txt` lists every file's `sound/1`. The pairs to hear first: `h-fm-1`, `s06-yoi`, `h-wobble-1` and `wobble-machine-a` (where MFCC and `sound/1` disagree most), and `s09-foghorn` and `warm-reese-a` (the collapse itself).
+
+**Not measured:** the bank configurations (the bank file of TPL's runs, `enth-bank-v1.bin`, is gone from `r23/f1s/bank/`); the model's arm; real recordings (no `sound/1` there); treating gains under the render-noise floor as ties.
+
+**Re-running it.** A job with `"objective": "logmel-pool85-robust-guard/1"` (or `"logmel-pool85-robust/1"`; absent is metric v1) runs the grid under that objective. The lane's scratch folder (`~/code/enth-scratch/r45/cro/`) holds the jobs (`exp/jobs/`), the per-improvement dumps (`exp/diag/`), the records (`exp/out/`), the analysis (`work/an.py`, `work/cmp.py`, `work/cmp2.py`, `work/pert.py`) and the experiment-only code as a patch (`work/experiment.diff` on `d087bbe`: the dump, the frozen `semi`, the guard's settings from the environment).
 
 ### What other lanes need to know
 

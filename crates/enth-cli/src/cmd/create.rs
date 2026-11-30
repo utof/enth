@@ -25,7 +25,7 @@
 //!    parsed before the clock starts, as the plugin parses one once for all its jobs. A refused model file is not an
 //!    error: the job runs search alone, and a note gives the code and the hint (docs/r3.md, "Refusals").
 //! 4. **`create`**: K branches refined by successive halving on the CLI's rayon pool, scored by lane OBJ's robust
-//!    distance plus lane CRO's pitch and waveform guard (`logmel-pool85-robust-guard/1`:
+//!    distance plus lane CRO's pitch guard (`logmel-pool85-robust-guard/1`:
 //!    `RobustMetricTarget::from_intake_scored` and `ClipGuard::from_target`, one guarded `RobustWorker` per thread;
 //!    recorded as the record's `settings.objective`), distances by index, so the result is the same for any
 //!    `--workers`. `--budget` caps the renders (the schedule never depends on it); `--stop-at` ends the job once a
@@ -96,7 +96,7 @@ struct Objective<'a> {
 }
 
 impl<'a> Objective<'a> {
-    /// Lane OBJ's robust distance with lane CRO's pitch and waveform guard (`logmel-pool85-robust-guard/1`) against
+    /// Lane OBJ's robust distance with lane CRO's pitch guard (`logmel-pool85-robust-guard/1`) against
     /// `scoring` (`RobustMetricTarget::from_intake_scored(&target, &intake.report, score_s)`) and `guard`
     /// (`ClipGuard::from_target(&target, GuardCfg::default())`): one guarded `RobustWorker` per thread.
     fn robust_guard(scoring: &'a RobustMetricTarget, guard: &'a ClipGuard) -> Self {
@@ -662,7 +662,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
     let mut job = CreateJob::new(&target, &analysis, portfolio, &ccfg)
         .map_err(|e| error::invalid(e.code(), e.to_string(), e.hint()))?;
     // 4. The search on the CLI's pool, the cap checked before every render, scored by lane OBJ's robust distance from
-    //    what the intake found, plus lane CRO's pitch and waveform guard ([`Objective`]).
+    //    what the intake found, plus lane CRO's pitch guard ([`Objective`]).
     let scoring =
         RobustMetricTarget::from_intake_scored(&target, &intake.report, args.score_seconds);
     let guard = ClipGuard::from_target(&target, GuardCfg::default());

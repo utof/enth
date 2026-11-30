@@ -17,12 +17,12 @@
 //!   plugin crashes the host); [`search_workers`] = `min(available_parallelism / 2, 8)`, at normal priority, never
 //!   real-time. Each worker keeps its own scorer (lane OBJ's `RobustWorker`: FFT plans, buffers); a batch's distances
 //!   come back by index, so the result is the same for any worker count.
-//! - **The objective** is lane OBJ's robust distance plus lane CRO's pitch and waveform guard ([`OBJECTIVE`],
+//! - **The objective** is lane OBJ's robust distance plus lane CRO's pitch guard ([`OBJECTIVE`],
 //!   `logmel-pool85-robust-guard/1`): `RobustMetricTarget::from_intake(&target, &intake.report)`, so the search
 //!   compares a candidate with the upload only where the intake says the upload still carries information, and
-//!   `ClipGuard::from_target(&target, GuardCfg::default())`, so a candidate at another pitch or with another odd
-//!   share than the upload pays for it (a loudness-matched log-mel barely sees either). The job's intake post names
-//!   it in its notes.
+//!   `ClipGuard::from_target(&target, GuardCfg::default())`, so a candidate at another pitch than the upload's, or
+//!   with no pitch where the upload has one, pays for it (a loudness-matched log-mel barely sees pitch). The job's
+//!   intake post names it in its notes.
 //! - **Cancel within one batch:** a job's `AtomicBool` is checked before every render in the pool and after each round.
 //!   A cancelled batch is dropped and never told (`CreateJob::cancel`), so a cancelled run is a prefix of the full one.
 //!   The latency is one render per worker (tens of ms with effects on a 3 s clip).
@@ -87,7 +87,7 @@ use crate::presets::{Environment, Os, SystemEnv, documents_dir};
 /// The k-NN bank's file name (`cargo xtask bank` writes it; docs/r3.md, "The bank").
 pub const BANK_FILE: &str = "enth-bank-v1.bin";
 /// The objective a job scores with: lane OBJ's robust distance (docs/r3.md, "The robust objective") with lane CRO's
-/// pitch and waveform guard (`logmel-pool85-robust-guard/1`; docs/r3.md, "The pitch and waveform guard"), since
+/// pitch guard (`logmel-pool85-robust-guard/1`; docs/r3.md, "The pitch guard"), since
 /// 2026-11-30. It was the robust distance alone ([`METRIC_ROBUST`]) since main merged OBJ.
 pub const OBJECTIVE: &str = METRIC_ROBUST_GUARD;
 /// Metric v1's id (the solver's `MetricWorker`), the objective before lane OBJ's: [`Objective::metric_v1`].
@@ -126,7 +126,7 @@ impl<'a> Objective<'a> {
         })
     }
 
-    /// The robust distance with lane CRO's pitch and waveform guard ([`OBJECTIVE`], `logmel-pool85-robust-guard/1`)
+    /// The robust distance with lane CRO's pitch guard ([`OBJECTIVE`], `logmel-pool85-robust-guard/1`)
     /// against `scoring` and `guard` (`ClipGuard::from_target(&target, GuardCfg::default())`): one guarded
     /// `RobustWorker` per thread. What a job scores with since 2026-11-30.
     pub fn robust_guard(scoring: &'a RobustMetricTarget, guard: &'a ClipGuard) -> Self {

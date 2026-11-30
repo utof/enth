@@ -421,6 +421,28 @@ impl Describer {
         Ok(d)
     }
 
+    /// **Additive, S2 lane CRO.** The pitch [`describe_some`](Self::describe_some) would report for `x`, without
+    /// its beat, envelope-fit, spectrum and noise work: the same checks, the same RMS envelope gate and the same two
+    /// YIN passes, so the value is the same bits. For a caller that reads only the pitch of many clips (the create
+    /// objective's guard, `enth_solver::create::guard`). `None` for a clip `describe_some` refuses for its samples
+    /// (empty, non-finite, too short) or finds silent, and when YIN finds no pitch (the tonal pitch then needs
+    /// `describe_some` with [`Want::noise`]).
+    pub fn pitch_only(&mut self, x: &[f32]) -> Option<Pitch> {
+        if x.is_empty()
+            || x.iter().any(|s| !s.is_finite())
+            || (x.len() as f64) < self.sr * MIN_DURATION_MS / 1000.0
+        {
+            return None;
+        }
+        let peak_sample = x.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        let (env, hop) = envelope::rms_envelope(x, self.sr);
+        if peak_sample < SILENT_PEAK || env.len() < 2 {
+            return None;
+        }
+        let peak = env.iter().copied().fold(0.0, f64::max);
+        self.pitch(x, &env, peak, hop)
+    }
+
     /// YIN on the main frame; when that finds no pitch, on the long frame (down to 25 Hz).
     fn pitch(&mut self, x: &[f32], env: &[f64], peak: f64, hop: usize) -> Option<Pitch> {
         let summary = |yin: &mut Yin| {

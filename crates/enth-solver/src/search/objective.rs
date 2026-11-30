@@ -148,8 +148,8 @@ impl MetricTarget {
         }
     }
 
-    /// A worker whose distance is metric v1 plus `guard`'s penalty (lane CRO: the create objective's pitch and
-    /// waveform guard, [`crate::create::guard`]). `guard` must be built from this target's clip and performance.
+    /// A worker whose distance is metric v1 plus `guard`'s penalty (lane CRO: the create objective's pitch guard,
+    /// [`crate::create::guard`]). `guard` must be built from this target's clip and performance.
     #[must_use]
     pub fn guarded_worker<'a>(&'a self, guard: &'a ClipGuard) -> MetricWorker<'a> {
         MetricWorker {

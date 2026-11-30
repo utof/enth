@@ -200,7 +200,7 @@ impl RobustMetricTarget {
     }
 
     /// A worker whose distance is the robust distance plus `guard`'s penalty (lane CRO: the create objective's pitch
-    /// and waveform guard, [`crate::create::guard`]). `guard` must be built from the same [`Target`]
+    /// guard, [`crate::create::guard`]). `guard` must be built from the same [`Target`]
     /// ([`ClipGuard::from_target`]).
     #[must_use]
     pub fn guarded_worker<'a>(&'a self, guard: &'a ClipGuard) -> RobustWorker<'a> {

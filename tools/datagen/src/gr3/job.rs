@@ -235,7 +235,7 @@ pub struct Job {
     pub templates: Option<Vec<String>>,
     /// The objective the search minimises, by its metric id (S2 lane CRO). Absent: metric v1 (`logmel-l1/1`), the
     /// kit's own since F1s, so every earlier job runs as it did. `logmel-pool85-robust/1`: lane OBJ's robust
-    /// distance. `logmel-pool85-robust-guard/1`: the robust distance with the pitch and waveform guard, what
+    /// distance. `logmel-pool85-robust-guard/1`: the robust distance with the pitch guard, what
     /// `enth create` and the plugin minimise (`enth_solver::create::guard`). Checkpoints still record the objective's
     /// own distance, so compare `objective` columns only between runs of one objective.
     #[serde(default)]

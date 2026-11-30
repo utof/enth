@@ -1,6 +1,7 @@
-//! Lane CRO: the create objective's pitch and waveform guard (`enth_solver::create::guard`). The clip's own patch
-//! pays nothing, the same patch an octave up pays what `sound/1`'s guard would count (48 units of 25 ct), an
-//! unpitched clip switches the pitch term off, and the guarded workers add exactly the penalty to their distance.
+//! Lane CRO: the create objective's pitch guard (`enth_solver::create::guard`). The clip's own patch pays nothing,
+//! the same patch an octave up pays what `sound/1`'s guard would count (48 units of 25 ct), a candidate without a
+//! pitch pays the missing charge, an unpitched clip switches the term off, the lean pitch reading equals the full
+//! one, and the guarded workers add exactly the penalty to their distance.
 //! The measurements behind it are in docs/s2a-templates.md ("Why the objective overshoots").
 
 mod create_support;
@@ -104,11 +105,52 @@ fn an_unpitched_clip_has_no_pitch_term() {
 }
 
 #[test]
-fn a_silent_or_refused_candidate_pays_nothing() {
+fn a_candidate_without_a_pitch_pays_the_missing_charge() {
+    let cfg = GuardCfg::default();
+    let guard = ClipGuard::from_audio(&mid(&saw()), timing(), f64::from(SR), cfg);
+    let mut w = guard.worker();
+    let noise = white_noise(f64::from(SR), 0.2, LEN_S, 7);
+    assert_eq!(w.read(&noise, timing(), false).pitch_ct, None);
+    assert_eq!(
+        guard.penalty(&mut w, &noise),
+        cfg.weight * cfg.pitch_missing
+    );
+    // `sound/1`'s rule (both readings or nothing) is the setting 0.
+    let plain = ClipGuard::from_audio(
+        &mid(&saw()),
+        timing(),
+        f64::from(SR),
+        GuardCfg {
+            pitch_missing: 0.0,
+            ..cfg
+        },
+    );
+    assert_eq!(plain.penalty(&mut w, &noise), 0.0);
+}
+
+#[test]
+fn the_lean_pitch_reading_equals_the_full_one() {
     let guard = ClipGuard::from_audio(&mid(&saw()), timing(), f64::from(SR), GuardCfg::default());
     let mut w = guard.worker();
-    assert_eq!(guard.penalty(&mut w, &vec![0.0; 4096]), 0.0);
-    assert_eq!(guard.penalty(&mut w, &[]), 0.0);
+    let mut clips = vec![mid(&saw()), white_noise(f64::from(SR), 0.2, LEN_S, 3)];
+    for (addr, v) in [
+        ("osc1.semi", -12.0),
+        ("osc1.semi", 7.0),
+        ("osc1.fine", 31.0),
+    ] {
+        let mut p = saw();
+        set(&mut p, addr, v);
+        clips.push(mid(&p));
+    }
+    let mut sine = saw();
+    set(&mut sine, "osc1.wave", 0.0);
+    clips.push(mid(&sine));
+    for clip in &clips {
+        let lean = w.read(clip, timing(), false);
+        let full = w.read(clip, timing(), true);
+        assert_eq!(lean.pitch_ct, full.pitch_ct);
+        assert_eq!(lean.odd_share, None);
+    }
 }
 
 #[test]

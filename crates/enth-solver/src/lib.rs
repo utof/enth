@@ -40,7 +40,7 @@
 //!
 //! | File | Holds | Lane |
 //! | --- | --- | --- |
-//! | [`create::guard`] | the create objective's pitch and waveform guard: `ClipGuard::from_target`, used through `RobustMetricTarget::guarded_worker` (`logmel-pool85-robust-guard/1`) | CRO |
+//! | [`create::guard`] | the create objective's pitch guard: `ClipGuard::from_target`, used through `RobustMetricTarget::guarded_worker` (`logmel-pool85-robust-guard/1`) | CRO |
 //!
 //! The solver spawns no threads, reads no clocks and does no I/O: parallelism comes from the caller's evaluator (an
 //! [`Objective`](search::Objective) for a match), which returns results by job index, so a hint or a match is
