@@ -51,7 +51,7 @@ egui-wgpu = { version = "=0.37.0", default-features = false }
 libm = "=0.2.16"                                    # MIT. The only door to transcendentals in L0-L3: std maths differs per platform. A bump is an engine-version change.
 serde = { version = "=1.0.229", features = ["derive"] }   # MIT OR Apache-2.0
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }   # MIT OR Apache-2.0. float_roundtrip: every finite f32/f64 survives text and back (patch files)
-toml = "=1.1.8"                                     # MIT OR Apache-2.0. xtask, golden cases, eval goals
+toml = "=1.2.0"                                     # MIT OR Apache-2.0. xtask, golden cases, eval goals
 sha2 = "=0.11.1"                                    # MIT OR Apache-2.0. Pure-Rust SHA-256: patch hashes, golden hashes (no runtime CPU dispatch)
 # Real time
 rtrb = { version = "=0.4.0", default-features = false }   # MIT OR Apache-2.0. Wait-free SPSC ring buffer: plan and event rings. No `mpsc` or unbounded channels in the engine.
