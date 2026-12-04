@@ -18,6 +18,7 @@
 | `loudness` | `LoudnessMeter`: LUFS, sample peak, true peak, clipping (`Level`) |
 | `features`, `distance` | Multi-resolution log-mel, envelope, centroid track, MFCC, f0 track (`FeatureExtractor`); metric v1 and its components |
 | `pooled` | Metric v1.1 (`logmel-pool85-l1/1`, lane SS): the mel magnitudes pooled over 85 ms before the log ([below](#metric-v11-and-harmonic-content-lane-ss-2026-10-20)) |
+| `heldout` | The held-out measures `mfcc-dtw/1`, `sot/1`, `rms-env/1`, `modspec/1` and their rank aggregate (lane HOM): never a term of an objective or a scorer ([below](#held-out-measures-lane-hom-2026-12-05)) |
 | `harmonics` | The odd share of the harmonic energy above the fundamental (lane SS): the sound score's waveform row |
 | `fft` | `FftPath::{Scalar, Dispatched}` and the real-FFT planner |
 | `units` | Descriptor units and note names |
@@ -135,6 +136,51 @@ Per item the checker returns `pass`, `got` (the feature's unit), `compared` (the
 - **`harmonics::measure`**: a Welch spectrum (Hann, 8192 points, or 4096 or 2048 for a shorter span) of a span; each harmonic h = 1…16 of a given f0 below min(0.45 · rate, 16 kHz) takes the bins within max(3 bins, 2 % of h·f0), never past halfway to a neighbour. `odd_share` = power of odd harmonics from 3 / power of all from 2: about 1 for a square or a triangle, 0.35 for a saw; `None` when the harmonics above the fundamental are more than 40 dB below it (a sine), or the span is under 2048 samples. It jumps near a 50 % pulse (a 45 % pulse reads about 0.54).
 - Both run on the scalar path. Lane SS's `sound/1` pin (`enth-challenge/tests/ss_determinism.rs`) covers them, and the descriptors `sound/1` reads, natively and on wasm32-wasip1 under wasmtime, with the same bits.
 
+## Held-out measures (lane HOM, 2026-12-05)
+
+`heldout.rs` holds four distances that **no objective and no scorer calls**, and a rank aggregate over them ([phase-s2b.md](../phase-s2b.md), rule 12: the judge is never the thing optimised). Create's selection (lane SEL) and the evaluation kit (lane EVB, [s2b-eval.md](../s2b-eval.md)) are their only callers. One `HeldOut` per worker; `prepare(audio)` analyses a mono clip once into a `Clip`, and each measure is a pure function of two `Clip`s. Lower is closer.
+
+| Id | What it is | Unit | Built to see |
+| --- | --- | --- | --- |
+| `mfcc-dtw/1` | The cost of the best DTW path between two MFCC series (c0–c19 of a 64-band natural-log mel spectrum, 43 ms Hann, 10 ms hop), L1 between frames, steps (1,0), (0,1), (1,1), divided by the sum of the two frame counts | MFCC L1 per frame | Timbre over time, forgiving timing |
+| `sot/1` | Per 85 ms frame (half overlap), the Wasserstein-1 distance between the two magnitude spectra, each divided by its sum, on a log2-frequency axis from 20 Hz to the Nyquist rate; frames weighted by the mean of the two clips' energy shares | Octaves | Pitch, ratio, detune, cutoff |
+| `rms-env/1` | 1 − the cosine similarity of the two linear RMS envelopes (40 ms Hann power window, 5 ms hop, not pooled); the shorter is continued with zeros | 0 to 1 | Attack shape, tremolo, gating |
+| `modspec/1` | The L1 distance between modulation spectra: for each of four groups of sixteen mel bands, the magnitude FFT along time (10 ms frames, Hann, segments of up to 2.56 s at half overlap) of the group's level minus its mean, 0.5–30 Hz, divided by the clip's mean total level | About 1 for a full-depth tremolo against a steady tone | A wobble's rate, whatever its phase |
+| `rank-sum/1` | `rank_aggregate(members, target, candidates)`: each member's rank of every candidate (0 is closest), summed; ties go to the lower index, in a rank and in the sum; NaN ranks last | — | — |
+
+- **Sources.** The first three are the "wMFCC", "SOT" and "RMS" of Hayes, Saitis and Fazekas (ISMIR 2025, arXiv 2506.07199, §4.2.2 and appendix C.2), written from the paper's text. The paper fixes 20 MFCCs, a 10 ms hop, L1 DTW, Wasserstein-1 between normalised magnitude spectra and a cosine between framewise RMS envelopes; it does not give the MFCC window or band count, whether the DTW cost is normalised, SOT's transform, axis or frame weights, or the envelope's frame. Those choices are ours, so **our numbers are not comparable with the paper's tables**. The two that differ most from the obvious reading: SOT's axis is log2 frequency, not Hz (an octave is then the same distance at 55 Hz and at 880 Hz; in Hz a bass octave would read 16 times less), and the DTW cost is divided by the two lengths' sum (the path is the paper's; only the scale changes).
+- **`modspec/1` has no published validation.** It is this project's reduced form of a per-band modulation spectrum (what the second order of a time–frequency scattering transform computes), and a hypothesis: nothing shows that listeners agree with it. `s2b-eval.md` prints it and never gates on it.
+- **Loudness.** `prepare` scales the clip to −23 LUFS first, as metric v1 does. Only `mfcc-dtw/1` needs it (c0 and the log's floor follow the level): unmatched, a 9 dB change reads over 1 % of an unrelated pair. The other three divide by their own level and read the same either way. `prepare_unnormalised` skips the matching.
+- **Windows are long for bass.** With a 21 ms MFCC window and a 20 ms envelope window, a 55 Hz saw read differently against itself at another start phase (0.06 on `rms-env/1`, more than a tremolo-rate change); with 43 ms and 40 ms it reads 0.0002. The price is a blurred attack: a 5 ms against a 50 ms attack reads 0.003.
+- **Short and silent clips.** Frames are zero-padded at the end, so a clip of one sample still has one frame of everything and is measured. Two silent clips (below −70 LUFS, all zero or empty) read 0; a silent one against a sounding one reads 1e3 (`distance::SILENT`). Clips at different sample rates read NaN.
+- **Determinism.** Scalar FFT, `libm`, sums in index order in `f64`, no state between calls. Tests: 0 on identical clips, the same bits for (a, b) and (b, a), and the same bits for any order of clips, pairs and measures, on one extractor or a fresh one. The unnormalised path's bits are pinned and are the same natively and on wasm32-wasip1 under wasmtime; the matched path inherits `ebur128`'s tolerance ([below](#determinism-and-the-scalar-fft-path)).
+
+**What each probe moves** (`each_probe_moves_the_measure_built_for_it_most`; 2 s saw, −23 LUFS). Raw values have four different units, so each is also given as a share of that measure's median over twelve pairs of unrelated toy sounds (23.8, 1.81, 0.360, 0.411):
+
+| Probe | `mfcc-dtw/1` | `sot/1` | `rms-env/1` | `modspec/1` |
+| --- | --- | --- | --- | --- |
+| Octave shift, 220 Hz | 27.8 (**1.17**) | 0.508 (**0.28**) | 0.0000 (0.000) | 0.0013 (0.003) |
+| Tremolo 4 Hz against 6 Hz, depth 0.5 | 0.96 (0.040) | 0.0028 (0.002) | 0.050 (0.139) | 0.672 (**1.64**) |
+| Attack 5 ms against 50 ms | 0.067 (0.0028) | 0.0003 (0.0002) | 0.0027 (**0.0076**) | 0.0008 (0.0020) |
+| Octave shift, 55 Hz | 2.50 (**0.10**) | 0.546 (**0.30**) | 0.0001 (0.000) | 0.011 (0.026) |
+| Tremolo, 55 Hz | 0.82 (0.035) | 0.0096 (0.005) | 0.050 (0.139) | 0.666 (**1.62**) |
+| Attack, 55 Hz | 0.057 (0.0024) | 0.0005 (0.0003) | 0.0023 (**0.0063**) | 0.0010 (0.0025) |
+
+Three things the table says that the ids do not. `rms-env/1` answers a tremolo-rate change eighteen times more than an attack change, because the first alters the whole level curve and the second 50 ms of it; it leads on the attack probe only against the other measures, and by 2.5 to 2.7 times. On a 0.5 s clip `modspec/1` passes it on the attack probe (0.042 against 0.030 in the same shares), since a short clip's onset is most of its modulation. And MFCCs barely see pitch in the bass: a 55 Hz octave moves `mfcc-dtw/1` a tenth as much as a 220 Hz one, where `sot/1` reads the same. A saw's octave reads 0.5 on `sot/1`, not 1, because its top harmonics stay at the Nyquist rate; a sine's reads 1.00.
+
+**Cost** (`examples/heldout_cost.rs`, release, callgrind 3.22, two runs with different repetition counts, per 2 s clip at 48 kHz; instruction counts, exact to a few):
+
+| Call | Instructions |
+| --- | --- |
+| `prepare` (one clip, all four measures' analysis) | 68.2 M: loudness 16.5 M, the envelope 2.9 M, the two transforms 48.6 M (about 30 M for the 10 ms one behind `mfcc-dtw/1` and `modspec/1`, about 16 M for `sot/1`'s; that split is an estimate from the FFT counts) |
+| `mfcc_dtw` (two prepared clips) | 3.60 M |
+| `sot` | 1.46 M |
+| `rms_env` | 7.7 k |
+| `modspec` | 1.8 k |
+| `rank_aggregate`, all four, five candidates | 25.3 M |
+
+So one candidate against a prepared target costs about 73 M instructions, 1.2 times the features of a clip (62.6 M above) and an eighth of rendering one (`g1`, 603 M). The plan's estimate of "about a millisecond each" was low for the analysis and right for the comparisons.
+
 ## Determinism and the scalar FFT path
 
 `rustfft` chooses AVX, SSE, NEON or scalar kernels at run time, and they round differently. Everything that can decide pass/fail runs on `FftPath::Scalar` (the default): `rustfft`'s `FftPlannerScalar` for a half-length complex FFT, plus our own even-length real-FFT split whose twiddles come from `libm` in f64 (the textbook packing of Sorensen et al., "Real-valued fast Fourier transform algorithms", IEEE TASSP 35(6), 1987). `FftPath::Dispatched` uses `realfft`'s planner for callers that accept a tolerance. All other transcendentals go through `libm`; sums run in a fixed order.
@@ -215,6 +261,8 @@ cargo test -p enth-analysis                                                     
 cargo test --release -p enth-analysis -- --ignored --nocapture --test-threads 1      # all sweeps and tables (about 3 min)
 cargo build --release -p enth-analysis --example analysis_cost && target/release/examples/analysis_cost
 valgrind --tool=callgrind target/release/examples/analysis_cost describe scalar 4    # and 8; the difference / 4 = per call
+cargo build --release -p enth-analysis --example heldout_cost
+valgrind --tool=callgrind target/release/examples/heldout_cost prepare 4             # and 8; also mfcc-dtw, sot, rms-env, modspec, rank
 ```
 
 ## Sources
@@ -222,6 +270,7 @@ valgrind --tool=callgrind target/release/examples/analysis_cost describe scalar 
 - A. de Cheveigné and H. Kawahara, "YIN, a fundamental frequency estimator for speech and music", JASA 111(4), 2002.
 - ITU-R BS.1770-4 and EBU R 128 (loudness, true peak), through the `ebur128` crate 0.1.10 (MIT).
 - H. V. Sorensen, D. L. Jones, M. T. Heideman and C. S. Burrus, "Real-valued fast Fourier transform algorithms", IEEE TASSP 35(6), 1987 (the real-FFT split).
+- B. Hayes, C. Saitis and G. Fazekas, "Audio synthesizer inversion in symmetric parameter spaces with approximately equivariant flow matching", ISMIR 2025, arXiv 2506.07199 (the held-out measures wMFCC, SOT and RMS; §4.2.2 and appendix C.2).
 - P. J. Huber, "Robust estimation of a location parameter", Annals of Mathematical Statistics 35(1), 1964 (the refits).
 - D. O'Shaughnessy, *Speech Communication*, 1987 (the mel formula `2595·log10(1 + f/700)`).
 - P1a research report 03 (`_local/sessions/2026-10-19-p1a-headless-core/03-cli-descriptors.md`) §4 and §F1–F6; `docs/spikes/agent-probe.md`; `docs/spikes/metric.md`; ADR-0007.
