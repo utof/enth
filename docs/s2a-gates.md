@@ -65,7 +65,7 @@ Report 02's measure through the shared harness ([dsp/aliasing.md](dsp/aliasing.m
 | C3 | **The templates are on** | **passed**: `enabled_s2a_templates()` returns all four now that their kinds are listed; `enth create` and the plugin start from eight starts before the bank's neighbours (`create_json` snapshot; the model tests take K = 16 for 8 + 8 starts). The Create view's tiles are the K candidates (8), each labelled with its start, and the four new names are no longer than `pluck_1osc`; the view's kittest tests pass, and nobody has looked at it on a real display with an S2a start (a line for your sitting) | INT-S2a |
 | C4 | **Chain depth** | evidence only: every sketch but the 6-effect metallic growl fits `MAX_VOICE_FX` 4. **Open decision 3** | TPL |
 
-Create's objective overshoots `sound/1` on some S2a targets (TPL): **open decision 7**.
+Create's objective overshot `sound/1` on some S2a targets (TPL). **The cause was found and fixed on 2026-11-30** (lane CRO, `696f1b3`): `sound/1` prices pitch and the objective did not, and create now uses `logmel-pool85-robust-guard/1`, which adds the pitch term ([s2a-templates.md](s2a-templates.md#why-the-objective-overshoots-and-the-guard-lane-cro)). What is left of **decision 7** is the owner's listening call on the odd-share term ([owner sheet 8](s2a-owner.md#4-eight-open-decisions-15-min-of-reading)).
 
 ## Lessons
 
