@@ -1474,19 +1474,35 @@ fn random_patch(seed: u64) -> Patch {
     p
 }
 
-proptest! {
-    // A case is a few hundred short renders, so the count is fixed here and the nightly's 10,000 does not apply.
-    #![proptest_config(ProptestConfig::with_cases(8))]
+/// The gate's cases for the random sweep below: a case is a few hundred short renders.
+const SWEEP_CASES: u32 = 8;
+/// At most this many cases in an exploration run (`PROPTEST_CASES`, the nightly's 10,000). `proptest!` would apply that
+/// count over any configured one, and 10,000 sweeps ran into the nightly's ten-minute limit three nights in a row
+/// (nightly 46726001428, 47004363129, 47257695122). A case took about 1.6 s in the dev profile on the 12-thread desktop
+/// (40 cases in 62 s), so 128 is about 3.5 minutes there and leaves a slower CI runner room under the limit.
+const SWEEP_CASES_MAX: u32 = 128;
 
-    /// For random patches of the seven kinds, under one note or under two: every parameter the mask calls disabled
-    /// or dead for an exact reason, and every hidden route, can be moved without moving a bit of the render. The
-    /// gate's share: 8 patches, one phrase and one end of each range per patch.
-    #[test]
-    fn what_the_mask_hides_in_a_random_patch_is_not_heard(seed in any::<u64>()) {
+/// For random patches of the seven kinds, under one note or under two: every parameter the mask calls disabled or dead
+/// for an exact reason, and every hidden route, can be moved without moving a bit of the render. The gate's share: 8
+/// patches, one phrase and one end of each range per patch. Run as `proptest!` would (`PROPTEST_RNG_SEED`, failure
+/// persistence next to this file), with `PROPTEST_CASES` capped at [`SWEEP_CASES_MAX`] (`ss_sound.rs`'s pattern).
+#[test]
+fn what_the_mask_hides_in_a_random_patch_is_not_heard() {
+    let mut config =
+        proptest::test_runner::contextualize_config(ProptestConfig::with_cases(SWEEP_CASES));
+    config.cases = config.cases.min(SWEEP_CASES_MAX);
+    config.source_file = Some(file!());
+    config.test_name = Some("what_the_mask_hides_in_a_random_patch_is_not_heard");
+    let mut runner = proptest::test_runner::TestRunner::new(config);
+    let result = runner.run(&any::<u64>(), |seed| {
         let p = random_patch(seed);
         let mut d = Draw(seed ^ 0x5EED);
         let phrase = if d.chance(0.5) { SHORT } else { TWO };
         let _ = sweep_if_heard(&p, phrase, Some(&mut d));
+        Ok(())
+    });
+    if let Err(e) = result {
+        panic!("{e}\n{runner}");
     }
 }
 
