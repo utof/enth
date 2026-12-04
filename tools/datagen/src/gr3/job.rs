@@ -240,6 +240,11 @@ pub struct Job {
     /// own distance, so compare `objective` columns only between runs of one objective.
     #[serde(default)]
     pub objective: Option<String>,
+    /// Resume the run (lane EVB, S2b): skip every target the `out` file already holds a `target` line of this
+    /// run id for, and append a `run_resume` line instead of a `run` line. Render mode only (a run is then the same
+    /// whether it ran in one go or in slices).
+    #[serde(default)]
+    pub resume: bool,
     /// `test` or `dev`.
     pub split: String,
     /// What xtask knows and the tool copies into the run's first line: the build, the set's hashes, the command,
@@ -292,6 +297,12 @@ impl Job {
             return Err("the job has no targets".to_owned());
         }
         self.objective_kind()?;
+        if self.resume && self.mode != Mode::Renders {
+            return Err(
+                "only a render-capped run resumes (a timed run is not the same in slices)"
+                    .to_owned(),
+            );
+        }
         Ok(())
     }
 
@@ -304,6 +315,14 @@ impl Job {
             Some(other) => Err(format!(
                 "unknown objective {other}: use {METRIC_V1}, {METRIC_ROBUST} or {METRIC_ROBUST_GUARD}"
             )),
+        }
+    }
+
+    /// The metric id the job's search minimises.
+    pub fn objective_id(&self) -> &str {
+        match self.objective.as_deref() {
+            None => METRIC_V1,
+            Some(id) => id,
         }
     }
 
