@@ -370,6 +370,7 @@ mod tests {
             sha256: None,
             perf: None,
             budget: None,
+            marks: None,
         }
     }
 
@@ -580,6 +581,11 @@ mod tests {
         // The marks: the grid below the cap, then the cap.
         let j = job(Arm::A, 300, vec![], 1);
         assert_eq!(j.marks_of(&j.targets[0]), vec![100.0, 250.0, 300.0]);
+        // A target's own marks replace the job's, below its own budget (a quality run's grid).
+        let mut q = job(Arm::A, 300, vec![100.0], 1);
+        q.targets[0].budget = Some(9000);
+        q.targets[0].marks = Some(vec![250.0, 8000.0, 9000.0, 16000.0]);
+        assert_eq!(q.marks_of(&q.targets[0]), vec![250.0, 8000.0, 9000.0]);
         let mut w = job(Arm::A, 300, vec![], 1);
         w.mode = Mode::Wall;
         w.seconds = Some(30.0);

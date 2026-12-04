@@ -76,6 +76,9 @@ pub struct Manifest {
     pub schema: String,
     /// The set's version.
     pub set_version: u32,
+    /// The commit the set was drawn from (a dev preset's frozen bytes are there).
+    #[serde(default)]
+    pub frozen_at_commit: Option<String>,
     /// The targets.
     #[serde(rename = "target")]
     pub targets: Vec<ManifestTarget>,
@@ -213,7 +216,12 @@ pub fn select<'a>(
 /// SHA-256 of a file's bytes, lowercase hex.
 pub fn sha256_file(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    Ok(hex(&Sha256::digest(&bytes)))
+    Ok(sha256_bytes(&bytes))
+}
+
+/// SHA-256 of bytes, lowercase hex.
+pub fn sha256_bytes(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
 }
 
 fn hex(b: &[u8]) -> String {
@@ -285,6 +293,17 @@ pub struct CheckpointRec {
     /// The scores.
     #[serde(default)]
     pub score: Option<ScoreRec>,
+    /// The families by id (lane EVB; absent from older records until `enth-datagen gr3 rescore` adds them): `null`
+    /// for a value that was not finite.
+    #[serde(default)]
+    pub families: Option<BTreeMap<String, Option<f64>>>,
+}
+
+impl CheckpointRec {
+    /// The family `id` here, if measured and finite.
+    pub fn family(&self, id: &str) -> Option<f64> {
+        self.families.as_ref()?.get(id).copied().flatten()
+    }
 }
 
 /// A target's identity, as recorded.
@@ -375,6 +394,12 @@ pub struct TargetLine {
     pub fin: FinalRec,
     /// The checkpoints.
     pub checkpoints: Vec<CheckpointRec>,
+    /// The intake's key less the target's (semitones): what each candidate was moved by before it was scored.
+    #[serde(default)]
+    pub register_shift: i32,
+    /// The job's seed (from the run line's `cfg`; filled in by [`parse_runs`]).
+    #[serde(skip)]
+    pub seed: Option<u64>,
 }
 
 impl TargetLine {
@@ -438,6 +463,15 @@ pub struct RunLine {
     pub raw: serde_json::Value,
 }
 
+impl RunLine {
+    /// The job's seed (`cfg.seed`).
+    pub fn seed(&self) -> Option<u64> {
+        self.raw
+            .pointer("/cfg/seed")
+            .and_then(serde_json::Value::as_u64)
+    }
+}
+
 /// Everything in a runs file, by run id, in file order.
 #[derive(Debug, Default)]
 pub struct Runs {
@@ -449,6 +483,8 @@ pub struct Runs {
     pub failed: BTreeMap<String, Vec<serde_json::Value>>,
     /// `run_end` lines, per run id.
     pub ended: BTreeMap<String, serde_json::Value>,
+    /// `families` lines not merged yet (only while reading).
+    pending: PendingFamilies,
 }
 
 /// Read a runs file; a line of another schema or record kind is skipped with a note, never an error, so a newer
@@ -463,14 +499,41 @@ pub fn read_runs(path: &Path) -> Result<(Runs, Vec<String>), String> {
 pub fn parse_runs(text: &str) -> Result<(Runs, Vec<String>), String> {
     let mut runs = Runs::default();
     let mut notes = Vec::new();
+    add_runs(&mut runs, text, "", &mut notes)?;
+    finish(&mut runs, &mut notes);
+    Ok((runs, notes))
+}
+
+/// Read several runs files into one [`Runs`] (an arm's records may sit in several: lane BAS wrote one per set and
+/// seed). Lines are kept in file order, files in the order given.
+pub fn read_runs_files(paths: &[PathBuf]) -> Result<(Runs, Vec<String>), String> {
+    let mut runs = Runs::default();
+    let mut notes = Vec::new();
+    for p in paths {
+        let text =
+            std::fs::read_to_string(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+        add_runs(&mut runs, &text, &format!("{}: ", p.display()), &mut notes)?;
+    }
+    finish(&mut runs, &mut notes);
+    Ok((runs, notes))
+}
+
+/// `families` lines waiting to be merged: (run id, target id) to (mark, patch SHA-256, families).
+type PendingFamilies = Vec<(
+    String,
+    String,
+    Vec<(f64, String, BTreeMap<String, Option<f64>>)>,
+)>;
+
+fn add_runs(runs: &mut Runs, text: &str, tag: &str, notes: &mut Vec<String>) -> Result<(), String> {
     for (i, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
-        let v: serde_json::Value =
-            serde_json::from_str(line).map_err(|e| format!("line {}: not JSON: {e}", i + 1))?;
+        let v: serde_json::Value = serde_json::from_str(line)
+            .map_err(|e| format!("{tag}line {}: not JSON: {e}", i + 1))?;
         if v.get("schema").and_then(|s| s.as_str()) != Some("enth.gr3-run/1") {
-            notes.push(format!("line {}: another schema, skipped", i + 1));
+            notes.push(format!("{tag}line {}: another schema, skipped", i + 1));
             continue;
         }
         let run_id = v
@@ -481,23 +544,133 @@ pub fn parse_runs(text: &str) -> Result<(Runs, Vec<String>), String> {
         match v.get("record").and_then(|s| s.as_str()) {
             Some("run") => {
                 let mut r: RunLine = serde_json::from_value(v.clone())
-                    .map_err(|e| format!("line {}: a run line: {e}", i + 1))?;
+                    .map_err(|e| format!("{tag}line {}: a run line: {e}", i + 1))?;
                 r.raw = v;
                 runs.headers.push(r);
             }
             Some("target") => {
                 let t: TargetLine = serde_json::from_value(v)
-                    .map_err(|e| format!("line {}: a target line: {e}", i + 1))?;
+                    .map_err(|e| format!("{tag}line {}: a target line: {e}", i + 1))?;
                 runs.targets.entry(run_id).or_default().push(t);
             }
             Some("target_failed") => runs.failed.entry(run_id).or_default().push(v),
             Some("run_end") => {
                 runs.ended.insert(run_id, v);
             }
-            other => notes.push(format!("line {}: record {other:?} skipped", i + 1)),
+            // A resumed run's header: the run's first line already says everything the report reads.
+            Some("run_resume") => {}
+            Some("families") => {
+                let target = v
+                    .get("target")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                let cps = v
+                    .get("checkpoints")
+                    .and_then(|c| c.as_array())
+                    .map(|cs| {
+                        cs.iter()
+                            .filter_map(|c| {
+                                let fam: BTreeMap<String, Option<f64>> =
+                                    serde_json::from_value(c.get("families")?.clone()).ok()?;
+                                Some((
+                                    c.get("mark")?.as_f64()?,
+                                    c.get("patch_sha256")
+                                        .and_then(|s| s.as_str())
+                                        .unwrap_or_default()
+                                        .to_owned(),
+                                    fam,
+                                ))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if v.get("checked").and_then(|c| c.as_str()) != Some("same") {
+                    notes.push(format!(
+                        "{tag}line {}: the families of {run_id}/{target} were not checked the same as recorded",
+                        i + 1
+                    ));
+                }
+                runs.pending.push((run_id, target, cps));
+            }
+            other => notes.push(format!("{tag}line {}: record {other:?} skipped", i + 1)),
         }
     }
-    Ok((runs, notes))
+    Ok(())
+}
+
+/// Merge the `families` lines into their checkpoints (a checkpoint that has its own keeps it; the patch hash must
+/// match) and give every target line its run's seed.
+fn finish(runs: &mut Runs, notes: &mut Vec<String>) {
+    let pending = std::mem::take(&mut runs.pending);
+    let mut merged = 0usize;
+    for (run_id, target, cps) in pending {
+        let Some(t) = runs
+            .targets
+            .get_mut(&run_id)
+            .and_then(|v| v.iter_mut().find(|t| t.target.id == target))
+        else {
+            notes.push(format!(
+                "families for {run_id}/{target}: no such target line"
+            ));
+            continue;
+        };
+        for (mark, sha, fam) in cps {
+            if let Some(c) = t.checkpoints.iter_mut().find(|c| c.mark == mark)
+                && c.families.is_none()
+            {
+                if c.patch_sha256 == sha {
+                    c.families = Some(fam);
+                    merged += 1;
+                } else {
+                    notes.push(format!(
+                        "families for {run_id}/{target} at {mark}: another patch, not merged"
+                    ));
+                }
+            }
+        }
+    }
+    if merged > 0 {
+        notes.push(format!(
+            "merged rescored families into {merged} checkpoints"
+        ));
+    }
+    let seeds: BTreeMap<String, Option<u64>> = runs
+        .headers
+        .iter()
+        .map(|h| (h.run_id.clone(), h.seed()))
+        .collect();
+    for (run_id, lines) in &mut runs.targets {
+        let seed = seeds.get(run_id).copied().flatten();
+        for t in lines {
+            t.seed = seed;
+        }
+    }
+}
+
+/// A runs file (`*.jsonl`), not a patches sidecar (`*.patches.jsonl`).
+pub fn is_runs_file(p: &Path) -> bool {
+    p.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("jsonl"))
+        && !p
+            .file_stem()
+            .map(Path::new)
+            .and_then(Path::extension)
+            .is_some_and(|e| e.eq_ignore_ascii_case("patches"))
+}
+
+/// The runs files of `path`: itself, or a directory's `*.jsonl` files (sidecars left out), sorted.
+pub fn runs_files(path: &Path) -> Result<Vec<PathBuf>, String> {
+    if !path.is_dir() {
+        return Ok(vec![path.to_path_buf()]);
+    }
+    let mut v: Vec<PathBuf> = std::fs::read_dir(path)
+        .map_err(|e| format!("cannot list {}: {e}", path.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|f| is_runs_file(f))
+        .collect();
+    v.sort();
+    Ok(v)
 }
 
 /// The repository's `content/gr3`.

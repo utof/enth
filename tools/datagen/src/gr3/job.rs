@@ -181,6 +181,10 @@ pub struct TargetJob {
     /// This target's own budget (a render-equivalent twin's renders); overrides the job's in render mode.
     #[serde(default)]
     pub budget: Option<usize>,
+    /// This target's own checkpoint marks (lane EVB: a quality run's grid holds the target's own budgets); replace
+    /// the job's.
+    #[serde(default)]
+    pub marks: Option<Vec<f64>>,
 }
 
 /// A run.
@@ -340,7 +344,9 @@ impl Job {
             Mode::Wall => self.seconds.unwrap_or(f64::INFINITY),
             Mode::Renders => self.budget_of(t) as f64,
         };
-        let grid: Vec<f64> = if self.marks.is_empty() {
+        let grid: Vec<f64> = if let Some(m) = &t.marks {
+            m.clone()
+        } else if self.marks.is_empty() {
             match self.mode {
                 Mode::Wall => WALL_MARKS.to_vec(),
                 Mode::Renders => RENDER_MARKS.to_vec(),

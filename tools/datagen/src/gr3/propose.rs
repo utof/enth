@@ -216,6 +216,7 @@ mod tests {
                 sha256: None,
                 perf: None,
                 budget: None,
+                marks: None,
             }],
         }
     }
