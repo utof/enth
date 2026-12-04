@@ -400,7 +400,7 @@ JSON: `{"generator":1,"seed":42,"difficulty":25,"amounts":[null,null,null,null,n
 - **The start patch has no slot assignments and routes no macro or mod wheel, and no target adds such a route** (lane SG's host-automation rule: host automation must not reach a round's patch; F1r review N3). `random::tests::the_start_has_no_slots_and_no_macro_routes_and_targets_add_none` checks it.
 - Levels: the presets put levels 1–5 at difficulty 0, 25, 50, 75 and 100. Any banding that keeps those five in different levels, in order, works; the proposal is 0–20, 21–40, 41–60, 61–80 and 81–100.
 - Template ids are append-only, like preset and phrase ids.
-- A seed made by a formula rather than drawn (a daily challenge's, say) keeps its top 40 bits (`>> 24`), so its code stays short. R5's daily formula is [below](#the-daily-challenge-formula-r5-planned) (planned).
+- A seed made by a formula rather than drawn (a daily challenge's, say) keeps its top 40 bits (`>> 24`), so its code stays short. R5's daily formula is [below](#the-daily-challenge-formula-r5) (built by lane RC).
 - Generation returns the target patch, the phrase id it picked, the randomized addresses (observable, in address order), because the scorers' `TargetContext` takes all three, and the target's [fingerprint](#the-target-fingerprint).
 
 ### Presets
@@ -602,7 +602,7 @@ The solver searches values only (modules and routes stay as the start has them),
 | Pasted | `decode` returns | Its hint |
 | --- | --- | --- |
 | A scorecard with a short challenge (51 symbols) | `code_too_new` | "made by a newer enth: update enth to play it" |
-| An answer of 64 symbols or fewer (most level-1 answers: targets 42–50, dragged up to 56) | `code_too_new` | "update enth" |
+| An answer of 64 symbols or fewer (most level-1 answers: targets 43–51, dragged up to 58, on the size test's 40 seeds since the widening of 2026-10-26) | `code_too_new` | "update enth" |
 | An ear result of 64 symbols or fewer (16 choice answers: 50) | `code_too_new` | "update enth" |
 | An ear challenge (19 symbols) | `code_too_new` | "update enth" |
 | Any code over 64 symbols: a scorecard with custom settings, most answers from level 2 up, a level-1 answer that touched extra knobs | `bad_length` | "a code has 14 symbols, or 35 to 44 for custom settings, hyphens not counted: part of it is missing or extra" |
