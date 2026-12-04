@@ -1,0 +1,335 @@
+//! `ds2`'s commands and their contracts: the streams, the four lists and `ds1`'s three, the shards for any worker
+//! count, `exclude check`, the near test, the audibility flag, the manifest.
+
+use enth_patch::{ModuleId, Op, apply};
+
+use super::*;
+use crate::exclude::{LISTS, S2B_LIST, default_gr3};
+
+fn lists(extra: &str) -> Exclusions {
+    let s2b = fs::read(default_s2b().join(S2B_LIST)).unwrap();
+    let mut s = s2b;
+    s.extend_from_slice(extra.as_bytes());
+    let mut l: Vec<(&str, Vec<u8>)> = LISTS
+        .iter()
+        .map(|n| (*n, fs::read(default_gr3().join(n)).unwrap()))
+        .collect();
+    l.push((S2B_LIST, s));
+    Exclusions::parse(&l).unwrap()
+}
+
+/// A pipeline with the generator targets only (no label references): fast, for the shard and screen tests.
+fn bare(ex: Exclusions, stream: &str, seed: u64) -> Pipeline {
+    let sampler = Sampler::new(Some(&ex), Weights::default()).unwrap();
+    let refs = Refs::generators(&ex, sampler.layout()).unwrap();
+    Pipeline::new(sampler, ex, refs, stream, seed)
+}
+
+fn tmp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("enth-ds2-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn ds2_draws_its_own_streams_and_reserves_evds() {
+    let ex = Exclusions::load_s2b(&default_gr3(), &default_s2b()).unwrap();
+    assert!(check_stream(&ex, STREAM_TRAIN, false).is_ok());
+    assert!(check_stream(&ex, STREAM_DEV, false).is_ok());
+    // ds1's streams are not ds2's.
+    for s in ["r3/train", "r3/dev", "r3/test", "train"] {
+        assert!(
+            check_stream(&ex, s, false).unwrap_err().contains("s2/"),
+            "{s}"
+        );
+    }
+    // EVD's streams: refused for training, dev loss and banks; `show` makes the targets.
+    for s in [STREAM_EVAL_DEV, STREAM_EVAL_TEST] {
+        assert!(
+            check_stream(&ex, s, false)
+                .unwrap_err()
+                .contains("refusing"),
+            "{s}"
+        );
+        assert!(check_stream(&ex, s, true).is_ok(), "{s}");
+    }
+    assert!(check_stream(&ex, "s2/eval/other", true).is_err());
+    assert_eq!(role_of(STREAM_TRAIN), "train");
+    assert_eq!(role_of(STREAM_DEV), "dev");
+    assert_eq!(role_of(STREAM_EVAL_TEST), "eval");
+}
+
+#[test]
+fn ds1_keeps_gr3s_three_lists_and_ds2_adds_the_s2b_list() {
+    // ds1 must stay reproducible (TRE re-renders stored ds1 shards byte for byte): its lists are GR3's three, as
+    // they were when `base0` and the v1 bank were built. Their hash is pinned here; the S2b entries never reach them.
+    let one = Exclusions::load(&default_gr3()).unwrap();
+    assert_eq!(
+        crate::ds1::anchors::hex(&one.sha256),
+        "5bcf2aa243182c9b9aef4d18f8de1a5ee7486d5143ddbefeae4685df300539df"
+    );
+    let two = Exclusions::load_s2b(&default_gr3(), &default_s2b()).unwrap();
+    assert_ne!(one.sha256, two.sha256);
+    assert_eq!(two.file_hashes.len(), 4);
+    assert_eq!(&two.file_hashes[..3], &one.file_hashes[..]);
+    // The S2b list holds report 04's sketches and EVD's targets (rule 9).
+    let s2b = fs::read_to_string(default_s2b().join(S2B_LIST)).unwrap();
+    for f in fs::read_dir(default_gr3().join("../templates/s2a/sketches")).unwrap() {
+        let name = f.unwrap().file_name().into_string().unwrap();
+        let stem = name.trim_end_matches(".patch.json");
+        assert!(
+            s2b.contains(&format!("preset-stem {stem}\n")),
+            "sketch {stem}"
+        );
+        assert!(two.preset(stem, "", "").is_some(), "sketch {stem}");
+    }
+    assert!(two.stream(STREAM_EVAL_DEV).is_some() && two.stream(STREAM_EVAL_TEST).is_some());
+    assert_eq!(
+        two.counts["code"] - one.counts["code"],
+        100,
+        "EVD's 100 generator targets"
+    );
+    assert!(
+        two.path("content/templates/s2a/sketches/s09-foghorn.patch.json")
+            .is_some()
+    );
+    // None of the 15 anchors is on the four lists (the sampler refuses to build otherwise).
+    assert_eq!(
+        Sampler::new(Some(&two), Weights::default())
+            .unwrap()
+            .anchors()
+            .len(),
+        15
+    );
+    // A listed anchor stops the sampler.
+    assert!(Sampler::new(Some(&lists("preset-stem growl\n")), Weights::default()).is_err());
+}
+
+#[test]
+fn any_worker_count_writes_the_same_bytes_and_the_run_checks_clean() {
+    let ex = lists("");
+    let p = bare(ex, STREAM_TRAIN, 5);
+    let run = run_key(&p, 4);
+    let shard_bytes = |dir: &Path, workers: usize| -> Vec<Vec<u8>> {
+        let pool = pool(workers).unwrap();
+        let stats: Vec<ShardStats> = pool.install(|| {
+            (0..3u32)
+                .into_par_iter()
+                .map(|k| compute_shard(&p, dir, &run, k, 4, 12).unwrap().0)
+                .collect()
+        });
+        write_manifest(&p, dir, 12, 4, stats).unwrap();
+        (0..3u32)
+            .map(|k| fs::read(dir.join(shards::shard_name(k))).unwrap())
+            .collect()
+    };
+    let (a, b) = (tmp("w1"), tmp("w3"));
+    let one = shard_bytes(&a, 1);
+    let three = shard_bytes(&b, 3);
+    assert_eq!(one, three);
+    assert_eq!(
+        fs::read(a.join("manifest.json")).unwrap(),
+        fs::read(b.join("manifest.json")).unwrap()
+    );
+    // The run verifies, its manifest holds source, strata and the weights, and its rows pass the checks again.
+    let m = shard::verify(&a).unwrap();
+    assert!(m.kept >= 8, "{}", m.kept);
+    assert_eq!(m.sources.values().sum::<u64>(), m.kept);
+    assert_eq!(m.strata.values().sum::<u64>(), m.kept);
+    assert_eq!(m.sampler["weights"]["sources"]["v2"], 60);
+    assert_eq!(m.sampler["weights"]["bass_percent"], 40);
+    assert_eq!(m.sampler["strata"].as_array().unwrap().len(), 6);
+    assert_eq!(weights_of(&m).unwrap(), Weights::default());
+    let (checked, _, _) = check_rows(&p, &m, &a).unwrap();
+    assert_eq!(checked, m.kept);
+    // A rerun resumes every shard (the same bytes, nothing recomputed).
+    let (_, _, again) = compute_shard(&p, &a, &run, 1, 4, 12).unwrap();
+    assert!(again);
+    // A shard checked against lists that name one of its samples' seeds, or under another run seed, fails.
+    let (_, rows) = shard::decode(&fs::read(a.join(shards::shard_name(0))).unwrap()).unwrap();
+    let q = bare(
+        lists(&format!("seed-range {0}..{0}\n", rows.seed[0])),
+        STREAM_TRAIN,
+        5,
+    );
+    assert!(check_rows(&q, &m, &a).unwrap_err().contains("exclusion"));
+    let mut moved = m.clone();
+    moved.run_seed = 6;
+    assert!(
+        check_rows(&p, &moved, &a)
+            .unwrap_err()
+            .contains("not what its key draws")
+    );
+    for d in [a, b] {
+        fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[test]
+fn a_listed_generator_draw_never_gets_past_the_screen() {
+    let open = bare(lists(""), STREAM_TRAIN, 3);
+    let (index, d) = (0..200)
+        .find_map(|i| {
+            let d = open.sampler.draw(STREAM_TRAIN, 3, i).ok()?;
+            (d.generator.is_some() && open.screen(&d).is_ok()).then_some((i, d))
+        })
+        .unwrap();
+    let g = d.generator.as_ref().unwrap();
+    for (entry, code) in [
+        (
+            format!("seed-range {0}..{0}\n", g.spec.seed),
+            "excluded_seed",
+        ),
+        (
+            format!("code {}\n", g.code.clone().unwrap()),
+            "excluded_code",
+        ),
+        (
+            format!("fingerprint {}\n", g.fingerprint),
+            "excluded_fingerprint",
+        ),
+    ] {
+        let p = bare(lists(&entry), STREAM_TRAIN, 3);
+        let o = p.sample(index);
+        assert_eq!(o.result.unwrap_err().code, code, "{entry}");
+    }
+    // Rule 3: the draw's own generator target as a listed one.
+    let p = bare(
+        lists(&format!("code {}\n", g.code.clone().unwrap())),
+        STREAM_TRAIN,
+        3,
+    );
+    assert!(p.screen(&d).is_err());
+}
+
+#[test]
+fn a_near_duplicate_of_a_reference_never_gets_past_the_pipeline() {
+    let p = bare(lists(""), STREAM_TRAIN, 9);
+    let mut seen = std::collections::BTreeSet::new();
+    for i in 0..60 {
+        let Ok(s) = p.sample(i).result else { continue };
+        if !seen.insert(s.source) {
+            continue;
+        }
+        let mut q = bare(lists(""), STREAM_TRAIN, 9);
+        q.refs
+            .near
+            .add("a target", &s.labelled.label, &s.labelled.mask);
+        assert_eq!(
+            q.sample(i).result.unwrap_err().code,
+            "near_target",
+            "{}",
+            s.source.name()
+        );
+        if seen.len() == 3 {
+            break;
+        }
+    }
+    assert_eq!(seen.len(), 3, "{seen:?}");
+}
+
+#[test]
+fn the_audibility_flag_drops_the_loss_of_an_inaudible_switch_only() {
+    let p = bare(lists(""), STREAM_TRAIN, 13);
+    let l = p.sampler.layout();
+    let (d, s) = (0..80)
+        .find_map(|i| {
+            let o = p.sample(i);
+            let s = o.result.ok()?;
+            (s.source == Source::V2).then(|| (o.draw.unwrap(), s))
+        })
+        .unwrap();
+    let offset = |id: &str| {
+        l.enables()
+            .iter()
+            .find(|e| e.id.as_str() == id)
+            .unwrap()
+            .offset
+    };
+    let mut quiet = d.clone();
+    let mut loud = d.clone();
+    // A comb at mix 0 (the mask hides its parameters; switching it off changes nothing) and a hard clipper at 36 dB.
+    for (patch, id, settings) in [
+        (&mut quiet, "comb1", vec![("comb1.mix", 0.0)]),
+        (
+            &mut loud,
+            "dist1",
+            vec![
+                ("dist1.mode", 1.0),
+                ("dist1.drive", 36.0),
+                ("dist1.mix", 100.0),
+            ],
+        ),
+    ] {
+        apply(
+            &mut patch.patch,
+            Op::SetEnabled {
+                id: ModuleId::new(id).unwrap(),
+                enabled: true,
+            },
+        )
+        .unwrap();
+        for (a, v) in settings {
+            apply(
+                &mut patch.patch,
+                Op::SetParam {
+                    addr: a.parse().unwrap(),
+                    value: v,
+                },
+            )
+            .unwrap();
+        }
+    }
+    let (q, _) = p.sample_of(&quiet);
+    let q = q.unwrap();
+    let comb = q
+        .heard
+        .iter()
+        .find(|h| l.enables()[h.enable].id.as_str() == "comb1")
+        .unwrap();
+    assert!(comb.inaudible(), "{comb:?}");
+    assert_eq!(
+        q.labelled.label[offset("comb1")],
+        1.0,
+        "the label still says on"
+    );
+    assert_eq!(q.labelled.mask[offset("comb1")], 0.0, "and carries no loss");
+    let (h, _) = p.sample_of(&loud);
+    let h = h.unwrap();
+    let dist = h
+        .heard
+        .iter()
+        .find(|x| l.enables()[x.enable].id.as_str() == "dist1")
+        .unwrap();
+    assert!(!dist.inaudible(), "{dist:?}");
+    assert_eq!(h.labelled.mask[offset("dist1")], 1.0);
+    // The old switches keep ds1's rule: always a loss.
+    for e in l.enables().iter().filter(|e| e.offset < l.prefix()) {
+        assert_eq!(s.labelled.mask[e.offset], 1.0, "{}", e.id);
+    }
+}
+
+#[test]
+fn the_manifest_carries_lays_block_the_loss_scale_and_the_strata() {
+    let p = bare(lists(""), STREAM_TRAIN, 1);
+    let d = describe(&p);
+    let pinned: Value = serde_json::from_str(include_str!(
+        "../../../../crates/enth-solver/src/propose/layout-v2.json"
+    ))
+    .unwrap();
+    assert_eq!(d["layout"], pinned);
+    assert_eq!(d["jnd"]["scale"].as_array().unwrap().len(), 346);
+    assert_eq!(d["jnd"]["table"].as_array().unwrap().len(), 33 + 59);
+    assert_eq!(d["jnd"]["steps"].as_array().unwrap().len(), 33 + 59);
+    let strata = d["sampler"]["strata"].as_array().unwrap();
+    let total: f64 = strata
+        .iter()
+        .map(|s| s["share_percent"].as_f64().unwrap())
+        .sum();
+    assert!((total - 100.0).abs() < 1e-9);
+    assert_eq!(d["sampler"]["mseg_length_cap_ms"], 2000.0);
+    assert_eq!(d["sampler"]["anchors"].as_array().unwrap().len(), 15);
+    assert_eq!(d["exclusions"]["files"].as_object().unwrap().len(), 4);
+    assert_eq!(d["arrays"].as_array().unwrap().len(), 10);
+}
