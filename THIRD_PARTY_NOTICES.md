@@ -292,6 +292,38 @@ is preserved.
 ====================================================
 ```
 
+### CyberAgentAILab `cmaes` (CatCMA with Margin: integer centring, the categorical gradient's Fisher scaling, constants)
+
+- Upstream: https://github.com/CyberAgentAILab/cmaes at commit `7094e5e533d9d554eb8ba06d794eb3e91900c52d` (`cmaes/_catcmawm.py`)
+- Licence: MIT
+- Copyright: Copyright (c) 2020 CyberAgent, Inc.
+- Derived enth files: `crates/enth-solver/src/mixed.rs`
+- Changes from upstream: the optimiser is written in Rust from the paper (Hamano, Nomura, Saito, Uchida and Shirakawa, arXiv 2504.07884 v6), not translated from this file. Four things the paper leaves to its references follow upstream's code: the integer-centring procedure (`_integer_centering`), the square-root Fisher approximation of the categorical gradient and ASNG's normalised accumulation with `β = δ / √Σ(K − 1)` (`_update_categorical`), the scaling of the negative weights, and the constants `α_snr = 1.5` and `Λ_min = 1e-30`. Different from upstream: NumPy's RNG is replaced by one seeded `SplitMix64` stream per candidate (`enth_dsp::util::rng`), so a generation is the same bits however it is batched; normals are Box-Muller and the normal tail and its quantile go through `libm::erfc` (no SciPy); box bounds use `cmaes.rs`'s clamp and quadratic penalty, not upstream's adaptive penalty weights; a per-variable initial step; the covariance is rescaled to a unit mean diagonal after every update; the trust radius is read before the categorical step, as the paper orders it; upstream's termination tests are not carried.
+
+```text
+MIT License
+
+Copyright (c) 2020 CyberAgent, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Bundled assets
 
 ### Inter (fonts)
