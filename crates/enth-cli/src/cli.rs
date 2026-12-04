@@ -241,6 +241,7 @@ pub enum Cmd {
     // R4 and R5 commands, pre-declared by lane S0e (lane SKE built `ear` at F2e, lane SKD `duel` at F2d; then EV4).
     /// Ear-training games: `list` the games, `start` a set's questions (and its clips as WAVs), `check` your answers.
     Ear(crate::cmd::ear::Args),
-    /// Duels: `result` makes a played patch's scorecard and answer code, `verify` checks a friend's on this computer.
+    /// Duels: `start` gives a round's start patch, `result` makes a played patch's scorecard and answer code, `verify`
+    /// checks a friend's on this computer, `open` scores a friend's answer beside yours.
     Duel(crate::cmd::duel::Args),
 }
