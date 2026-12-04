@@ -1,0 +1,197 @@
+propose-layout/2
+generator 2 template 1 width 346
+row: a non-finite value drops the hypothesis; a subnormal value reads as 0
+prefix 102: the entries of propose-layout/1, line for line, on template 1
+continuous 33: clamped to 0..1, then from_norm
+0 voice.glide float 0.0..10000.0 Power(4.0) unit=Ms norm=[0.0, 39.0625, 625.0, 3164.0625, 10000.0] template=0.0
+1 osc1.semi float -48.0..48.0 Linear unit=Semitones norm=[-48.0, -24.0, 0.0, 24.0, 48.0] template=0.0
+2 osc1.pw float 5.0..95.0 Linear unit=Percent norm=[5.0, 27.5, 50.0, 72.5, 95.0] template=50.0
+3 osc1.position float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+4 osc2.semi float -48.0..48.0 Linear unit=Semitones norm=[-48.0, -24.0, 0.0, 24.0, 48.0] template=0.0
+5 osc2.fine float -100.0..100.0 Linear unit=Cents norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+6 osc2.level float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+7 osc2.pw float 5.0..95.0 Linear unit=Percent norm=[5.0, 27.5, 50.0, 72.5, 95.0] template=50.0
+8 osc2.position float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+9 noise1.level float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+10 filter1.cutoff float 20.0..20000.0 Log unit=Hz norm=[20.0, 112.46826, 632.4555, 3556.5588, 20000.0] template=2000.0
+11 filter1.resonance float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=10.0
+12 filter1.keytrack float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+13 filter1.drive float 0.0..24.0 Linear unit=Db norm=[0.0, 6.0, 12.0, 18.0, 24.0] template=0.0
+14 comp1.threshold float -60.0..0.0 Linear unit=Db norm=[-60.0, -45.0, -30.0, -15.0, 0.0] template=-18.0
+15 comp1.ratio float 1.0..20.0 Log unit=Ratio norm=[1.0, 2.1147425, 4.472136, 9.457417, 20.0] template=4.0
+16 comp1.attack float 0.1..100.0 Log unit=Ms norm=[0.1, 0.56234133, 3.1622777, 17.782795, 100.0] template=10.0
+17 comp1.release float 10.0..2000.0 Log unit=Ms norm=[10.0, 37.60603, 141.42136, 531.8296, 2000.0] template=200.0
+18 reverb1.wet float -60.0..6.0 Linear unit=Db norm=[-60.0, -43.5, -27.0, -10.5, 6.0] template=-6.0
+19 reverb1.room float 10.0..200.0 Linear unit=Ms norm=[10.0, 57.5, 105.0, 152.5, 200.0] template=80.0
+20 reverb1.decay float 100.0..30000.0 Log unit=Ms norm=[100.0, 416.17914, 1732.0508, 7208.434, 30000.0] template=3000.0
+21 reverb1.high_cut float 1000.0..20000.0 Log unit=Hz norm=[1000.0, 2114.7424, 4472.1357, 9457.416, 20000.0] template=12000.0
+22 env1.attack float 0.0..10000.0 Power(4.0) unit=Ms norm=[0.0, 39.0625, 625.0, 3164.0625, 10000.0] template=5.0
+23 env1.decay float 0.0..10000.0 Power(4.0) unit=Ms norm=[0.0, 39.0625, 625.0, 3164.0625, 10000.0] template=300.0
+24 env1.sustain float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=70.0
+25 env1.release float 0.0..20000.0 Power(4.0) unit=Ms norm=[0.0, 78.125, 1250.0, 6328.125, 20000.0] template=400.0
+26 env1.velocity float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+27 env2.attack float 0.0..10000.0 Power(4.0) unit=Ms norm=[0.0, 39.0625, 625.0, 3164.0625, 10000.0] template=5.0
+28 env2.decay float 0.0..10000.0 Power(4.0) unit=Ms norm=[0.0, 39.0625, 625.0, 3164.0625, 10000.0] template=300.0
+29 env2.sustain float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=70.0
+30 env2.release float 0.0..20000.0 Power(4.0) unit=Ms norm=[0.0, 78.125, 1250.0, 6328.125, 20000.0] template=400.0
+31 lfo1.rate float 0.01..50.0 Log unit=Hz norm=[0.01, 0.08408964, 0.70710677, 5.9460354, 50.0] template=2.0
+32 lfo2.rate float 0.01..50.0 Log unit=Hz norm=[0.01, 0.08408964, 0.70710677, 5.9460354, 50.0] template=2.0
+categorical 7: the arg-max logit, ties to the lower item
+33..36 voice.mode enum [poly,mono,legato] unit=None norm=[0.0, 1.0, 1.0, 2.0, 2.0] template=0.0
+36..41 osc1.wave enum [sine,triangle,saw,pulse,table] unit=None norm=[0.0, 1.0, 2.0, 3.0, 4.0] template=2.0
+41..46 osc2.wave enum [sine,triangle,saw,pulse,table] unit=None norm=[0.0, 1.0, 2.0, 3.0, 4.0] template=2.0
+46..48 noise1.color enum [white,pink] unit=None norm=[0.0, 0.0, 1.0, 1.0, 1.0] template=0.0
+48..52 filter1.mode enum [lp,bp,hp,notch] unit=None norm=[0.0, 1.0, 2.0, 2.0, 3.0] template=0.0
+52..59 lfo1.shape enum [sine,triangle,saw_up,saw_down,square,sample_hold,smooth_random] unit=None norm=[0.0, 2.0, 3.0, 5.0, 6.0] template=0.0
+59..66 lfo2.shape enum [sine,triangle,saw_up,saw_down,square,sample_hold,smooth_random] unit=None norm=[0.0, 2.0, 3.0, 5.0, 6.0] template=0.0
+structure 4: on when the logit is above 0
+66 osc2 osc template=off
+67 noise1 noise template=off
+68 comp1 comp template=off
+69 reverb1 reverb template=off
+routes 16: present when the logit is above 0 and the depth is not 0; depth = (2n - 1) * 100 % of the destination's range
+70 86 env2->osc1.fine depth % of float -100.0..100.0 Linear unit=Cents norm=[-100.0, -50.0, 0.0, 50.0, 100.0]
+71 87 env2->osc1.level depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+72 88 env2->osc1.pw depth % of float 5.0..95.0 Linear unit=Percent norm=[5.0, 27.5, 50.0, 72.5, 95.0]
+73 89 env2->filter1.cutoff depth % of float 20.0..20000.0 Log unit=Hz norm=[20.0, 112.46826, 632.4555, 3556.5588, 20000.0]
+74 90 lfo1->osc1.fine depth % of float -100.0..100.0 Linear unit=Cents norm=[-100.0, -50.0, 0.0, 50.0, 100.0]
+75 91 lfo1->osc1.level depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+76 92 lfo1->osc1.pw depth % of float 5.0..95.0 Linear unit=Percent norm=[5.0, 27.5, 50.0, 72.5, 95.0]
+77 93 lfo1->filter1.cutoff depth % of float 20.0..20000.0 Log unit=Hz norm=[20.0, 112.46826, 632.4555, 3556.5588, 20000.0]
+78 94 lfo2->osc1.fine depth % of float -100.0..100.0 Linear unit=Cents norm=[-100.0, -50.0, 0.0, 50.0, 100.0]
+79 95 lfo2->osc1.level depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+80 96 lfo2->osc1.pw depth % of float 5.0..95.0 Linear unit=Percent norm=[5.0, 27.5, 50.0, 72.5, 95.0]
+81 97 lfo2->filter1.cutoff depth % of float 20.0..20000.0 Log unit=Hz norm=[20.0, 112.46826, 632.4555, 3556.5588, 20000.0]
+82 98 velocity->osc1.fine depth % of float -100.0..100.0 Linear unit=Cents norm=[-100.0, -50.0, 0.0, 50.0, 100.0]
+83 99 velocity->osc1.level depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+84 100 velocity->osc1.pw depth % of float 5.0..95.0 Linear unit=Percent norm=[5.0, 27.5, 50.0, 72.5, 95.0]
+85 101 velocity->filter1.cutoff depth % of float 20.0..20000.0 Log unit=Hz norm=[20.0, 112.46826, 632.4555, 3556.5588, 20000.0]
+appended 244: the same segments again, then the audio routes and the reserved groups
+continuous 59: clamped to 0..1, then from_norm
+102 wt1.position float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+103 wt1.warp_amount float -100.0..100.0 Linear unit=Percent norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+104 wt1.semi float -48.0..48.0 Linear unit=Semitones norm=[-48.0, -24.0, 0.0, 24.0, 48.0] template=0.0
+105 wt1.fine float -100.0..100.0 Linear unit=Cents norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+106 wt1.level float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+107 wt1.pm_index float 0.0..10.0 Linear unit=None norm=[0.0, 2.5, 5.0, 7.5, 10.0] template=1.0
+108 wt1.am float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+109 wt1.feedback float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+110 wt1.detune float 0.0..100.0 Linear unit=Cents norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=20.0
+111 wt1.blend float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+112 comb1.semi float -48.0..48.0 Linear unit=Semitones norm=[-48.0, -24.0, 0.0, 24.0, 48.0] template=0.0
+113 comb1.feedback float -99.0..99.0 Linear unit=Percent norm=[-99.0, -49.5, 0.0, 49.5, 99.0] template=50.0
+114 comb1.damping float 500.0..20000.0 Log unit=Hz norm=[500.0, 1257.4335, 3162.2776, 7952.7075, 20000.0] template=10000.0
+115 comb1.mix float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+116 formant1.f1 float 100.0..1000.0 Log unit=Hz norm=[100.0, 177.82794, 316.22775, 562.3413, 1000.0] template=850.0
+117 formant1.f2 float 400.0..4000.0 Log unit=Hz norm=[400.0, 711.31177, 1264.911, 2249.3652, 4000.0] template=1610.0
+118 formant1.resonance float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=50.0
+119 formant1.mix float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+120 dist1.drive float 0.0..48.0 Linear unit=Db norm=[0.0, 12.0, 24.0, 36.0, 48.0] template=6.0
+121 dist1.bias float -100.0..100.0 Linear unit=Percent norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+122 dist1.bits float 1.0..16.0 Linear unit=None norm=[1.0, 4.75, 8.5, 12.25, 16.0] template=8.0
+123 dist1.rate float 100.0..192000.0 Log unit=Hz norm=[100.0, 661.9502, 4381.7803, 29005.203, 192000.0] template=6000.0
+124 dist1.tone float 100.0..20000.0 Log unit=Hz norm=[100.0, 376.0603, 1414.2136, 5318.296, 20000.0] template=20000.0
+125 dist1.keep_lows float 20.0..1000.0 Log unit=Hz norm=[20.0, 53.18296, 141.42136, 376.0603, 1000.0] template=20.0
+126 dist1.mix float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+127 ott1.depth float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=30.0
+128 ott1.time float 10.0..1000.0 Log unit=Percent norm=[10.0, 31.622776, 100.0, 316.22775, 1000.0] template=100.0
+129 ott1.upward float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+130 ott1.downward float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+131 ott1.low_gain float -24.0..24.0 Linear unit=Db norm=[-24.0, -12.0, 0.0, 12.0, 24.0] template=0.0
+132 ott1.high_gain float -24.0..24.0 Linear unit=Db norm=[-24.0, -12.0, 0.0, 12.0, 24.0] template=0.0
+133 chorus1.rate float 0.01..20.0 Log unit=Hz norm=[0.01, 0.06687403, 0.4472136, 2.9906976, 20.0] template=0.5
+134 chorus1.depth float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=50.0
+135 chorus1.delay float 0.1..30.0 Log unit=Ms norm=[0.1, 0.41617915, 1.7320508, 7.208434, 30.0] template=7.0
+136 chorus1.feedback float -99.0..99.0 Linear unit=Percent norm=[-99.0, -49.5, 0.0, 49.5, 99.0] template=0.0
+137 chorus1.mix float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+138 mseg1.length float 10.0..60000.0 Log unit=Ms norm=[10.0, 88.01118, 774.5967, 6817.3164, 60000.0] template=1000.0
+139 mseg1.level1 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+140 mseg1.curve1 float -100.0..100.0 Linear unit=Percent norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+141 mseg1.time2 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=50.0
+142 mseg1.level2 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+143 mseg1.curve2 float -100.0..100.0 Linear unit=Percent norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+144 mseg1.time3 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+145 mseg1.level3 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+146 mseg1.curve3 float -100.0..100.0 Linear unit=Percent norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+147 mseg1.time4 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+148 mseg1.level4 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+149 mseg1.curve4 float -100.0..100.0 Linear unit=Percent norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+150 mseg1.time5 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+151 mseg1.level5 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+152 mseg1.curve5 float -100.0..100.0 Linear unit=Percent norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+153 mseg1.time6 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+154 mseg1.level6 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+155 mseg1.curve6 float -100.0..100.0 Linear unit=Percent norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+156 mseg1.time7 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+157 mseg1.level7 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+158 mseg1.curve7 float -100.0..100.0 Linear unit=Percent norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+159 mseg1.time8 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=100.0
+160 mseg1.level8 float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0] template=0.0
+categorical 11: the arg-max logit, ties to the lower item
+161..166 wt1.table enum [basic,fm,fm_octave,formant,metal] unit=None norm=[0.0, 1.0, 2.0, 3.0, 4.0] template=0.0
+166..172 wt1.warp enum [off,bend,asymmetric,squeeze,sync,quantize] unit=None norm=[0.0, 1.0, 3.0, 4.0, 5.0] template=0.0
+172..180 wt1.unison int 1..8 unit=None norm=[1.0, 3.0, 5.0, 6.0, 8.0] choice [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] template=1.0
+180..187 dist1.mode enum [soft,hard,asymmetric,sine_fold,triangle_fold,bitcrush,downsample] unit=None norm=[0.0, 2.0, 3.0, 5.0, 6.0] template=0.0
+187..190 chorus1.mode enum [chorus,ensemble,flanger] unit=None norm=[0.0, 1.0, 1.0, 2.0, 2.0] template=0.0
+190..194 lfo1.phase float 0.0..360.0 Linear unit=Degrees norm=[0.0, 90.0, 180.0, 270.0, 360.0] choice [0.0, 90.0, 180.0, 270.0] template=0.0
+194..196 lfo1.one_shot toggle unit=None norm=[0.0, 0.0, 1.0, 1.0, 1.0] template=0.0
+196..200 lfo2.phase float 0.0..360.0 Linear unit=Degrees norm=[0.0, 90.0, 180.0, 270.0, 360.0] choice [0.0, 90.0, 180.0, 270.0] template=0.0
+200..202 lfo2.one_shot toggle unit=None norm=[0.0, 0.0, 1.0, 1.0, 1.0] template=0.0
+202..205 mseg1.mode enum [loop,one_shot,sustain_loop] unit=None norm=[0.0, 1.0, 1.0, 2.0, 2.0] template=0.0
+205..212 mseg1.points int 2..16 unit=None norm=[2.0, 6.0, 9.0, 13.0, 16.0] choice [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] template=3.0
+structure 6: on when the logit is above 0
+212 wt1 wt template=off
+213 comb1 comb template=off
+214 formant1 formant template=off
+215 dist1 dist template=off
+216 ott1 ott template=off
+217 chorus1 chorus template=off
+routes 28: present when the logit is above 0 and the depth is not 0; depth = (2n - 1) * 100 % of the destination's range
+218 246 env2->wt1.position depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+219 247 env2->wt1.level depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+220 248 env2->wt1.pm_index depth % of float 0.0..10.0 Linear unit=None norm=[0.0, 2.5, 5.0, 7.5, 10.0]
+221 249 env2->formant1.f1 depth % of float 100.0..1000.0 Log unit=Hz norm=[100.0, 177.82794, 316.22775, 562.3413, 1000.0]
+222 250 env2->formant1.f2 depth % of float 400.0..4000.0 Log unit=Hz norm=[400.0, 711.31177, 1264.911, 2249.3652, 4000.0]
+223 251 env2->dist1.drive depth % of float 0.0..48.0 Linear unit=Db norm=[0.0, 12.0, 24.0, 36.0, 48.0]
+224 252 lfo1->wt1.position depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+225 253 lfo1->wt1.level depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+226 254 lfo1->wt1.pm_index depth % of float 0.0..10.0 Linear unit=None norm=[0.0, 2.5, 5.0, 7.5, 10.0]
+227 255 lfo1->formant1.f1 depth % of float 100.0..1000.0 Log unit=Hz norm=[100.0, 177.82794, 316.22775, 562.3413, 1000.0]
+228 256 lfo1->formant1.f2 depth % of float 400.0..4000.0 Log unit=Hz norm=[400.0, 711.31177, 1264.911, 2249.3652, 4000.0]
+229 257 lfo1->dist1.drive depth % of float 0.0..48.0 Linear unit=Db norm=[0.0, 12.0, 24.0, 36.0, 48.0]
+230 258 lfo2->wt1.position depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+231 259 lfo2->wt1.level depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+232 260 lfo2->wt1.pm_index depth % of float 0.0..10.0 Linear unit=None norm=[0.0, 2.5, 5.0, 7.5, 10.0]
+233 261 lfo2->formant1.f1 depth % of float 100.0..1000.0 Log unit=Hz norm=[100.0, 177.82794, 316.22775, 562.3413, 1000.0]
+234 262 lfo2->formant1.f2 depth % of float 400.0..4000.0 Log unit=Hz norm=[400.0, 711.31177, 1264.911, 2249.3652, 4000.0]
+235 263 lfo2->dist1.drive depth % of float 0.0..48.0 Linear unit=Db norm=[0.0, 12.0, 24.0, 36.0, 48.0]
+236 264 mseg1->osc1.fine depth % of float -100.0..100.0 Linear unit=Cents norm=[-100.0, -50.0, 0.0, 50.0, 100.0]
+237 265 mseg1->osc1.level depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+238 266 mseg1->osc1.pw depth % of float 5.0..95.0 Linear unit=Percent norm=[5.0, 27.5, 50.0, 72.5, 95.0]
+239 267 mseg1->wt1.position depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+240 268 mseg1->wt1.level depth % of float 0.0..100.0 Linear unit=Percent norm=[0.0, 25.0, 50.0, 75.0, 100.0]
+241 269 mseg1->wt1.pm_index depth % of float 0.0..10.0 Linear unit=None norm=[0.0, 2.5, 5.0, 7.5, 10.0]
+242 270 mseg1->filter1.cutoff depth % of float 20.0..20000.0 Log unit=Hz norm=[20.0, 112.46826, 632.4555, 3556.5588, 20000.0]
+243 271 mseg1->formant1.f1 depth % of float 100.0..1000.0 Log unit=Hz norm=[100.0, 177.82794, 316.22775, 562.3413, 1000.0]
+244 272 mseg1->formant1.f2 depth % of float 400.0..4000.0 Log unit=Hz norm=[400.0, 711.31177, 1264.911, 2249.3652, 4000.0]
+245 273 mseg1->dist1.drive depth % of float 0.0..48.0 Linear unit=Db norm=[0.0, 12.0, 24.0, 36.0, 48.0]
+audio routes 4: a generator into an audio input; present when the logit is above 0 and the depth is not 0; a fixed depth is written, never read
+274 278 osc1=>wt1.pm depth fixed 100.0
+275 279 osc1=>wt1.am depth % as a route's
+276 280 osc2=>wt1.pm depth fixed 100.0
+277 281 osc2=>wt1.am depth % as a route's
+reserved 64: second encodings of a scalar entry, written by labels from the same value with the scalar's loss; decoding reads the scalar unless told to read a group
+282..298 wt1.semi bins of 104 centres [-28.0, -24.0, -20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0] sigma 2.0: weight exp(-(c - v)^2 / (2 sigma^2)) for v clamped to the centres' span, normalised to sum 1; read as the softmax mean of the centres
+298..314 wt1.semi classes of 104 exact [-24.0, -19.0, -12.0, -7.0, -5.0, -1.0, 0.0, 1.0, 5.0, 7.0, 11.0, 12.0, 19.0, 24.0, 31.0] within 0.001, then other; read as the arg-max class, ties to the lower, other reads the scalar
+314..330 comb1.semi bins of 112 centres [-28.0, -24.0, -20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0] sigma 2.0: weight exp(-(c - v)^2 / (2 sigma^2)) for v clamped to the centres' span, normalised to sum 1; read as the softmax mean of the centres
+330..346 comb1.semi classes of 112 exact [-24.0, -19.0, -12.0, -7.0, -5.0, -1.0, 0.0, 1.0, 5.0, 7.0, 11.0, 12.0, 19.0, 24.0, 31.0] within 0.001, then other; read as the arg-max class, ties to the lower, other reads the scalar
+context osc1.fine = 100 * context[1] clamped to -50.0..50.0 when pitched, else the template's: float -100.0..100.0 Linear unit=Cents norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
+told osc1.semi osc2.semi wt1.semi comb1.semi relative to the told key: labels add the first key - the told key, decoding subtracts the job's key - the told key; refused past the range or with filter1.keytrack heard
+window 2.0 s: no loss on env1.release env2.release when the first note-off is at or after it
+shape mseg1: labels read mseg1.length mseg1.level1 mseg1.curve1 mseg1.time2 mseg1.level2 mseg1.curve2 mseg1.time3 mseg1.level3 mseg1.curve3 mseg1.time4 mseg1.level4 mseg1.curve4 mseg1.time5 mseg1.level5 mseg1.curve5 mseg1.time6 mseg1.level6 mseg1.curve6 mseg1.time7 mseg1.level7 mseg1.curve7 mseg1.time8 mseg1.level8 mseg1.mode mseg1.points under the first 2.0 s of the phrase, decoding under the whole performance; a point the phrase ends before leaving is heard only as a slope: no loss on its time and level, nor on points
+live lfo1.phase lfo1.one_shot lfo2.phase lfo2.one_shot: read when the modulator drives something heard
+fold lfo1 lfo2: with shape item in [0.0, 1.0, 4.0] and the template's polarity, a phase of 180 or more loses 180 and every depth of the modulator is negated
+cells: an appended cell's presence has a loss only when both its modules are on and, for a control cell, its destination is not waiting for an audio input; an absent cell's depth and a fixed depth have none
+gauges wt1.pm=100.0 wt1.spread=50.0 wt1.phase_mode=1.0 wt1.phase=0.0 wt1.seed=0.0 dist1.oversample=1.0 comb1.keytrack=100.0 formant1.shift=0.0 ott1.input=0.0 ott1.output=0.0 ott1.mid_gain=0.0 ott1.low_split=88.3 ott1.high_split=2500.0 ott1.mix=100.0 chorus1.width=100.0 chorus1.sync=0.0 chorus1.beats=17.0 mseg1.sync=0.0 mseg1.beats=17.0 mseg1.polarity=1.0 mseg1.scope=0.0 mseg1.phase=0.0 mseg1.velocity=0.0 mseg1.loop_start=2.0 mseg1.loop_end=2.0 mseg1.time1=0.0 mseg1.curve8=0.0: refused away from the template's value where the mask calls it a gauge
+swap lfo1<->lfo2: 31<->32 52<->59 53<->60 54<->61 55<->62 56<->63 57<->64 58<->65 74<->78 75<->79 76<->80 77<->81 90<->94 91<->95 92<->96 93<->97 190<->196 191<->197 192<->198 193<->199 194<->200 195<->201 224<->230 225<->231 226<->232 227<->233 228<->234 229<->235 252<->258 253<->259 254<->260 255<->261 256<->262 257<->263
+canonical labels under the sample's phrase, decoding under the job's performance
