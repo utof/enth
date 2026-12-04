@@ -153,3 +153,7 @@ None yet.
 Rule changes (not amendments: no set entry changed):
 
 - 2026-10-21, ruled by the coordinator before any test run, `runs.jsonl` empty: amendment 1 stays allowed until the first test run that includes an item it fills, and no test run includes an unfilled amendable item ("The freeze" above).
+
+Repairs (not amendments: no set entry and no hash changed):
+
+- 2026-12-05 (lane FUP): commit `e194910` (2026-10-26) had rewritten the 11 copies in `presets/` when the stored patch form gained the lfo's `sync`, `beats` and `one_shot`, so `check.py` failed with 33 failures from then on (lane EVD found it). The copies are back to their frozen bytes (`git show e194910^:<file>`), and `hashes.txt`, `synth.toml` and the exclusion lists are untouched. Checked with the build of `696f1b3` before restoring: `enth diff` of each frozen copy against its rewritten one reports no change, and all 22 target performances render to bit-identical 32-bit WAVs from either copy, at two tempos (44 pairs). **A bulk regeneration of stored patches must leave `content/gr3/presets/` out:** an old patch file loads as it is, and these are compared byte for byte.
