@@ -17,6 +17,7 @@
 //! | [`net`] | `Net::run`: the layers listed in the pack |
 //! | [`features`] | the model's input (feature set 1) from `enth-analysis`'s log-mel on the scalar FFT path |
 //! | [`decode`] | layout 1: hypotheses to patches under a job's `Hearing`, and patches to training labels |
+//! | [`joint`] | the joint discrete decode (lane JNT, S2b): today's starts with the weakest repeats replaced by the most probable joint choices no head chose |
 //!
 //! Budgets: at most about 4 M parameters (f16 in the file, at most 8 MB), at most about 2 GFLOP per inference, the
 //! encoder run once. The model contract (input features, outputs, the header) is frozen at F3s by a judge before any
@@ -25,6 +26,7 @@
 
 pub mod decode;
 pub mod features;
+pub mod joint;
 pub mod net;
 pub mod ops;
 pub mod pack;

@@ -13,6 +13,9 @@
 //! `--side` writes what to check against the kit's records: each intake's reading, the model record (`settings.model`:
 //! the file's, the input's and the outputs' hashes, the drops), the hypothesis order and the notes.
 //!
+//! `--joint ID` (lane JNT, S2b) proposes through the joint decode (`Model::propose_with`, `CreateCfg::joint`: `off`,
+//! `keep-r2-e4` or `2,4`): the file holds the starts it gives, and the side file what it did per target. Default off.
+//!
 //! `cargo xtask gr3-run --model M` (dev only) runs this before the arms, so the fast create eval is one command:
 //! `cargo xtask gr3-run --arm B --split dev --mode renders --budget 500 --model M --out RUNS`, read with
 //! `cargo xtask gr3-report --runs RUNS --a A_RUN --b B_RUN --at 250` (and `--at 500`). A proposals file is a dry
@@ -25,14 +28,14 @@ use std::time::Instant;
 
 use enth_analysis::intake::Intake;
 use enth_render::DEFAULT_SEED;
-use enth_solver::create::{Model, Provenance, Target};
+use enth_solver::create::{JointCfg, Model, Provenance, Target};
 use serde_json::{Value, json};
 
 use super::arm::PROPOSALS_SCHEMA;
 use super::job::Job;
 use super::target::Gr3Target;
 
-const USAGE: &str = "usage: enth-datagen gr3 proposals --job JOB.json --model enth-model-<id>.bin --out proposals.json [--side side.json]";
+const USAGE: &str = "usage: enth-datagen gr3 proposals --job JOB.json --model enth-model-<id>.bin --out proposals.json [--side side.json] [--joint off|keep-rR-eE]";
 
 fn arg<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter()
@@ -46,6 +49,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let job_path = arg(args, "--job").ok_or(USAGE)?;
     let model_path = arg(args, "--model").ok_or(USAGE)?;
     let out = arg(args, "--out").ok_or(USAGE)?;
+    let joint = match arg(args, "--joint") {
+        None => JointCfg::OFF,
+        Some(id) => JointCfg::from_id(id)
+            .ok_or_else(|| format!("--joint {id}: off, keep-rR-eE or R,E\n{USAGE}"))?,
+    };
     let text =
         fs::read_to_string(job_path).map_err(|e| format!("cannot read the job {job_path}: {e}"))?;
     let job: Job = serde_json::from_str(&text).map_err(|e| format!("the job {job_path}: {e}"))?;
@@ -67,7 +75,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         model.net().flops() as f64 / 1e9,
         job.targets.len()
     );
-    let (file, side) = proposals(&job, &model, |line| eprintln!("{line}"))?;
+    let (file, side) = proposals_with(&job, &model, joint, |line| eprintln!("{line}"))?;
     write_json(Path::new(out), &file)?;
     if let Some(side_path) = arg(args, "--side") {
         let mut side = side;
@@ -93,6 +101,16 @@ fn write_json(path: &Path, v: &Value) -> Result<(), String> {
 pub fn proposals(
     job: &Job,
     model: &Model,
+    log: impl FnMut(String),
+) -> Result<(Value, Value), String> {
+    proposals_with(job, model, JointCfg::OFF, log)
+}
+
+/// [`proposals`] through the joint decode `joint` (lane JNT; off is [`proposals`]).
+pub fn proposals_with(
+    job: &Job,
+    model: &Model,
+    joint: JointCfg,
     mut log: impl FnMut(String),
 ) -> Result<(Value, Value), String> {
     let mut targets = BTreeMap::new();
@@ -104,7 +122,7 @@ pub fn proposals(
             .map_err(|e| format!("{}: intake: {e}", t.id))?;
         let ct = Target::from_intake_scored(&intake, DEFAULT_SEED, job.cfg.score_s);
         let ti = Instant::now();
-        let mp = model.propose(&intake, &ct);
+        let mp = model.propose_with(&intake, &ct, joint);
         let infer_s = ti.elapsed().as_secs_f64();
         let mut starts = Vec::with_capacity(mp.starts.len());
         let mut order = Vec::with_capacity(mp.starts.len());
@@ -147,12 +165,17 @@ pub fn proposals(
                 "order": order,
                 "notes": mp.notes,
                 "infer_s": infer_s,
+                "joint": mp.joint().map(|j| json!({
+                    "replaced": j.replaced, "added": j.added, "expanded": j.expanded, "capped": j.capped,
+                    "undecodable": j.undecodable,
+                })),
             }),
         );
     }
     let file = json!({ "schema": PROPOSALS_SCHEMA, "model": model.id(), "targets": targets });
     let side = json!({
         "model": model.id(),
+        "joint": joint.id(),
         "file_sha256": enth_solver::create::record::hex(&model.sha256()),
         "job": job.run_id,
         "targets": sides,
