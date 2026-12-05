@@ -57,7 +57,8 @@ impl<'a> Card<'a> {
 
     /// A strip wraps its knob cells by the width it is given instead of at [`STRIP_ROW_CELLS`] (lane EDS: the dense
     /// layout, whose strips are narrower than layout 1's and whose cells are smaller). Default off: layout 1's strips
-    /// wrap at the constant, so a card never moves with the window's width.
+    /// wrap at the constant, so a card never moves with the window's width, unless the strip is too narrow for the
+    /// constant's row (lane UIL: beside a lesson pane or a column), where it wraps by its width as well.
     #[must_use]
     pub fn fit_rows(mut self, fit: bool) -> Self {
         self.fit_rows = fit;
@@ -110,10 +111,13 @@ impl<'a> Card<'a> {
             if let Some(src) = &source {
                 card = card.source_handle(ids::source(src));
             }
+            // A strip never holds more cells in a row than its width fits (lane UIL): beside a lesson pane or a column
+            // a strip narrower than its row wraps the cells, where it used to cut them at its right edge.
+            let fits = strip_row_cells(t, ui.available_width());
             let row_cells = if self.fit_rows {
-                strip_row_cells(t, ui.available_width())
+                fits
             } else {
-                STRIP_ROW_CELLS
+                STRIP_ROW_CELLS.min(fits)
             };
             card = match self.shape {
                 CardShape::Strip => card.rows(strip_rows(view, row_cells)),
@@ -420,8 +424,19 @@ const STRIP_ROW_CELLS: usize = 8;
 /// The knob cells one row of a strip holds when it wraps by the width it is given (`fit_rows`, lane EDS): the strip's
 /// width less its stripe, its padding, the display and the gap after it, over a cell and the gap between cells.
 fn strip_row_cells(t: &Theme, width: f32) -> usize {
-    let room = width - t.stroke.thick - 2.0 * t.space.gap - t.size.card.display_width - t.space.pad;
+    let room = width - strip_fixed_width(t);
     (((room + t.space.tight) / (t.size.knob.cell_width + t.space.tight)).floor() as usize).max(1)
+}
+
+/// What a strip's width holds besides its knob cells: its stripe, its padding, the display and the gap after it.
+fn strip_fixed_width(t: &Theme) -> f32 {
+    t.stroke.thick + 2.0 * t.space.gap + t.size.card.display_width + t.space.pad
+}
+
+/// The narrowest a strip can be drawn whole: its display and one knob cell to a row. A region narrower than this
+/// cuts its strips, and says so in its overflow (lane UIL).
+pub fn strip_min_width(t: &Theme) -> f32 {
+    strip_fixed_width(t) + t.size.knob.cell_width
 }
 
 /// The rows of knob cells a strip needs: each of the shown and the opened groups takes one row, or more when its cells

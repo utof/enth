@@ -150,6 +150,11 @@ pub(crate) fn show(
             .layout(Layout::top_down(Align::Min)),
     );
     col.spacing_mut().item_spacing = vec2(t.space.tight, t.space.tight);
+    // The floating bar gets a lane of its own while the step's text or the browser's list scrolls (the room a solid
+    // bar would take), so it never covers the end of a full-width line (lane UIP's fix in the Create panel, here by
+    // lane UIL); a pane that fits reserves nothing.
+    let bar = &mut col.spacing_mut().scroll;
+    bar.floating_allocated_width = bar.bar_inner_margin + bar.bar_width + bar.bar_outer_margin;
     if learn.browsing() {
         let overflow = super::browser::show(learn, &mut col, t, out);
         return PaneOutput {

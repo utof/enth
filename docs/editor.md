@@ -7,7 +7,7 @@
 | File | Holds |
 | --- | --- |
 | `editor/frame.rs` | `Editor`: the frame (regions → read models → components), `apply` (intents → session calls), the editor's view state, `FrameReport` |
-| `editor/layout.rs`, `editor/layout/<name>.json` | `LayoutSpec`, `Layout`, `Region`, `Part`, `Size`, `Density`; the built-in layouts (`BUILTIN`; layout 1 is `lanes.json`; `dense.json` is lane EDS's, for S2a patches) |
+| `editor/layout.rs`, `editor/layout/<name>.json` | `LayoutSpec`, `Layout`, `Region`, `Part`, `Size`, `Density`; the built-in layouts (`BUILTIN`; layout 1 is `lanes.json`; `dense.json` is lane EDS's, for S2a patches; `beside.json` and `learn_beside.json` are lane UIL's, drawn while a column is open at the window's right edge) |
 | `editor/regions/` | the region components: `Header`, `Macros`, `CardRegion`, `Overview` (tiles beside the matrix), `SourceTiles`, `Matrix`, `RouteList` (ED2: the overview when the grid does not fit), `Output` (ED2: scope or spectrum, and meters), `Status` |
 | `editor/modulate.rs` | drag-to-modulate (ED2): the `SourceDrag` payload, the drop check, drop targets, the depth handle |
 | `editor/live.rs` | live feedback (ED2): the telemetry reader per open, the frame's fingerprint of visible live values, repaint gating |
@@ -121,7 +121,7 @@ Components never touch the session. They push `Intent`s; `apply` runs them in or
 
 **The rules** (`Layout::new`, each refusal names where): the schema matches; every child of a row or column has a size; a gap is a token; a region appears at most once; `header`, `macros` and `status` are there (Undo and Redo live in the header, the macros are host parameters, the status line is the help); every part is placed exactly once, in a card region of the tree (`voice` and `master` may also go in the header, as inline knobs); `arrange` only on card regions; every token resolves to a number.
 
-**Geometry** (`Layout::regions`, every frame): token sizes first, each clamped to what is left (a small window cuts the last fixed children first), then shares split the rest in whole pixels. A card region scrolls on its own when its cards don't fit, so a layout needs no minimum sizes; `FrameReport::overflow` says by how much.
+**Geometry** (`Layout::regions`, every frame): token sizes first, each clamped to what is left (a small window cuts the last fixed children first), then shares split the rest in whole pixels. A card region scrolls on its own when its cards don't fit, so a layout needs no minimum sizes; `FrameReport::overflow` says by how much. **No card is cut sideways** (lane UIL, [below](#beside-a-column-no-card-is-cut-sideways-lane-uil)): a strip wraps its knob cells by its width, a band wraps its cards into rows, a lane's cards are the lane's width, so what does not fit scrolls down.
 
 **Stable ids.** Every control interacts under an id made from what it controls (`cards::ids`: a module id and a parameter address, a macro index, a source), never from where it is, so a re-layout keeps drags, hovers, the "Type value…" field and egui's memory. Tested: 59 of 59 controls of the P1 default keep their ids (and their AccessKit node ids) across two layouts, most of them in another place, and a knob drag continues through a layout switch in the middle of it, as one undo step.
 
@@ -146,7 +146,7 @@ Hypotheses 4 (focal point), 5 (the effects lane) and 8 (the macro bar's weight) 
 - No module region overflows: sources 304 px for three 96 px strips, the filter lane 304 px for a 251 px card, the effects lane 642 px for voice (159), compressor (223) and reverb (223), the modulator band 224 px for envelope cards of 223 and LFO cards of 207.
 - The overview gets 956 × 98 px: the header, macro bar and status bands (40 + 56 + 22 px and their gaps) plus the signal row (304) and the modulator band (224) leave 98 px of the 800. The source tiles fit in one row (544 × 85 px).
 - **Nothing scrolls, the overview included** (ED2; `tests/modulation.rs::the_overview_fits_the_p1_default_at_1200_by_800_as_a_route_list`). The sources × targets grid would need 320 × 161 px for the patch's 7 routed targets and 6 sources (ED1 measured it scrolling by 63 px), so the overview shows the same routes as a **compact route list** in the 404 × 98 px panel: two columns of at least `size.modulation.route_min_width` (176) px, four rows of 16 px, 97.3 px with the caption. Eight routes fit; a ninth scrolls the list by one row. The grid comes back wherever it fits (a 1200 × 1000 window, `the_maximum_patch_shows_the_grid_where_it_fits`). Moving the macro bar into the header row (48 px) was not needed.
-- At the maximum patch (4 generators, 4 voice effects, 4 effects, 8 modulators) every card region scrolls on its own (sources by 104 px, the filter lane by 723, the effects lane by 440, the band by 860 sideways), and so does the overview (the tiles by 51 px, eleven of them in two rows; the routes by 63 px).
+- At the maximum patch (4 generators, 4 voice effects, 4 effects, 8 modulators) every card region scrolls on its own (sources by 104 px, the filter lane by 723, the effects lane by 440, the band down past its first row of four cards: lane UIL made a band wrap, where it ran 860 px past its right edge), and so does the overview (the tiles by 51 px, eleven of them in two rows; the routes by 63 px).
 - The output region takes `size.output.width` (208) px of the header row, so the header's master knob sits 216 px further left than in ED1's layout 1; osc 1's Level knob (REAPER's `dirty-flag` scenario point, 366, 178) does not move.
 
 Snapshots: `crates/enth-ui/tests/snapshots/editor_lanes_p1.png` and `editor_lanes_max.png` (`tests/editor_snapshots.rs`, lavapipe, kittest's default threshold).
@@ -161,8 +161,8 @@ Snapshots: `crates/enth-ui/tests/snapshots/editor_lanes_p1.png` and `editor_lane
 | report 04 s03 reese (`content/templates/s2a/sketches/`) | 8 | voice_fx +201.2 | **none** |
 | s02 wobble, eighth notes | 8 | voice_fx +201.2 | **none** |
 | s04 FM growl | 10 | voice_fx +638.4, modulators +34.7, effects +241.4 | voice_fx +122.0 |
-| s05 riddim | 11 | voice_fx +383.9 | modulators 176 sideways, overview.tiles +3.3 |
-| s08 neuro | 12 | voice_fx +459.9, effects +197.6 | sources +125.2, modulators 176 sideways, overview.tiles +3.3 |
+| s05 riddim | 11 | voice_fx +383.9 | modulators: the fifth card wraps to a second row and the band scrolls down (lane UIL; EDS measured 176 px sideways), overview.tiles +3.3 |
+| s08 neuro | 12 | voice_fx +459.9, effects +197.6 | sources +125.2, modulators as s05's, overview.tiles +3.3 |
 | s09 foghorn | 12 | voice_fx +459.9, modulators +34.7, effects +376.4 | sources +62.6, effects +16.0 |
 
 The brief asked for the growl reference, a reese and a wobble: all three fit and nothing scrolls. The other four sketches do not (twelve modules, a second wavetable strip, a third lane of effects); they are reported, not hidden. A *focus region* (one card enlarged, the rest as headers) would take them; see "For the next lanes".
@@ -179,6 +179,32 @@ The brief asked for the growl reference, a reese and a wobble: all three fit and
 - **Selection.** `Editor::set_auto_dense(true)` draws `dense` in layout 1's place while the patch holds a module of one of `holds_s2a`'s eleven kinds (`dist`, `wt`, `ott`, `comb`, `formant`, `mseg`, `chorus`, `phaser`, `eq`, `delay`, `ladder`: a list, not `ModuleSpec::hidden`, which INT-S2a clears per kind). A P1 patch is drawn by layout 1 whatever the policy: same regions to the pixel, no idle frame more, every existing snapshot unchanged (two changed for the ⊕ handle below). `FrameReport::density` says which was drawn.
 
 Snapshots: `editor_dense_g2.png` (the growl reference at 1200 × 800 in `dense`; `tests/s2a_density.rs`).
+
+### Beside a column: no card is cut sideways (lane UIL)
+
+**The rule: a module card is never cut at its side and never squeezed. Beside a column the cards go compact and stack in lanes; what the height cannot hold scrolls down its own region.** The live check of 2026-12-05 opened the Create panel over a full patch at 1200 × 800 and saw layout 1's cards cut: the strips, squeezed to 408 px, lost their fifth cell (a stray "5" was all that showed of Osc 2's width), and the modulator band showed half of its third card ("Mo", "Uni", "G") and none of its fourth. The same was true beside the duel card, the Ear panel and the lesson pane (where an oscillator showed four of its eight controls). A column takes 320 or 340 px, and layout 1 needs all of 1200 px ([the minimum window](#the-minimum-window)).
+
+Two things keep the rule:
+
+1. **Reflow, in every layout** (`regions/cards.rs`, `cards/card.rs`). A **strip** never puts more knob cells in a row than its width holds: narrower than its row of `STRIP_ROW_CELLS`, it wraps them (a dense strip always did, `fit_rows`). A **band** narrower than its cards wraps them into rows of what fits (whole `size.card.lane_width` cards with the gap) and scrolls down; its "+ Add" slot follows the last row, as tall as that row. A lane's cards are the lane's width. So a card region's overflow is on the y axis only; the x axis reports the one case left, a region narrower than one card (a lane under `size.card.lane_width`, a strip under its display and one cell: `cards::strip_min_width`, which the report did not list before). At 1200 × 800 and wider, layout 1 and `dense` draw as they did for every patch whose band fits.
+2. **A layout for the narrower body** (`Editor::frame`). While the Create panel, the duel card or the Ear panel is open, layout 1 (and `dense` in its place for an S2a patch) gives way to the built-in layout **`beside`** (`layout/beside.json`, density `dense`): the generators as strips over the overview, then two lanes the body's height, `effects` (the filters, the voice settings, the effects) and `modulators`. A layout of the shell's own (`ENTH_LAYOUT`, any name but `lanes`) is kept and reflows. Beside the **lesson pane** alone the layout `learn` keeps its full-size cards (a lesson names its controls in full, and its steps hide what they do not use) and reflows; with the lesson pane **and** a column, **`learn_beside`** (`layout/learn_beside.json`, dense) stacks the strips, the filter and effects lanes side by side and the band in the 528 px the two leave, where `learn` gave the strips 72 px.
+
+**Why this and not the others.** *The column over the layout* hides the effects lane and cuts the filter lane in half, so their controls cannot be used while the column is open. *One sideways scroll of the body* (or of the band, as it was) is what the check reported: cards cut at the viewport's edge, with a floating bar nobody sees. *Compact cards alone* (`dense` as it is) leave the band 388 px for four 220 px cards. Compact cards in lanes keep every control whole and in reach with the wheel, and the dense cards are the same widgets and ids (drag-to-modulate, menus, "Type value…", tests by label).
+
+**It cannot all fit at 1200 × 800, and the report says by how much.** Beside a column the body is 844 or 864 px by 654; the P1 default's dense cards need two lanes of 688 and 748 px beside 393 px of strips, and no arrangement of whole cards closes that (three lanes with the generators as lane cards need 904 px of width; the macro bar in the strips' column still leaves the modulators 42 px over). Measured with `Editor::report()` (`tests/columns.rs`):
+
+| At 1200 × 800, the P1 default | What scrolls (down only) |
+| --- | --- |
+| Beside Create, the duel card or the Ear panel (`beside`) | the effects lane by 34 px, the modulators lane by 94 px; the strips fit; the overview shows every source tile over the route list, which scrolls by 3 px |
+| Beside the lesson pane (`learn`) | the strips by 144 px (their cells wrap to two rows), the band by 214 px (its cards wrap to two rows), the effects lane by 84 px |
+| Beside the lesson pane and Create (`learn_beside`) | the strips by 217 px, the effects lane by 369 px, the band by 175 px; the overview row by 51 px (tiles) and 63 px (routes), as before |
+| Init, beside any of them | nothing |
+| From 1200 × 900, beside Create, the duel card or the Ear panel | nothing; at 1920 × 1080 nothing beside the lesson pane either |
+| The maximum patch, beside any of them, at 1200 × 800 and 1920 × 1080 | every region scrolls down; nothing sideways |
+
+**The overview beside a column** (`regions/overview.rs`). A wide overview puts the source tiles beside the routes; in the 388 to 408 px by 251 px that `beside` gives it, the tiles' half held two to a row and the last tile scrolled out of sight. A wide region now stacks the tiles over the routes when the tiles do not fit beside them, or would leave the routes less than one column of the list (`size.modulation.route_min_width`), and the tiles are whole that way: the tiles are the drag sources, so they come first, and the route list keeps its caption and two rows at least. Regions as short as layout 1's (98 px) cannot stack and draw as before.
+
+**Tests.** `tests/columns.rs` (features `create,learn,ear,duel`; the lane gate builds without `ear`, so run it with the four): each column opened by label over a real `Session`, over the P1 default and the maximum patch, at 1200 × 800 and 1920 × 1080: the overflow report has nothing on the x axis of a card region, **every named control that shows in a card region lies inside the region's width** (the check that finds a cut control: it passes for layout 1 without a column too), the y figures above are pinned, a layout of the shell's own is kept. Snapshots: `editor_beside_create_p1.png`, `editor_beside_duel_p1.png`, `editor_learn_p1.png`.
 
 ### Audio-route drag (lane EDS)
 
@@ -291,6 +317,8 @@ Closed menus are not built (`Popup::is_id_open` first), and the slot's dashes ar
 | 1100 × 800 | the band by 48 px sideways, the tiles by 51, the route list by 63 |
 | 1000 × 800 | the band by 148 px sideways, the tiles by 51, the route list by 63 |
 | 1000 × 680 | **no overview at all**: the source tiles and their ⊕ handles, the only drag sources, are gone; the band by 148 × 21 px, the effects lane by 98 |
+
+(Lane UIL: a band narrower than its cards now wraps them and scrolls down, so the "sideways" figures above read as a second row of cards under the band's edge; the widths at which it happens are the same.)
 
 So layout 1 needs all of 1200 × 800: the band of lane cards needs 1,148 px of width, two route-list columns need 1,200, and the column of signal row (304), band (224) and one row of tiles (85) with the three bars needs about 790 px of height whatever the arrangement. Two options were open: raise the minimum, or make layout 1 keep the sources at 1000 × 680 (a fixed overview row with the band as the share). The second keeps the tiles but leaves the band about 104 px tall, so every modulator card scrolls to its knobs; it also stops the overview growing in taller windows (the route grid comes back only there). **Raised**, because:
 
@@ -453,10 +481,10 @@ The drawer costs less than the overview it replaces at the maximum patch (eleven
 | The steps of How a lesson works and Low-pass cutoff that hide what they do not use or are focus steps (6 of their 16) | nothing |
 | Their Recreate steps after Submit (the results drawer in the overview row) | nothing |
 | Their steps with no start of their own that carry the player's patch over (7 of 16; the test's player has Init) | nothing for Init; a patch the size of the P1 default overflows as the next rows say |
-| Their Listen and Choose steps right after a round, which carry the round's full starter over (3 of 16) | the modulator band by 276 px sideways (report 03's figure) and the effects lane by 84 px |
-| The P1 default with the browser open | the same, and the browser's list scrolls by 4 px in the pane |
+| Their Listen and Choose steps right after a round, which carry the round's full starter over (3 of 16) | down only (lane UIL; report 03 measured the band 276 px past its right edge): the strips by 144 px, the band by 214 px and the effects lane by 84 px for a patch the size of the P1 default |
+| The P1 default with the browser open | the same, and the browser's list scrolls by 49 px in the pane (LUI measured 4 px; since lane UIL the bar has a lane of its own while the list scrolls, so its lines are narrower) |
 | The pane hidden (layout 1), the P1 default | nothing |
-| The maximum patch, the pane open | every card region scrolls on its own (sources 104, filter lane 723, effects 546, the band 1,188 sideways) and the route list by 63 |
+| The maximum patch, the pane open | every card region scrolls on its own (sources 104, filter lane 723, effects 546, the band down past its rows of two cards, where it ran 1,188 px sideways) and the route list by 63 |
 
 So a lesson fits beside the pane when its steps hide what they do not use: the content lanes should give a step that carries a full starter over (the Check steps after a round, a Name step on the player's own patch) a `hide` list or `layout = "focus"`; a player can always hide the pane.
 
@@ -464,11 +492,11 @@ So a lesson fits beside the pane when its steps hide what they do not use: the c
 
 | At 1200 × 800 (`tests/learn_create.rs`) | What does not fit |
 | --- | --- |
-| Init, in each of the four cases | nothing; with both open the cards column is 1200 − 2 × 320 − the gaps, and the sources strip is 72 px wide, so its card is squeezed (the strips arrangement squeezes rather than scrolls, so the report does not list it) |
-| The P1 default, both open | the band by 604 px sideways, the effects lane by 84, the overview row (as narrow as the cards column) by 51 (tiles) and 63 (routes) |
-| The P1 default, Create only | the band by 276 px sideways, the overview by 111 (tiles) and 63 (routes) |
+| Init, in each of the four cases | nothing; with both open the cards column is 1200 − 2 × 320 − the gaps (528 px), and the layout `learn_beside` stacks dense cards in it (lane UIL; the layout `learn` gave the strips 72 px there and squeezed the card) |
+| The P1 default, both open | down only: the strips by 217 px, the effects lane by 369, the band by 175; the overview row (as narrow as the cards column) by 51 (tiles) and 63 (routes) |
+| The P1 default, Create only | the layout `beside`: the effects lane by 34 px and the modulators lane by 94, down; the route list by 3 |
 
-Snapshot: `learn_create_open.png` (both open over Init, lavapipe). A player who wants the cards whole hides one of the two, or widens the window.
+Snapshot: `learn_create_open.png` (both open over Init, lavapipe). The rule for every column is [above](#beside-a-column-no-card-is-cut-sideways-lane-uil): no card is cut sideways; a player who wants a full patch without scrolling hides one of the two, or widens the window.
 
 ### The pane
 
@@ -568,7 +596,7 @@ While the folder browser shows it takes the place of everything under Browse…:
 - **A/B** plays the selected candidate if the upload was asked for last (or nothing was), else the upload, so repeated clicks alternate; after **▶ Start** the A/B alternates the start and the upload. **Level-matched** by RMS in the plugin: a candidate louder than the upload plays at the upload's level, and the upload plays at the level of the candidate auditioned last when it is the louder; nothing is amplified. Each side restarts from its beginning (a clip is at most 3 s, `create::SCORE_S`). The button is drawn selected while the upload was asked for last.
 - **Use this** (and **Use the start**) is `CreateEdit::create_use`: one undo step through the session's preset load (one plan, no host writes, `PatchEdited`), the patch named after the file's stem; refused while a lesson is live, with the hint on the panel. The header's **Undo** gives the patch before back.
 
-**The scroll bar** (lane UIP): the column scrolls when its content does not fit (the frame report lists it as `create`), and then the floating bar gets a lane of its own (`floating_allocated_width` = the bar's width and its two margins, from the theme's scroll style; nothing is reserved while the column fits), so it never covers the last letter of a full-width line. The Ear, Duel and Learn columns draw the same bar over their text and are unchanged.
+**The scroll bar** (lane UIP): the column scrolls when its content does not fit (the frame report lists it as `create`), and then the floating bar gets a lane of its own (`floating_allocated_width` = the bar's width and its two margins, from the theme's scroll style; nothing is reserved while the column fits), so it never covers the last letter of a full-width line. The duel card and the lesson pane (its step's text and its browser's list) reserve the same lane (lane UIL, in `duel/card.rs` and `learn/pane.rs`), and the Ear column its own (lane EUI).
 
 **Repaint.** The view asks for no frames of its own: the progress bar never animates, and the shell's posts wake the editor (each post asks the open editor for a repaint). In every state an idle editor asks for `Duration::MAX` (`an_idle_create_view_asks_for_no_frames`).
 
@@ -595,7 +623,7 @@ Glyphs (existing): `CLOSE` ×, `PLAY` ▶, `STOP` ■, `PREVIOUS` ◀, `PATH` �
 | Case | What does not fit |
 | --- | --- |
 | Init, every state | nothing |
-| The P1 default, the empty panel, the browser, a job running | the layout beside the panel, as without the view (lane SK3M's figures): the band by 276 px sideways, the overview by 111 (tiles) and 63 (routes); **the panel itself never scrolls** (its list scrolls inside itself) |
+| The P1 default, the empty panel, the browser, a job running | the layout `beside` next to the panel ([lane UIL](#beside-a-column-no-card-is-cut-sideways-lane-uil)): the effects lane by 34 px and the modulators lane by 94, down, no card cut sideways; the route list by 3; **the panel itself never scrolls** (its list scrolls inside itself) |
 | The finished job (its candidate taken, Init with another level) | nothing |
 | A real K = 8 job at its end (quality or flash, the notes the plugin posts: both banks, the model, the cap and the model's summary, with absolute paths), over Init and the P1 default | **the panel does not scroll** (`a_real_jobs_notes_do_not_make_the_panel_scroll`; the live check at 7ee1f4d saw it scroll by 72 px before the paths were cut to file names) |
 
@@ -803,6 +831,7 @@ Research 02 measured 4.55 M (idle) and 4.90 M (animating) for a generated editor
 | (PBU) The preset browser through a real `Session`: browse hides the body and Escape and × close; a click loads one undo step with no host writes and one `PatchEdited`, Undo and Redo take it back and again; a double-click loads and closes; the search with words, `#tag` and `by:`; tabs; favorites saved by the store; ◀ ▶ step and wrap and follow the search; the edited mark; the Save dialog's tags, its confirm before replacing and its refusals with hints; ▶ held loads and sounds through an active engine until release; audition without an engine says why; the crash notice never blocks and is offered once; the REAPER scenario's click points | `crates/enth-ui/tests/browser.rs` |
 | (PBU) Snapshots: the header with an edited preset, the browse panel and the Save dialog at 1200 × 800 | `crates/enth-ui/tests/browser_snapshots.rs` (`browser_header.png`, `browser_panel.png`, `browser_save.png`) |
 | (PBU) The plugin's browser over a folder store (a load, its undo step, no host writes, a save with a confirm, exactly `to_json()`), the crash folder offered once | `crates/enth-plugin/src/editor.rs` |
+| (UIL) No card is cut beside a column: the Create panel, the duel card, the Ear panel, the lesson pane and the lesson pane with Create, each opened by label over a real `Session`, over the P1 default and the maximum patch at 1200 × 800 and 1920 × 1080: nothing on the x axis of a card region's overflow, every named control inside its region's width, the y figures pinned, a layout of the shell's own kept ([above](#beside-a-column-no-card-is-cut-sideways-lane-uil)); three snapshots. Needs `--features create,learn,ear,duel` | `crates/enth-ui/tests/columns.rs` (`editor_beside_create_p1.png`, `editor_beside_duel_p1.png`, `editor_learn_p1.png`) |
 | (SK3M) The lesson pane and the Create panel together over a real `Session`, by label, at 1200 × 800: neither, Learn only, both and Create only, where each pane goes (the Create column under the header row, the lesson pane left of it, nothing else in the column) and the overflow report for Init and the P1 default; a file dropped beside the lesson pane goes to Create; the snapshot of both open | `crates/enth-ui/tests/learn_create.rs` (`learn_create_open.png`) |
 | (PUI) The Create view over a real `Session`, by label, the test playing the shell: the flow from a drop (the intake's findings, K = 8 tiles through the rungs, select, ▶ candidate and start, the A/B against the upload, Use this as one undo step, the header's Undo), the flow from the folder browser (a short clip kept whole), cancel and a failure, the overflow report at 1200 × 800, no idle frames; snapshots | `crates/enth-ui/tests/create_view.rs` (`create_empty.png`, `create_browser.png`, `create_running.png`, `create_done.png`) |
 | (EDS) S2a patches loaded from files (the growl reference, report 04's reese and wobble) through a real `Session`, by label: nothing scrolls at 1200 × 800 in the dense layout and layout 1 scrolls three regions for the growl reference; a P1 patch is drawn by layout 1 whatever the policy, to the pixel; a layout asked for by name is never replaced; every basic and intermediate control is on screen; every label, enum item and value fits the 48 px cell and every segmented row fits its card; the audio-route drag (one route at 100 %, one undo step, undo and redo, AM too, refusals with their reasons, self-drive and loops, no handle on a P1 patch); two snapshots | `crates/enth-ui/tests/s2a_density.rs` (`editor_dense_g2.png`, `editor_audio_drag.png`) |

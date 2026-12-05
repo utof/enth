@@ -1,0 +1,32 @@
+{
+  "schema": "enth.layout/1",
+  "name": "beside",
+  "description": "Layout 1 beside a column at the window's right edge (Create, the duel card, Ear; lane UIL): dense cards in lanes, so every card keeps its whole width in what the column leaves. The generators as strips over the overview, then two lanes the body's height: the filters, the voice settings and the effects, then the modulators.",
+  "density": "dense",
+  "margin": {"token": "space.gap"},
+  "gap": {"token": "space.gap"},
+  "root": {"rows": [
+    {"size": {"token": "size.bar.header"}, "cols": [
+      {"size": {"share": 1}, "region": "header"},
+      {"size": {"token": "size.output.width"}, "region": "output"}
+    ]},
+    {"size": {"token": "size.dense.macro_height"}, "region": "macros"},
+    {"size": {"share": 1}, "cols": [
+      {"size": {"share": 1}, "rows": [
+        {"size": {"share": 11}, "region": "sources", "arrange": "strips"},
+        {"size": {"share": 7}, "region": "overview"}
+      ]},
+      {"size": {"token": "size.card.lane_width"}, "region": "effects", "arrange": "lane"},
+      {"size": {"token": "size.card.lane_width"}, "region": "modulators", "arrange": "lane"}
+    ]},
+    {"size": {"token": "size.bar.status"}, "region": "status"}
+  ]},
+  "place": [
+    {"part": "generators", "region": "sources"},
+    {"part": "voice_fx", "region": "effects"},
+    {"part": "voice", "region": "effects"},
+    {"part": "fx", "region": "effects"},
+    {"part": "modulators", "region": "modulators"},
+    {"part": "master", "region": "header"}
+  ]
+}

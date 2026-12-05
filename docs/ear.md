@@ -657,7 +657,7 @@ Adaptive sessions diverge between players, so two players would hear different i
 | **Repetitiveness** | Many skills across four vehicles, roving, workouts with an end |
 | **No crowd calibration** (no telemetry) | Measured distances and simulated listeners |
 | **Monitors** | Nothing under 80 Hz below L5; level matching |
-| **Columns squeeze cards** at 1200 × 800 | Ear and Create columns exclusive; an overflow report |
+| **Columns squeeze cards** at 1200 × 800 | Ear and Create columns exclusive; an overflow report; since lane UIL the layout `beside` draws dense cards in lanes beside the column, none cut sideways (docs/editor.md) |
 | **Your ears:** GR4 needs listening, and you can't always listen | The mechanical half in CI; short sittings; defaults |
 
 ## Decisions (provisional)

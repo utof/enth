@@ -1019,9 +1019,9 @@ fn overflow(h: &Harness<'_, App>) -> Vec<(&'static str, Vec2)> {
 }
 
 /// **The overflow report at 1200 × 800 with Create open** (`Editor::report()`): the panel itself never scrolls, in any
-/// state (the browser's list scrolls inside itself); what the layout beside it reports is the P1 default's band (276 px
-/// sideways) and overview (111 and 63 px), as lane SK3M measured (`learn_create.rs`), and nothing for Init or for the
-/// candidate taken in the finished state.
+/// state (the browser's list scrolls inside itself); what the layout beside it reports (the layout `beside`, lane UIL)
+/// is the P1 default's two lanes, which scroll down by 34 px (effects) and 94 px (modulators) with no card cut sideways
+/// (`columns.rs`), and nothing for Init or for the candidate taken in the finished state.
 #[test]
 fn nothing_in_the_panel_scrolls_at_1200_by_800() {
     for state in [State::Empty, State::Browsing, State::Running, State::Done] {
@@ -1036,7 +1036,12 @@ fn nothing_in_the_panel_scrolls_at_1200_by_800() {
             over.iter().all(|(name, _)| *name != "create"),
             "the panel does not scroll, {state:?}: {over:?}"
         );
-        let mut names: Vec<&str> = over.iter().map(|(n, _)| *n).collect();
+        // (The overview's route list scrolls by less than a row beside the panel: `columns.rs` pins it.)
+        let mut names: Vec<&str> = over
+            .iter()
+            .map(|(n, _)| *n)
+            .filter(|n| *n != "overview.matrix")
+            .collect();
         names.sort_unstable();
         if matches!(state, State::Done) {
             // "Use this" took a candidate (Init with another level), which fits beside the panel.
@@ -1044,7 +1049,7 @@ fn nothing_in_the_panel_scrolls_at_1200_by_800() {
         } else {
             assert_eq!(
                 names,
-                ["modulators", "overview.matrix", "overview.tiles"],
+                ["effects", "modulators"],
                 "the layout beside the panel, as without a job, {state:?}"
             );
         }

@@ -103,6 +103,14 @@ pub struct Editor {
     /// region itself.
     #[cfg(feature = "learn")]
     learn_layout: Layout,
+    /// The built-in layout `learn_beside` (lane UIL), drawn in `learn_layout`'s place while a column (Create, the duel
+    /// card, Ear) is open beside the lesson pane: what the two leave is too narrow for `learn`'s columns of cards.
+    #[cfg(feature = "learn")]
+    learn_beside_layout: Layout,
+    /// The built-in layout `beside` (lane UIL), drawn in layout 1's place while a column (Create, the duel card, Ear)
+    /// is open at the window's right edge: dense cards in lanes, so no card is cut by the column.
+    #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
+    beside_layout: Layout,
     /// The Create state (lane SK3's minimal panel, F2s; lane PUI's view): the session's create read model, the chosen
     /// file, the panel and the intents waiting for the session.
     #[cfg(feature = "create")]
@@ -162,6 +170,10 @@ impl Editor {
             learn: super::learn::Learn::default(),
             #[cfg(feature = "learn")]
             learn_layout: learn_layout(theme),
+            #[cfg(feature = "learn")]
+            learn_beside_layout: builtin_layout("learn_beside", theme),
+            #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
+            beside_layout: builtin_layout("beside", theme),
             #[cfg(feature = "create")]
             create: super::create::Create::default(),
             #[cfg(feature = "duel")]
@@ -620,6 +632,11 @@ impl Editor {
             #[cfg(feature = "learn")]
             {
                 self.learn_layout = learn_layout(theme);
+                self.learn_beside_layout = builtin_layout("learn_beside", theme);
+            }
+            #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
+            {
+                self.beside_layout = builtin_layout("beside", theme);
             }
             theme.clone_into(&mut self.resolved_for);
             self.dense_theme = theme.dense();
@@ -675,6 +692,15 @@ impl Editor {
         } else {
             &self.layout
         };
+        // Beside a column, layout 1 (or `dense` in its place) gives way to the layout `beside` (lane UIL): the column
+        // takes more width than layout 1's regions can lose, so its strips were squeezed and its band was cut; `beside`
+        // stacks dense cards in lanes, each card whole. A layout of the shell's own (`ENTH_LAYOUT`) is kept.
+        #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
+        let base = if column.is_some() && self.layout.name() == super::layout::DEFAULT {
+            &self.beside_layout
+        } else {
+            base
+        };
         let place = |layout: &Layout| {
             #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
             if let Some(split) = column {
@@ -688,7 +714,17 @@ impl Editor {
         let (regions, layout) = {
             let own = place(base);
             if self.learn.panel_open() && !own.iter().any(|p| p.region == Region::Lesson) {
-                (place(&self.learn_layout), &self.learn_layout)
+                // Beside a column as well, `learn`'s cards column is too narrow for its regions (its strips were 72 px
+                // wide): `learn_beside` stacks dense cards there (lane UIL).
+                #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
+                let learn = if column.is_some() {
+                    &self.learn_beside_layout
+                } else {
+                    &self.learn_layout
+                };
+                #[cfg(not(any(feature = "create", feature = "duel", feature = "ear")))]
+                let learn = &self.learn_layout;
+                (place(learn), learn)
             } else {
                 (own, base)
             }
@@ -1126,7 +1162,13 @@ fn create_pane_rect(regions: &[Placed], rect: Rect, split: f32, gap: f32) -> Rec
 /// The built-in layout `dense` for `theme` (lane EDS), or layout 1 if it does not resolve (it always does: the unit test
 /// in `layout.rs` checks every built-in).
 fn dense_layout(theme: &Theme) -> Layout {
-    LayoutSpec::builtin("dense")
+    builtin_layout("dense", theme)
+}
+
+/// The built-in layout `name` for `theme`, or layout 1 if it does not resolve (it always does: the unit test in
+/// `layout.rs` checks every built-in).
+fn builtin_layout(name: &str, theme: &Theme) -> Layout {
+    LayoutSpec::builtin(name)
         .and_then(|spec| Layout::new(spec, theme).ok())
         .or_else(|| Layout::new(LayoutSpec::lanes(), theme).ok())
         .unwrap_or_else(|| unreachable!("the built-in layouts check"))
