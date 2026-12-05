@@ -231,6 +231,61 @@ fn a_near_duplicate_of_a_reference_never_gets_past_the_pipeline() {
 }
 
 #[test]
+fn near_pairs_are_the_near_tests_pairs_in_order() {
+    // `ds2 near` (the S2b evaluation sets' rule 5): a row equal to an earlier one is a pair at 0 steps, a sample of
+    // another index is not, and a row of another width is refused.
+    let p = bare(lists(""), STREAM_TRAIN, 9);
+    let kept: Vec<Sample> = (0..40)
+        .filter_map(|i| p.sample(i).result.ok())
+        .take(3)
+        .collect();
+    assert_eq!(kept.len(), 3);
+    let row = |id: &str, s: &Sample| {
+        (
+            id.to_owned(),
+            s.labelled.label.clone(),
+            s.labelled.mask.clone(),
+        )
+    };
+    let rows = vec![
+        row("a", &kept[0]),
+        row("b", &kept[1]),
+        row("a-again", &kept[0]),
+        row("c", &kept[2]),
+        row("a-third", &kept[0]),
+    ];
+    let pairs = near_pairs(&rows).unwrap();
+    let twins: Vec<(&str, &str)> = pairs
+        .iter()
+        .filter(|(a, _, _)| a.starts_with("a-"))
+        .map(|(a, b, _)| (a.as_str(), b.as_str()))
+        .collect();
+    assert_eq!(
+        twins,
+        [("a-again", "a"), ("a-third", "a"), ("a-third", "a-again")]
+    );
+    assert!(
+        pairs
+            .iter()
+            .filter(|(a, _, _)| a.starts_with("a-"))
+            .all(|(_, _, d)| *d == 0.0)
+    );
+    // Every pair is one the pipeline's own near test finds.
+    for (a, b, d) in &pairs {
+        let (ra, rb) = (
+            rows.iter().find(|r| &r.0 == a).unwrap(),
+            rows.iter().find(|r| &r.0 == b).unwrap(),
+        );
+        let layout = p.sampler.layout();
+        let mut one = NearIndex::with_scale(layout, NEAR_RADIUS, jnd::build(layout).0);
+        one.add("x", &rb.1, &rb.2);
+        assert_eq!(one.near(&ra.1, &ra.2), Some(("x", *d)));
+    }
+    let short = vec![("short".to_owned(), vec![0.0; 3], vec![0.0; 3])];
+    assert!(near_pairs(&short).unwrap_err().contains("layout 2"));
+}
+
+#[test]
 fn a_train_run_holds_out_a_dev_runs_labels() {
     // The mechanism: a candidate whose label a held-out run has is skipped.
     let p = bare(lists(""), STREAM_TRAIN, 9);
