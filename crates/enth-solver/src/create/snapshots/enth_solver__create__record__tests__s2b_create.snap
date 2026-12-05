@@ -1,0 +1,37 @@
+---
+source: crates/enth-solver/src/create/record.rs
+expression: "(start, bank, model, modes)"
+---
+[
+  {
+    "kind": "knn_s2a",
+    "rank": 2,
+    "bank_index": 4321,
+    "key": 98765,
+    "stratum": 3,
+    "structure": "osc1+wt1+dist1 pm lfo",
+    "embedding_distance": 0.5
+  },
+  {
+    "sha256": "2020202020202020202020202020202020202020202020202020202020202020",
+    "entries": 20000,
+    "ds2": 1,
+    "template": 1,
+    "layout": 2,
+    "neighbours": 16
+  },
+  {
+    "id": "propose-v1",
+    "sha256": "abababababababababababababababababababababababababababababababab",
+    "input_sha256": null,
+    "outputs_sha256": null,
+    "hypotheses": 8,
+    "dropped": [],
+    "layout": 2,
+    "decode": "scalar"
+  },
+  [
+    "flash",
+    "quality"
+  ]
+]
