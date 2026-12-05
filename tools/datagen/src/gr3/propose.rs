@@ -75,7 +75,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         model.net().flops() as f64 / 1e9,
         job.targets.len()
     );
-    let (file, side) = proposals_with(&job, &model, joint, |line| eprintln!("{line}"))?;
+    let (file, side) = proposals(&job, &model, joint, |line| eprintln!("{line}"))?;
     write_json(Path::new(out), &file)?;
     if let Some(side_path) = arg(args, "--side") {
         let mut side = side;
@@ -96,18 +96,9 @@ fn write_json(path: &Path, v: &Value) -> Result<(), String> {
     fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
-/// The proposals file (`enth.gr3-proposals/1`) and the side file for `job`'s targets, in the job's order; `log` gets
-/// one line per target.
+/// The proposals file (`enth.gr3-proposals/1`) and the side file for `job`'s targets, in the job's order, through
+/// the joint decode `joint` (lane JNT; off is `Model::propose`); `log` gets one line per target.
 pub fn proposals(
-    job: &Job,
-    model: &Model,
-    log: impl FnMut(String),
-) -> Result<(Value, Value), String> {
-    proposals_with(job, model, JointCfg::OFF, log)
-}
-
-/// [`proposals`] through the joint decode `joint` (lane JNT; off is [`proposals`]).
-pub fn proposals_with(
     job: &Job,
     model: &Model,
     joint: JointCfg,
@@ -257,7 +248,7 @@ mod tests {
         let model = Model::parse(TINY).unwrap();
         let j = job(Arm::C, None);
         let mut lines = Vec::new();
-        let (file, side) = proposals(&j, &model, |l| lines.push(l)).unwrap();
+        let (file, side) = proposals(&j, &model, JointCfg::OFF, |l| lines.push(l)).unwrap();
         assert_eq!(lines.len(), 1);
         assert_eq!(file["schema"], PROPOSALS_SCHEMA);
         assert_eq!(file["model"], model.id());
@@ -287,7 +278,7 @@ mod tests {
             serde_json::to_value(mp.record()).unwrap()
         );
         // Deterministic but for the timing.
-        let (again, _) = proposals(&j, &model, |_| {}).unwrap();
+        let (again, _) = proposals(&j, &model, JointCfg::OFF, |_| {}).unwrap();
         assert_eq!(strip_timing(again), strip_timing(file.clone()));
 
         // The kit reads it back, and arm C renders exactly its starts.
