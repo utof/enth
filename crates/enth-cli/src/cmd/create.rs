@@ -61,10 +61,11 @@ use enth_analysis::intake::{Intake, IntakeCfg};
 use enth_patch::Patch;
 use enth_render::DEFAULT_SEED;
 use enth_solver::create::guard::{ClipGuard, GuardCfg, METRIC_ROBUST_GUARD};
+use enth_solver::create::pick::Scores;
 use enth_solver::create::record::{CandidateRecord, CreateRecord, RecordContext};
 use enth_solver::create::{
-    CreateCfg, CreateJob, CreateStop, Inputs, Model, ModelProposals, Portfolio, Provenance,
-    SCORE_S, Target, Template,
+    CreateCfg, CreateJob, CreateStop, Inputs, Judge, JudgeTarget, Model, ModelProposals, Portfolio,
+    Provenance, SCORE_S, Target, Template,
 };
 use enth_solver::nearest::Bank;
 use enth_solver::propose::pack::MAX_FILE_BYTES;
@@ -674,8 +675,17 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         })
     })?
     .map_err(|e| error::failed(e.code(), e.to_string(), e.hint()))?;
-    let result = job.result();
-    let Some(best) = result.best().filter(|c| c.distance.is_finite()) else {
+    let mut result = job.result();
+    // Lane SEL: the held-out pick, heard through the intake's whole clip (the scorer's window), and its disagreement
+    // with the objective go into the record; one render per pool entry, beside the budget. `--out` writes what create
+    // returns (`CreateCfg::select`: the objective's best unless the held-out rule is chosen).
+    if !late() {
+        let judge = JudgeTarget::from_intake(&intake, &target);
+        game::with_workers(args.workers, || {
+            result.judge(&mut PoolJudge(&judge), judge.window_s());
+        })?;
+    }
+    let Some(best) = result.returned().filter(|c| c.distance.is_finite()) else {
         return Err(if capped {
             time_cap(cap)
         } else {
@@ -734,7 +744,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
     let elapsed = t0.elapsed().as_secs_f64();
 
     if let Some(path) = &args.out {
-        patchio::write(path, &named(&best.patch, &args.target))?;
+        patchio::write(path, &named(best.patch, &args.target))?;
     }
     let mut wrote: Vec<String> = Vec::new();
     wrote.extend(args.out.iter().map(|p| patchio::show(p)));
@@ -794,6 +804,21 @@ fn named(patch: &Patch, path: &Path) -> Patch {
         p.meta.name = stem;
     }
     p
+}
+
+/// The held-out judge on the CLI's pool: one [`JudgeTarget`] worker per thread, scores by index.
+struct PoolJudge<'a>(&'a JudgeTarget);
+
+impl Judge for PoolJudge<'_> {
+    fn scores(&mut self, candidates: &[Patch]) -> Vec<Scores> {
+        candidates
+            .par_iter()
+            .map_init(
+                || self.0.worker(),
+                enth_solver::create::pick::JudgeWorker::score,
+            )
+            .collect()
+    }
 }
 
 /// The rounds of `job` (each batch's distances by index, a render skipped once `late` says so, then the batch

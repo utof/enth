@@ -478,6 +478,9 @@ fn unstamped(mut r: CreateResult) -> CreateResult {
         c.proposal.engine.clear();
         c.patch.engine.clear();
     }
+    for c in &mut r.archive {
+        c.patch.engine.clear();
+    }
     r
 }
 

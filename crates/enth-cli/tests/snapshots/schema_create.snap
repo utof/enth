@@ -116,6 +116,74 @@ expression: v
       ],
       "type": "object"
     },
+    "CreateCheckpointOut": {
+      "additionalProperties": false,
+      "description": "One branch's incumbent at one mark of the archive.",
+      "properties": {
+        "branch": {
+          "description": "The branch.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "branch_renders": {
+          "description": "The branch's renders at the mark.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "distance": {
+          "description": "Its distance to the upload (the objective's); null when it never rendered.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mark": {
+          "description": "The mark, in the job's renders (250, 500, 1,000, …).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "patch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatchDoc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The incumbent as a patch file; null when it is the same patch as at this branch's previous mark."
+        },
+        "pruned": {
+          "description": "Whether successive halving had pruned the branch by the mark.",
+          "type": "boolean"
+        },
+        "renders": {
+          "description": "The job's renders in the state archived (at most the mark).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start": {
+          "description": "The index in `starts` of its start.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mark",
+        "renders",
+        "branch",
+        "start",
+        "branch_renders",
+        "pruned"
+      ],
+      "type": "object"
+    },
     "CreateDroppedOut": {
       "additionalProperties": false,
       "description": "A model hypothesis that did not become a start.",
@@ -295,6 +363,183 @@ expression: v
       ],
       "type": "object"
     },
+    "CreatePickEntryOut": {
+      "additionalProperties": false,
+      "description": "One candidate of the held-out pick's pool.",
+      "properties": {
+        "branch": {
+          "description": "The branch it is an incumbent of.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "distance": {
+          "description": "Its distance to the upload (the objective's).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "last": {
+          "description": "Whether it is a final candidate (its patch is `candidates[branch]`'s).",
+          "type": "boolean"
+        },
+        "marks": {
+          "description": "The marks it was archived at (its patch is the archive's at the branch and any of them).",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "rank_sum": {
+          "description": "Its rank sum over the pick's members.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scores": {
+          "description": "Its held-out scores: `mfcc-dtw/1`, `sot/1`, `rms-env/1`, `modspec/1` (null where it did not render).",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        }
+      },
+      "required": [
+        "branch",
+        "marks",
+        "last",
+        "scores",
+        "rank_sum"
+      ],
+      "type": "object"
+    },
+    "CreatePickOut": {
+      "additionalProperties": false,
+      "description": "The held-out pick.",
+      "properties": {
+        "band": {
+          "description": "The tie band the steps were counted above.",
+          "format": "double",
+          "type": "number"
+        },
+        "chosen": {
+          "description": "The entry the pick chose.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disagrees": {
+          "description": "The pick is not the objective's best.",
+          "type": "boolean"
+        },
+        "earlier": {
+          "description": "The pick is an earlier checkpoint, none of the final candidates.",
+          "type": "boolean"
+        },
+        "entries": {
+          "description": "The pool, entry 0 the objective's best.",
+          "items": {
+            "$ref": "#/$defs/CreatePickEntryOut"
+          },
+          "type": "array"
+        },
+        "members": {
+          "description": "The member measures' ids.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "order": {
+          "description": "The entries from the lowest rank sum up.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "pool": {
+          "description": "The pool: `trajectory` (the objective's best at each mark and at the end) or `all`.",
+          "type": "string"
+        },
+        "renders": {
+          "description": "Renders the pick spent, beside the budget.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rule": {
+          "description": "The aggregate's rule: `rank-sum/1`.",
+          "type": "string"
+        },
+        "steps": {
+          "description": "Neighbouring marks where the objective's best fell by more than `band`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "steps_worse": {
+          "description": "Those where the held-out rank got worse.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "window_s": {
+          "description": "The window the candidates were heard through (s): the whole clip.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rule",
+        "members",
+        "pool",
+        "window_s",
+        "entries",
+        "order",
+        "chosen",
+        "disagrees",
+        "earlier",
+        "steps",
+        "steps_worse",
+        "band",
+        "renders"
+      ],
+      "type": "object"
+    },
+    "CreatePickSettingsOut": {
+      "additionalProperties": false,
+      "description": "What the held-out pick ranks and by what (`settings.pick`, when not the default).",
+      "properties": {
+        "members": {
+          "description": "The member measures' ids.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pool": {
+          "description": "The pool's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "members",
+        "pool"
+      ],
+      "type": "object"
+    },
     "CreateProvenanceOut": {
       "description": "Where a start came from.",
       "oneOf": [
@@ -424,6 +669,44 @@ expression: v
         }
       ]
     },
+    "CreateReturnedOut": {
+      "additionalProperties": false,
+      "description": "What create returned.",
+      "properties": {
+        "branch": {
+          "description": "The branch.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "by": {
+          "description": "The rule that chose it: `objective` or `held-out`.",
+          "type": "string"
+        },
+        "distance": {
+          "description": "Its distance to the upload.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mark": {
+          "description": "For an earlier checkpoint, the latest mark it was archived at; null for a final candidate.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "by",
+        "branch"
+      ],
+      "type": "object"
+    },
     "CreateRoundOut": {
       "additionalProperties": false,
       "description": "One round of the job.",
@@ -475,6 +758,15 @@ expression: v
       "additionalProperties": false,
       "description": "The settings a job ran under.",
       "properties": {
+        "archive_from": {
+          "description": "The archive's first mark (lane SEL, additive within `/1`): present only when it is not 250.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "bank": {
           "anyOf": [
             {
@@ -559,11 +851,29 @@ expression: v
           "description": "The objective's metric id: `logmel-pool85-robust-guard/1`.",
           "type": "string"
         },
+        "pick": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CreatePickSettingsOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the held-out pick ranks (lane SEL, additive within `/1`): absent when it is the default."
+        },
         "seed": {
           "description": "The search's seed (`--seed`).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "select": {
+          "description": "Which candidate create returns (lane SEL, additive within `/1`): `held-out`; absent for `objective`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "stop_at": {
           "description": "The goal distance (`--stop-at`), when one was given.",
@@ -579,6 +889,14 @@ expression: v
             "type": "string"
           },
           "type": "array"
+        },
+        "tie_band": {
+          "description": "The tie band's width in the objective's units (lane SEL, additive within `/1`): absent when the band is off.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1084,6 +1402,13 @@ expression: v
   "additionalProperties": false,
   "description": "`enth.create/1`: a sound file in, K candidate patches out, and everything needed to replay the run.\n\nNumbers are printed exactly. Distances are the objective's (`settings.objective`, lane OBJ's\n`logmel-pool85-robust-guard/1`: 0 is identical, smaller is closer) and are **not** on `enth compare`'s or\n`enth match`'s scale (`logmel-l1/1`). The run is a pure function of the decoded clip (`input.audio_sha256`), the\nsettings and the renders: the same for any `--workers`, and `rounds[].seconds`, `elapsed_s` and `cap_s` are the\nonly clock. A run stopped by `--seconds` repeats on any machine as the same job with its `renders` as the budget.",
   "properties": {
+    "archive": {
+      "description": "The checkpoint archive (S2b lane SEL, additive within `/1`): every branch's incumbent at 250, 500, 1,000 …\nrenders of the job (each the state a run capped there ends in). Absent when the job reached no mark.",
+      "items": {
+        "$ref": "#/$defs/CreateCheckpointOut"
+      },
+      "type": "array"
+    },
     "best": {
       "description": "The closest candidate: its index in `candidates` (null when no candidate has a distance).",
       "format": "uint",
@@ -1132,6 +1457,17 @@ expression: v
       },
       "type": "array"
     },
+    "pick": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CreatePickOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The held-out pick (lane SEL, additive within `/1`): the candidates and checkpoints scored through the whole\nclip by measures the search never optimised, ranked, and how far the ranking disagrees with the objective."
+    },
     "played": {
       "$ref": "#/$defs/PerfFile",
       "description": "The performance every candidate was played with, as `enth.perf/1`: pass it as `--perf` to `enth render`,\n`enth describe`, `enth compare --target FILE` or `enth match`."
@@ -1141,6 +1477,17 @@ expression: v
       "format": "uint",
       "minimum": 0,
       "type": "integer"
+    },
+    "returned": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CreateReturnedOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What create returned (`--out`) and by which rule (lane SEL, additive within `/1`; written with `pick`)."
     },
     "rounds": {
       "description": "Every round, in order.",

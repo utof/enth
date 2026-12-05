@@ -116,6 +116,8 @@ impl CfgJob {
             finalists: self.finalists,
             // The model's share cap (lane EVM): create's default; a run's build says which behaviour it had.
             model_cap: CreateCfg::default().model_cap,
+            // Lane SEL's archive, tie band and pick: create's defaults (flash).
+            ..CreateCfg::default()
         }
     }
 }

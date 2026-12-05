@@ -66,6 +66,14 @@
 //! a shell starts its clock before the intake and runs [`Model::propose`] inside it (as `enth create`'s `--seconds`
 //! and the GR3 kit's arm B do), so inference is charged to the job's time and never to its render budget.
 //!
+//! # The archive and the tie band (lane SEL)
+//!
+//! At each mark of [`CreateCfg::marks_upto`] the job archives every branch's incumbent **before telling the first
+//! batch that ends past the mark**, so the archive holds the state of a run capped at that mark (point 5 above), and
+//! at the job's end the marks it reached (with a budget stop, every mark up to the budget) take the final state.
+//! With a [`TieBand`] the branch's incumbent is kept by the band ([`Incumbent`]); successive halving still ranks the
+//! branches by their best distance, so the band never changes what is evaluated (see [`super::archive`]).
+//!
 //! **Deterministic given its proposals** (MS's acceptance): the job is a pure function of the target, the starts and
 //! the settings for any worker count (the schedule above), and the proposals are a pure function of the model file
 //! and the intake; the record keeps every start as a patch, so a replay needs neither the model nor inference.
@@ -74,6 +82,7 @@ use enth_analysis::intake::Intake;
 use enth_dsp::util::rng::derive;
 use enth_patch::Patch;
 
+use super::archive::{Checkpoint, Incumbent, TieBand, start_distance};
 use super::candidate::{
     BranchStep, Candidate, CandidateState, CreateResult, CreateStop, Provenance, RoundInfo,
     StartOutcome,
@@ -86,7 +95,7 @@ use crate::propose::decode::{Hearing, OutputLayout};
 use crate::propose::features::{Cue, ModelInput};
 use crate::propose::net::Net;
 use crate::propose::pack::{ModelPack, PackError};
-use crate::search::{FAILED, Search, SearchCfg, SearchError};
+use crate::search::{FAILED, FreeSet, Point, Search, SearchCfg, SearchError};
 
 /// The stream a branch's search seed derives from (the job's seed, then this, then the start's index).
 const BRANCH_STREAM: u64 = 0x4352_4541_5445_4252; // "CREATEBR"
@@ -151,7 +160,16 @@ struct Slice {
 enum Pending {
     None,
     Screen,
-    Branches(Vec<Slice>),
+    /// The slices, and with a tie band each slice's patches (the band reads them; empty without one).
+    Branches(Vec<Slice>, Vec<Vec<Patch>>),
+}
+
+/// A branch's incumbent under the tie band, and what its distance from the start is measured on.
+#[derive(Debug)]
+struct Banded {
+    incumbent: Incumbent,
+    free: FreeSet,
+    start: Point,
 }
 
 #[derive(Debug)]
@@ -166,6 +184,8 @@ struct Branch {
     /// The start's screening distance, until the first batch reuses it.
     reuse: Option<f64>,
     trace: Vec<BranchStep>,
+    /// The incumbent the tie band keeps (`None` with the band off: the search's best is the incumbent).
+    banded: Option<Banded>,
 }
 
 impl Branch {
@@ -239,6 +259,9 @@ pub struct CreateJob {
     rounds: Vec<RoundInfo>,
     stop: Option<CreateStop>,
     last_round: bool,
+    archive: Vec<Checkpoint>,
+    /// The next mark to archive, if any.
+    next_mark: Option<usize>,
 }
 
 impl CreateJob {
@@ -284,6 +307,8 @@ impl CreateJob {
             rounds: Vec::new(),
             stop: None,
             last_round: false,
+            archive: Vec::new(),
+            next_mark: super::archive::marks(cfg.archive_from).next(),
         })
     }
 
@@ -320,8 +345,24 @@ impl CreateJob {
                 stop_at: self.cfg.stop_at,
                 ..SearchCfg::default()
             };
+            let mut banded = None;
             let search = match free_set(patch, &self.perf) {
-                Ok(free) => Some(Search::new(patch, &free, self.heuristic.as_ref(), &scfg)?),
+                Ok(free) => {
+                    let s = Search::new(patch, &free, self.heuristic.as_ref(), &scfg)?;
+                    if self.cfg.tie_band.is_on() {
+                        let start = free.point_of(patch);
+                        banded = Some(Banded {
+                            incumbent: Incumbent::new(
+                                patch.clone(),
+                                self.starts[si].screen_distance.unwrap_or(f64::INFINITY),
+                                self.cfg.tie_band,
+                            ),
+                            free,
+                            start,
+                        });
+                    }
+                    Some(s)
+                }
                 Err(SearchError::NoFreeParameters) => None,
                 Err(e) => return Err(e.into()),
             };
@@ -339,9 +380,64 @@ impl CreateJob {
                 renders: 0,
                 reuse: self.starts[si].screen_distance,
                 trace: Vec::new(),
+                banded,
             });
         }
         Ok(())
+    }
+
+    /// Branch `b`'s incumbent: the patch it reports and its distance (the band's, else the search's best, else its
+    /// start at its screening distance).
+    fn incumbent(&self, b: usize) -> (Patch, f64) {
+        let br = &self.branches[b];
+        if let Some(bd) = &br.banded {
+            return (bd.incumbent.patch.clone(), bd.incumbent.distance);
+        }
+        match &br.search {
+            Some(s) if s.renders() > 0 => {
+                let r = s.result();
+                (r.best, r.distance)
+            }
+            _ => (self.starts[br.start].patch.clone(), self.best_of(b)),
+        }
+    }
+
+    /// Archive every branch's incumbent at `mark` (the job's state now).
+    fn archive_at(&mut self, mark: usize) {
+        for b in 0..self.branches.len() {
+            let (patch, distance) = self.incumbent(b);
+            let br = &self.branches[b];
+            self.archive.push(Checkpoint {
+                mark,
+                renders: self.used,
+                branch: b,
+                start: br.start,
+                patch,
+                distance,
+                branch_renders: br.renders,
+                pruned: br.state == CandidateState::Pruned,
+            });
+        }
+    }
+
+    /// Archive the marks a batch ending at `end` (job renders) passes: every mark below `end` not archived yet.
+    fn archive_before(&mut self, end: usize) {
+        while let Some(m) = self.next_mark
+            && m < end
+        {
+            self.archive_at(m);
+            self.next_mark = m.checked_mul(2);
+        }
+    }
+
+    /// Archive, with the final state, the marks up to `upto` not archived yet.
+    fn archive_upto(&mut self, upto: usize) {
+        while let Some(m) = self.next_mark
+            && m <= upto
+        {
+            self.archive_at(m);
+            self.next_mark = m.checked_mul(2);
+        }
     }
 
     fn best_of(&self, b: usize) -> f64 {
@@ -407,6 +503,16 @@ impl CreateJob {
     }
 
     fn finish(&mut self, cause: CreateStop) {
+        if self.phase != Phase::Done {
+            // The marks this run reached hold its final state; a budget stop reaches every mark up to the budget,
+            // because the batch it could not fit ends past it.
+            let upto = if cause == CreateStop::Budget {
+                self.cfg.budget.max(self.used)
+            } else {
+                self.used
+            };
+            self.archive_upto(upto);
+        }
         if self.stop.is_none() {
             self.stop = Some(cause);
         }
@@ -509,7 +615,13 @@ impl CreateJob {
                     for (s, _) in &batches {
                         self.branches[s.branch].state = CandidateState::Searching;
                     }
-                    self.pending = Pending::Branches(batches.iter().map(|(s, _)| *s).collect());
+                    let kept: Vec<Vec<Patch>> = if self.cfg.tie_band.is_on() {
+                        batches.iter().map(|(_, p)| p.clone()).collect()
+                    } else {
+                        Vec::new()
+                    };
+                    self.pending =
+                        Pending::Branches(batches.iter().map(|(s, _)| *s).collect(), kept);
                     return batches.into_iter().flat_map(|(_, p)| p).collect();
                 }
             }
@@ -527,7 +639,7 @@ impl CreateJob {
         let expected = match &self.pending {
             Pending::None => 0,
             Pending::Screen => self.screened(),
-            Pending::Branches(s) => s.iter().map(|x| x.rendered).sum(),
+            Pending::Branches(s, _) => s.iter().map(|x| x.rendered).sum(),
         };
         if expected == 0 || distances.len() != expected {
             return Err(CreateError::ObjectiveCount {
@@ -539,6 +651,12 @@ impl CreateJob {
         match std::mem::replace(&mut self.pending, Pending::None) {
             Pending::None => unreachable!("checked above"),
             Pending::Screen => {
+                // A mark inside the screening round archives nothing: no branch exists before it is told.
+                while let Some(m) = self.next_mark
+                    && m < distances.len()
+                {
+                    self.next_mark = m.checked_mul(2);
+                }
                 // Starts past the budget are never evaluated, and never kept.
                 for (s, &d) in self.starts.iter_mut().zip(distances) {
                     s.screen_distance = Some(if d.is_finite() { d } else { FAILED });
@@ -577,14 +695,24 @@ impl CreateJob {
                     self.begin_rung(0);
                 }
             }
-            Pending::Branches(slices) => {
+            Pending::Branches(slices, kept) => {
                 let mut at = 0usize;
                 let mut goal = false;
                 let live = slices.len();
-                for slice in slices {
+                for (j, slice) in slices.into_iter().enumerate() {
+                    // The archive's marks this batch passes hold the state before it (a run capped there).
+                    self.archive_before(self.used + slice.rendered);
                     let d = &distances[at..at + slice.rendered];
                     at += slice.rendered;
                     self.used += slice.rendered;
+                    if let (Some(bd), Some(patches)) =
+                        (self.branches[slice.branch].banded.as_mut(), kept.get(j))
+                    {
+                        for (p, &dist) in patches.iter().zip(d) {
+                            let x = start_distance(&bd.free, &bd.start, p);
+                            bd.incumbent.offer(p, dist, x);
+                        }
+                    }
                     let br = &mut self.branches[slice.branch];
                     br.renders += slice.rendered;
                     if let Some(s) = br.search.as_mut() {
@@ -674,7 +802,7 @@ impl CreateJob {
             .map(|b| {
                 let br = &self.branches[b];
                 let start = &self.starts[br.start];
-                let (patch, distance, runs, start_distance) = match &br.search {
+                let (mut patch, mut distance, runs, start_distance) = match &br.search {
                     Some(s) if s.renders() > 0 => {
                         let r = s.result();
                         let sd = r.start_distance;
@@ -682,6 +810,10 @@ impl CreateJob {
                     }
                     _ => (start.patch.clone(), self.best_of(b), 0, None),
                 };
+                if let Some(bd) = &br.banded {
+                    patch.clone_from(&bd.incumbent.patch);
+                    distance = bd.incumbent.distance;
+                }
                 Candidate {
                     branch: b,
                     start: br.start,
@@ -712,7 +844,36 @@ impl CreateJob {
             rounds: self.rounds.clone(),
             stop: self.stop.unwrap_or(CreateStop::Cancelled),
             notes: self.notes.clone(),
+            archive: self.archive.clone(),
+            pick: None,
         }
+    }
+
+    /// The archive so far ([`CreateResult::archive`]).
+    #[must_use]
+    pub fn archive(&self) -> &[Checkpoint] {
+        &self.archive
+    }
+
+    /// Which branch each patch of the batch [`ask`](Self::ask) returned last belongs to, in order (`None` for the
+    /// screening round's starts); empty when no batch is out. For a shell's progress display or an experiment that
+    /// follows each branch.
+    #[must_use]
+    pub fn batch_branches(&self) -> Vec<Option<usize>> {
+        match &self.pending {
+            Pending::None => Vec::new(),
+            Pending::Screen => vec![None; self.screened()],
+            Pending::Branches(slices, _) => slices
+                .iter()
+                .flat_map(|s| core::iter::repeat_n(Some(s.branch), s.rendered))
+                .collect(),
+        }
+    }
+
+    /// The tie band the job runs under.
+    #[must_use]
+    pub fn tie_band(&self) -> TieBand {
+        self.cfg.tie_band
     }
 }
 
