@@ -670,7 +670,7 @@ Glyphs (existing): `CLOSE` ×, `PLAY` ▶, `STOP` ■, `BAD` ✗.
 
 | Call | When | What |
 | --- | --- | --- |
-| `Editor::set_ear(view, ShellEar)` | before the frame | the session's ear run (`EarEdit::ear()`), and what the shell offers: the games (`EarGame`: id, generator, title, levels, items, the skills it can drill, its ladder's unit, whether its rounds are Match-it rounds), the per-user progress as last read (`Arc<Progress>`), today's day, what the shell refused, and a Match-it round's state |
+| `Editor::set_ear(view, ShellEar)` | before the frame | the session's ear run (`EarEdit::ear()`), and what the shell offers: the games (`EarGame`: id, generator, title, levels, items, the skills it can drill, its ladder's unit, whether its rounds are Match-it rounds, whether it is opt-in and its note), the per-user progress as last read (`Arc<Progress>`), today's day, what the shell refused, a Match-it round's state, and the confusable skill pairs for the composer |
 | `Intent::Ear(EarIntent)` | while it draws | `Toggle`, `Tab`, `Back` take effect at once; `Workout`, `OneMore`, `Start(game)`, `Answer(option)`, `Value(bits)`, `Next`, `Play(clip)`, `Stop`, `Close` wait for the frame's end |
 | `Editor::apply_ear(session, now_ms, seed)` | after the frame | the queued intents, on the session's `EarEdit` and the drill |
 | `Editor::take_ear_records()` | after `apply_ear` | what the shell writes to the progress file: `EarRecord::Drill(summary)` (`Progress::observe_drill`), `WorkoutDone` (`Progress::finish_workout`), and `Match { spec, index }` / `MatchEnd` for a Match-it round |
@@ -685,9 +685,9 @@ Glyphs (existing): `CLOSE` ×, `PLAY` ▶, `STOP` ■, `BAD` ✗.
 **The column**, top to bottom, with the controls in rows that do not move:
 
 1. **Ear** and **×**; the pages **Practice** and **Progress**.
-2. **Home:** "Today's workout: 2 games, 36 questions (Spot the change, Interval stacks)" and **Start workout**, with the warm-up's line after a break; or "Done for today" and **One more**; then one button per game.
+2. **Home:** "Today's workout: 2 games, 36 questions (Spot the change, Interval stacks)" and **Start workout**, with the warm-up's line after a break; or "Done for today" and **One more**; then one button per game, the opt-in ones last under "Optional, never in a workout", each with its note (note naming's honest copy).
 3. **A game:** "Question 3 of 16, level 2" and **Close game**; the game's title and its place in the workout; the round; **Next** (**Finish** after the last), in its row from the start and enabled by the answer; then the replay.
-4. **The end:** "Done for today" after a workout, "Done: 29 of 36 right", a line per game ("Spot the change: 12 of 16 right, level 2 to 3"), **Back to games** and **One more**.
+4. **The end:** "Done for today" after a workout, "Done: 29 of 36 right", a line per game ("Spot the change: 12 of 16 right, level 2 to 3"; with the session's threshold in the game's unit when its ladder has one and the staircase turned often enough: "…, threshold about 2.0 semitones"), **Back to games** and **One more**.
 
 **Round types** (`ear/rounds.rs`), read off the question's shape, so a new game needs no code here:
 
@@ -699,7 +699,7 @@ Glyphs (existing): `CLOSE` ×, `PLAY` ▶, `STOP` ■, `BAD` ✗.
 | Match it (Dial it in) | no session question: a constrained Recreate round the shell starts on `EarRecord::Match` and reports through `ShellEar::matched` | what to turn and, once submitted, how close it came; **the Recreate UI is reused unchanged** | "Next question" |
 | Tap back | lane TAP's | — | — |
 
-**The replay with the answer** (`ear/replay.rs`). Once a question is answered: the answer in words about the sound ("✓ It was Cutoff", or "~ It was Cutoff": a near mark, never a cross; a slider's value in its unit beside the estimate), what the shell said about the sound ("Cutoff moved by 4.0 of its steps"), the question's own clips still enabled in their row, and the replay-only clips (`EarExample::replay`: "Resonance instead", what another option would have sounded like) in a row labelled **Replay**. Nothing plays by itself.
+**The replay with the answer** (`ear/replay.rs`). Once a question is answered: the answer in words about the sound ("✓ It was Cutoff", or "~ It was Cutoff": a near mark, never a cross; a slider's value in its unit beside the estimate), the generator's words about the sound ("Cutoff went down 16 semitones, from 2kHz to 794Hz"; "A perfect octave: 12 semitones, F#4 and F#5 together"), the question's own clips still enabled in their row, and the replay-only clips (`EarExample::replay`: "Resonance instead", what another option would have sounded like) in a row labelled **Replay**. Nothing plays by itself.
 
 **Progress** (`ear/progress.rs`), from the progress file's `drills` field: **thresholds per skill** in the unit they were measured in, the latest beside the first ("Filter Cutoff: 2.4 semitones, from 4.0"); **each game's level** with the highest reached; **the practised days**, a grid of the 30 days ending today in weeks from Monday with a count ("Practised on 12 of the last 30 days"). The calendar is cumulative: a practised day stays, and nothing counts a gap. **After a break** (more than a week since the game was played) a game starts one level below where its staircase ended, and the view says only "Warm-up: the first questions are one level easier."
 
@@ -712,7 +712,7 @@ Glyphs (existing): `CLOSE` ×, `PLAY` ▶, `STOP` ■, `BAD` ✗.
 - **Overflow at 1200 × 800:** the column's content fits without scrolling in every state the test visits (home with a workout, the Progress page, a label question open, playing, answered, the end, an odd one out, a clip choice, a slider estimate, Match it): `Editor::report()` lists no `ear` entry in any. The header's known overlap stays: at 1200 px with Recreate, Learn, Create and Ear all showing, Ear's left third lies under the presets' **Save** (lane SKE's finding, pinned by the same test; without `create` nothing overlaps).
 - **0 idle frames** in each of those states: the column asks for no repaint once input stops. A question that arrives wakes the editor through the shell's post, as a Create rung does.
 
-**Not built here:** the tap pad (lane TAP); Dial it in's shell side (the view's half is built and tested, the plugin lists no Match-it game yet); a ladder's physical unit for the games (the plugin hands none, so a one-skill session records its threshold in levels; the page prints whatever unit the file holds); the opt-in note naming game's entry with its copy; the confusable-skill pairs for the composer (`Catalog::confusing`).
+**Not built here:** the tap pad (lane TAP). Lane EUF closed the rest ([ear.md](ear.md#the-ear-views-open-items-as-built-lane-euf)): the plugin runs Dial it in's Recreate round, hands the ladders that have a physical unit, lists the opt-in note naming with its copy and fills the confusable pairs; a generator asks a slider question (Frequency finder's level 11). `tests/ear.rs` drives each by label: `frequency_finders_slider_level_is_a_slider_round`, `the_replay_says_what_the_sound_was_in_physical_units`, `note_naming_is_listed_opt_in_with_its_copy_and_never_in_a_workout`, `confusable_skills_from_the_shell_are_met_alone_first`, `the_end_page_says_the_threshold_in_the_games_unit`.
 
 ## Tokens (`theme/sizes/editor.rs`, `modulation.rs`, `output.rs`, `add_module.rs`, `dense.rs`)
 

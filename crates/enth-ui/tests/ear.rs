@@ -1050,7 +1050,7 @@ mod panel {
         assert!(shown(&h, OPT_IN));
         assert!(shown(&h, copy));
         let workout = h.state().editor.ear().workout().unwrap().clone();
-        assert!(!workout.segments.is_empty());
+        assert_ne!(workout.segments.len(), 0, "{workout:?}");
         assert!(workout.segments.iter().all(|s| s.game != 9), "{workout:?}");
         // The opt-in games come after the others, so the rows above them stay where they were.
         let y = |label: &str| h.get_by_label(label).rect().min.y;

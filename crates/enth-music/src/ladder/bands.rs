@@ -343,7 +343,7 @@ mod tests {
             else {
                 panic!("level 11 asks a value");
             };
-            assert!(q.options.ids.is_empty());
+            assert_eq!(q.options.ids.len(), 0);
             assert_eq!((min, max), (SLIDER_MIN_HZ, SLIDER_MAX_HZ));
             assert_eq!(tolerance_milli, SLIDER_TOLERANCE_MILLI);
             assert!(OCTAVES.contains(&value));
@@ -372,8 +372,8 @@ mod tests {
     #[test]
     fn the_slider_ends_are_half_an_octave_past_the_outer_bands() {
         // 125 / sqrt 2 = 88.4 and 8000 * sqrt 2 = 11313.7: squared, against the band times its half-octave neighbour.
-        assert!(SLIDER_MIN_HZ * SLIDER_MIN_HZ <= 125 * 125 / 2);
-        assert!((SLIDER_MIN_HZ + 1) * (SLIDER_MIN_HZ + 1) > 125 * 125 / 2);
+        const { assert!(SLIDER_MIN_HZ * SLIDER_MIN_HZ <= 125 * 125 / 2) };
+        const { assert!((SLIDER_MIN_HZ + 1) * (SLIDER_MIN_HZ + 1) > 125 * 125 / 2) };
         let (max, top) = (u64::from(SLIDER_MAX_HZ), 8000_u64);
         assert!(max * max >= 2 * top * top);
         assert!((max - 1) * (max - 1) < 2 * top * top);

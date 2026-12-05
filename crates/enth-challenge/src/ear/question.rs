@@ -853,7 +853,8 @@ pub struct DialRound {
     pub control: String,
     /// The Review skill the round trains (`svf.cutoff`).
     pub skill: Option<String>,
-    /// Where the target's knob was, for after the submit ("Cutoff went up 4 semitones, from 2kHz to 2.52kHz").
+    /// Where the target's knob was, for after the submit ("The target's Cutoff was 2.52kHz, 4 semitones above the
+    /// start's 2kHz").
     pub about: String,
 }
 
@@ -880,9 +881,7 @@ pub fn dial_round(spec: &EarSpec, index: u8) -> Result<DialRound, ChallengeError
             .map(|c| knob_options(&base, std::slice::from_ref(c)).remove(0).label)
             .unwrap_or_default(),
         skill: control.as_ref().and_then(|c| skill_of(&base, c)),
-        about: words
-            .map(|w| format!("The target's {}", w.sentence()))
-            .unwrap_or_default(),
+        about: words.map(|w| w.target_sentence()).unwrap_or_default(),
         challenge,
     })
 }
@@ -914,6 +913,27 @@ impl MoveWords {
                 },
                 self.from,
                 self.to
+            ),
+        }
+    }
+}
+
+impl MoveWords {
+    /// Where a Dial it in target's knob was, against the start: "The target's Cutoff was 2.52kHz, 4 semitones above
+    /// the start's 2kHz"; "The target's Mode was bp; the start's is lp".
+    fn target_sentence(&self) -> String {
+        match (self.up, self.size.is_empty()) {
+            (Some(up), false) => format!(
+                "The target's {} was {}, {} {} the start's {}",
+                self.name,
+                self.to,
+                self.size,
+                if up { "above" } else { "below" },
+                self.from
+            ),
+            _ => format!(
+                "The target's {} was {}; the start's is {}",
+                self.name, self.to, self.from
             ),
         }
     }

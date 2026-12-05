@@ -478,7 +478,20 @@ Lane EUI's view replaced the minimal panel ([editor.md](editor.md#the-ear-view-l
 - **After a frame** the view's records are taken under the session lock and **written after unlocking**, in `Ear::act`: a finished drill through `ProgressFile::observe_drill`, a workout's end through `finish_workout` (the lock file, a re-read, the merge, a temporary file, a rename, as a Review move is written). A failed write is said on the panel and the game goes on. The ear log gets a `drill` line and a `workout_done` line.
 - **An item is a one-question run**, so `Prepare` renders one question's clips (15 to 60 ms) and the "next question ahead" render no longer applies; the log's states go `preparing`, `asking`, `answered` per item.
 - **Replay clips.** A question lists one replay-only clip per other option after its own (at most eight clips in all): what that option would have sounded like (`spot_option_draw`, `enth_music::ladder::with_answer`). They are rendered when one is first played and published with the question's own clips as one from-the-top set.
-- **Not wired:** Dial it in's Recreate round (`EarRecord::Match`), a ladder's physical unit per game (`EarGame::ladder`), Tap back (lane TAP).
+- **Not wired:** Tap back (lane TAP).
+
+### The Ear view's open items in the shell (lane EUF)
+
+The design and the reasons are [ear.md](ear.md#the-ear-views-open-items-as-built-lane-euf). In the plugin since:
+
+- **Games listed** (`ear::games`): the seven choice games, then **Dial it in** (`matches`, 8 rounds) and **Note naming** (`opt_in`, with its copy from `enth_music::ladder::facts::NOTE_NAMING_COPY`). The first two rows are unchanged (the REAPER `ear` scenario's click points).
+- **Ladders** (`ear::ladder_of`): Ear check in semitones from `enth_challenge::ear::ladder::check_staircase()`; Interval stacks and note naming in semitones and Frequency finder in octaves from `enth_music::ladder::facts::physical`. No table in the shell.
+- **Questions are prepared with `question::drill_questions_at`**: for Ear check a level is a rung of the cutoff staircase (8 rungs), for every other game it is `questions_at`. A rung past the staircase fails with `code_too_new`.
+- **A value question** (`Key::Value` with the generator's slider) becomes `EarQuestion::value`; a question with no slider and no choice is still `not_built_yet` (taps). **The words about the sound** are the generator's `about`, passed on unchanged.
+- **Dial it in.** `after_frame` applies the view's Match records under the session lock: `Match { spec, index }` starts `dial_round(&spec, index)` through `Session::ear_match_start` (the worker prepares the challenge as any other), `MatchEnd` calls `Session::ear_match_end` (Restore). `before_frame` reports `ShellEar::matched` from the round's first scored submit. A refused start is said on the panel ("Dial it in could not start: …"). The ear log gets a `match` line per round started.
+- **Confusable pairs** (`ear::confusable`): `enth-music`'s interval pairs and `enth-challenge`'s parameter pairs, handed over as `ShellEar::confusable`.
+
+`cargo test -p enth-plugin --features ear,create --lib tests_ear`: 20 tests, among them a whole Dial it in round on the real worker (started, submitted, scored, next, closed, the player's patch back).
 
 ## Determinism
 

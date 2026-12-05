@@ -923,6 +923,51 @@ impl EarEdit for Session {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Match it (Dial it in): a constrained Recreate round, lane EUF
+// ---------------------------------------------------------------------------------------------------------------
+
+impl Session {
+    /// Start a Match-it round (docs/ear.md, "Round types"): `challenge` (`enth_challenge::ear::params::dial_it_in`)
+    /// as a Recreate round of origin [`RoundOrigin::Ear`](crate::game::RoundOrigin::Ear). **The whole Recreate round
+    /// is reused**: its target, its Submit, its rings, its stash. A live Match-it round ends first, logged, and its
+    /// stash carries over, as a new game round's does. Refused while a lesson is live
+    /// ([`GameError::LessonLive`](crate::game::GameError::LessonLive)) and over a round of the player's own, which is
+    /// theirs to end ([`GameError::RoundLive`](crate::game::GameError::RoundLive)).
+    pub fn ear_match_start(
+        &mut self,
+        challenge: enth_challenge::Challenge,
+    ) -> Result<(), crate::game::GameError> {
+        use crate::game::{GameError, RoundOrigin, RoundSource};
+        if self.learn_live() {
+            return Err(GameError::LessonLive);
+        }
+        if self
+            .game_record()
+            .is_some_and(|r| r.origin != RoundOrigin::Ear)
+        {
+            return Err(GameError::RoundLive);
+        }
+        self.game_open(
+            RoundSource::Challenge(Box::new(challenge)),
+            RoundOrigin::Ear,
+        )
+    }
+
+    /// Whether the live round is a Match-it round.
+    pub fn ear_match_live(&self) -> bool {
+        self.game_record()
+            .is_some_and(|r| r.origin == crate::game::RoundOrigin::Ear)
+    }
+
+    /// End the Match-it round, if one is live, bringing back the player's own patch. Any other round is left alone.
+    pub fn ear_match_end(&mut self) {
+        if self.ear_match_live() {
+            let _ = crate::game::GameEdit::game_end(self, crate::game::EndChoice::Restore);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1018,50 +1063,5 @@ mod tests {
         assert!(q(3, 3).check().is_err(), "the key is not an option");
         let too_many = q(2, 0).with_examples(vec![EarExample::open("A"); MAX_EXAMPLES + 1]);
         assert!(too_many.check().is_err());
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Match it (Dial it in): a constrained Recreate round, lane EUF
-// ---------------------------------------------------------------------------------------------------------------
-
-impl Session {
-    /// Start a Match-it round (docs/ear.md, "Round types"): `challenge` (`enth_challenge::ear::params::dial_it_in`)
-    /// as a Recreate round of origin [`RoundOrigin::Ear`](crate::game::RoundOrigin::Ear). **The whole Recreate round
-    /// is reused**: its target, its Submit, its rings, its stash. A live Match-it round ends first, logged, and its
-    /// stash carries over, as a new game round's does. Refused while a lesson is live
-    /// ([`GameError::LessonLive`](crate::game::GameError::LessonLive)) and over a round of the player's own, which is
-    /// theirs to end ([`GameError::RoundLive`](crate::game::GameError::RoundLive)).
-    pub fn ear_match_start(
-        &mut self,
-        challenge: enth_challenge::Challenge,
-    ) -> Result<(), crate::game::GameError> {
-        use crate::game::{GameError, RoundOrigin, RoundSource};
-        if self.learn_live() {
-            return Err(GameError::LessonLive);
-        }
-        if self
-            .game_record()
-            .is_some_and(|r| r.origin != RoundOrigin::Ear)
-        {
-            return Err(GameError::RoundLive);
-        }
-        self.game_open(
-            RoundSource::Challenge(Box::new(challenge)),
-            RoundOrigin::Ear,
-        )
-    }
-
-    /// Whether the live round is a Match-it round.
-    pub fn ear_match_live(&self) -> bool {
-        self.game_record()
-            .is_some_and(|r| r.origin == crate::game::RoundOrigin::Ear)
-    }
-
-    /// End the Match-it round, if one is live, bringing back the player's own patch. Any other round is left alone.
-    pub fn ear_match_end(&mut self) {
-        if self.ear_match_live() {
-            let _ = crate::game::GameEdit::game_end(self, crate::game::EndChoice::Restore);
-        }
     }
 }
