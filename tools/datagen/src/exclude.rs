@@ -27,6 +27,7 @@
 //! ```text
 //! enth-datagen exclude lists [--gr3 DIR]                          # the lists' counts and hashes
 //! enth-datagen exclude check RUN_DIR [--gr3 DIR] [--against RUN_DIR]...
+//! enth-datagen exclude screen DS1_RUN_DIR [--gr3 DIR] [--s2b DIR]    # a ds1 run against the S2b targets (reports)
 //! ```
 //!
 //! `check` re-reads every shard of `RUN_DIR` (hash against the manifest), asserts every stored seed against the lists,
@@ -55,6 +56,13 @@ pub const LISTS: [&str; 3] = [
     "exclude-real.txt",
     "exclude-degraded.txt",
 ];
+
+/// The S2b evaluation sets' list (lane EVD, `content/s2b-eval/exclude-s2b.txt`): report 04's sketches, TPL's hold-out
+/// patches, the bass set, EVD's generator targets and seed blocks, and the reserved stream `s2/eval/*`, in
+/// `exclude-synth.txt`'s grammar. **`ds2` reads it as a fourth list** beside GR3's three ([`Exclusions::load_s2b`]);
+/// `ds1` does not ([`Exclusions::load`]), so `ds1`'s samples, its near index and its manifests' list hash stay what
+/// they were (docs/r3.md, "The `ds2` sampler").
+pub const S2B_LIST: &str = "exclude-s2b.txt";
 
 /// Every entry type the lists may hold (`content/gr3/README.md`); any other is an error.
 pub const KNOWN_TYPES: [&str; 17] = [
@@ -145,6 +153,24 @@ impl Exclusions {
         let mut lists = Vec::new();
         for name in LISTS {
             let path = dir.join(name);
+            let bytes =
+                fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            lists.push((name, bytes));
+        }
+        Exclusions::parse(&lists)
+    }
+
+    /// GR3's three lists from `gr3` and [`S2B_LIST`] from `s2b`, hashed in that order: the lists `ds2` asserts.
+    ///
+    /// # Errors
+    /// A missing list, or one [`Exclusions::parse`] refuses.
+    pub fn load_s2b(gr3: &Path, s2b: &Path) -> Result<Exclusions, String> {
+        let mut lists = Vec::new();
+        for (name, path) in LISTS
+            .iter()
+            .map(|n| (*n, gr3.join(n)))
+            .chain([(S2B_LIST, s2b.join(S2B_LIST))])
+        {
             let bytes =
                 fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
             lists.push((name, bytes));
@@ -480,18 +506,25 @@ pub struct NearIndex {
     /// `(offset, len)` of the categorical groups.
     categorical: Vec<(usize, usize)>,
     enables: Vec<usize>,
-    /// `(presence, depth)` of the route grid.
+    /// `(presence, depth)` of the route grid, then of layout 2's audio cells (none in layout 1).
     routes: Vec<(usize, usize)>,
-    buckets: HashMap<u32, Vec<usize>>,
+    buckets: HashMap<u128, Vec<usize>>,
     items: Vec<(String, Vec<f32>, Vec<f32>)>,
 }
 
 impl NearIndex {
     /// An empty index for `layout`; two labels are near when they differ by at most `radius` steps.
     pub fn new(layout: &OutputLayout, radius: f32) -> NearIndex {
+        NearIndex::with_scale(layout, radius, JndScale::build(layout))
+    }
+
+    /// [`NearIndex::new`] with a loss scale of the caller's (`ds2`'s, which steps layout 2's appended entries itself).
+    /// Layout 2's audio cells are compared as route cells; its reserved groups (a second encoding of two scalars)
+    /// are not compared. For layout 1 this is exactly [`NearIndex::new`]: the same buckets and the same comparison.
+    pub fn with_scale(layout: &OutputLayout, radius: f32, jnd: JndScale) -> NearIndex {
         NearIndex {
             radius,
-            jnd: JndScale::build(layout),
+            jnd,
             continuous: layout
                 .continuous()
                 .iter()
@@ -507,6 +540,7 @@ impl NearIndex {
             routes: layout
                 .routes()
                 .iter()
+                .chain(layout.audio().iter().map(|a| &a.cell))
                 .map(|c| (c.presence, c.depth))
                 .collect(),
             buckets: HashMap::new(),
@@ -514,14 +548,15 @@ impl NearIndex {
         }
     }
 
-    /// The bucket of a label: its structure switches and route presence (which near labels share).
-    fn key(&self, label: &[f32]) -> u32 {
-        let mut k = 0u32;
+    /// The bucket of a label: its structure switches and route presence (which near labels share). Layout 1 has 20
+    /// such bits and layout 2 58, so the key is a `u128` (for layout 1 the same number as the `u32` it was).
+    fn key(&self, label: &[f32]) -> u128 {
+        let mut k = 0u128;
         for &o in &self.enables {
-            k = (k << 1) | u32::from(label[o] > 0.5);
+            k = (k << 1) | u128::from(label[o] > 0.5);
         }
         for &(p, _) in &self.routes {
-            k = (k << 1) | u32::from(label[p] > 0.5);
+            k = (k << 1) | u128::from(label[p] > 0.5);
         }
         k
     }
@@ -616,6 +651,11 @@ pub fn default_gr3() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/gr3")
 }
 
+/// The default `content/s2b-eval` (where [`S2B_LIST`] and the S2b sets live).
+pub fn default_s2b() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/s2b-eval")
+}
+
 /// `exclude`: `lists` or `check`.
 pub fn run(args: &[String]) -> Result<(), String> {
     let gr3 = opts(args, "--gr3")
@@ -623,7 +663,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .map_or_else(default_gr3, PathBuf::from);
     match args.first().map(String::as_str) {
         Some("lists") => {
-            let ex = Exclusions::load(&gr3)?;
+            // `--s2b DIR` (or a bare `--s2b`, the default folder): the four lists `ds2` asserts.
+            let s2b = args.iter().any(|a| a == "--s2b");
+            let ex = if s2b {
+                let dir = opts(args, "--s2b")
+                    .pop()
+                    .filter(|d| !d.starts_with("--"))
+                    .map_or_else(default_s2b, PathBuf::from);
+                Exclusions::load_s2b(&gr3, &dir)?
+            } else {
+                Exclusions::load(&gr3)?
+            };
             println!("{}", serde_json::to_string_pretty(&ex.summary()).map_err(|e| e.to_string())?);
             Ok(())
         }
@@ -631,14 +681,33 @@ pub fn run(args: &[String]) -> Result<(), String> {
             let run_dir = args
                 .get(1)
                 .filter(|a| !a.starts_with("--"))
-                .ok_or("usage: exclude check RUN_DIR [--gr3 DIR] [--against RUN_DIR]...")?;
+                .ok_or("usage: exclude check RUN_DIR [--gr3 DIR] [--s2b DIR] [--against RUN_DIR]...")?;
             let against: Vec<PathBuf> = opts(args, "--against")
                 .into_iter()
                 .map(PathBuf::from)
                 .collect();
-            crate::ds1::check_run(Path::new(run_dir), &gr3, &against)
+            let dir = Path::new(run_dir);
+            // A `ds2` run is checked against the four lists it was made with; a `ds1` run against GR3's three.
+            if crate::ds2::is_ds2_run(dir) {
+                let s2b = opts(args, "--s2b")
+                    .pop()
+                    .map_or_else(default_s2b, PathBuf::from);
+                crate::ds2::check_run(dir, &gr3, &s2b, &against)
+            } else {
+                crate::ds1::check_run(dir, &gr3, &against)
+            }
         }
-        _ => Err("usage: exclude lists [--gr3 DIR] | exclude check RUN_DIR [--gr3 DIR] [--against RUN_DIR]...".to_owned()),
+        Some("screen") => {
+            let run_dir = args
+                .get(1)
+                .filter(|a| !a.starts_with("--"))
+                .ok_or("usage: exclude screen RUN_DIR [--gr3 DIR] [--s2b DIR]")?;
+            let s2b = opts(args, "--s2b")
+                .pop()
+                .map_or_else(default_s2b, PathBuf::from);
+            crate::ds2::screen_ds1_run(Path::new(run_dir), &gr3, &s2b)
+        }
+        _ => Err("usage: exclude lists [--gr3 DIR] [--s2b [DIR]] | exclude check RUN_DIR [--gr3 DIR] [--s2b DIR] [--against RUN_DIR]... | exclude screen DS1_RUN_DIR [--gr3 DIR] [--s2b DIR]".to_owned()),
     }
 }
 

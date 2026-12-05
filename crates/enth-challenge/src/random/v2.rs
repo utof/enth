@@ -123,10 +123,10 @@ pub const KINDS: [Kind; 7] = [
     Kind {
         id: "chorus1",
         switch: true,
-        wanted: 10,
-        anchors: 1,
-        percent: 18,
-        reason: "one or two sketches; heard in a mono clip only through its comb and pitch wobble",
+        wanted: 13,
+        anchors: 0,
+        percent: 31,
+        reason: "one or two sketches; heard in a mono clip only through its comb and pitch wobble. Raised from 18 % (wanted 10, one anchor estimated; `ds2 anchors` counts none) after the F3m bench: with the audibility flag on both measures only a third of the drawn choruses are heard (6.4 % kept and heard against 20 % wanted), so the rate rises and its mix and depth priors keep to the audible part (the F3m judge's S3)",
     },
     Kind {
         id: "comb1",
@@ -416,9 +416,8 @@ const PITCH_ITEMS: &[(f32, u32)] = &[
 const COMB_ITEMS: &[(f32, u32)] = &[
     (0.0, 40),
     (12.0, 20),
-    (-12.0, 10),
+    (19.0, 18),
     (7.0, 10),
-    (19.0, 8),
     (24.0, 7),
     (5.0, 5),
 ];
@@ -756,7 +755,7 @@ pub const PARAMS: [Param; 75] = [
         Range::Whole(-24, 24),
         Prior::Pick(COMB_ITEMS),
         Gate::On,
-        "whole semitones from the played key (keytrack is fixed at 100 %): the teeth sit on harmonics at 0, 12, 19 and 24, which is where the search research puts a comb's basins",
+        "whole semitones from the played key (keytrack is fixed at 100 %): the teeth sit on harmonics at 0, 12, 19 and 24, which is where the search research puts a comb's basins. -12 is not a spike: with positive feedback its teeth fall on every harmonic, as 0's do, and it sounds like 0 (model input 0.006 nepers apart; the F3m judge's M5), so its weight went to 19",
     ),
     param(
         "comb1.feedback",
@@ -884,9 +883,9 @@ pub const PARAMS: [Param; 75] = [
     param(
         "chorus1.depth",
         Range::Span(10.0, 100.0),
-        Prior::Linear(20.0, 70.0),
+        Prior::Linear(30.0, 70.0),
         Gate::On,
-        "a share of the delay; under 10 % nothing moves",
+        "a share of the delay; under 10 % nothing moves, and under 30 % a mono 2 s clip rarely hears it (the F3m judge's S3)",
     ),
     param(
         "chorus1.delay",
@@ -913,9 +912,9 @@ pub const PARAMS: [Param; 75] = [
     param(
         "chorus1.mix",
         MIX_RANGE,
-        Prior::Linear(30.0, 100.0),
+        Prior::Linear(50.0, 100.0),
         Gate::On,
-        MIX_REASON,
+        "below 20 % the module is nearly off and its other labels are noise; the prior starts at 50 % because a chorus under half wet is mostly unheard in a mono clip (the F3m judge's S3)",
     ),
     // --- mseg1: 24 continuous, 2 choices ---
     param(
@@ -1408,7 +1407,7 @@ pub struct Rule {
 }
 
 /// The cross-parameter rules, for lane DS2's sampler and the F3m judge.
-pub const RULES: [Rule; 13] = [
+pub const RULES: [Rule; 15] = [
     Rule {
         name: "old-draws",
         rule: "the 40 parameters, 4 switches and 16 route cells of layout 1 are drawn by generator v1's table on template 1's old modules, unchanged, except the five rows marked old here; the new rows are then drawn on top, each from its own keyed stream",
@@ -1451,8 +1450,18 @@ pub const RULES: [Rule; 13] = [
     },
     Rule {
         name: "lfo-phase",
-        rule: "lfo phase is drawn in quarter turns; a sine, triangle or square draws 0 or 90 only (in the uniform source too), the saws any of the four. A one-shot LFO's rate is at least 0.5 Hz",
-        reason: "for a symmetric shape a half turn is the negated depth, which the signed depth already labels; a one-shot cycle longer than the 2 s clip is not seen whole",
+        rule: "lfo phase is drawn in quarter turns; a sine, triangle or square draws 0 or 90 only (in the uniform source too), the saws any of the four. A one-shot LFO's rate is at least 0.6 Hz",
+        reason: "for a symmetric shape a half turn is the negated depth, which the signed depth already labels; a one-shot is heard only when its cycle ends inside the 2 s clip (at 0.5 Hz one cycle fills it and the one-shot renders as a free LFO: the F3m judge's M5)",
+    },
+    Rule {
+        name: "am-balance",
+        rule: "with an AM route into wt1.am, the larger of wt1.am and the largest AM depth is set to 100, the other divided by the same factor, and wt1.level and every depth into it multiplied by it (in ring mode, am 0, the largest depth is 100), unless wt1.level plus every |depth| into it passes 100 (the level could clamp, and scaled it would not); in every source, and layout 2's canonicalise holds it too",
+        reason: "wt1's output is level times (am/100 plus depth/100 times the input), so (80, 50, 40) and (40, 100, 80) are one sound (bit-identical, the F3m judge's M4); with the larger at 100 it has one label, as ott-balance does for the OTT",
+    },
+    Rule {
+        name: "mseg-sign",
+        rule: "layout 2's canonicalise, before every render in every source: when mseg1's first route in cell order is negative and every destination's base is an entry (not osc1.fine) that stays in range moved by its depth, the live levels become 100 - level, every mseg1 depth is negated and each base moves by the old depth; a sustain_loop that never holds (2 points, or no shape reaches point 2 inside the window while its gate is held, by voice.mode) becomes a one_shot, and a one_shot whose length ends at or after the 2 s window becomes a loop",
+        reason: "a unipolar shape at depth -d from base b is the mirrored shape at +d from b - d (the same sound, the F3m judge's M3), a one-shot and a loop differ only after the restart (S2), and a sustain loop that never holds is a one-shot (the re-check's N1): each now has one label",
     },
     Rule {
         name: "first-route",

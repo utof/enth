@@ -250,22 +250,14 @@ pub const NOT_SWAPPED_V2: [(&str, &str); 5] = [
 /// indices of `lfo.shape`), so canonicalising folds a phase of 180° or more onto 0–180° and negates the LFO's depths.
 const HALF_TURN_SHAPES: [f32; 3] = [0.0, 1.0, 4.0];
 
-/// The entries with reserved bin groups (amendment A6), in row order.
-const BINNED_V2: [&str; 2] = ["wt1.semi", "comb1.semi"];
-
-/// The centres of a semi's 16 smoothed bins (semitones): an even grid of 4, from −28 to +32.
-pub const SEMI_BIN_CENTRES: [f32; 16] = [
-    -28.0, -24.0, -20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0,
-    32.0,
-];
-
-/// The smoothing of a semi's bins: the label's weights are a Gaussian of this deviation (semitones) around the
-/// value, half a bin.
-pub const SEMI_BIN_SIGMA: f32 = 2.0;
+/// The entries with a reserved interval-class group (amendment A6), in row order: layout 1's two oscillator semis,
+/// where lane MHP's T1 measured the classes' win, and the two semis layout 2 appends. Equal smoothed bins lost in
+/// T1 (docs/s2b-heads.md, "T1 results"), so layout 2 reserves classes only (the F3m judge's M2).
+const CLASSED_V2: [&str; 4] = ["osc1.semi", "osc2.semi", "wt1.semi", "comb1.semi"];
 
 /// The 15 exact offsets of a semi's interval classes (semitones), ascending; the 16th class is "other". They are
 /// the 15 commonest exact values of v0-b's re-keyed semi labels (lane MHP, 2026-11-30), which hold every spike of
-/// the priors v2 rows for `wt1.semi` and `comb1.semi`.
+/// the priors v2 rows for `wt1.semi`, `comb1.semi` and an operator's `osc2.semi`.
 pub const SEMI_CLASS_OFFSETS: [f32; 15] = [
     -24.0, -19.0, -12.0, -7.0, -5.0, -1.0, 0.0, 1.0, 5.0, 7.0, 11.0, 12.0, 19.0, 24.0, 31.0,
 ];
@@ -377,15 +369,10 @@ pub struct AudioCell {
     pub fixed_depth: Option<f32>,
 }
 
-/// How a reserved group encodes its scalar twin (amendment A6).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// How a reserved group encodes its scalar twin (amendment A6). Layout 2 reserves interval classes only: lane MHP's
+/// T1 arms measured equal smoothed bins losing badly and the classes winning (docs/s2b-heads.md, "T1 results").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinKind {
-    /// Ordered bins with smoothed labels: the weight of the bin at centre `c` is `exp(−(c − v)² / 2σ²)` for the value
-    /// `v` clamped to the centres' span, the weights normalised to sum 1.
-    Smoothed {
-        /// σ, in the twin's plain unit.
-        sigma: f32,
-    },
     /// Interval classes: one hard class per exact value, and a last class "other".
     Classes,
 }
@@ -400,17 +387,15 @@ pub struct BinGroup {
     pub kind: BinKind,
     /// The first logit's index in a hypothesis row.
     pub offset: usize,
-    /// The bins' centres, or the classes' exact values (the class "other" comes after them), in the twin's plain
-    /// unit, ascending.
+    /// The classes' exact values (the class "other" comes after them), in the twin's plain unit, ascending.
     pub values: Vec<f32>,
 }
 
 impl BinGroup {
-    /// The logits it takes: one per centre, or one per exact value and one for "other".
+    /// The logits it takes: one per exact value and one for "other".
     #[must_use]
     pub fn len(&self) -> usize {
         match self.kind {
-            BinKind::Smoothed { .. } => self.values.len(),
             BinKind::Classes => self.values.len() + 1,
         }
     }
@@ -421,39 +406,10 @@ impl BinGroup {
         false
     }
 
-    /// The edges between neighbouring bins (the midpoints of the centres); empty for classes.
-    #[must_use]
-    pub fn edges(&self) -> Vec<f32> {
-        match self.kind {
-            BinKind::Smoothed { .. } => self
-                .values
-                .windows(2)
-                .map(|w| f32::midpoint(w[0], w[1]))
-                .collect(),
-            BinKind::Classes => Vec::new(),
-        }
-    }
-
-    /// The label of the plain value `v`: the group's target weights (they sum to 1).
+    /// The label of the plain value `v`: one-hot on its class, or on "other".
     #[must_use]
     pub fn label(&self, v: f32) -> Vec<f32> {
         match self.kind {
-            BinKind::Smoothed { sigma } => {
-                let lo = self.values.first().copied().unwrap_or(v);
-                let hi = self.values.last().copied().unwrap_or(v);
-                let x = f64::from(v.clamp(lo, hi));
-                let s = f64::from(sigma);
-                let w: Vec<f64> = self
-                    .values
-                    .iter()
-                    .map(|c| {
-                        let d = (f64::from(*c) - x) / s;
-                        libm::exp(-0.5 * d * d)
-                    })
-                    .collect();
-                let sum: f64 = w.iter().sum();
-                w.iter().map(|x| (x / sum) as f32).collect()
-            }
             BinKind::Classes => {
                 let mut out = vec![0.0; self.len()];
                 let class = self
@@ -467,30 +423,14 @@ impl BinGroup {
         }
     }
 
-    /// The plain value the group's `logits` say, if they say one: for smoothed bins the mean of the centres under
-    /// the softmax of the logits; for classes the arg-max class's exact value (ties: the lower class), or `None`
-    /// when that class is "other" (the scalar is then the reading).
+    /// The plain value the group's `logits` say, if they say one: the arg-max class's exact value (ties: the lower
+    /// class), or `None` when that class is "other" (the scalar is then the reading).
     #[must_use]
     pub fn read(&self, logits: &[f32]) -> Option<f32> {
         if logits.len() != self.len() {
             return None;
         }
         match self.kind {
-            BinKind::Smoothed { .. } => {
-                let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-                let w: Vec<f64> = logits
-                    .iter()
-                    .map(|l| libm::exp(f64::from(*l - top)))
-                    .collect();
-                let sum: f64 = w.iter().sum();
-                let mean: f64 = w
-                    .iter()
-                    .zip(&self.values)
-                    .map(|(w, c)| w * f64::from(*c))
-                    .sum::<f64>()
-                    / sum;
-                Some(mean as f32)
-            }
             BinKind::Classes => {
                 let mut best = 0;
                 for (i, v) in logits.iter().enumerate() {
@@ -504,14 +444,12 @@ impl BinGroup {
     }
 }
 
-/// Which encoding of the binned entries [`OutputLayout::decode_as`] reads: a model card says which one its recipe
+/// Which encoding of the classed entries [`OutputLayout::decode_as`] reads: a model card says which one its recipe
 /// trained (docs/phase-s2b.md, "The reserved bins").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reading {
     /// The scalar entries (what [`OutputLayout::decode`] reads).
     Scalar,
-    /// The smoothed bins' mean.
-    Bins,
     /// The interval class, and the scalar when the class is "other".
     Classes,
 }
@@ -527,6 +465,23 @@ pub struct Swap {
     pub pairs: Vec<(usize, usize)>,
 }
 
+/// Two items of a modulator's shape that are each other's negation (the F3m judge's S1): `saw_up` at depth +d is
+/// `saw_down` at −d, bit for bit. Layout 1 labels both, and its labels are frozen (the pad), so canonicalising cannot
+/// fold the pair; the layout lists it instead, as it lists the swap, and a loss takes the minimum over the label and
+/// its negation when the label's shape is one of the two (a joint decode counts them as one choice).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Negation {
+    /// `lfo1 saw_up<->saw_down`.
+    pub name: String,
+    /// The row indices of the two items' logits (the negation exchanges them).
+    pub items: (usize, usize),
+    /// The depth rows of every cell of the modulator: the negation maps a normalised depth `n` to `1 − n`.
+    pub depths: Vec<usize>,
+}
+
+/// The shapes whose negation is listed (items of `lfo.shape`): a rising and a falling saw.
+const NEGATED_SHAPES: (&str, &str) = ("saw_up", "saw_down");
+
 /// A run of the pad's mask that is copied from one entry of the narrower label's mask.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MaskCopy {
@@ -541,6 +496,11 @@ pub struct MaskCopy {
 /// How a layout-1 label becomes a layout-2 label (docs/phase-s2b.md, "Relabelling is a pad"): a `ds1` sample is a
 /// template-0 patch, so under layout 2 its appended entries are a constant, bar the masks listed in `copies`.
 /// [`Pad::apply`] is the rule; the loader in `ml/` applies the same table as it reads a layout-1 shard.
+///
+/// **What the pad cannot know** (`unlabelled`): the interval classes of a prefix entry (`osc1.semi`, `osc2.semi`)
+/// follow a value that differs per `ds1` sample, and rule 6 forbids Python from computing them. The pad gives them
+/// no loss and the template's class as a placeholder, so they train on the `ds2` half only (the F3m judge's M2);
+/// everywhere else the pad is exactly `encode` ([`Pad::agrees`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pad {
     /// The width of the label it extends ([`LAYOUT_V1_WIDTH`]).
@@ -551,6 +511,8 @@ pub struct Pad {
     pub mask: Vec<u8>,
     /// The masks that follow an entry of the narrower label.
     pub copies: Vec<MaskCopy>,
+    /// The row ranges (start, end) the pad cannot know: mask 0, values a placeholder.
+    pub unlabelled: Vec<(usize, usize)>,
 }
 
 impl Pad {
@@ -568,6 +530,28 @@ impl Pad {
             mask[c.start..c.end].fill(label.mask[c.source]);
         }
         Some(Labels { values, mask })
+    }
+
+    /// Whether `padded` (from [`apply`](Self::apply)) is `encoded` (the same patch's layout-2 label) wherever the
+    /// pad can know it, and carries no loss where it cannot ([`Pad::unlabelled`]).
+    #[must_use]
+    pub fn agrees(&self, padded: &Labels, encoded: &Labels) -> bool {
+        let width = padded.values.len();
+        if encoded.values.len() != width
+            || padded.mask.len() != width
+            || encoded.mask.len() != width
+        {
+            return false;
+        }
+        let blind = |i: usize| self.unlabelled.iter().any(|(a, b)| (*a..*b).contains(&i));
+        (0..width).all(|i| {
+            if blind(i) {
+                padded.mask[i] == 0
+            } else {
+                padded.values[i].to_bits() == encoded.values[i].to_bits()
+                    && padded.mask[i] == encoded.mask[i]
+            }
+        })
     }
 }
 
@@ -594,6 +578,50 @@ struct Fold {
     /// The template's polarity (bipolar): the fold holds only there.
     bipolar: f32,
 }
+
+/// An MSEG whose inversion folds (the F3m judge's M3): a unipolar shape `u` at depth −d around a base `b` is the
+/// mirrored shape `1 − u` (levels 100 − L; the curve formula reflects exactly) at +d around `b − d`, the same sound.
+/// It also holds what the mode's fold reads (the F3m judge's S2).
+#[derive(Clone, Debug, PartialEq)]
+struct Mirror {
+    id: ModuleId,
+    polarity: ParamAddr,
+    /// The template's polarity (unipolar): the fold holds only there.
+    unipolar: f32,
+    points: ParamAddr,
+    /// `level1` to `level8`.
+    levels: Vec<ParamAddr>,
+    mode: ParamAddr,
+    /// The template's mode (`loop`), the mode that folds onto it past the window (`one_shot`), and the mode that
+    /// folds onto that when it never holds (`sustain_loop`).
+    modes: (f32, f32, f32),
+    length: ParamAddr,
+    sync: ParamAddr,
+    phase: ParamAddr,
+    /// `time2`: where the sustain loop holds (both loop points are gauges at point 2).
+    time2: ParamAddr,
+    /// `voice.mode`: which note-ons restart a voice's shape and hold its gate.
+    voice_mode: ParamAddr,
+}
+
+/// A wavetable whose AM scale folds (the F3m judge's M4): its output is `level · (am/100 + Σ depth/100 · input)`, so
+/// `(level, am, depths)` and `(k · level, am / k, depths / k)` are the same sound; the label keeps the one whose
+/// larger of `am` and the largest |depth| is 100.
+#[derive(Clone, Debug, PartialEq)]
+struct Balance {
+    am: ParamAddr,
+    level: ParamAddr,
+}
+
+/// The MSEG's mode the window cannot tell from `loop` past its restart (`one_shot`, an item index of `mseg.mode`).
+const MSEG_ONE_SHOT: f32 = 1.0;
+
+/// The MSEG's mode that is a `one_shot` when it never holds (`sustain_loop`, an item index of `mseg.mode`).
+const MSEG_SUSTAIN_LOOP: f32 = 2.0;
+
+/// `voice.mode`'s `poly` and `legato` (item indices): which note-ons restart an MSEG and hold its gate.
+const VOICE_POLY: f32 = 0.0;
+const VOICE_LEGATO: f32 = 2.0;
 
 /// A layout built against this build's catalogue and template (see the [module docs](self)).
 #[derive(Clone, Debug, PartialEq)]
@@ -623,11 +651,17 @@ pub struct OutputLayout {
     bins: Vec<BinGroup>,
     /// The interchangeable slots.
     swaps: Vec<Swap>,
+    /// The listed negations (layout 2).
+    negations: Vec<Negation>,
     /// How each continuous and categorical entry is read (parallel to the two lists).
     read_continuous: Vec<Read>,
     read_categorical: Vec<Read>,
     /// The LFOs whose half turn folds.
     folds: Vec<Fold>,
+    /// The MSEGs whose inversion and mode fold.
+    mirrors: Vec<Mirror>,
+    /// The wavetables whose AM scale folds.
+    balances: Vec<Balance>,
     /// The MSEGs: per module, its `points` group's index in `categorical` and, per labelled point, (the curve's
     /// address, the time's and the level's row indices where they are entries).
     shapes: Vec<Shape>,
@@ -1314,7 +1348,10 @@ impl OutputLayout {
             audio: Vec::new(),
             bins: Vec::new(),
             swaps: Vec::new(),
+            negations: Vec::new(),
             folds: Vec::new(),
+            mirrors: Vec::new(),
+            balances: Vec::new(),
             shapes: Vec::new(),
             gauges: Vec::new(),
             pad: None,
@@ -1477,26 +1514,15 @@ impl OutputLayout {
                 .cloned()
                 .ok_or_else(|| missing(addr))
         };
-        for addr in BINNED_V2 {
-            let twin = entry(&self.continuous, addr)?;
-            for (kind, values) in [
-                (
-                    BinKind::Smoothed {
-                        sigma: SEMI_BIN_SIGMA,
-                    },
-                    SEMI_BIN_CENTRES.to_vec(),
-                ),
-                (BinKind::Classes, SEMI_CLASS_OFFSETS.to_vec()),
-            ] {
-                let group = BinGroup {
-                    twin: twin.clone(),
-                    kind,
-                    offset,
-                    values,
-                };
-                offset += group.len();
-                self.bins.push(group);
-            }
+        for addr in CLASSED_V2 {
+            let group = BinGroup {
+                twin: entry(&self.continuous, addr)?,
+                kind: BinKind::Classes,
+                offset,
+                values: SEMI_CLASS_OFFSETS.to_vec(),
+            };
+            offset += group.len();
+            self.bins.push(group);
         }
         for addr in REKEYED_V2 {
             self.rekeyed.push(entry(&self.continuous, addr)?);
@@ -1554,6 +1580,54 @@ impl OutputLayout {
                 });
             }
         }
+        // The MSEGs that route (their inversion and their mode fold) and the wavetables an audio route can amplitude-
+        // modulate (their AM scale folds).
+        for (_, m) in template.modules() {
+            let src = ModSource::Module(m.id.clone());
+            let of = |key: &str| {
+                ParamAddr::module(m.id.clone(), key)
+                    .map_err(|_| missing(&format!("{}.{key}", m.id)))
+            };
+            if m.kind == ModuleKind::Mseg && self.routes.iter().any(|c| c.src == src) {
+                let polarity = of("polarity")?;
+                let mode = of("mode")?;
+                let unipolar = template
+                    .value(&polarity)
+                    .ok_or_else(|| missing(&polarity.to_string()))?;
+                let loop_mode = template
+                    .value(&mode)
+                    .ok_or_else(|| missing(&mode.to_string()))?;
+                self.mirrors.push(Mirror {
+                    id: m.id.clone(),
+                    polarity,
+                    unipolar,
+                    points: of("points")?,
+                    levels: (1..=enth_patch::catalogue::MSEG_POINTS)
+                        .map(|n| of(&format!("level{n}")))
+                        .collect::<Result<_, _>>()?,
+                    mode,
+                    modes: (loop_mode, MSEG_ONE_SHOT, MSEG_SUSTAIN_LOOP),
+                    length: of("length")?,
+                    sync: of("sync")?,
+                    phase: of("phase")?,
+                    time2: of("time2")?,
+                    voice_mode: "voice.mode".parse().map_err(|_| missing("voice.mode"))?,
+                });
+            }
+            let am = ParamAddr::module(m.id.clone(), "am").ok();
+            if m.kind == ModuleKind::Wt
+                && self.audio.iter().any(|a| Some(&a.cell.dst) == am.as_ref())
+            {
+                let level = of("level")?;
+                if !self.continuous.iter().any(|e| e.addr == level) {
+                    return Err(missing(&format!("{level} as an entry")));
+                }
+                self.balances.push(Balance {
+                    am: of("am")?,
+                    level,
+                });
+            }
+        }
         for g in &v2::GAUGES {
             let addr = g.addr.parse::<ParamAddr>().map_err(|_| missing(g.addr))?;
             let value = template.value(&addr).ok_or_else(|| missing(g.addr))?;
@@ -1569,12 +1643,56 @@ impl OutputLayout {
             .iter()
             .map(|(a, b)| self.swap_of(a, b))
             .collect::<Result<Vec<_>, _>>()?;
+        if self.prefix < self.width {
+            self.negations = self.negations_of();
+        }
         self.text = self.write_text();
         self.sha256 = Sha256::digest(self.text.as_bytes()).into();
         if self.prefix < self.width {
             self.pad = Some(self.make_pad()?);
         }
         Ok(())
+    }
+
+    /// The negation pairs (see [`Negation`]): each LFO's `saw_up` and `saw_down`, with the depth rows of its cells.
+    fn negations_of(&self) -> Vec<Negation> {
+        let mut out = Vec::new();
+        for e in &self.categorical {
+            let Some(id) = e.addr.module_id() else {
+                continue;
+            };
+            let is_lfo = self
+                .template
+                .find(id)
+                .is_some_and(|(_, m)| m.kind == ModuleKind::Lfo);
+            if !is_lfo || e.addr.param() != "shape" {
+                continue;
+            }
+            let item = |key: &str| (0..e.len()).find(|i| e.item_name(*i) == key);
+            let (Some(up), Some(down)) = (item(NEGATED_SHAPES.0), item(NEGATED_SHAPES.1)) else {
+                continue;
+            };
+            let src = ModSource::Module(id.clone());
+            let mut depths: Vec<usize> = self
+                .routes
+                .iter()
+                .filter(|c| c.src == src)
+                .map(|c| c.depth)
+                .collect();
+            depths.sort_unstable();
+            out.push(Negation {
+                name: format!("{id} {}<->{}", NEGATED_SHAPES.0, NEGATED_SHAPES.1),
+                items: (e.offset + up, e.offset + down),
+                depths,
+            });
+        }
+        out
+    }
+
+    /// The listed negations (layout 2; none in layout 1): see [`Negation`].
+    #[must_use]
+    pub fn negations(&self) -> &[Negation] {
+        &self.negations
     }
 
     /// Every pair of row indices that exchanges modules `a` and `b`: their values, their categorical groups item for
@@ -1753,18 +1871,12 @@ impl OutputLayout {
             }
             let _ = writeln!(
                 t,
-                "reserved {}: second encodings of a scalar entry, written by labels from the same value with the scalar's loss; decoding reads the scalar unless told to read a group",
+                "reserved {}: second encodings of a scalar entry, written by labels from the same value with the scalar's loss; decoding reads the scalar unless told to read a group; the pad gives a group of a prefix entry no loss",
                 self.bins.iter().map(BinGroup::len).sum::<usize>()
             );
             for g in &self.bins {
                 let at = format!("{}..{} {}", g.offset, g.offset + g.len(), g.twin.addr);
                 let _ = match g.kind {
-                    BinKind::Smoothed { sigma } => writeln!(
-                        t,
-                        "{at} bins of {} centres {} sigma {sigma:?}: weight exp(-(c - v)^2 / (2 sigma^2)) for v clamped to the centres' span, normalised to sum 1; read as the softmax mean of the centres",
-                        g.twin.offset,
-                        floats(&g.values)
-                    ),
                     BinKind::Classes => writeln!(
                         t,
                         "{at} classes of {} exact {} within {CLASS_TOLERANCE:?}, then other; read as the arg-max class, ties to the lower, other reads the scalar",
@@ -1840,6 +1952,42 @@ impl OutputLayout {
                 ids(&mut self.folds.iter().map(|f| &f.id)),
                 floats(&HALF_TURN_SHAPES)
             );
+            for m in &self.mirrors {
+                let _ = writeln!(
+                    t,
+                    "mirror {}: with {}={:?}, when its first route in cell order has a negative depth and every destination's base is a continuous entry other than {} that stays within 0..1 normalised when moved by that route's depth, each live level becomes 100 - level, every depth of the modulator is negated and each destination's base moves by the old depth",
+                    m.id, m.polarity, m.unipolar, self.fine.0
+                );
+                let _ = writeln!(
+                    t,
+                    "mode {}: with {}=0.0, {}=0.0 and neither {} nor {} routed, {}={:?} becomes {:?} when {} is 2, or when {} is not routed and no shape start (a note-on with {}=0.0; every note-on with 1.0; a note-on while no key is held with 2.0) plus {} % of {} falls before the next start and the window while its gate is held (its own note with {}=0.0, any key otherwise); then {}={:?} becomes {:?} when the first note's start plus {} is at or after the window",
+                    m.id,
+                    m.sync,
+                    m.phase,
+                    m.length,
+                    m.mode,
+                    m.mode,
+                    m.modes.2,
+                    m.modes.1,
+                    m.points,
+                    m.time2,
+                    m.voice_mode,
+                    m.time2,
+                    m.length,
+                    m.voice_mode,
+                    m.mode,
+                    m.modes.1,
+                    m.modes.0,
+                    m.length
+                );
+            }
+            for b in &self.balances {
+                let _ = writeln!(
+                    t,
+                    "balance {}: with an audio route into it, and {} plus every |depth| into it at most 100, the larger of {} and the largest |depth| into it becomes 100: both are divided by it / 100, and {} and every depth into it are multiplied by it / 100",
+                    b.am, b.level, b.am, b.level
+                );
+            }
             let _ = writeln!(
                 t,
                 "cells: an appended cell's presence has a loss only when both its modules are on and, for a control cell, its destination is not waiting for an audio input; an absent cell's depth and a fixed depth have none"
@@ -1863,6 +2011,20 @@ impl OutputLayout {
                     s.pairs
                         .iter()
                         .map(|(a, b)| format!("{a}<->{b}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+            }
+            for n in &self.negations {
+                let _ = writeln!(
+                    t,
+                    "negate {}: the same sound with {}<->{} exchanged and every depth n of {} read as 1 - n; labels keep both, a loss takes the minimum when the shape is one of them",
+                    n.name,
+                    n.items.0,
+                    n.items.1,
+                    n.depths
+                        .iter()
+                        .map(usize::to_string)
                         .collect::<Vec<_>>()
                         .join(" ")
                 );
@@ -2002,7 +2164,6 @@ impl OutputLayout {
         }
         for g in &self.bins {
             kinds[g.offset..g.offset + g.len()].fill(match g.kind {
-                BinKind::Smoothed { .. } => "bins",
                 BinKind::Classes => "classes",
             });
         }
@@ -2046,7 +2207,6 @@ impl OutputLayout {
         }
         for g in &self.bins {
             let kind = match g.kind {
-                BinKind::Smoothed { .. } => "bins",
                 BinKind::Classes => "classes",
             };
             for i in 0..g.len() {
@@ -2220,11 +2380,6 @@ impl OutputLayout {
                             quote(&format!("{:?}", g.twin.spec.unit))
                         );
                         match g.kind {
-                            BinKind::Smoothed { sigma } => format!(
-                                "    {{\"kind\": \"bins\", {head}, \"centres\": {}, \"edges\": {}, \"sigma\": {sigma:?}, \"label\": \"exp(-(c - v)^2 / (2 sigma^2)) for v clamped to the centres' span, normalised to sum 1\", \"read\": \"the softmax mean of the centres\"}}",
-                                nums(&g.values),
-                                nums(&g.edges())
-                            ),
                             BinKind::Classes => format!(
                                 "    {{\"kind\": \"classes\", {head}, \"exact\": {}, \"tolerance\": {CLASS_TOLERANCE:?}, \"other\": {}, \"label\": \"one-hot on the exact value, else on other\", \"read\": \"the arg-max class's value; other reads the scalar twin\"}}",
                                 nums(&g.values),
@@ -2248,6 +2403,21 @@ impl OutputLayout {
                     .collect::<Vec<_>>()
                     .join(",\n")
             );
+            let _ = writeln!(
+                t,
+                "  \"negations\": [\n{}\n  ],",
+                self.negations
+                    .iter()
+                    .map(|n| format!(
+                        "    {{\"name\": {}, \"items\": [{}, {}], \"depths\": {}, \"rule\": \"the same sound with the two items exchanged and every listed depth n read as 1 - n; a loss takes the minimum over the label and this when the label's item is one of the two\"}}",
+                        quote(&n.name),
+                        n.items.0,
+                        n.items.1,
+                        ints(&n.depths)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(",\n")
+            );
             let fixed: Vec<usize> = self
                 .audio
                 .iter()
@@ -2260,7 +2430,7 @@ impl OutputLayout {
             let mask: Vec<usize> = pad.mask.iter().map(|m| usize::from(*m)).collect();
             let _ = writeln!(
                 t,
-                "  \"pad\": {{\n    \"from_layout\": {LAYOUT_V1},\n    \"from_width\": {},\n    \"values\": {},\n    \"mask\": {},\n    \"mask_copies\": [{}]\n  }},",
+                "  \"pad\": {{\n    \"from_layout\": {LAYOUT_V1},\n    \"from_width\": {},\n    \"values\": {},\n    \"mask\": {},\n    \"mask_copies\": [{}],\n    \"unlabelled\": [{}]\n  }},",
                 pad.from,
                 nums(&pad.values),
                 ints(&mask),
@@ -2270,6 +2440,11 @@ impl OutputLayout {
                         "{{\"start\": {}, \"end\": {}, \"source\": {}}}",
                         c.start, c.end, c.source
                     ))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                pad.unlabelled
+                    .iter()
+                    .map(|(a, b)| format!("{{\"start\": {a}, \"end\": {b}}}"))
                     .collect::<Vec<_>>()
                     .join(", ")
             );
@@ -2308,11 +2483,23 @@ impl OutputLayout {
                 source: shape.offset,
             });
         }
+        // A class group of a prefix entry follows a value the pad does not have: no loss (see [`Pad`]).
+        let unlabelled: Vec<(usize, usize)> = self
+            .bins
+            .iter()
+            .filter(|g| g.twin.offset < self.prefix)
+            .map(|g| (g.offset, g.offset + g.len()))
+            .collect();
+        let mut mask = labels.mask[self.prefix..].to_vec();
+        for (a, b) in &unlabelled {
+            mask[a - self.prefix..b - self.prefix].fill(0);
+        }
         Ok(Pad {
             from: self.prefix,
             values: labels.values[self.prefix..].to_vec(),
-            mask: labels.mask[self.prefix..].to_vec(),
+            mask,
             copies,
+            unlabelled,
         })
     }
 
@@ -2389,7 +2576,6 @@ impl OutputLayout {
             .collect();
         for g in &self.bins {
             let wanted = match g.kind {
-                BinKind::Smoothed { .. } => reading == Reading::Bins,
                 BinKind::Classes => reading == Reading::Classes,
             };
             if !wanted {
@@ -2625,7 +2811,281 @@ impl OutputLayout {
             }
             changed = true;
         }
+        for m in &self.mirrors {
+            changed |= self.mirror(patch, m)?;
+            changed |= Self::mode_fold(patch, m, phrase, shape_ms)?;
+        }
+        for b in &self.balances {
+            changed |= Self::balance(patch, b)?;
+        }
         Ok(changed)
+    }
+
+    /// The MSEG's inversion fold (the F3m judge's M3): when the first of its routes in cell order has a negative
+    /// depth, the shape is unipolar, and every destination's base is a continuous entry (not the context entry) that
+    /// stays in range when moved by that route's depth, the live levels become 100 − L, every depth of the MSEG is
+    /// negated, and each destination's base moves by the old depth. The modulation law (`n = base + depth · u`, then
+    /// clamped) is unchanged in every segment, so it is the same sound and now has one label.
+    fn mirror(&self, patch: &mut Patch, m: &Mirror) -> Result<bool, enth_patch::OpError> {
+        let src = ModSource::Module(m.id.clone());
+        if patch.value(&m.polarity) != Some(m.unipolar) {
+            return Ok(false);
+        }
+        let mut mine: Vec<(usize, &Route)> = Vec::new();
+        for r in patch.routes.iter().filter(|r| r.src == src) {
+            let Some(at) = self
+                .routes
+                .iter()
+                .position(|c| c.src == r.src && c.dst == r.dst)
+            else {
+                return Ok(false); // off the grid: `encode` refuses it, and there is no twin to fold onto
+            };
+            mine.push((at, r));
+        }
+        mine.sort_by_key(|(at, _)| *at);
+        if !mine.first().is_some_and(|(_, r)| r.depth < 0.0) {
+            return Ok(false);
+        }
+        let mut moves = Vec::new();
+        for (_, r) in &mine {
+            if r.dst == self.fine.0 {
+                return Ok(false);
+            }
+            let Some(e) = self.continuous.iter().find(|e| e.addr == r.dst) else {
+                return Ok(false);
+            };
+            let Some(base) = patch.value(&r.dst) else {
+                return Ok(false);
+            };
+            let n = e.spec.to_norm(base) + r.depth / 100.0;
+            if !(0.0..=1.0).contains(&n) {
+                return Ok(false);
+            }
+            let route = RouteAddr {
+                src: src.clone(),
+                dst: r.dst.clone(),
+            };
+            moves.push((r.dst.clone(), e.spec.from_norm(n), route, -r.depth));
+        }
+        let points = patch
+            .value(&m.points)
+            .map_or(2, |p| p as usize)
+            .clamp(2, m.levels.len());
+        for a in &m.levels[..points] {
+            let level = patch.value(a).unwrap_or(0.0);
+            apply(
+                &mut *patch,
+                Op::SetParam {
+                    addr: a.clone(),
+                    value: 100.0 - level,
+                },
+            )?;
+        }
+        for (dst, base, route, depth) in moves {
+            apply(
+                &mut *patch,
+                Op::SetParam {
+                    addr: dst,
+                    value: base,
+                },
+            )?;
+            apply(&mut *patch, Op::SetDepth { route, depth })?;
+        }
+        Ok(true)
+    }
+
+    /// The MSEG's mode folds (the F3m judge's S2 and the re-check's N1), with the shape unsynced from phase 0 and
+    /// neither its length nor its mode routed:
+    ///
+    /// - A `sustain_loop` holds point 2 (both loop points are gauges there) while its gate is held, and otherwise
+    ///   plays as a `one_shot`. With 2 points, point 2 is the end, where a `one_shot` stays too; and when no shape
+    ///   reaches point 2 inside the window while its gate is held ([`holds`](Self::holds), by `voice.mode`), it never
+    ///   holds. Either way it is the same sound, and the label says `one_shot`.
+    /// - A `one_shot` and a `loop` differ only once the shape has run its whole length; when that restart falls at or
+    ///   after the window (the first note's start plus the length), the label says `loop` (the template's).
+    ///
+    /// The mode keeps its loss, so a sustain loop that holds is still told from both.
+    fn mode_fold(
+        patch: &mut Patch,
+        m: &Mirror,
+        phrase: PhraseView<'_>,
+        shape_ms: u32,
+    ) -> Result<bool, enth_patch::OpError> {
+        let (loop_mode, one_shot, sustain) = m.modes;
+        if patch.value(&m.sync) != Some(0.0)
+            || patch.value(&m.phase) != Some(0.0)
+            || patch
+                .routes
+                .iter()
+                .any(|r| r.dst == m.length || r.dst == m.mode)
+        {
+            return Ok(false);
+        }
+        let (Some(length), Some(first)) = (patch.value(&m.length), phrase.notes.first()) else {
+            return Ok(false);
+        };
+        let mut changed = false;
+        if patch.value(&m.mode) == Some(sustain) {
+            let points = patch.value(&m.points).map_or(2, |p| p as usize);
+            let time2 = f64::from(patch.value(&m.time2).unwrap_or(0.0));
+            let routed = patch.routes.iter().any(|r| r.dst == m.time2);
+            let never_held = !routed
+                && !Self::holds(
+                    phrase,
+                    patch.value(&m.voice_mode),
+                    time2 / 100.0 * f64::from(length),
+                    f64::from(shape_ms),
+                );
+            if points <= 2 || never_held {
+                apply(
+                    &mut *patch,
+                    Op::SetParam {
+                        addr: m.mode.clone(),
+                        value: one_shot,
+                    },
+                )?;
+                changed = true;
+            }
+        }
+        if patch.value(&m.mode) == Some(one_shot)
+            && f64::from(first.start_ms) + f64::from(length) >= f64::from(shape_ms)
+        {
+            apply(
+                &mut *patch,
+                Op::SetParam {
+                    addr: m.mode.clone(),
+                    value: loop_mode,
+                },
+            )?;
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// Whether a shape that reaches its hold point `reach_ms` after it starts holds there within the window: some
+    /// shape start `t` (a voice's note-on in `poly`; in `mono` every note-on, which restarts the shape; in `legato`
+    /// a note-on while no key is held) has `t + reach_ms` before the next start of that shape and before the window
+    /// ends, with its gate held then (its own note in `poly`, any key otherwise).
+    fn holds(
+        phrase: PhraseView<'_>,
+        voice_mode: Option<f32>,
+        reach_ms: f64,
+        window_ms: f64,
+    ) -> bool {
+        let notes = phrase.notes;
+        let on = |n: &PhraseNote| f64::from(n.start_ms);
+        let off = |n: &PhraseNote| f64::from(n.start_ms.saturating_add(n.hold_ms));
+        if voice_mode == Some(VOICE_POLY) {
+            return notes
+                .iter()
+                .any(|n| on(n) + reach_ms < off(n).min(window_ms));
+        }
+        let legato = voice_mode == Some(VOICE_LEGATO);
+        let starts: Vec<f64> = notes
+            .iter()
+            .enumerate()
+            .filter(|(i, n)| {
+                !legato || !notes[..*i].iter().any(|m| on(m) <= on(n) && on(n) < off(m))
+            })
+            .map(|(_, n)| on(n))
+            .collect();
+        starts.iter().enumerate().any(|(j, t)| {
+            let at = t + reach_ms;
+            let next = starts.get(j + 1).copied().unwrap_or(f64::INFINITY);
+            at < next.min(window_ms) && notes.iter().any(|n| on(n) <= at && at < off(n))
+        })
+    }
+
+    /// The wavetable's AM balance (the F3m judge's M4): with an audio route into `am`, the larger of `am` and the
+    /// largest |depth| into it becomes exactly 100; `am` and those depths are divided by it / 100, and `level` and
+    /// every control depth into `level` are multiplied (in ring mode, `am` 0, the largest depth becomes 100). Not
+    /// when `level` plus every |depth| into it passes 100: the level could clamp, and scaled it would not.
+    fn balance(patch: &mut Patch, b: &Balance) -> Result<bool, enth_patch::OpError> {
+        let inputs: Vec<(RouteAddr, f32)> = patch
+            .routes
+            .iter()
+            .filter(|r| r.dst == b.am)
+            .map(|r| {
+                (
+                    RouteAddr {
+                        src: r.src.clone(),
+                        dst: r.dst.clone(),
+                    },
+                    r.depth,
+                )
+            })
+            .collect();
+        if inputs.is_empty() {
+            return Ok(false);
+        }
+        let am = patch.value(&b.am).unwrap_or(100.0);
+        let top = inputs.iter().map(|(_, d)| d.abs()).fold(am, f32::max);
+        let Some(level) = patch.value(&b.level) else {
+            return Ok(false);
+        };
+        if top <= 0.0 || top == 100.0 || top > 100.0 {
+            return Ok(false);
+        }
+        // A level that its routes could push past the top of its range is clamped there, and a scaled level would
+        // not be: the balance would change the sound, so it holds only where no clamp can happen (the re-check).
+        let reach: f32 = patch
+            .routes
+            .iter()
+            .filter(|r| r.dst == b.level)
+            .map(|r| r.depth.abs())
+            .sum();
+        if level + reach > 100.0 {
+            return Ok(false);
+        }
+        let k = top / 100.0;
+        let scaled = |x: f32| {
+            if x.abs() == top {
+                100.0f32.copysign(x)
+            } else {
+                x / k
+            }
+        };
+        let levels: Vec<(RouteAddr, f32)> = patch
+            .routes
+            .iter()
+            .filter(|r| r.dst == b.level)
+            .map(|r| {
+                (
+                    RouteAddr {
+                        src: r.src.clone(),
+                        dst: r.dst.clone(),
+                    },
+                    r.depth * k,
+                )
+            })
+            .collect();
+        apply(
+            &mut *patch,
+            Op::SetParam {
+                addr: b.am.clone(),
+                value: scaled(am),
+            },
+        )?;
+        for (route, depth) in inputs {
+            apply(
+                &mut *patch,
+                Op::SetDepth {
+                    route,
+                    depth: scaled(depth),
+                },
+            )?;
+        }
+        apply(
+            &mut *patch,
+            Op::SetParam {
+                addr: b.level.clone(),
+                value: level * k,
+            },
+        )?;
+        for (route, depth) in levels {
+            apply(&mut *patch, Op::SetDepth { route, depth })?;
+        }
+        Ok(true)
     }
 
     /// The training label of `patch` heard as `hearing` says ([`Hearing::sample`]): canonicalised under the sample's
@@ -3483,7 +3943,7 @@ mod tests {
 
     /// The pinned SHA-256 of layout 2's canonical text (`layout-v2.txt`), as docs/r3.md quotes it.
     const LAYOUT_V2_SHA256: &str =
-        "a2f87bc1b38880f7bb38751db36b451ef19492768a79b7b5c8befc7111113ee3";
+        "fd05885e608e4736d84472c5381ac9b3d93c4061f96ec524611e25fa469e1e35";
 
     #[test]
     fn the_v2_layout_is_pinned() {
@@ -3605,9 +4065,9 @@ mod tests {
             ("depth", 246, 274),
             ("presence", 274, 278),
             ("depth", 278, 282),
-            ("bins", 282, 298),
+            ("classes", 282, 298),
             ("classes", 298, 314),
-            ("bins", 314, 330),
+            ("classes", 314, 330),
             ("classes", 330, 346),
         ];
         assert_eq!(segments, want);
@@ -3624,7 +4084,9 @@ mod tests {
             ("mseg1.points=2", 205),
             ("dist1.enabled", 215),
             ("audio osc2=>wt1.pm present", 276),
-            ("wt1.semi bins=-28", 282),
+            ("osc1.semi classes=-24", 282),
+            ("osc2.semi classes=other", 313),
+            ("wt1.semi classes=0", 320),
             ("comb1.semi classes=other", 345),
         ] {
             assert_eq!(names[at], name);
@@ -3876,13 +4338,14 @@ mod tests {
     }
 
     /// The acceptance row: `decode(encode(p))` gives `p` back under the sample's phrase for 1,000 `ds2`-style
-    /// patches, with every reading of the reserved groups, and the two encodings of a binned entry agree.
+    /// patches, with both readings of the reserved groups, and each class group agrees with its scalar.
     #[test]
     fn a_thousand_ds2_style_patches_round_trip() {
         let l = OutputLayout::v2();
         let (mut done, mut rekeys, mut seed) = (0, 0, 0u64);
         let mut on = vec![0u32; l.enables().len()];
         let (mut routed, mut audio, mut folded, mut slopes, mut masked) = (0, 0, 0, 0, 0u64);
+        let mut classed = [0u32; 2];
         while done < 1000 {
             seed += 1;
             assert!(seed < 1400, "too many draws refused: {rekeys} re-keys");
@@ -3906,39 +4369,19 @@ mod tests {
             l.canonicalise(&mut again, sample.phrase()).unwrap();
             assert_eq!(again, canon, "{what}");
             assert_eq!(l.encode(&canon, &sample).unwrap(), labels, "{what}");
-            // A model's row holds logits where the label holds weights: the log of a group's weights is the row
-            // whose softmax is the label.
+            // A model's row holds logits where the label holds a one-hot: the log of a group's label is the row whose
+            // arg-max is the label's class.
             let mut row = labels.values.clone();
             for g in l.bins() {
                 for v in &mut row[g.offset..g.offset + g.len()] {
                     *v = libm::logf(v.max(1e-30));
                 }
             }
-            for reading in [Reading::Scalar, Reading::Bins, Reading::Classes] {
+            for reading in [Reading::Scalar, Reading::Classes] {
                 let decoded = l.decode_as(&row, &job, reading).unwrap();
-                if reading == Reading::Bins {
-                    // The bins' mean is the scalar to within an eighth of a semitone from -24 to +28.
-                    for g in l
-                        .bins()
-                        .iter()
-                        .filter(|g| matches!(g.kind, BinKind::Smoothed { .. }))
-                    {
-                        let (x, y) = (
-                            decoded.value(&g.twin.addr).unwrap(),
-                            canon.value(&g.twin.addr).unwrap(),
-                        );
-                        let inside = (-24.0..=28.0).contains(&(y + sample.shift() as f32));
-                        assert!(
-                            !inside || (x - y).abs() < 0.125,
-                            "{what}: {}: {x} vs {y}",
-                            g.twin.addr
-                        );
-                    }
-                } else {
-                    assert_same_on_layout_2(&l, &decoded, &canon, &format!("{what} {reading:?}"));
-                }
+                assert_same_on_layout_2(&l, &decoded, &canon, &format!("{what} {reading:?}"));
             }
-            // The two encodings of each binned entry say what the scalar says, under the scalar's mask.
+            // Each class group says what its (re-keyed) scalar says, under the scalar's mask.
             for g in l.bins() {
                 let v = g.twin.spec.from_norm(labels.values[g.twin.offset]);
                 let group = &labels.values[g.offset..g.offset + g.len()];
@@ -3949,18 +4392,10 @@ mod tests {
                         .all(|m| *m == labels.mask[g.twin.offset]),
                     "{what}"
                 );
-                match g.kind {
-                    BinKind::Classes => {
-                        let class = group.iter().position(|x| *x == 1.0).unwrap();
-                        let exact = g.values.iter().position(|c| (c - v).abs() < 1e-3);
-                        assert_eq!(class, exact.unwrap_or(15), "{what}: {v}");
-                    }
-                    BinKind::Smoothed { .. } => {
-                        let mean: f32 = group.iter().zip(&g.values).map(|(w, c)| w * c).sum();
-                        let clamped = v.clamp(g.values[0], g.values[15]);
-                        assert!((mean - clamped).abs() < 0.6, "{what}: {mean} vs {v}");
-                    }
-                }
+                let class = group.iter().position(|x| *x == 1.0).unwrap();
+                let exact = g.values.iter().position(|c| (c - v).abs() < 1e-3);
+                assert_eq!(class, exact.unwrap_or(15), "{what}: {} {v}", g.twin.addr);
+                classed[usize::from(exact.is_some())] += u32::from(labels.mask[g.offset] == 1);
             }
             assert!(labels.mask.contains(&0) && labels.mask.contains(&1));
             for (n, e) in on.iter_mut().zip(l.enables()) {
@@ -4005,6 +4440,10 @@ mod tests {
         assert!(slopes > 20, "{slopes} shapes the window cuts");
         assert!(masked > 20_000, "{masked}");
         assert!(folded > 50, "{folded} half turns folded");
+        assert!(
+            classed[1] > 1000 && classed[0] > 100,
+            "trained groups on a class / on other: {classed:?}"
+        );
     }
 
     /// The acceptance row: a non-finite row is dropped, wherever the value sits (a reserved group included).
@@ -4112,46 +4551,38 @@ mod tests {
         assert!(moved > 60, "{moved}");
     }
 
-    /// A6: each reserved group's edges, smoothing and scalar twin, and the two encodings against the scalar.
+    /// A6 after the F3m judge's M2: four interval-class groups, one per semi, each with its scalar twin; the class
+    /// against the scalar; and the pad's mask 0 on the two whose twin is a layout-1 entry.
     #[test]
     fn the_reserved_groups_are_listed_and_agree_with_their_scalars() {
         let l = OutputLayout::v2();
-        let got: Vec<(String, usize, usize, usize, bool)> = l
+        let got: Vec<(String, usize, usize, usize)> = l
             .bins()
             .iter()
-            .map(|g| {
-                (
-                    g.twin.addr.to_string(),
-                    g.twin.offset,
-                    g.offset,
-                    g.len(),
-                    matches!(g.kind, BinKind::Classes),
-                )
-            })
+            .map(|g| (g.twin.addr.to_string(), g.twin.offset, g.offset, g.len()))
             .collect();
         let want = [
-            ("wt1.semi", 104, 282, 16, false),
-            ("wt1.semi", 104, 298, 16, true),
-            ("comb1.semi", 112, 314, 16, false),
-            ("comb1.semi", 112, 330, 16, true),
+            ("osc1.semi", 1, 282, 16),
+            ("osc2.semi", 4, 298, 16),
+            ("wt1.semi", 104, 314, 16),
+            ("comb1.semi", 112, 330, 16),
         ];
         assert_eq!(got.len(), want.len());
         for (g, w) in got.iter().zip(want) {
-            assert_eq!((g.0.as_str(), g.1, g.2, g.3, g.4), w);
+            assert_eq!((g.0.as_str(), g.1, g.2, g.3), w);
         }
-        let bins = &l.bins()[0];
-        assert_eq!(bins.kind, BinKind::Smoothed { sigma: 2.0 });
-        assert_eq!(bins.values, SEMI_BIN_CENTRES);
-        assert_eq!(
-            bins.edges(),
-            [
-                -26.0, -22.0, -18.0, -14.0, -10.0, -6.0, -2.0, 2.0, 6.0, 10.0, 14.0, 18.0, 22.0,
-                26.0, 30.0
-            ]
+        assert!(
+            l.bins()
+                .iter()
+                .all(|g| g.kind == BinKind::Classes && g.values == SEMI_CLASS_OFFSETS)
         );
-        // Every spike of the two priors is a class of its own, and sits on a bin's centre or an edge of the grid.
-        let classes = &l.bins()[1];
-        for row in v2::PARAMS.iter().filter(|r| BINNED_V2.contains(&r.addr)) {
+        // Every spike of the semi priors is a class of its own: the two appended semis' and an operator's interval
+        // above `wt1.semi` (whose own spikes are classes; the sum is a class unless clamped).
+        let classes = &l.bins()[2];
+        for row in v2::PARAMS
+            .iter()
+            .filter(|r| ["wt1.semi", "comb1.semi"].contains(&r.addr))
+        {
             let v2::Prior::Pick(items) = row.prior else {
                 panic!("{} is not a pick", row.addr)
             };
@@ -4159,35 +4590,10 @@ mod tests {
                 assert!(classes.values.contains(v), "{}: {v}", row.addr);
             }
         }
-        // On a centre the label is 0.787 with 0.107 either side; on an edge, half and half; past the ends, the end.
-        let w = bins.label(12.0);
-        assert!(
-            (w[10] - 0.7866).abs() < 1e-3 && (w[9] - 0.1065).abs() < 1e-3,
-            "{w:?}"
-        );
-        assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6);
-        let w = bins.label(2.0);
-        assert!((w[7] - w[8]).abs() < 1e-6 && w[7] > 0.49);
-        assert_eq!(bins.label(-48.0), bins.label(-28.0));
-        // The mean of the label gives the value back to a tenth of a semitone (under half a just-noticeable step)
-        // from -24 to +28, so a model that trains the bins alone still decodes a fine value; in the grid's two end
-        // bins the mean is pulled inward by up to half a semitone.
-        let (mut worst, mut ends) = (0.0f32, 0.0f32);
-        for i in 0..=600 {
-            let v = -28.0 + 0.1 * i as f32;
-            let logits: Vec<f32> = bins
-                .label(v)
-                .iter()
-                .map(|w| libm::logf(w.max(1e-30)))
-                .collect();
-            let error = (bins.read(&logits).unwrap() - v).abs();
-            if (-24.0..=28.0).contains(&v) {
-                worst = worst.max(error);
-            } else {
-                ends = ends.max(error);
-            }
-        }
-        assert!(worst < 0.1 && ends < 0.5, "{worst} {ends}");
+        // The pad knows no class of a layout-1 semi: no loss there, so those two train on the ds2 half only.
+        let pad = l.pad().unwrap();
+        assert_eq!(pad.unlabelled, [(282, 298), (298, 314)]);
+        assert!(pad.mask[282 - 102..314 - 102].iter().all(|m| *m == 0));
         // Classes: exact values only, and "other" reads as no value.
         assert_eq!(classes.label(12.0)[11], 1.0);
         assert_eq!(classes.label(12.4)[15], 1.0);
@@ -4197,25 +4603,33 @@ mod tests {
         assert_eq!(classes.read(&logits), Some(24.0));
         logits[15] = 3.0;
         assert_eq!(classes.read(&logits), None);
-        // Decoding by reading: the scalar says 11.6, the class says 12, the bins say 8.
+        // Decoding by reading: the scalar says 11.6, the class says 12; "other" reads the scalar.
         let h = held();
         let mut p = l.template().clone();
         enable(&mut p, "wt1");
         set(&mut p, "wt1.semi", 11.6);
-        let mut row = l.encode(&p, &h).unwrap().values;
-        let semi: ParamAddr = "wt1.semi".parse().unwrap();
-        row[298..314].fill(0.0);
-        row[298 + 11] = 4.0;
-        row[282..298].fill(-30.0);
-        row[282 + 9] = 4.0;
-        let value =
-            |row: &[f32], reading| l.decode_as(row, &h, reading).unwrap().value(&semi).unwrap();
-        assert!((value(&row, Reading::Scalar) - 11.6).abs() < 1e-4);
-        assert_eq!(value(&row, Reading::Classes), 12.0);
-        assert!((value(&row, Reading::Bins) - 8.0).abs() < 1e-3);
-        row[298 + 15] = 9.0;
+        set(&mut p, "osc1.semi", -6.6);
+        let labels = l.encode(&p, &h).unwrap();
+        assert_eq!(labels.values[282 + 15], 1.0, "osc1.semi -6.6 is other");
+        assert_eq!(labels.values[314 + 15], 1.0, "wt1.semi 11.6 is other");
+        assert!(labels.mask[282..298].iter().all(|m| *m == 1));
+        let mut row = labels.values.clone();
+        let (semi, osc): (ParamAddr, ParamAddr) =
+            ("wt1.semi".parse().unwrap(), "osc1.semi".parse().unwrap());
+        row[314..330].fill(0.0);
+        row[314 + 11] = 4.0;
+        row[282..298].fill(0.0);
+        row[282 + 3] = 4.0;
+        let value = |row: &[f32], reading, a: &ParamAddr| {
+            l.decode_as(row, &h, reading).unwrap().value(a).unwrap()
+        };
+        assert!((value(&row, Reading::Scalar, &semi) - 11.6).abs() < 1e-4);
+        assert_eq!(value(&row, Reading::Classes, &semi), 12.0);
+        assert!((value(&row, Reading::Scalar, &osc) + 6.6).abs() < 1e-4);
+        assert!((value(&row, Reading::Classes, &osc) + 7.0).abs() < 1e-4);
+        row[314 + 15] = 9.0;
         assert!(
-            (value(&row, Reading::Classes) - 11.6).abs() < 1e-4,
+            (value(&row, Reading::Classes, &semi) - 11.6).abs() < 1e-4,
             "other reads the scalar"
         );
     }
@@ -4425,8 +4839,9 @@ mod tests {
         assert!((read("osc1.semi") + 12.0).abs() < 1e-4);
         assert!(read("wt1.semi").abs() < 1e-4);
         assert!((read("comb1.semi") + 5.0).abs() < 1e-4);
-        assert_eq!(labels.values[298 + 6], 1.0, "wt1.semi's class is 0");
+        assert_eq!(labels.values[314 + 6], 1.0, "wt1.semi's class is 0");
         assert_eq!(labels.values[330 + 4], 1.0, "comb1.semi's class is -5");
+        assert_eq!(labels.values[282 + 2], 1.0, "osc1.semi's class is -12");
         let back = l
             .decode(&labels.values, &job_like(&told, &[note(48, 1500)], 3000))
             .unwrap();
@@ -4576,7 +4991,7 @@ mod tests {
                 (Ok(a), Ok(b)) => {
                     assert_eq!(b.values[..102], a.values[..], "seed {seed}");
                     assert_eq!(b.mask[..102], a.mask[..], "seed {seed}");
-                    assert_eq!(pad.apply(&a).unwrap(), b, "seed {seed}");
+                    assert!(pad.agrees(&pad.apply(&a).unwrap(), &b), "seed {seed}");
                     live += usize::from(b.mask[190] == 1 || b.mask[196] == 1);
                     rekeyed += usize::from(h.shift() != 0);
                     n += 1;
@@ -4627,8 +5042,9 @@ mod tests {
     }
 
     /// The pad as a file for `ml/` (lane MLW's check "a padded `ds1` batch equals what `encode` under layout 2
-    /// gives"): twelve generator-v1 samples, each with its layout-1 label and mask and the layout-2 ones `encode`
-    /// gives. The loader applies `layout-v2.json`'s pad to the first pair and must get the second.
+    /// gives"): twelve generator-v1 samples, each with its layout-1 label and mask and the layout-2 ones the pad
+    /// gives, which are `encode`'s bar the pad's `unlabelled` columns (no loss there). The loader applies
+    /// `layout-v2.json`'s pad to the first pair and must get the second.
     #[test]
     fn the_pad_samples_file_is_pinned() {
         use core::fmt::Write as _;
@@ -4655,8 +5071,10 @@ mod tests {
             };
             let h = Hearing::sample(&c, notes, *length).unwrap();
             let a = l1.encode(&target, &h).unwrap();
-            let b = l2.encode(&l2.carry(&target).unwrap(), &h).unwrap();
-            assert_eq!(l2.pad().unwrap().apply(&a).unwrap(), b);
+            let encoded = l2.encode(&l2.carry(&target).unwrap(), &h).unwrap();
+            // What the loader must give: `encode`'s label, bar the classes of a layout-1 semi (no loss, a placeholder).
+            let b = l2.pad().unwrap().apply(&a).unwrap();
+            assert!(l2.pad().unwrap().agrees(&b, &encoded));
             rows.push(format!(
                 "    {{\"seed\": {}, \"label_1\": [{}], \"mask_1\": [{}], \"label_2\": [{}], \"mask_2\": [{}]}}",
                 9_500_000 + seed,

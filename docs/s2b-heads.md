@@ -223,7 +223,7 @@ Ten runs on the 2080 Ti machine (seeds 1 and 2, parts 101–107, 12,500 steps, a
 | `bins` | −0.4918 | 0.0244 | 0.0024 | A better | 18.8, 19.2 % / 1.6, 1.6 % | Loses, as expected: the read-out cannot land on a semitone |
 | `bins-wide` | −0.5296 | 0.0241 | 0.0031 | A better | 8.8, 8.7 % / 1.4, 1.3 % | Loses, as expected |
 
-**For TRN and layout 2:** train the interval-class groups (layout 2's rows for `wt1.semi` and `comb1.semi`, lane LAY's "classes" reading) beside the scalars, and leave the equal-bin groups masked; T2 confirms on layout 2 (the arm ran on layout 1's `osc` semis). **For JNT:** decode reads the class unless it is "other", else the scalar. The tables per arm are `compare-<arm>.md` and `arms.md` in `~/code/enth-scratch/s2/mhp/t1/mhp-compare/` (and `exp-mhp/runs/mhp-compare/` on the machine).
+**For TRN and layout 2:** train the interval-class groups beside the scalars (lane LAY's "classes" reading). After the F3m judge's M2 (lane F3J, 2026-12-05) layout 2 reserves classes only, one group per semi, the two this arm measured among them: `osc1.semi` 282–297, `osc2.semi` 298–313, `wt1.semi` 314–329, `comb1.semi` 330–345; the equal-bin groups are gone. The pad gives the two `osc` groups no loss (a `ds1` label cannot hold their class, rule 6), so they train on the `ds2` half only. T2 confirms on layout 2 (the arm ran on layout 1's `osc` semis). **For JNT:** decode reads the class unless it is "other", else the scalar. The tables per arm are `compare-<arm>.md` and `arms.md` in `~/code/enth-scratch/s2/mhp/t1/mhp-compare/` (and `exp-mhp/runs/mhp-compare/` on the machine).
 
 ## The two logged numbers
 
@@ -253,7 +253,7 @@ By segment, the field means of v0-b's best head: continuous 2.30, depth 4.26, ca
 
 - No layout change is needed for the decode: the gate table is built from the layout's own entries.
 - The bins: [the interval-class proposal](#what-v0-b-gets-wrong-on-the-semis). Equal smoothed bins should not be the only encoding reserved for a pitch-like entry.
-- If equal bins are written anyway, let the bins reach about two deviations past each end of the entry's range, or the labels near an end are one-sided.
+- If equal bins are written anyway, let the bins reach about two deviations past each end of the entry's range, or the labels near an end are one-sided. (Layout 2 now has none: lane F3J replaced them with interval classes for all four semis, [r3.md](r3.md#the-reserved-groups-amendment-a6).)
 
 **Lane MLW** (what moves into `train/` for layout 2)
 
