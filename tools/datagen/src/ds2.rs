@@ -1087,7 +1087,7 @@ fn show_one(p: &Pipeline, index: u64, json_rows: bool) -> Result<Value, String> 
             let heard: Vec<Value> = s
                 .heard
                 .iter()
-                .map(|h| json!({"module": layout.enables()[h.enable].id.to_string(), "nepers": h.nepers, "audible": !h.inaudible()}))
+                .map(|h| json!({"module": layout.enables()[h.enable].id.to_string(), "nepers": h.nepers, "model": h.model, "audible": !h.inaudible()}))
                 .collect();
             let kinds = anchors::kinds_on(&s.canonical);
             let inaudible: Vec<&str> = s
@@ -1281,6 +1281,7 @@ struct Cell {
     on: u64,
     pooled_quiet: u64,
     mel_quiet: u64,
+    both_quiet: u64,
     pooled: Vec<f64>,
     mel: Vec<f64>,
 }
@@ -1349,6 +1350,11 @@ fn audit(args: &[String]) -> Result<(), String> {
                 if mel.is_some_and(|x| x < INAUDIBLE_NEPERS) {
                     c.mel_quiet += 1;
                 }
+                if pooled.is_some_and(|x| x < INAUDIBLE_NEPERS)
+                    && mel.is_some_and(|x| x < INAUDIBLE_NEPERS)
+                {
+                    c.both_quiet += 1;
+                }
                 c.pooled.extend(pooled);
                 c.mel.extend(mel);
             }
@@ -1360,12 +1366,12 @@ fn audit(args: &[String]) -> Result<(), String> {
         p.stream
     );
     println!(
-        "A structure label says 'on' when the module is switched on. **The flag's measure** (what `ds2` masks by): switching the module off moves the bank's pooled log-mel by under {INAUDIBLE_NEPERS} nepers. **The model-input measure** (reported, not used): the mean absolute difference of feature set 1's log-mel, what the model hears, under the same {INAUDIBLE_NEPERS} nepers. `ds2` masks the six new switches' inaudible 'on' labels; the four old switches keep `ds1`'s rule (always a loss), so the pad stays a constant.\n"
+        "A structure label says 'on' when the module is switched on. Two measures of switching the module off: **pooled**, the bank's pooled log-mel, and **model input**, the mean absolute difference of feature set 1's log-mel (what the model hears). **The flag** (what `ds2` masks by, the F3m judge's M1): both under {INAUDIBLE_NEPERS} nepers; then every row the module owns loses its loss. `ds2` flags the six new switches; the four old switches keep `ds1`'s rule (always a loss), for consistency with the `ds1` half, which labels them the same way, and because flagging them would add about 40 % to the audibility stage's CPU.\n"
     );
     println!(
-        "| source | switch | new | on | inaudible (flag) | share | inaudible (model input) | share | median nepers: pooled / model input |"
+        "| source | switch | new | on | inaudible (pooled) | share | inaudible (model input) | share | inaudible (both: the flag) | share | median nepers: pooled / model input |"
     );
-    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     let new: Vec<String> = p
         .new_switches()
         .iter()
@@ -1377,17 +1383,19 @@ fn audit(args: &[String]) -> Result<(), String> {
         v.get(v.len() / 2)
             .map_or("-".to_owned(), |m| format!("{m:.3}"))
     };
-    let mut totals: BTreeMap<(&str, bool), (u64, u64, u64)> = BTreeMap::new();
+    let mut totals: BTreeMap<(&str, bool), (u64, u64, u64, u64)> = BTreeMap::new();
     for ((src, id), c) in &table {
         let is_new = new.contains(id);
         println!(
-            "| {src} | {id} | {} | {} | {} | {} | {} | {} | {} / {} |",
+            "| {src} | {id} | {} | {} | {} | {} | {} | {} | {} | {} | {} / {} |",
             if is_new { "yes" } else { "no" },
             c.on,
             c.pooled_quiet,
             pct(c.pooled_quiet, c.on),
             c.mel_quiet,
             pct(c.mel_quiet, c.on),
+            c.both_quiet,
+            pct(c.both_quiet, c.on),
             median(&c.pooled),
             median(&c.mel)
         );
@@ -1395,18 +1403,20 @@ fn audit(args: &[String]) -> Result<(), String> {
         t.0 += c.on;
         t.1 += c.pooled_quiet;
         t.2 += c.mel_quiet;
+        t.3 += c.both_quiet;
     }
     println!();
-    for ((src, is_new), (on, quiet, mel)) in &totals {
+    for ((src, is_new), (on, quiet, mel, both)) in &totals {
         println!(
-            "{src}, {} switches: {quiet} of {on} 'on' labels inaudible by the flag's measure ({}), {mel} by the model-input measure ({})",
+            "{src}, {} switches: {quiet} of {on} 'on' labels inaudible by the pooled measure ({}), {mel} by the model-input measure ({}), {both} by both, the flag ({})",
             if *is_new {
                 "the six new"
             } else {
                 "the four old"
             },
             pct(*quiet, *on),
-            pct(*mel, *on)
+            pct(*mel, *on),
+            pct(*both, *on)
         );
     }
     Ok(())

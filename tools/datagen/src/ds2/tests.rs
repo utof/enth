@@ -1,8 +1,9 @@
 //! `ds2`'s commands and their contracts: the streams, the four lists and `ds1`'s three, the shards for any worker
 //! count, `exclude check`, the near test, the audibility flag, the manifest.
 
-use enth_patch::{ModuleId, Op, apply};
+use enth_patch::{ModuleId, Op, Patch, apply};
 
+use super::pipeline::owned_rows;
 use super::*;
 use crate::exclude::{LISTS, S2B_LIST, default_gr3};
 
@@ -348,6 +349,12 @@ fn the_audibility_flag_drops_the_loss_of_an_inaudible_switch_only() {
         "the label still says on"
     );
     assert_eq!(q.labelled.mask[offset("comb1")], 0.0, "and carries no loss");
+    // M1: nor does any row the comb owns (its parameters, the cells into it, the classes of its semi).
+    let comb_rows = owned_rows(l, &ModuleId::new("comb1").unwrap());
+    assert!(comb_rows.len() > 16, "{comb_rows:?}");
+    for i in &comb_rows {
+        assert_eq!(q.labelled.mask[*i], 0.0, "row {i}");
+    }
     let (h, _) = p.sample_of(&loud);
     let h = h.unwrap();
     let dist = h
@@ -385,6 +392,129 @@ fn the_manifest_carries_lays_block_the_loss_scale_and_the_strata() {
     assert_eq!(d["sampler"]["anchors"].as_array().unwrap().len(), 15);
     assert_eq!(d["exclusions"]["files"].as_object().unwrap().len(), 4);
     assert_eq!(d["arrays"].as_array().unwrap().len(), 10);
+}
+
+/// The F3m judge's M1: an inaudible `wt1` loses the loss of every row it owns, and so do the silent operator that
+/// feeds only it (`osc2` at level 0) and an LFO routed only into it; the rest of the label keeps its loss.
+#[test]
+fn an_inaudible_module_loses_every_row_it_owns_and_what_only_it_reveals() {
+    let p = bare(lists(""), STREAM_TRAIN, 13);
+    let l = p.sampler.layout();
+    let d0 = (0..80)
+        .find_map(|i| {
+            let o = p.sample(i);
+            let s = o.result.ok()?;
+            (s.source == Source::V2 && s.labelled.cue.key == o.draw.as_ref()?.notes[0].key)
+                .then(|| o.draw.unwrap())
+        })
+        .unwrap();
+    let set = |patch: &mut Patch, a: &str, v: f32| {
+        apply(
+            patch,
+            Op::SetParam {
+                addr: a.parse().unwrap(),
+                value: v,
+            },
+        )
+        .unwrap();
+    };
+    let on = |patch: &mut Patch, id: &str| {
+        apply(
+            patch,
+            Op::SetEnabled {
+                id: ModuleId::new(id).unwrap(),
+                enabled: true,
+            },
+        )
+        .unwrap();
+    };
+    let route = |patch: &mut Patch, src: &str, dst: &str, depth: f32| {
+        let index = patch.routes.len();
+        apply(
+            patch,
+            Op::InsertRoute {
+                index,
+                route: enth_patch::Route {
+                    src: enth_patch::ModSource::Module(ModuleId::new(src).unwrap()),
+                    dst: dst.parse().unwrap(),
+                    depth,
+                },
+            },
+        )
+        .unwrap();
+    };
+    // A saw through the filter, and a wavetable 50 dB under it: an FM carrier fed by a silent osc2, its position
+    // swept by lfo1, which drives nothing else.
+    let mut d = d0.clone();
+    let mut patch = l.template().clone();
+    set(&mut patch, "osc1.wave", 2.0);
+    on(&mut patch, "wt1");
+    set(&mut patch, "wt1.level", 0.3);
+    set(&mut patch, "wt1.pm_index", 0.5);
+    on(&mut patch, "osc2");
+    set(&mut patch, "osc2.level", 0.0);
+    set(&mut patch, "osc2.semi", 12.0);
+    set(&mut patch, "osc2.wave", 0.0);
+    route(&mut patch, "osc2", "wt1.pm", 100.0);
+    set(&mut patch, "lfo1.rate", 3.0);
+    route(&mut patch, "lfo1", "wt1.position", 40.0);
+    d.patch = patch;
+    let (r, _) = p.sample_of(&d);
+    let s = r.unwrap();
+    let wt = s
+        .heard
+        .iter()
+        .find(|h| l.enables()[h.enable].id.as_str() == "wt1")
+        .unwrap();
+    assert!(wt.inaudible(), "{wt:?}");
+    assert!(
+        wt.model.is_some(),
+        "the model-input measure was read: {wt:?}"
+    );
+    let mask = &s.labelled.mask;
+    for id in ["wt1", "osc2", "lfo1"] {
+        let rows = owned_rows(l, &ModuleId::new(id).unwrap());
+        for i in rows.iter().filter(|i| **i >= l.prefix() || id != "lfo1") {
+            assert_eq!(mask[*i], 0.0, "{id}: row {i} ({})", l.entry_names()[*i]);
+        }
+    }
+    let name = |n: &str| l.entry_names().iter().position(|x| x == n).unwrap();
+    for n in [
+        "lfo1.rate",
+        "lfo1.shape=sine",
+        "lfo1.phase=0",
+        "osc2.enabled",
+        "osc2.level",
+    ] {
+        assert_eq!(mask[name(n)], 0.0, "{n}");
+    }
+    // What the sound does depend on keeps its loss: osc1, the filter, the other switches.
+    for n in [
+        "osc1.semi",
+        "osc1.wave=saw",
+        "filter1.cutoff",
+        "comb1.enabled",
+        "noise1.enabled",
+    ] {
+        assert_eq!(mask[name(n)], 1.0, "{n}");
+    }
+    // The values are the label's own: the label still says wt1 and osc2 are on.
+    assert_eq!(s.labelled.label[name("wt1.enabled")], 1.0);
+    assert_eq!(s.labelled.label[name("osc2.enabled")], 1.0);
+    // An audible wt1 (the same patch at full level) keeps all of it.
+    let mut loud = d.clone();
+    set(&mut loud.patch, "wt1.level", 80.0);
+    let (r, _) = p.sample_of(&loud);
+    let s = r.unwrap();
+    for n in [
+        "wt1.enabled",
+        "wt1.position",
+        "osc2.semi",
+        "lfo1.rate",
+        "route lfo1->wt1.position present",
+    ] {
+        assert_eq!(s.labelled.mask[name(n)], 1.0, "{n}");
+    }
 }
 
 /// The F3m judge's M2: on `ds2` samples, each semi's interval class is its re-keyed scalar's, under its mask.

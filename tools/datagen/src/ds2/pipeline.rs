@@ -10,7 +10,7 @@
 //! | rule 3 | `near_gr3_generator` | a `v2` sample's generator-v1 draw within one minimum step of a listed generator target (GR3's and EVD's) at any phrase |
 //! | canonicalise, render | `canonicalise`, `render`, `quiet` | layout 2's `canonicalise` under the sample's phrase (it folds half turns and cuts the MSEG at 2 s), the engine at the sample's rate, the -60 LUFS floor |
 //! | intake, features, hearing, label | `intake_*`, `features_*`, `hearing_*`, `off_layout`, `rekey` | `ds1`'s product path, labelled under layout 2 |
-//! | audibility | (none: a flag) | each of the six new switches that is on: the render with that module switched off; under 0.125 nepers of pooled log-mel (one just-noticeable step) the switch's label keeps its value and **loses its loss** |
+//! | audibility | (none: a flag) | each of the six new switches that is on: the render with that module switched off, read two ways (the pooled log-mel, and the model's own input); when **both** stay under 0.125 nepers (one just-noticeable step) the module is inaudible, and every row it owns keeps its value and **loses its loss** ([`silence`]) |
 //! | near | `near_target` | the label within one just-noticeable step (ds2's loss scale) of a reference: GR3's generator targets and test presets, EVD's generator targets, and every patch target of `content/s2b-eval/sets.toml` (the pairs with report 04's sketches, the bass set), each projected onto layout 2 and read by the same intake |
 //! | hold-out | `near_holdout` | with `ds2 gen --holdout DIR`, the label within one step of a label of a finished run of another stream (a train run against the dev run: anchors' small perturbations otherwise land within a step of each other across streams) |
 //!
@@ -30,10 +30,10 @@ use enth_analysis::descriptors::Want;
 use enth_analysis::features::{FeatureCfg, FeatureExtractor};
 use enth_analysis::intake::Intake;
 use enth_challenge::model::{PhraseNote, SCORING_SEED};
-use enth_patch::{Op, Patch, apply, file};
+use enth_patch::{ModSource, ModuleId, Op, ParamAddr, Patch, apply, file};
 use enth_render::{Performance, RenderSpec, render};
 use enth_solver::nearest::{Embedding, embed, reference_hz};
-use enth_solver::propose::decode::OutputLayout;
+use enth_solver::propose::decode::{Hearing, OutputLayout};
 use enth_solver::propose::features::ModelInput;
 use rayon::prelude::*;
 
@@ -46,8 +46,8 @@ use crate::ds1::pipeline::{
 };
 use crate::exclude::{Exclusions, NearIndex};
 
-/// Under this pooled log-mel distance (nepers) a module's switch is inaudible: one just-noticeable step, the bank's
-/// near-render step (`ds1 audit`'s threshold).
+/// Under this distance (nepers) a module's switch is inaudible: one just-noticeable step, the bank's near-render
+/// step (`ds1 audit`'s threshold). Both measures must stay under it ([`Heard::inaudible`]).
 pub const INAUDIBLE_NEPERS: f64 = 0.125;
 
 fn skip(code: &'static str, detail: impl std::fmt::Display) -> Skip {
@@ -96,15 +96,130 @@ impl Timing {
 pub struct Heard {
     /// The switch's index in `layout.enables()`.
     pub enable: usize,
-    /// The distance between the render and the render with the module off (nepers); `None` when the render without
-    /// it is silent (the module is all there is: heard).
+    /// The pooled log-mel distance between the render and the render with the module off (nepers); `None` when the
+    /// render without it is silent (the module is all there is: heard).
     pub nepers: Option<f64>,
+    /// The model-input distance ([`model_distance`]) between the two, read only when the pooled one is under the
+    /// threshold (else the module is heard already); `None` when not read, or when the render without it does not
+    /// read (heard).
+    pub model: Option<f64>,
 }
 
 impl Heard {
-    /// Whether switching the module off moves the sound by less than one just-noticeable step.
+    /// Whether switching the module off moves the sound by less than one just-noticeable step **on both measures**:
+    /// the pooled log-mel cannot see modulation (a deep 2 Hz chorus reads 0.039 there and 0.152 on the model's
+    /// input; the F3m judge's M1), and a false "inaudible" deletes the module's labels.
     pub fn inaudible(&self) -> bool {
         self.nepers.is_some_and(|d| d < INAUDIBLE_NEPERS)
+            && self.model.is_some_and(|d| d < INAUDIBLE_NEPERS)
+    }
+}
+
+/// The rows of `layout` that `id` owns: its parameters (continuous, categorical), its switch, the route and audio
+/// cells into it, and the reserved groups of its parameters.
+pub fn owned_rows(layout: &OutputLayout, id: &ModuleId) -> Vec<usize> {
+    let mine = |a: &ParamAddr| a.module_id() == Some(id);
+    let mut rows = Vec::new();
+    for e in layout.continuous().iter().chain(layout.categorical()) {
+        if mine(&e.addr) {
+            rows.extend(e.offset..e.offset + e.len());
+        }
+    }
+    rows.extend(
+        layout
+            .enables()
+            .iter()
+            .filter(|e| &e.id == id)
+            .map(|e| e.offset),
+    );
+    for c in layout
+        .routes()
+        .iter()
+        .chain(layout.audio().iter().map(|a| &a.cell))
+    {
+        if mine(&c.dst) {
+            rows.extend([c.presence, c.depth]);
+        }
+    }
+    for g in layout.bins() {
+        if mine(&g.twin.addr) {
+            rows.extend(g.offset..g.offset + g.len());
+        }
+    }
+    rows
+}
+
+/// The modules an inaudible switch silences in `canonical`: the module, and every generator at level 0 whose audio
+/// routes all end on silenced modules (a silent FM or AM operator, such as `osc2` feeding an inaudible `wt1`).
+pub fn silenced(canonical: &Patch, inaudible: &[ModuleId]) -> Vec<ModuleId> {
+    let mut out: Vec<ModuleId> = inaudible.to_vec();
+    for m in canonical.generators.iter().filter(|m| m.enabled) {
+        let src = ModSource::Module(m.id.clone());
+        let feeds: Vec<&enth_patch::Route> = canonical
+            .routes
+            .iter()
+            .filter(|r| r.src == src && r.dst.module_id().is_some())
+            .collect();
+        let level = ParamAddr::module(m.id.clone(), "level").ok();
+        let silent = m.get("level") == Some(0.0)
+            && !canonical
+                .routes
+                .iter()
+                .any(|r| Some(&r.dst) == level.as_ref());
+        if silent
+            && !feeds.is_empty()
+            && feeds
+                .iter()
+                .all(|r| r.dst.module_id().is_some_and(|d| inaudible.contains(d)))
+            && !out.contains(&m.id)
+        {
+            out.push(m.id.clone());
+        }
+    }
+    out
+}
+
+/// **The audibility flag on the label** (the F3m judge's M1): a module judged inaudible keeps its label's values but
+/// loses the loss of every row it owns ([`owned_rows`]), and so does every generator it silences ([`silenced`]).
+/// Then whatever the patch reveals only through them loses its loss too: the label's mask is also cut by the mask of
+/// the same patch with those modules switched off, under the same hearing (a modulator routed only into a silenced
+/// module, the routes into it, an operator's own parameters).
+pub fn silence(
+    layout: &OutputLayout,
+    canonical: &Patch,
+    hearing: &Hearing,
+    inaudible: &[ModuleId],
+    mask: &mut [f32],
+) {
+    let gone = silenced(canonical, inaudible);
+    if gone.is_empty() {
+        return;
+    }
+    for id in &gone {
+        for i in owned_rows(layout, id) {
+            mask[i] = 0.0;
+        }
+    }
+    let mut off = canonical.clone();
+    for id in &gone {
+        if apply(
+            &mut off,
+            Op::SetEnabled {
+                id: id.clone(),
+                enabled: false,
+            },
+        )
+        .is_err()
+        {
+            return;
+        }
+    }
+    if let Ok(labels) = layout.encode(&off, hearing) {
+        for (m, o) in mask.iter_mut().zip(&labels.mask) {
+            if *o == 0 {
+                *m = 0.0;
+            }
+        }
     }
 }
 
@@ -471,12 +586,14 @@ impl Pipeline {
 
     /// The audibility of the switches at `which` (indices into `layout.enables()`) that are on in `canonical`: each
     /// module switched off, rendered with the sample's phrase, rate and render seed, embedded at the full render's
-    /// pitch reference, against `full`.
+    /// pitch reference, against `full`; and where that pooled distance is under the threshold, the model-input
+    /// distance against `full_mel` (the clip's feature set 1 log-mel), so a module is inaudible only when both are.
     pub fn audibility(
         &self,
         canonical: &Patch,
         d: &Draw,
         (full, reference): (&Embedding, f64),
+        full_mel: &[f32],
         which: &[usize],
     ) -> Vec<Heard> {
         let layout = self.sampler.layout();
@@ -498,11 +615,16 @@ impl Pipeline {
                     },
                 )
                 .ok()?;
-                let nepers = render(&off, &perf, &spec)
-                    .ok()
-                    .and_then(|out| embed_at(&out.mid(), d.rate, reference))
-                    .and_then(|b| full.distance(&b));
-                Some(Heard { enable: i, nepers })
+                let mid = render(&off, &perf, &spec).ok()?.mid();
+                let nepers = embed_at(&mid, d.rate, reference).and_then(|b| full.distance(&b));
+                let model = nepers
+                    .filter(|n| *n < INAUDIBLE_NEPERS)
+                    .and_then(|_| model_distance(full_mel, &mid, d.rate));
+                Some(Heard {
+                    enable: i,
+                    nepers,
+                    model,
+                })
             })
             .collect()
     }
@@ -616,13 +738,25 @@ impl Pipeline {
         let t = Instant::now();
         let perf = d.phrase().performance();
         let heard = match embed_mid(&mid, &perf, d.rate) {
-            Some((full, reference)) => {
-                self.audibility(&r.patch, d, (&full, reference), &self.new_switches())
-            }
+            Some((full, reference)) => self.audibility(
+                &r.patch,
+                d,
+                (&full, reference),
+                &labelled.mel,
+                &self.new_switches(),
+            ),
             None => Vec::new(),
         };
-        for h in heard.iter().filter(|h| h.inaudible()) {
-            labelled.mask[layout.enables()[h.enable].offset] = 0.0;
+        let inaudible: Vec<ModuleId> = heard
+            .iter()
+            .filter(|h| h.inaudible())
+            .map(|h| layout.enables()[h.enable].id.clone())
+            .collect();
+        if !inaudible.is_empty() {
+            match Hearing::sample(&labelled.cue, &d.notes, d.length_ms) {
+                Ok(hearing) => silence(layout, &r.patch, &hearing, &inaudible, &mut labelled.mask),
+                Err(e) => return (Err(skip(e.code(), e)), timing),
+            }
         }
         timing.audibility = t.elapsed().as_secs_f64();
         let t = Instant::now();
