@@ -34,7 +34,7 @@
 //!
 //! # The rules
 //!
-//! The fourteen `RULES` of the priors v2 table, each pinned by a test in this module, and two of `ds2`'s own:
+//! The fifteen `RULES` of the priors v2 table, each pinned by a test in this module, and two of `ds2`'s own:
 //!
 //! - **`mseg1.length` is capped at 2,000 ms** ([`MSEG_LENGTH_CAP_MS`]), in every source: the table's range runs to
 //!   4 s, but the model hears 2 s and layout 2 labels the MSEG under that window, so a longer shape loses the loss
@@ -1248,7 +1248,8 @@ fn normalise_mseg(p: &mut Patch, template: &Patch) -> Result<(), DrawError> {
 }
 
 /// The rules a drawn patch obeys whatever its source: `ott-balance`, `formant-order`, `warp-amount`, `lfo-phase`
-/// (quarter turns, a one-shot at 0.5 Hz or faster), `key-caps`, and the routes' 5 % steps (`rounding`).
+/// (quarter turns, a one-shot at 0.5 Hz or faster), `am-balance`, `key-caps`, and the routes' 5 % steps
+/// (`rounding`).
 fn apply_rules(p: &mut Patch, ctx: &Ctx) -> Result<(), DrawError> {
     // ott-balance: the amount the stream names is 100.
     if is_on(p, "ott1") {
@@ -1317,6 +1318,9 @@ fn apply_rules(p: &mut Patch, ctx: &Ctx) -> Result<(), DrawError> {
             set_at(p, &format!("{id}.rate"), 0.5)?;
         }
     }
+    // am-balance (the F3m judge's M4): wt1's output is level * (am/100 + the AM inputs' depths/100 * input), so the
+    // larger of am and the largest AM depth is 100 and wt1.level takes the scale (in ring mode the depth is 100).
+    am_balance(p)?;
     // key-caps, in every source.
     if pitch(p, ctx) > 72 {
         for (a, max) in [("wt1.pm_index", 2.5), ("wt1.feedback", 50.0)] {
@@ -1334,6 +1338,54 @@ fn apply_rules(p: &mut Patch, ctx: &Ctx) -> Result<(), DrawError> {
         .collect();
     for (s, d, depth) in depths {
         set_route(p, &s, &d, Some(depth))?;
+    }
+    Ok(())
+}
+
+/// Rule `am-balance`: with an AM route into `wt1.am`, the larger of `wt1.am` and the largest AM depth is set to 100
+/// and the others divided by the same factor, which `wt1.level` and every route depth into it are multiplied by
+/// (layout 2's canonicalise holds the same rule, so a patch from any source is balanced before it is rendered).
+fn am_balance(p: &mut Patch) -> Result<(), DrawError> {
+    let am_addr = addr("wt1.am")?;
+    let level_addr = addr("wt1.level")?;
+    let inputs: Vec<(ModSource, f32)> = p
+        .routes
+        .iter()
+        .filter(|r| r.dst == am_addr)
+        .map(|r| (r.src.clone(), r.depth))
+        .collect();
+    if inputs.is_empty() {
+        return Ok(());
+    }
+    let am = p.value(&am_addr).unwrap_or(100.0);
+    let top = inputs.iter().map(|(_, d)| d.abs()).fold(am, f32::max);
+    let Some(level) = p.value(&level_addr) else {
+        return Ok(());
+    };
+    if top <= 0.0 || top >= 100.0 {
+        return Ok(());
+    }
+    let k = top / 100.0;
+    let scaled = |x: f32| {
+        if x.abs() == top {
+            100.0f32.copysign(x)
+        } else {
+            x / k
+        }
+    };
+    set(p, &am_addr, scaled(am))?;
+    for (src, depth) in inputs {
+        set_route(p, &src, &am_addr, Some(scaled(depth)))?;
+    }
+    set(p, &level_addr, level * k)?;
+    let into_level: Vec<(ModSource, f32)> = p
+        .routes
+        .iter()
+        .filter(|r| r.dst == level_addr)
+        .map(|r| (r.src.clone(), r.depth * k))
+        .collect();
+    for (src, depth) in into_level {
+        set_route(p, &src, &level_addr, Some(depth))?;
     }
     Ok(())
 }

@@ -200,6 +200,50 @@ fn an_inverted_mseg_folds_onto_its_mirror() {
     );
 }
 
+/// M4: the judge's two probe pairs (AM, and ring mode) are bit-identical renders and now one label.
+#[test]
+fn am_scaling_has_one_label() {
+    let l = OutputLayout::v2();
+    for (la, aa, da, lb, ab, db) in [
+        (80.0, 50.0, 40.0, 40.0, 100.0, 80.0),
+        (80.0, 0.0, 40.0, 40.0, 0.0, 80.0),
+        (60.0, 30.0, 60.0, 36.0, 50.0, 100.0),
+    ] {
+        let mut a = base();
+        on(&mut a, "wt1");
+        on(&mut a, "osc2");
+        set(&mut a, "osc2.level", 0.0);
+        set(&mut a, "osc2.semi", 7.0);
+        set(&mut a, "osc2.wave", 0.0);
+        let mut b = a.clone();
+        set(&mut a, "wt1.level", la);
+        set(&mut a, "wt1.am", aa);
+        set(&mut b, "wt1.level", lb);
+        set(&mut b, "wt1.am", ab);
+        route(&mut a, "osc2", "wt1.am", da);
+        route(&mut b, "osc2", "wt1.am", db);
+        // A control route into the level scales with it.
+        route(&mut a, "lfo1", "wt1.level", 20.0);
+        route(&mut b, "lfo1", "wt1.level", 20.0 * lb / la);
+        let what = format!("({la}, {aa}, {da}) against ({lb}, {ab}, {db})");
+        let (ha, hb) = (heard(&a), heard(&b));
+        assert!(apart(&ha, &hb) < 1e-4, "{what}: one sound");
+        assert_one_label(&labels(&l, &a), &labels(&l, &b), &what);
+        let c = canonical(&l, &a);
+        let top = c
+            .routes
+            .iter()
+            .filter(|r| r.dst.to_string() == "wt1.am")
+            .map(|r| r.depth.abs())
+            .fold(c.value(&"wt1.am".parse().unwrap()).unwrap(), f32::max);
+        assert_eq!(top, 100.0, "{what}");
+        assert!(
+            apart(&ha, &heard(&c)) < 1e-4,
+            "{what}: the fold keeps the sound"
+        );
+    }
+}
+
 /// S2: a one-shot MSEG whose restart falls at or after the window renders as the loop within it, and has the loop's
 /// label; a shorter one keeps its own.
 #[test]

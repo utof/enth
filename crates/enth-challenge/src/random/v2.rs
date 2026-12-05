@@ -1408,7 +1408,7 @@ pub struct Rule {
 }
 
 /// The cross-parameter rules, for lane DS2's sampler and the F3m judge.
-pub const RULES: [Rule; 14] = [
+pub const RULES: [Rule; 15] = [
     Rule {
         name: "old-draws",
         rule: "the 40 parameters, 4 switches and 16 route cells of layout 1 are drawn by generator v1's table on template 1's old modules, unchanged, except the five rows marked old here; the new rows are then drawn on top, each from its own keyed stream",
@@ -1453,6 +1453,11 @@ pub const RULES: [Rule; 14] = [
         name: "lfo-phase",
         rule: "lfo phase is drawn in quarter turns; a sine, triangle or square draws 0 or 90 only (in the uniform source too), the saws any of the four. A one-shot LFO's rate is at least 0.5 Hz",
         reason: "for a symmetric shape a half turn is the negated depth, which the signed depth already labels; a one-shot cycle longer than the 2 s clip is not seen whole",
+    },
+    Rule {
+        name: "am-balance",
+        rule: "with an AM route into wt1.am, the larger of wt1.am and the largest AM depth is set to 100, the other divided by the same factor, and wt1.level and every depth into it multiplied by it (in ring mode, am 0, the largest depth is 100); in every source, and layout 2's canonicalise holds it too",
+        reason: "wt1's output is level times (am/100 plus depth/100 times the input), so (80, 50, 40) and (40, 100, 80) are one sound (bit-identical, the F3m judge's M4); with the larger at 100 it has one label, as ott-balance does for the OTT",
     },
     Rule {
         name: "mseg-sign",

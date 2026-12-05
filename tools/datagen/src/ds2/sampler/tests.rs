@@ -295,6 +295,56 @@ fn rule_ott_balance_formant_order_and_warp_amount() {
     );
 }
 
+/// Rule `am-balance` (the F3m judge's M4): with an AM route into `wt1.am`, the larger of `am` and the largest AM
+/// depth is 100, in every source; and the drawn patch is already what layout 2's canonicalise keeps.
+#[test]
+fn rule_am_balance() {
+    let s = sampler();
+    let l = s.layout();
+    let am = |p: &Patch| {
+        p.routes
+            .iter()
+            .filter(|r| r.dst.to_string() == "wt1.am")
+            .map(|r| r.depth.abs())
+            .collect::<Vec<f32>>()
+    };
+    let (mut balanced, mut ring, mut sources) = (0, 0, std::collections::BTreeSet::new());
+    for d in draws(&s, 47, 6_000) {
+        let p = &d.patch;
+        let depths = am(p);
+        if depths.is_empty() {
+            continue;
+        }
+        let top = depths.iter().copied().fold(v(p, "wt1.am"), f32::max);
+        assert_eq!(
+            top,
+            100.0,
+            "{} ({:?}): am {} depths {depths:?}",
+            d.index,
+            d.source,
+            v(p, "wt1.am")
+        );
+        ring += usize::from(v(p, "wt1.am") == 0.0);
+        balanced += 1;
+        sources.insert(d.source.name());
+        // Canonicalising moves no AM value: the draw is already balanced.
+        let mut c = p.clone();
+        l.canonicalise(&mut c, d.phrase()).unwrap();
+        if c.routes.iter().any(|r| r.dst.to_string() == "wt1.am") {
+            assert_eq!(v(&c, "wt1.am"), v(p, "wt1.am"), "{}", d.index);
+            assert_eq!(am(&c), depths, "{}", d.index);
+        }
+    }
+    assert!(
+        balanced > 60 && ring > 10,
+        "{balanced} balanced, {ring} in ring mode"
+    );
+    assert!(
+        sources.contains("v2") && sources.contains("uniform"),
+        "{sources:?}"
+    );
+}
+
 #[test]
 fn rule_whole_semis_and_operator() {
     let s = sampler();

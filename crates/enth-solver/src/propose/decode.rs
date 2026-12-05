@@ -582,6 +582,15 @@ struct Mirror {
     phase: ParamAddr,
 }
 
+/// A wavetable whose AM scale folds (the F3m judge's M4): its output is `level · (am/100 + Σ depth/100 · input)`, so
+/// `(level, am, depths)` and `(k · level, am / k, depths / k)` are the same sound; the label keeps the one whose
+/// larger of `am` and the largest |depth| is 100.
+#[derive(Clone, Debug, PartialEq)]
+struct Balance {
+    am: ParamAddr,
+    level: ParamAddr,
+}
+
 /// The MSEG's mode the window cannot tell from `loop` (`one_shot`), and `loop` (item indices of `mseg.mode`).
 const MSEG_ONE_SHOT: f32 = 1.0;
 
@@ -620,6 +629,8 @@ pub struct OutputLayout {
     folds: Vec<Fold>,
     /// The MSEGs whose inversion and mode fold.
     mirrors: Vec<Mirror>,
+    /// The wavetables whose AM scale folds.
+    balances: Vec<Balance>,
     /// The MSEGs: per module, its `points` group's index in `categorical` and, per labelled point, (the curve's
     /// address, the time's and the level's row indices where they are entries).
     shapes: Vec<Shape>,
@@ -1308,6 +1319,7 @@ impl OutputLayout {
             swaps: Vec::new(),
             folds: Vec::new(),
             mirrors: Vec::new(),
+            balances: Vec::new(),
             shapes: Vec::new(),
             gauges: Vec::new(),
             pad: None,
@@ -1536,7 +1548,8 @@ impl OutputLayout {
                 });
             }
         }
-        // The MSEGs that route (their inversion and their mode fold).
+        // The MSEGs that route (their inversion and their mode fold) and the wavetables an audio route can amplitude-
+        // modulate (their AM scale folds).
         for (_, m) in template.modules() {
             let src = ModSource::Module(m.id.clone());
             let of = |key: &str| {
@@ -1565,6 +1578,19 @@ impl OutputLayout {
                     length: of("length")?,
                     sync: of("sync")?,
                     phase: of("phase")?,
+                });
+            }
+            let am = ParamAddr::module(m.id.clone(), "am").ok();
+            if m.kind == ModuleKind::Wt
+                && self.audio.iter().any(|a| Some(&a.cell.dst) == am.as_ref())
+            {
+                let level = of("level")?;
+                if !self.continuous.iter().any(|e| e.addr == level) {
+                    return Err(missing(&format!("{level} as an entry")));
+                }
+                self.balances.push(Balance {
+                    am: of("am")?,
+                    level,
                 });
             }
         }
@@ -1858,6 +1884,13 @@ impl OutputLayout {
                     t,
                     "mode {}: {}={:?} becomes {:?} when {}=0.0, {}=0.0, neither {} nor {} is routed, and the first note's start plus {} is at or after the window",
                     m.id, m.mode, m.modes.1, m.modes.0, m.sync, m.phase, m.length, m.mode, m.length
+                );
+            }
+            for b in &self.balances {
+                let _ = writeln!(
+                    t,
+                    "balance {}: with an audio route into it, the larger of {} and the largest |depth| into it becomes 100: both are divided by it / 100, and {} and every depth into it are multiplied by it / 100",
+                    b.am, b.am, b.level
                 );
             }
             let _ = writeln!(
@@ -2658,6 +2691,9 @@ impl OutputLayout {
             changed |= self.mirror(patch, m)?;
             changed |= Self::mode_fold(patch, m, phrase, shape_ms)?;
         }
+        for b in &self.balances {
+            changed |= Self::balance(patch, b)?;
+        }
         Ok(changed)
     }
 
@@ -2768,6 +2804,86 @@ impl OutputLayout {
                 value: loop_mode,
             },
         )?;
+        Ok(true)
+    }
+
+    /// The wavetable's AM balance (the F3m judge's M4): with an audio route into `am`, the larger of `am` and the
+    /// largest |depth| into it becomes exactly 100; `am` and those depths are divided by it / 100, and `level` and
+    /// every control depth into `level` are multiplied (in ring mode, `am` 0, the largest depth becomes 100).
+    fn balance(patch: &mut Patch, b: &Balance) -> Result<bool, enth_patch::OpError> {
+        let inputs: Vec<(RouteAddr, f32)> = patch
+            .routes
+            .iter()
+            .filter(|r| r.dst == b.am)
+            .map(|r| {
+                (
+                    RouteAddr {
+                        src: r.src.clone(),
+                        dst: r.dst.clone(),
+                    },
+                    r.depth,
+                )
+            })
+            .collect();
+        if inputs.is_empty() {
+            return Ok(false);
+        }
+        let am = patch.value(&b.am).unwrap_or(100.0);
+        let top = inputs.iter().map(|(_, d)| d.abs()).fold(am, f32::max);
+        let Some(level) = patch.value(&b.level) else {
+            return Ok(false);
+        };
+        if top <= 0.0 || top == 100.0 || top > 100.0 {
+            return Ok(false);
+        }
+        let k = top / 100.0;
+        let scaled = |x: f32| {
+            if x.abs() == top {
+                100.0f32.copysign(x)
+            } else {
+                x / k
+            }
+        };
+        let levels: Vec<(RouteAddr, f32)> = patch
+            .routes
+            .iter()
+            .filter(|r| r.dst == b.level)
+            .map(|r| {
+                (
+                    RouteAddr {
+                        src: r.src.clone(),
+                        dst: r.dst.clone(),
+                    },
+                    r.depth * k,
+                )
+            })
+            .collect();
+        apply(
+            &mut *patch,
+            Op::SetParam {
+                addr: b.am.clone(),
+                value: scaled(am),
+            },
+        )?;
+        for (route, depth) in inputs {
+            apply(
+                &mut *patch,
+                Op::SetDepth {
+                    route,
+                    depth: scaled(depth),
+                },
+            )?;
+        }
+        apply(
+            &mut *patch,
+            Op::SetParam {
+                addr: b.level.clone(),
+                value: level * k,
+            },
+        )?;
+        for (route, depth) in levels {
+            apply(&mut *patch, Op::SetDepth { route, depth })?;
+        }
         Ok(true)
     }
 
@@ -3626,7 +3742,7 @@ mod tests {
 
     /// The pinned SHA-256 of layout 2's canonical text (`layout-v2.txt`), as docs/r3.md quotes it.
     const LAYOUT_V2_SHA256: &str =
-        "9f192891c2e7c761d659759e8a1c6ef629b45426990a669fb5f05d67326c4fba";
+        "80ed212a6f671776b28ec963f15d94cce402481e6f545f68a77dd3a0f09f23e8";
 
     #[test]
     fn the_v2_layout_is_pinned() {
