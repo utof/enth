@@ -27,6 +27,7 @@
 | `editor/learn/`, `editor/layout/learn.json` | the Learn view (lane LUI, feature `learn`): the header's entry (`header.rs`), the editor's Learn state, intents and the lesson overlay (`state.rs`), the lesson pane (`pane.rs`), the lesson browser (`browser.rs`), the built-in layout `learn`; tokens in `theme/sizes/learn.rs` ([below](#the-learn-view-lane-lui)) |
 | `editor/create/` | the Create view (lane PUI, feature `create`): the header's entry (`header.rs`), the editor's Create state, intents and the browser's seam (`state.rs`), the panel's column (`panel.rs`), the drop zone and the intake's findings (`drop_zone.rs`), the folder browser (`browser.rs`), the progress and Cancel (`progress.rs`), the K tiles (`tiles.rs`), the compare area with the A/B against the upload (`audition.rs`); tokens in `theme/sizes/create.rs` ([below](#the-create-view-lane-pui)) |
 | `editor/duel/` | the duel card (lanes SKD, then DUI; feature `duel`): its entry points and rows (`card.rs`), the editor's duel state, intents and the seam to the shell (`state.rs`), the share line and the copy buttons (`share.rs`), the paste box, **Paste** and Read (`paste.rs`), verification and the two results side by side (`verify.rs`), the sealed answer's buttons (`answer.rs`), the history list (`history.rs`); tokens in `theme/sizes/duel.rs` ([below](#the-duel-card-lane-dui)) |
+| `editor/ear/` | the Ear view (lane EUI, after lane SKE's skeleton; feature `ear`): the header's entry (`header.rs`), the editor's Ear state, intents, records and the drill player's loop (`state.rs`), the column (`panel.rs`), the round types (`rounds.rs`), the replay with the answer (`replay.rs`), thresholds and the practised-days calendar (`progress.rs`); [below](#the-ear-view-lane-eui) |
 
 ## The frame
 
@@ -659,6 +660,60 @@ Glyphs (existing): `CLOSE` ×, `PLAY` ▶, `STOP` ■, `BAD` ✗.
 - The history has no "forget this duel" control; the file is the user's to edit or delete.
 - An answer code over 64 symbols reads "bad length" on an enth from before duels: a code-format question for the R5a release step ([duels.md](duels.md#the-card-and-the-history-lane-dui)), not the card's.
 
+## The Ear view (lane EUI)
+
+**Ear training in a right column: a workout that ends, each round type, the replay with the answer, thresholds per skill and a calendar of practised days.** Lane EUI replaced lane SKE's minimal panel (F2e) with the column in `editor/ear/` (feature `ear`, which the plugin's `ear` feature turns on; off by default until lane INT4 decides). The design is [ear.md](ear.md#the-ear-view-as-built-lane-eui); the shell's side is [plugin.md](plugin.md#ear-games-lane-ske-r4).
+
+**Where.** The header's **Ear** (left of Create, drawn only when a shell says the games are available) toggles a column at the window's right edge (`size.ear.pane`, 340 px, under the layout's top row), as the Create panel's: the layout places everything else beside it, so a parameter game keeps its card in view. **The Ear and Create columns are exclusive**: the one that opens closes the other. A game goes on while the column is closed.
+
+**The seam** is Create's and Learn's, with one call more:
+
+| Call | When | What |
+| --- | --- | --- |
+| `Editor::set_ear(view, ShellEar)` | before the frame | the session's ear run (`EarEdit::ear()`), and what the shell offers: the games (`EarGame`: id, generator, title, levels, items, the skills it can drill, its ladder's unit, whether its rounds are Match-it rounds), the per-user progress as last read (`Arc<Progress>`), today's day, what the shell refused, and a Match-it round's state |
+| `Intent::Ear(EarIntent)` | while it draws | `Toggle`, `Tab`, `Back` take effect at once; `Workout`, `OneMore`, `Start(game)`, `Answer(option)`, `Value(bits)`, `Next`, `Play(clip)`, `Stop`, `Close` wait for the frame's end |
+| `Editor::apply_ear(session, now_ms, seed)` | after the frame | the queued intents, on the session's `EarEdit` and the drill |
+| `Editor::take_ear_records()` | after `apply_ear` | what the shell writes to the progress file: `EarRecord::Drill(summary)` (`Progress::observe_drill`), `WorkoutDone` (`Progress::finish_workout`), and `Match { spec, index }` / `MatchEnd` for a Match-it round |
+
+**The drill player's loop runs in the view's state** (`ear/state.rs`), on `enth-learn`'s pure types, so kittest plays the loop the plugin plays and the shell only does the I/O:
+
+- **A workout** is `workout::compose` over the progress and the day the shell handed over: up to three games, each a `Drill`. **One more** is `workout::one_more`. **A game picked by hand** is one drill that starts where its staircase ended (`drill::start_level`).
+- **An item is a one-question run of the session** (`Item::plan`, the one mapping): the 3-down/1-up staircase names the level, `ear_start` asks for the question, the session judges the answer and the drill takes it (`Drill::answer`); **Next** asks the next item. So the session's run always has one question, and "Question 3 of 16" is the drill's count.
+- **A drill that ends, or is closed with answers**, leaves its `Summary` for the shell; a game that stayed on one skill records its threshold in the game's unit (`Summary::measuring`), in levels when the game has none. **A workout played to its end** leaves `WorkoutDone`, and the home page then says "Done for today". A workout closed half-way keeps its answers and is not done.
+- **The editor plays no audio, holds no key and touches no file.** The key reaches the read model only with the answer; the staircase's run counter stays in `enth-learn` (no streak is shown anywhere).
+
+**The column**, top to bottom, with the controls in rows that do not move:
+
+1. **Ear** and **×**; the pages **Practice** and **Progress**.
+2. **Home:** "Today's workout: 2 games, 36 questions (Spot the change, Interval stacks)" and **Start workout**, with the warm-up's line after a break; or "Done for today" and **One more**; then one button per game.
+3. **A game:** "Question 3 of 16, level 2" and **Close game**; the game's title and its place in the workout; the round; **Next** (**Finish** after the last), in its row from the start and enabled by the answer; then the replay.
+4. **The end:** "Done for today" after a workout, "Done: 29 of 36 right", a line per game ("Spot the change: 12 of 16 right, level 2 to 3"), **Back to games** and **One more**.
+
+**Round types** (`ear/rounds.rs`), read off the question's shape, so a new game needs no code here:
+
+| Round | The question | Drawn as | Labels kittest uses |
+| --- | --- | --- | --- |
+| Label choice (interval, chord, band, which knob moved) | clips, and options that are labels | the clips in a row, **■ Stop**, one button per label | "Play A", "Play B", "Play clip", "Stop playing", "Answer <label>" |
+| Clip choice, A/B, odd one out (Ear check) | options that are the clips themselves | one row per clip: **▶ 1** and **Pick 1** | "Play 1", "Answer 1" |
+| Slider estimate | a slider (`EarQuestion::value`: a name, a unit, a range, logarithmic for Hz and ms) | the clips, the slider, **Submit estimate** | "Your estimate of <name>", "Submit estimate" |
+| Match it (Dial it in) | no session question: a constrained Recreate round the shell starts on `EarRecord::Match` and reports through `ShellEar::matched` | what to turn and, once submitted, how close it came; **the Recreate UI is reused unchanged** | "Next question" |
+| Tap back | lane TAP's | — | — |
+
+**The replay with the answer** (`ear/replay.rs`). Once a question is answered: the answer in words about the sound ("✓ It was Cutoff", or "~ It was Cutoff": a near mark, never a cross; a slider's value in its unit beside the estimate), what the shell said about the sound ("Cutoff moved by 4.0 of its steps"), the question's own clips still enabled in their row, and the replay-only clips (`EarExample::replay`: "Resonance instead", what another option would have sounded like) in a row labelled **Replay**. Nothing plays by itself.
+
+**Progress** (`ear/progress.rs`), from the progress file's `drills` field: **thresholds per skill** in the unit they were measured in, the latest beside the first ("Filter Cutoff: 2.4 semitones, from 4.0"); **each game's level** with the highest reached; **the practised days**, a grid of the 30 days ending today in weeks from Monday with a count ("Practised on 12 of the last 30 days"). The calendar is cumulative: a practised day stays, and nothing counts a gap. **After a break** (more than a week since the game was played) a game starts one level below where its staircase ended, and the view says only "Warm-up: the first questions are one level easier."
+
+**Wording rules kept:** no streak, no leaderboard, no currency, no loss message, no "you missed N days"; a wrong answer is the near mark with the right answer, and feedback names the sound, never the person.
+
+**Tokens** (`theme/sizes/ear.rs`): `size.ear.pane` 340 (the column), `size.ear.slider` 200 (a slider estimate's slider), `size.ear.day` 14 (a calendar cell).
+
+**Measured (kittest, `crates/enth-ui/tests/ear.rs`):**
+
+- **Overflow at 1200 × 800:** the column's content fits without scrolling in every state the test visits (home with a workout, the Progress page, a label question open, playing, answered, the end, an odd one out, a clip choice, a slider estimate, Match it): `Editor::report()` lists no `ear` entry in any. The header's known overlap stays: at 1200 px with Recreate, Learn, Create and Ear all showing, Ear's left third lies under the presets' **Save** (lane SKE's finding, pinned by the same test; without `create` nothing overlaps).
+- **0 idle frames** in each of those states: the column asks for no repaint once input stops. A question that arrives wakes the editor through the shell's post, as a Create rung does.
+
+**Not built here:** the tap pad (lane TAP); Dial it in's shell side (the view's half is built and tested, the plugin lists no Match-it game yet); a ladder's physical unit for the games (the plugin hands none, so a one-skill session records its threshold in levels; the page prints whatever unit the file holds); the opt-in note naming game's entry with its copy; the confusable-skill pairs for the composer (`Catalog::confusing`).
+
 ## Tokens (`theme/sizes/editor.rs`, `modulation.rs`, `output.rs`, `add_module.rs`, `dense.rs`)
 
 | Token | Value | For |
@@ -754,6 +809,7 @@ Research 02 measured 4.55 M (idle) and 4.90 M (animating) for a generated editor
 | (EDS) The dense editor for the growl reference asks for a frame every 1/60 s while a note runs and for none when nothing is new | `crates/enth-ui/tests/repaint.rs` |
 | (EDS) The plugin draws S2a patches densely at an open with no `ENTH_LAYOUT`, and layout 1 when a layout was asked for and for a P1 patch; the dense tokens, the density field and the old-file reads | `crates/enth-plugin/src/editor.rs`, unit tests in `theme/sizes/dense.rs` and `layout.rs` |
 | (SKS) A `wt` and an audio route through a real `Session`, by label ([above](#the-wt-card-and-audio-routes-lane-sks-f2m)): the basic controls and "More", the minimum window's overflow report, `wt` out of the Add menu, one undo step per edit, the route's texts, no depth handle and a refused drop, depth as depth events, removal with undo; four snapshots | `crates/enth-ui/tests/wt.rs` (`card_wt.png`, `card_wt_more.png`, `editor_wt_fm.png`, `editor_wt_p1.png`) |
+| (EUI) The Ear view over a real `Session`, by label, the test playing the worker and the progress file ([above](#the-ear-view-lane-eui)): each round type (label choice, odd one out, clip choice, slider estimate, Match it), the replay opening with the answer, a workout to "Done for today" with its records and **One more**, a game closed half-way, thresholds, levels and the calendar on the Progress page, the warm-up after a break, a threshold in the game's unit, the overflow report at 1200 × 800 and 0 idle frames in every state, the exclusive columns, the REAPER scenario's click points | `crates/enth-ui/tests/ear.rs` |
 
 ## For the next lanes
 

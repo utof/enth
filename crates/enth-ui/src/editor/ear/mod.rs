@@ -19,15 +19,16 @@
 //! | File | Holds |
 //! | --- | --- |
 //! | [`header`] | the header's Ear hook (the entry point) and [`HeaderEar`], the part of `HeaderView` it reads |
-//! | [`state`] | the editor's Ear state, `EarIntent`, `set_ear` and `apply_ear` (the seam) |
-//! | [`panel`] | the Ear column: the game list, the workout's entry and its end |
+//! | [`state`] | the editor's Ear state and the drill player's loop: `EarIntent`, `set_ear`, `apply_ear`, `take_ear_records` (the seam) |
+//! | [`panel`] | the Ear column: the pages, the workout's entry, the game list, a game and its end |
 //! | [`rounds`] | every round type: label and clip buttons, A/B, odd one out, the slider, match it |
 //! | [`replay`] | the replay of A, B and the answer after each item, with words about the sound |
 //! | [`progress`] | thresholds per skill over time, the practised-days calendar, the warm-up after a break |
 //!
-//! **Lane SKE's skeleton (F2e)** fills the seam ([`state`]) and a minimal panel ([`panel`]): the header's **Ear** toggles
-//! the column, a run is one game at one level, a question is its clips, its option buttons and the answer once given.
-//! [`rounds`], [`replay`] and [`progress`] are still empty: lane EUI builds the view, and may replace the panel whole.
+//! **As built (lane EUI).** Lane SKE's skeleton (F2e) filled the seam and a minimal panel; lane EUI replaced the panel
+//! with the column and put the drill player's loop in [`state`]: a workout or a game picked by hand is `enth-learn`'s
+//! `Drill`s, each item a one-question run of the session, and what a drill leaves for the progress file goes to the
+//! shell as [`EarRecord`]s (`Editor::take_ear_records`). The reference is docs/editor.md, "The Ear view".
 
 pub mod header;
 pub mod panel;
@@ -37,4 +38,6 @@ pub mod rounds;
 pub mod state;
 
 pub use header::HeaderEar;
-pub use state::{Ear, EarGame, EarIntent, ShellEar};
+pub use state::{
+    Ear, EarEnd, EarGame, EarIntent, EarLadder, EarMatch, EarPlaying, EarRecord, EarTab, ShellEar,
+};
