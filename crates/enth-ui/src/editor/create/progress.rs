@@ -1,11 +1,12 @@
 //! **Owner: lane PUI** (the Create view, feature `create`). Pre-declared by lane S0s (R3).
 //!
 //! The job's progress and Cancel (docs/r3.md, "The Create view and the session"): one line with the phase ("Reading
-//! the file…", "Searching…", "Cancelling…", "Done", "Stopped", "Could not create") and **Cancel** at its right; one
-//! progress bar (`size.create.progress_height`) for the renders against the cap or the time against the cap, whichever
-//! is further, with "1,234 of 4,000 renders • 12 of 60 s" on it; and **the progress per rung** of successive halving:
-//! "Rungs 8 › 4 › 2", the branches that reached each rung so far, the current one in the value accent, with the
-//! branches still searching. A failure shows its message and hint instead, in the bad-score ink.
+//! the file…", "Searching…", "Cancelling…", "Done", "Stopped", "Time's up: best so far kept" for a run the clock's
+//! cap ended, "Could not create") and **Cancel** at its right; one progress bar (`size.create.progress_height`) for
+//! the renders against the cap or the time against the cap, whichever is further, with "1,234 of 4,000 renders • 12
+//! of 60 s" on it; and **the progress per rung** of successive halving: "Rungs 8 › 4 › 2", the branches that reached
+//! each rung so far, the current one in the value accent, with the branches still searching. A failure shows its
+//! message and hint instead, in the bad-score ink.
 //!
 //! A cancel goes out at the end of the frame it was clicked in, and the shell's pool stops within one batch (about one
 //! evaluation; docs/plugin.md, "Create"); until its last post arrives the phase reads "Cancelling…" and Cancel is
@@ -24,12 +25,17 @@ use crate::Theme;
 use crate::editor::cards::Intents;
 use crate::theme::glyph;
 
-/// The phase as the view says it.
-pub(crate) fn phase_text(phase: CreatePhase) -> &'static str {
-    match phase {
+/// The phase as the view says it. A job that ended at the clock's cap reads differently from one the user stopped
+/// (lane UIP): the shell posts the same `Cancelled` for both, and the session knows whether a cancel was asked
+/// ([`CreateView::time_capped`]).
+pub(crate) fn phase_text(view: &CreateView) -> &'static str {
+    match view.phase {
         CreatePhase::Starting => "Reading the file…",
         CreatePhase::Searching => "Searching…",
         CreatePhase::Cancelling => "Cancelling…",
+        CreatePhase::Done(CreateStop::Cancelled) if view.time_capped() => {
+            "Time's up: best so far kept"
+        }
         CreatePhase::Done(CreateStop::Cancelled) => "Stopped",
         CreatePhase::Done(_) => "Done",
         CreatePhase::Failed => "Could not create",
@@ -94,7 +100,7 @@ pub(crate) fn rungs(view: &CreateView) -> Vec<usize> {
 pub(crate) fn show(create: &Create, view: &CreateView, ui: &mut Ui, t: &Theme, out: &mut Intents) {
     let running = view.phase.running();
     ui.horizontal(|ui| {
-        let phase = phase_text(view.phase);
+        let phase = phase_text(view);
         let shown = ui.add(Label::new(
             RichText::new(phase)
                 .font(t.text.strong.clone())

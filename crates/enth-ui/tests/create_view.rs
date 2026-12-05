@@ -160,6 +160,22 @@ fn disabled(h: &Harness<'_, App>, label: &str) -> bool {
     h.get_by_label(label).accesskit_node().is_disabled()
 }
 
+/// Every text the last frame painted (tooltips included), one galley each.
+fn painted(h: &Harness<'_, App>) -> Vec<String> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
 fn level() -> ParamAddr {
     "osc1.level".parse().unwrap()
 }
@@ -727,6 +743,220 @@ fn the_mode_switch_asks_for_a_quality_job_with_its_clock_and_stop() {
         .unwrap();
     assert_eq!(settings.mode, CreateMode::Flash);
     assert_eq!((settings.seconds, settings.budget), (60.0, None));
+}
+
+/// A real job's notes as the plugin posts them, with the absolute paths it prints (lane UIP): the first bank, the S2a
+/// bank and the proposal model, then the objective and the mode.
+fn real_notes(quality: bool) -> Vec<String> {
+    vec![
+        "k-NN bank: /home/alex/Documents/enth/Models/enth-bank-v1.bin".to_owned(),
+        "S2a bank: /home/alex/Documents/enth/Models/enth-bank-v2.bin (20000 entries)".to_owned(),
+        "model: propose-v0-b from /home/alex/Documents/enth/Models/enth-model-propose-v0-b.bin (8 hypotheses, output layout 1, 0.48 GFLOP per inference)".to_owned(),
+        "objective: logmel-pool85-robust-guard/1".to_owned(),
+        if quality {
+            "mode: quality (at most 128000 renders and 900 s)".to_owned()
+        } else {
+            "mode: flash (at most 4000 renders and 60 s)".to_owned()
+        },
+    ]
+}
+
+/// What the plugin adds at the end of a job the clock's cap ended, and the model's summary.
+fn real_end_notes(quality: bool) -> Vec<String> {
+    vec![
+        if quality {
+            "stopped at the time cap: the candidates are the best so far".to_owned()
+        } else {
+            "stopped at the time cap: the candidates so far are kept".to_owned()
+        },
+        "model propose-v0-b: 8 of its 8 hypotheses became starts, 4 of them branches (inference 0.49 s)".to_owned(),
+    ]
+}
+
+/// A real job, K = 8, to its end by the clock's cap (nobody clicked Stop), the way the plugin posts it: `quality` or
+/// flash, the panel open at 1200 × 800.
+fn real_job_capped(patch: Patch, quality: bool, render: bool) -> Harness<'static, App> {
+    let mut h = harness_with(patch, render);
+    h.run_steps(2);
+    click(&mut h, "Create");
+    if quality {
+        click(&mut h, "Quality mode");
+    }
+    drop_file(&mut h, "/sounds/reese.wav");
+    let (id, _) = run_id(&h);
+    post(
+        &mut h,
+        id,
+        CreatePost::Intake(Box::new(
+            intake(&chord(0.8), real_notes(quality))
+                .with_model("Model: propose-v0-b (enth-model-propose-v0-b.bin)"),
+        )),
+    );
+    let cap = if quality { 900.0 } else { 60.0 };
+    for stage in 0..2 {
+        post(
+            &mut h,
+            id,
+            CreatePost::Round {
+                progress: CreateProgress::new(stage + 1, 800, 4000, cap / 2.0, cap),
+                candidates: round(stage),
+            },
+        );
+    }
+    post(
+        &mut h,
+        id,
+        CreatePost::Done {
+            progress: CreateProgress::new(9, 3179, 4000, cap, cap),
+            stop: CreateStop::Cancelled,
+            candidates: round(2),
+            notes: real_end_notes(quality),
+        },
+    );
+    h
+}
+
+/// **A real job fits at 1200 × 800 without scrolling** (lane UIP; the live check saw it scroll by 72 px): the bank and
+/// model notes with their absolute paths read as file names (the full note in a hover), in quality and in flash, over
+/// Init and the P1 default, and the other notes are untouched.
+#[test]
+fn a_real_jobs_notes_do_not_make_the_panel_scroll() {
+    for quality in [true, false] {
+        for patch in [Patch::init(), common::patches::p1_default()] {
+            let h = real_job_capped(patch, quality, false);
+            let over = overflow(&h);
+            assert!(
+                over.iter().all(|(name, _)| *name != "create"),
+                "the panel scrolls (quality {quality}): {over:?}"
+            );
+        }
+    }
+    let mut h = real_job_capped(Patch::init(), true, false);
+    for shown in [
+        "k-NN bank: enth-bank-v1.bin",
+        "S2a bank: enth-bank-v2.bin (20000 entries)",
+        "model: propose-v0-b from enth-model-propose-v0-b.bin (8 hypotheses, output layout 1, 0.48 GFLOP per inference)",
+        "objective: logmel-pool85-robust-guard/1",
+        "mode: quality (at most 128000 renders and 900 s)",
+    ] {
+        assert!(has(&h, shown), "{shown:?}");
+    }
+    assert!(
+        painted(&h).iter().all(|t| !t.contains("/home/alex")),
+        "no absolute path is drawn"
+    );
+    // The full path is the hover.
+    let at = h
+        .get_by_label("S2a bank: enth-bank-v2.bin (20000 entries)")
+        .rect();
+    h.hover_at(at.center());
+    h.run_steps(45);
+    assert!(
+        painted(&h).contains(
+            &"S2a bank: /home/alex/Documents/enth/Models/enth-bank-v2.bin (20000 entries)"
+                .to_owned()
+        ),
+        "the hover shows the note as the shell wrote it"
+    );
+}
+
+/// **A job the clock's cap ended reads differently from one the user stopped**, in both modes (lane UIP): "Time's up"
+/// when nobody asked for a cancel, "Stopped" when Cancel (flash) or Stop (quality) was clicked; the best candidates
+/// are kept and usable either way.
+#[test]
+fn the_time_cap_does_not_read_as_a_stop() {
+    for quality in [true, false] {
+        let mut h = real_job_capped(Patch::init(), quality, false);
+        assert!(has(&h, "Time's up: best so far kept"), "quality {quality}");
+        assert!(!has(&h, "Stopped"), "quality {quality}");
+        assert!(disabled(
+            &h,
+            if quality {
+                "Stop create"
+            } else {
+                "Cancel create"
+            }
+        ));
+        assert!(h.state().session.create().is_some_and(|v| v.time_capped()));
+        click(&mut h, "Use candidate 1");
+        assert_eq!(h.state().session.patch().value(&level()), Some(40.0));
+    }
+    // The same end after a click on the job's button is the user's stop.
+    for quality in [true, false] {
+        let mut h = harness();
+        h.run_steps(2);
+        click(&mut h, "Create");
+        if quality {
+            click(&mut h, "Quality mode");
+        }
+        drop_file(&mut h, "/sounds/reese.wav");
+        let (id, _) = run_id(&h);
+        post(
+            &mut h,
+            id,
+            CreatePost::Round {
+                progress: progress(1, 400, 0.7),
+                candidates: round(0),
+            },
+        );
+        click(
+            &mut h,
+            if quality {
+                "Stop create"
+            } else {
+                "Cancel create"
+            },
+        );
+        post(
+            &mut h,
+            id,
+            CreatePost::Done {
+                progress: progress(1, 400, 0.8),
+                stop: CreateStop::Cancelled,
+                candidates: round(0),
+                notes: vec!["stopped: the candidates are the best so far".to_owned()],
+            },
+        );
+        assert!(has(&h, "Stopped"), "quality {quality}");
+        assert!(!has(&h, "Time's up: best so far kept"), "quality {quality}");
+    }
+}
+
+/// **The two stop buttons are told apart** (lane UIP): while a job runs in quality mode its button reads "Stop", and
+/// the audition's reads "■ Stop sound" (still named "Stop audition"), so no two buttons of the panel carry the same
+/// text; each has a tooltip that says what it stops.
+#[test]
+fn the_audition_stop_is_not_labelled_like_the_jobs() {
+    let mut h = harness();
+    h.run_steps(2);
+    click(&mut h, "Create");
+    click(&mut h, "Quality mode");
+    drop_file(&mut h, "/sounds/reese.wav");
+    let (id, _) = run_id(&h);
+    post(
+        &mut h,
+        id,
+        CreatePost::Round {
+            progress: progress(1, 400, 0.7),
+            candidates: round(0),
+        },
+    );
+    assert!(has(&h, "Stop create") && has(&h, "Stop audition"));
+    let text = painted(&h);
+    let count = |s: &str| text.iter().filter(|t| t.as_str() == s).count();
+    assert_eq!(count("Stop"), 1, "the job's button: {text:?}");
+    assert_eq!(count("■ Stop"), 0, "no other button reads Stop: {text:?}");
+    assert_eq!(count("■ Stop sound"), 1, "{text:?}");
+    // While a candidate plays, its tooltip says what it stops.
+    click(&mut h, "Play candidate 1");
+    let at = h.get_by_label("Stop audition").rect();
+    h.hover_at(at.center());
+    h.run_steps(45);
+    assert!(
+        painted(&h).contains(&"Stop the sound that is playing (the search goes on)".to_owned()),
+        "{:?}",
+        painted(&h)
+    );
 }
 
 /// The states the overflow and idle checks visit.

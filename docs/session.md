@@ -502,7 +502,7 @@ The Review queue's round source is `crates/enth-session/src/review.rs`: `LearnEd
 | --- | --- | --- |
 | `Intake(CreateIntake)` | The file decoded and the intake ran | How it decoded ("MP3, 128 kbps, 44100 Hz, mono"), FE's `IntakeReport` whole (the inferred performance, the degradation, the warnings, which `warning_text` turns into sentences), the shell's notes (a 2:1 decimation, no k-NN bank) |
 | `Round { progress, candidates }` | After every told round | The progress (rounds, renders against the cap, seconds against the time cap, `fraction()` the larger of the two) and the K branches as `enth_solver::create::Candidate`s (re-exported here with `CandidateState`, `CreateStop` and `Provenance`, so the editor needs no solver dependency) |
-| `Done { progress, stop, candidates, notes }` | The job ended | Its stop (a time cap and a cancel both read `cancelled`; the notes say which) and the final candidates |
+| `Done { progress, stop, candidates, notes }` | The job ended | Its stop (a time cap and a cancel both read `cancelled`; the view's `time_capped()` tells them apart: a `cancelled` end is the cap when no cancel was asked for, `stop_asked`) and the final candidates |
 | `Failed { code, message, hint }` | It could not run | The error |
 
 ### "Use this"
