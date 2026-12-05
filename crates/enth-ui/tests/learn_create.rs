@@ -200,10 +200,10 @@ fn the_panes_open_alone_and_together_at_1200_by_800() {
     assert_eq!(overflow(&h), Vec::new());
 }
 
-/// The full P1 default with both panes open at 1200 × 800: what no longer fits is in the report, region by region (the
-/// cards column is 1200 − 2 × 320 − the gaps). With the lesson pane alone the band overflows by 276 px and the
-/// effects lane by 84 (`learn_view.rs`); beside both panes the band by 604, the effects lane by the same 84, and the
-/// overview row, now as narrow as the cards column, by 51 (tiles) and 63 (routes). The idle panes fit their columns.
+/// The full P1 default with both panes open at 1200 × 800: the layout `learn_beside` (lane UIL) stacks dense cards in
+/// the 528 px the two panes leave, and what no longer fits scrolls down, region by region; nothing is cut sideways
+/// (the layout `learn` gave the strips 72 px there and cut the band 604 px short). The overview row is as narrow as the
+/// cards column, and scrolls by 51 (tiles) and 63 (routes). The idle panes fit their columns.
 #[test]
 fn a_full_patch_with_both_panes_reports_its_overflow() {
     let mut h = harness_with(common::patches::p1_default(), false);
@@ -218,35 +218,46 @@ fn a_full_patch_with_both_panes_reports_its_overflow() {
         "P1 default, Learn and Create: {over:?}; sources {:.0} px wide",
         sources.width()
     );
+    assert!(
+        sources.width() > 500.0,
+        "the strips keep the column's width"
+    );
     let of = |name: &str| {
         over.iter()
             .find(|(n, _)| *n == name)
             .map_or_else(|| panic!("{name} is in the report: {over:?}"), |(_, o)| *o)
     };
-    assert!((of("modulators").x - 604.0).abs() < 2.0, "{over:?}");
-    assert!((of("effects").y - 84.0).abs() < 2.0, "{over:?}");
+    assert!(
+        over.iter().all(|(_, o)| o.x < 0.5),
+        "nothing is cut sideways: {over:?}"
+    );
+    for region in ["sources", "effects", "modulators"] {
+        assert!(of(region).y > 0.5, "{region} scrolls down: {over:?}");
+    }
     assert!((of("overview.tiles").y - 51.0).abs() < 2.0, "{over:?}");
     assert!((of("overview.matrix").y - 63.0).abs() < 2.0, "{over:?}");
-    assert_eq!(over.len(), 4, "nothing else scrolls: {over:?}");
-    // Hiding the lesson pane: layout 1 beside the Create panel, its band as with the lesson pane alone (276 px) and
-    // its overview (beside the band's start, as in layout 1) by 111 (tiles) and 63 (routes).
+    assert_eq!(over.len(), 5, "nothing else scrolls: {over:?}");
+    // Hiding the lesson pane: the layout `beside` next to the Create panel, whose two lanes scroll down by 34 px
+    // (effects) and 94 px (modulators); the overview's tiles are whole over its routes, which scroll by less than a
+    // row (`columns.rs`).
     click(&mut h, "Hide lessons");
     let over = overflow(&h);
     println!("P1 default, Create only: {over:?}");
     let of = |name: &str| over.iter().find(|(n, _)| *n == name).map(|(_, o)| *o);
     assert!(
-        of("modulators").is_some_and(|o| (o.x - 276.0).abs() < 2.0),
+        of("effects").is_some_and(|o| o.x < 0.5 && (o.y - 34.0).abs() < 2.0),
         "{over:?}"
     );
     assert!(
-        of("overview.tiles").is_some_and(|o| (o.y - 111.0).abs() < 2.0),
+        of("modulators").is_some_and(|o| o.x < 0.5 && (o.y - 94.0).abs() < 2.0),
         "{over:?}"
     );
-    assert!(
-        of("overview.matrix").is_some_and(|o| (o.y - 63.0).abs() < 2.0),
+    assert!(of("overview.tiles").is_none(), "{over:?}");
+    assert_eq!(
+        over.iter().filter(|(n, _)| *n != "overview.matrix").count(),
+        2,
         "{over:?}"
     );
-    assert_eq!(over.len(), 3, "{over:?}");
 }
 
 /// A dropped file, as an integration hands it to egui (only its path is read).

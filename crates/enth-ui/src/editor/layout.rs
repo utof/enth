@@ -36,13 +36,15 @@ pub const BUILTIN: &[(&str, &str)] = &[
 /// The built-in layouts, by name, as JSON. Layout 1, "lanes", comes first and is the default; `dense` (lane EDS) is the
 /// one for S2a patches. With the `learn` feature, `learn` (lane LUI) places the `lesson` region: the editor draws it
 /// while the lesson pane shows; `beside` (lane UIL) is the one it draws in layout 1's place while a column (Create, the
-/// duel card, Ear) is open at the window's right edge.
+/// duel card, Ear) is open at the window's right edge, and `learn_beside` the one for the lesson pane and a column at
+/// once.
 #[cfg(feature = "learn")]
 pub const BUILTIN: &[(&str, &str)] = &[
     ("lanes", include_str!("layout/lanes.json")),
     ("dense", include_str!("layout/dense.json")),
     ("beside", include_str!("layout/beside.json")),
     ("learn", include_str!("layout/learn.json")),
+    ("learn_beside", include_str!("layout/learn_beside.json")),
 ];
 
 /// The name of the default layout.
@@ -806,7 +808,7 @@ mod tests {
         for (name, _) in BUILTIN {
             let spec = LayoutSpec::builtin(name).unwrap();
             let layout = Layout::new(spec.clone(), &theme).unwrap();
-            let want = if matches!(*name, "dense" | "beside") {
+            let want = if matches!(*name, "dense" | "beside" | "learn_beside") {
                 Density::Dense
             } else {
                 Density::Normal

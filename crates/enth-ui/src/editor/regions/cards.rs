@@ -119,7 +119,8 @@ impl<'a> CardRegion<'a> {
             .show(&mut ui, |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space.gap, t.space.gap);
                 // The cards a band's row holds: whole lane cards with the gap between them, one at least.
-                let per_row = (((rect.width() + t.space.gap) / (t.size.card.lane_width + t.space.gap))
+                let per_row = (((rect.width() + t.space.gap)
+                    / (t.size.card.lane_width + t.space.gap))
                     .floor() as usize)
                     .max(1);
                 let wrapped = self.arrangement == Arrangement::Band && self.cards.len() > per_row;

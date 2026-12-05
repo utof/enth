@@ -13,8 +13,8 @@
     {"size": {"token": "size.dense.macro_height"}, "region": "macros"},
     {"size": {"share": 1}, "cols": [
       {"size": {"share": 1}, "rows": [
-        {"size": {"share": 8}, "region": "sources", "arrange": "strips"},
-        {"size": {"share": 5}, "region": "overview"}
+        {"size": {"share": 11}, "region": "sources", "arrange": "strips"},
+        {"size": {"share": 7}, "region": "overview"}
       ]},
       {"size": {"token": "size.card.lane_width"}, "region": "effects", "arrange": "lane"},
       {"size": {"token": "size.card.lane_width"}, "region": "modulators", "arrange": "lane"}

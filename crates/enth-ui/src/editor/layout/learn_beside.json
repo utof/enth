@@ -1,0 +1,36 @@
+{
+  "schema": "enth.layout/1",
+  "name": "learn_beside",
+  "description": "Learn beside a column (the lesson pane and Create, the duel card or Ear at once; lane UIL): what the two leave is about 530 px wide, too narrow for the layout `learn`'s three columns of cards, so the cards are dense and stacked: the generators as strips, the filter lane and the effects lane side by side, the modulators as a band that wraps. The lesson pane and the overview row are where `learn` has them.",
+  "density": "dense",
+  "margin": {"token": "space.gap"},
+  "gap": {"token": "space.gap"},
+  "root": {"rows": [
+    {"size": {"token": "size.bar.header"}, "cols": [
+      {"size": {"share": 1}, "region": "header"},
+      {"size": {"token": "size.output.width"}, "region": "output"}
+    ]},
+    {"size": {"share": 1}, "cols": [
+      {"size": {"share": 1}, "rows": [
+        {"size": {"token": "size.dense.macro_height"}, "region": "macros"},
+        {"size": {"token": "size.dense.strip_height", "count": 2}, "region": "sources", "arrange": "strips"},
+        {"size": {"share": 5}, "cols": [
+          {"size": {"token": "size.card.lane_width"}, "region": "voice_fx", "arrange": "lane"},
+          {"size": {"token": "size.card.lane_width"}, "region": "effects", "arrange": "lane"}
+        ]},
+        {"size": {"share": 6}, "region": "modulators", "arrange": "band"}
+      ]},
+      {"size": {"token": "size.learn.pane"}, "region": "lesson"}
+    ]},
+    {"size": {"token": "size.learn.overview_height"}, "region": "overview"},
+    {"size": {"token": "size.bar.status"}, "region": "status"}
+  ]},
+  "place": [
+    {"part": "generators", "region": "sources"},
+    {"part": "voice_fx", "region": "voice_fx"},
+    {"part": "voice", "region": "effects"},
+    {"part": "fx", "region": "effects"},
+    {"part": "modulators", "region": "modulators"},
+    {"part": "master", "region": "header"}
+  ]
+}

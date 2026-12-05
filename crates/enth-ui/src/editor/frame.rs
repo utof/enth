@@ -103,6 +103,10 @@ pub struct Editor {
     /// region itself.
     #[cfg(feature = "learn")]
     learn_layout: Layout,
+    /// The built-in layout `learn_beside` (lane UIL), drawn in `learn_layout`'s place while a column (Create, the duel
+    /// card, Ear) is open beside the lesson pane: what the two leave is too narrow for `learn`'s columns of cards.
+    #[cfg(feature = "learn")]
+    learn_beside_layout: Layout,
     /// The built-in layout `beside` (lane UIL), drawn in layout 1's place while a column (Create, the duel card, Ear)
     /// is open at the window's right edge: dense cards in lanes, so no card is cut by the column.
     #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
@@ -166,6 +170,8 @@ impl Editor {
             learn: super::learn::Learn::default(),
             #[cfg(feature = "learn")]
             learn_layout: learn_layout(theme),
+            #[cfg(feature = "learn")]
+            learn_beside_layout: builtin_layout("learn_beside", theme),
             #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
             beside_layout: builtin_layout("beside", theme),
             #[cfg(feature = "create")]
@@ -626,6 +632,7 @@ impl Editor {
             #[cfg(feature = "learn")]
             {
                 self.learn_layout = learn_layout(theme);
+                self.learn_beside_layout = builtin_layout("learn_beside", theme);
             }
             #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
             {
@@ -707,7 +714,17 @@ impl Editor {
         let (regions, layout) = {
             let own = place(base);
             if self.learn.panel_open() && !own.iter().any(|p| p.region == Region::Lesson) {
-                (place(&self.learn_layout), &self.learn_layout)
+                // Beside a column as well, `learn`'s cards column is too narrow for its regions (its strips were 72 px
+                // wide): `learn_beside` stacks dense cards there (lane UIL).
+                #[cfg(any(feature = "create", feature = "duel", feature = "ear"))]
+                let learn = if column.is_some() {
+                    &self.learn_beside_layout
+                } else {
+                    &self.learn_layout
+                };
+                #[cfg(not(any(feature = "create", feature = "duel", feature = "ear")))]
+                let learn = &self.learn_layout;
+                (place(learn), learn)
             } else {
                 (own, base)
             }

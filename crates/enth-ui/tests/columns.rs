@@ -20,6 +20,8 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use egui::{Rect, UiBuilder, Vec2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, SnapshotResults};
@@ -33,7 +35,7 @@ use enth_session::ear::EarEdit;
 use enth_session::learn::LearnEdit;
 use enth_ui::Theme;
 use enth_ui::editor::duel::ShellDuel;
-use enth_ui::editor::ear::ShellEar;
+use enth_ui::editor::ear::{EarGame, ShellEar};
 use enth_ui::editor::layout::Density;
 use enth_ui::editor::{Editor, Region};
 
@@ -89,6 +91,21 @@ impl Column {
     }
 }
 
+/// Two of the shell's ear games, so the Ear column shows its picker as the plugin's does.
+fn ear_games() -> Vec<EarGame> {
+    [(1, "Spot the change", 7), (5, "Interval stacks", 10)]
+        .into_iter()
+        .map(|(id, title, levels)| EarGame {
+            id,
+            generator: 1,
+            title: title.to_owned(),
+            levels,
+            items: 3,
+            ..EarGame::default()
+        })
+        .collect()
+}
+
 fn harness(patch: Patch, size: Vec2, render: bool) -> Harness<'static, App> {
     let theme = Theme::dark();
     let mut editor = Editor::new(&theme);
@@ -124,17 +141,28 @@ fn harness(patch: Patch, size: Vec2, render: bool) -> Harness<'static, App> {
             app.editor.set_create(CreateEdit::create(&app.session));
             app.editor
                 .set_duel(DuelEdit::duel(&app.session), ShellDuel::default());
-            app.editor
-                .set_ear(EarEdit::ear(&app.session), ShellEar::default());
+            app.editor.set_ear(
+                EarEdit::ear(&app.session),
+                ShellEar {
+                    games: ear_games(),
+                    said: None,
+                    progress: Arc::new(Progress::new()),
+                    today: 20_500,
+                    matched: None,
+                },
+            );
             app.editor
                 .frame(&mut root, &app.theme, &mut app.session, down);
             app.editor.apply_learn(&mut app.session);
             app.editor.apply_create(&mut app.session);
             app.editor.apply_duel(&mut app.session);
             app.editor.apply_ear(&mut app.session, 0, 1);
+            drop(app.editor.take_ear_records());
             app.session.drain_requests().for_each(drop);
             app.session.drain_learn_requests().for_each(drop);
             app.session.drain_create_requests().for_each(drop);
+            app.session.drain_duel_requests().for_each(drop);
+            app.session.drain_ear_requests().for_each(drop);
         },
         app,
     )
@@ -181,17 +209,26 @@ fn card_rects(h: &Harness<'_, App>) -> Vec<(Region, Rect)> {
 }
 
 /// Every named control that shows in a card region and reaches past the region's left or right edge: (region, label,
-/// its rectangle). A control whose rectangle only touches a region from outside is its neighbour's.
+/// its rectangle). kittest gives a control's whole rectangle, also where its region scrolled it out of sight, so a
+/// control that lies inside the width of another card region is that region's (scrolled down past its bottom edge, into
+/// the region under it), not a cut one.
 fn cut_sideways(h: &Harness<'_, App>) -> Vec<(Region, String, Rect)> {
     let mut cut = Vec::new();
+    let regions = card_rects(h);
     for (region, rect) in card_rects(h) {
-        for node in h.query_all_by(|n| n.label().is_some_and(|l| !l.is_empty())) {
+        for node in
+            h.query_all_by(|n| n.raw_bounds().is_some() && n.label().is_some_and(|l| !l.is_empty()))
+        {
             let r = node.rect();
             let shows = r.intersects(rect.shrink(1.0)) && r.width() > 0.0 && r.height() > 0.0;
             // The region's own background and whatever holds the whole region are not controls in it.
             let holds = r.left() <= rect.left() + 0.5 && r.right() >= rect.right() - 0.5;
-            if shows && !holds && (r.left() < rect.left() - 0.5 || r.right() > rect.right() + 0.5) {
-                cut.push((region, node.label().unwrap_or_default(), r));
+            let elsewhere = regions.iter().any(|(other, o)| {
+                *other != region && r.left() >= o.left() - 0.5 && r.right() <= o.right() + 0.5
+            });
+            let out = r.left() < rect.left() - 0.5 || r.right() > rect.right() + 0.5;
+            if shows && !holds && !elsewhere && out {
+                cut.push((region, node.accesskit_node().label().unwrap_or_default(), r));
             }
         }
     }
@@ -204,7 +241,10 @@ fn assert_nothing_is_cut_sideways(h: &Harness<'_, App>, column: Column, size: Ve
     let t = &h.state().theme;
     let split = size.x - t.space.gap - column.width(t);
     let rects = card_rects(h);
-    assert!(rects.len() >= 3, "{what}: the card regions are there: {rects:?}");
+    assert!(
+        rects.len() >= 3,
+        "{what}: the card regions are there: {rects:?}"
+    );
     for (region, rect) in &rects {
         assert!(
             rect.right() <= split + 0.5,
@@ -215,9 +255,15 @@ fn assert_nothing_is_cut_sideways(h: &Harness<'_, App>, column: Column, size: Ve
         .into_iter()
         .filter(|(_, o)| o.x > 0.5)
         .collect();
-    assert!(sideways.is_empty(), "{what}: cards cut sideways: {sideways:?}");
+    assert!(
+        sideways.is_empty(),
+        "{what}: cards cut sideways: {sideways:?}"
+    );
     let cut = cut_sideways(h);
-    assert!(cut.is_empty(), "{what}: controls cut at a region's side: {cut:?}");
+    assert!(
+        cut.is_empty(),
+        "{what}: controls cut at a region's side: {cut:?}"
+    );
 }
 
 /// The sizes: the plugin's window, and a large one.
@@ -256,10 +302,28 @@ fn beside_create_duel_and_ear_no_card_of_the_p1_default_is_cut() {
                 assert_eq!(card_overflow(&h), Vec::new(), "{what}: nothing scrolls");
             } else {
                 assert_eq!(overflow_of(&h, Region::Sources), Vec2::ZERO, "{what}");
+                // Every source tile (the drag sources) is in sight, over the route list, which scrolls by less than
+                // a row for the P1 default's eight routes.
+                let all = &h.state().editor.report().overflow;
+                assert!(
+                    all.iter().all(|(part, _)| *part != "overview.tiles"),
+                    "{what}: {all:?}"
+                );
+                let routes = all
+                    .iter()
+                    .find(|(part, _)| *part == "overview.matrix")
+                    .map_or(Vec2::ZERO, |(_, o)| *o);
+                assert!(routes.x < 0.5 && routes.y < 16.0, "{what}: {all:?}");
                 let effects = overflow_of(&h, Region::Effects).y;
                 let modulators = overflow_of(&h, Region::Modulators).y;
-                assert!(effects < 36.0, "{what}: the effects lane scrolls by {effects}");
-                assert!(modulators < 96.0, "{what}: the modulators lane scrolls by {modulators}");
+                assert!(
+                    effects < 36.0,
+                    "{what}: the effects lane scrolls by {effects}"
+                );
+                assert!(
+                    modulators < 96.0,
+                    "{what}: the modulators lane scrolls by {modulators}"
+                );
             }
         }
         // 1200 × 900 is where the P1 default fits beside a column.
@@ -281,7 +345,13 @@ fn beside_the_lesson_pane_no_card_of_the_p1_default_is_cut() {
                 h.state().editor.report().rect(Region::Lesson).is_some(),
                 "{what}: the lesson pane shows"
             );
-            assert_eq!(h.state().editor.report().density, Density::Normal, "{what}");
+            // Alone the lesson pane keeps `learn`'s full-size cards; with a column as well they are dense.
+            let density = if column == Column::Learn {
+                Density::Normal
+            } else {
+                Density::Dense
+            };
+            assert_eq!(h.state().editor.report().density, density, "{what}");
             assert_nothing_is_cut_sideways(&h, column, size, &what);
             println!("{what}: {:?}", h.state().editor.report().overflow);
         }
