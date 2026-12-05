@@ -60,6 +60,10 @@ fn ear_list_names_the_games_and_which_it_plays() {
         (false, "taps")
     );
     assert!(by("dial").note.is_some() && by("tap").note.is_some());
+    // Lane EUF: Frequency finder plays, and says from which level it is answered on a slider.
+    let band = by("band");
+    assert!(band.playable && band.levels >= 11);
+    assert!(band.note.as_deref().is_some_and(|n| n.contains("slider")));
 }
 
 #[test]
@@ -248,6 +252,12 @@ fn ear_errors_have_codes_and_hints() {
         (
             "err_ear_tap",
             vec!["ear", "check", "--game", "tap", "--answers", "0"],
+            3,
+            "not_playable_here",
+        ),
+        (
+            "err_ear_slider",
+            vec!["ear", "start", "--game", "band", "--level", "11"],
             3,
             "not_playable_here",
         ),
