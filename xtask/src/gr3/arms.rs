@@ -1182,8 +1182,9 @@ fn s2b_budgets(o: &Opts, root: &Path, dir: &Path) -> Result<(), String> {
         str::to_owned,
     );
     let sets = s2b::read_sets(&dir.join("sets.toml"))?;
+    // The project's dates are local (MSK).
     let date = Command::new("date")
-        .args(["-u", "+%Y-%m-%d"])
+        .args(["+%Y-%m-%d"])
         .output()
         .ok()
         .map(|x| String::from_utf8_lossy(&x.stdout).trim().to_owned())
