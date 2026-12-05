@@ -27,6 +27,18 @@ targets ``softmax(-L_k / (tau * s))`` from the per-head losses; and a **WTA sele
 structure and presence terms are multiplied by the boost, while the gradient still flows through the training loss, so
 a head is made responsible for the samples whose discrete choices it gets right and the heads can specialise on
 discrete alternatives instead of agreeing on them.
+
+**Layout 2 (lane MLW step 2).** Three more things, none of which a layout-1 run has, so its loss is unchanged:
+
+* **interval classes** (the ``classes`` segments, lane MHP's ``snap`` arm, which won at T1 on 2026-12-05): each class
+  group adds ``w_classes`` times its cross-entropy against the one-hot label Rust wrote (masked as the label says;
+  the pad gives a ``ds1`` sample's ``osc`` classes no loss) to the sample's sum, beside its twin's Huber term, and like
+  the arm it does not count as a term of its own;
+* **negations** (the F3m judge's S1): the minimum is also taken over the label with a listed pair of shape items
+  exchanged and that modulator's depths read as ``1 - n``, where the label's item is one of the two (``saw_up`` at
+  depth d is ``saw_down`` at -d), with and without each swap: 2 negations x 1 swap give 8 labellings;
+* **weights on the appended segments** (arm 6): ``w_new_structure`` and ``w_new_presence`` multiply the appended
+  structure and presence terms, and ``new_pos_weight`` is their BCE weight of "on".
 """
 
 from __future__ import annotations
@@ -60,6 +72,15 @@ class LossConfig:
     presence_pos_weight: float = 1.0  # BCE weight of a present route (the pilot's presence recall was 0.55)
     conf_soft_tau: float = 0.0  # > 0: the confidence learns softmax(-L_k / (tau * s)) instead of the hard winner
     select_discrete_boost: float = 1.0  # > 1: the WTA winner is chosen with the discrete terms weighted this much more
+    # Lane MLW step 2 (layout 2; a layout without these entries ignores them, and each is left out of config.json while
+    # at its default, so a layout-1 config writes the file it always wrote):
+    w_classes: float = 3.0  # an interval-class group's cross-entropy, beside its twin's term (the snap arm's weight)
+    w_new_structure: float = 1.0  # times w_structure on the appended structure entries (arm 6)
+    w_new_presence: float = 1.0  # times w_presence on the appended presence entries, route and audio cells (arm 6)
+    new_pos_weight: float = 0.0  # > 0: the BCE weight of "on" for the appended structure and presence entries (arm 6)
+
+    #: The keys above left out of a saved config while at their default (``TrainConfig.to_dict``).
+    OMIT_AT_DEFAULT = {"w_classes": 3.0, "w_new_structure": 1.0, "w_new_presence": 1.0, "new_pos_weight": 0.0}
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -113,6 +134,7 @@ class ProposeLoss(nn.Module):
             raise ValueError("JND steps must be positive")
         self.register_buffer("table", table)
         self.register_buffer("depth_step", take(scale, self._r["depth"]).clone())
+        self.jnd_scale = scale  # the whole scale (the metrics build the prefix's loss from it); not a buffer
         # Every labelling but the one as written: [P, W] (layout 1: the LFO swap alone, P = 1). ``perm`` is the first.
         perms = lay.swap_permutations()
         self.register_buffer("perms", torch.tensor(perms, dtype=torch.long).reshape(len(perms), lay.width))
@@ -124,6 +146,25 @@ class ProposeLoss(nn.Module):
         for g, (_, a, b) in enumerate(lay.groups):
             groups[g, a:b] = True
         self.register_buffer("groups", groups)
+        # Layout 2 (none of this exists for layout 1): the negations, and the appended segments' weights.
+        self.negations = []
+        for n, (name, (a, b), depths) in enumerate(lay.negations):
+            self.register_buffer(f"neg{n}_depths", torch.tensor(depths, dtype=torch.long), persistent=False)
+            self.negations.append((name, a, b, f"neg{n}_depths"))
+        for name in ("struct_w", "pres_w", "struct_pos"):
+            self.register_buffer(name, None, persistent=False)
+        if lay.appended:
+            c = self.cfg
+            new_s = [i >= lay.old_width for i in lay.indices("structure")]
+            new_p = [i >= lay.old_width for i in lay.indices("presence")]
+            if c.w_new_structure != 1.0:
+                self.register_buffer("struct_w", torch.tensor([c.w_new_structure if x else 1.0 for x in new_s]), persistent=False)
+            if c.w_new_presence != 1.0:
+                self.register_buffer("pres_w", torch.tensor([c.w_new_presence if x else 1.0 for x in new_p]), persistent=False)
+            if c.new_pos_weight > 0:
+                self.register_buffer("struct_pos", torch.tensor([c.new_pos_weight if x else 1.0 for x in new_s]), persistent=False)
+                self.pos_weight.copy_(torch.tensor([c.new_pos_weight if x else c.presence_pos_weight for x in new_p]))
+        self._pos_on = self.cfg.presence_pos_weight != 1.0 or (lay.appended and self.cfg.new_pos_weight > 0)
 
     # -- JND --------------------------------------------------------------------------------------------------------
     def jnd_at(self, label_cont: torch.Tensor) -> torch.Tensor:
@@ -161,10 +202,10 @@ class ProposeLoss(nn.Module):
             ce.append(F.cross_entropy(logits.reshape(-1, b - a), target.reshape(-1), reduction="none").reshape(target.shape))
             gmask.append(msk[..., a])
         hs, hp = take(hyp, rs), take(hyp, rp)
-        bce_s = F.binary_cross_entropy_with_logits(hs, take(lab, rs).expand_as(hs), reduction="none")
-        pw = self.pos_weight if self.cfg.presence_pos_weight != 1.0 else None
+        bce_s = F.binary_cross_entropy_with_logits(hs, take(lab, rs).expand_as(hs), reduction="none", pos_weight=self.struct_pos)
+        pw = self.pos_weight if self._pos_on else None
         bce_p = F.binary_cross_entropy_with_logits(hp, take(lab, rp).expand_as(hp), reduction="none", pos_weight=pw)
-        return {
+        out = {
             "e_cont": e_cont,
             "e_depth": e_depth,
             "ce": torch.stack(ce, -1),
@@ -176,6 +217,16 @@ class ProposeLoss(nn.Module):
             "m_s": take(msk, rs),
             "m_p": take(msk, rp),
         }
+        if self.layout.classes:  # layout 2's interval classes: [B, K, groups] and [B, 1, groups]
+            ce_c, m_c = [], []
+            for _, a, b, _ in self.layout.classes:
+                logits = hyp[..., a:b]
+                target = lab[..., a:b].argmax(-1).expand(logits.shape[:-1])
+                ce_c.append(F.cross_entropy(logits.reshape(-1, b - a), target.reshape(-1), reduction="none").reshape(target.shape))
+                m_c.append(msk[..., a])
+            out["ce_cls"] = torch.stack(ce_c, -1)
+            out["m_cls"] = torch.stack(m_c, -1)
+        return out
 
     def per_hypothesis(self, hyp: torch.Tensor, label: torch.Tensor, mask: torch.Tensor, discrete_boost: float = 1.0) -> torch.Tensor:
         """The loss of each hypothesis against one labelling: [B, K]. ``discrete_boost`` multiplies the categorical,
@@ -183,18 +234,44 @@ class ProposeLoss(nn.Module):
         c = self.cfg
         t = self.terms(hyp, label, mask)
         cont = c.w_continuous * (huber(t["e_cont"], c.huber_delta) * t["m_cont"]).sum(-1) + c.w_depth * (huber(t["e_depth"], c.huber_delta) * t["m_depth"]).sum(-1)
-        disc = c.w_categorical * (t["ce"] * t["m_cat"]).sum(-1) + c.w_structure * (t["bce_s"] * t["m_s"]).sum(-1) + c.w_presence * (t["bce_p"] * t["m_p"]).sum(-1)
+        s_terms = t["bce_s"] * t["m_s"] if self.struct_w is None else t["bce_s"] * t["m_s"] * self.struct_w
+        p_terms = t["bce_p"] * t["m_p"] if self.pres_w is None else t["bce_p"] * t["m_p"] * self.pres_w
+        disc = c.w_categorical * (t["ce"] * t["m_cat"]).sum(-1) + c.w_structure * s_terms.sum(-1) + c.w_presence * p_terms.sum(-1)
+        if "ce_cls" in t:
+            disc = disc + c.w_classes * (t["ce_cls"] * t["m_cls"]).sum(-1)
         den = t["m_cont"].sum(-1) + t["m_depth"].sum(-1) + t["m_cat"].sum(-1) + t["m_s"].sum(-1) + t["m_p"].sum(-1)
         num = cont + disc if discrete_boost == 1.0 else cont + discrete_boost * disc
         return num / den.clamp_min(1.0)
 
+    def negate(self, label: torch.Tensor, a: int, b: int, depths: torch.Tensor) -> torch.Tensor:
+        """``label`` [B, W] with items ``a`` and ``b`` exchanged and ``depths`` read as ``1 - n``, on the samples whose
+        label is item ``a`` or ``b``; the others as they are (a listed negation, ``Layout.negations``)."""
+        on = ((label[:, a] > 0.5) | (label[:, b] > 0.5)).unsqueeze(1)
+        out = label.clone()
+        ab = torch.tensor([a, b], device=label.device)
+        out[:, ab] = torch.where(on, label[:, ab.flip(0)], label[:, ab])
+        out[:, depths] = torch.where(on, 1.0 - label[:, depths], label[:, depths])
+        return out
+
+    def labellings(self, label: torch.Tensor, mask: torch.Tensor) -> list[tuple[torch.Tensor, torch.Tensor]]:
+        """Every labelling of each sample the loss takes the minimum over, the first as written: the label with each
+        subset of the listed negations applied, then each of those under every listed swap (``perms``). Layout 1: as
+        written and the LFO swap (``label[:, perm]``), as always."""
+        base = [(label, mask)]
+        for _, a, b, buf in self.negations:
+            depths = getattr(self, buf)
+            base = base + [(self.negate(lab, a, b, depths), msk) for lab, msk in base]
+        return base + [(lab[:, perm], msk[:, perm]) for perm in self.perms for lab, msk in base]
+
     def hypothesis_losses(self, hyp: torch.Tensor, label: torch.Tensor, mask: torch.Tensor, discrete_boost: float = 1.0) -> tuple[torch.Tensor, torch.Tensor]:
-        """[B, K] losses with the minimum taken over the labellings the layout's interchangeable slots allow, and which
-        one won: 0 as labelled, p for ``perms[p - 1]`` (layout 1: 1 is the LFO swap). A tie keeps the earlier one."""
-        best = self.per_hypothesis(hyp, label, mask, discrete_boost)
+        """[B, K] losses with the minimum taken over the labellings the layout's interchangeable slots and negations
+        allow (``labellings``), and which one won: 0 as labelled, p for ``labellings(...)[p]`` (layout 1: 1 is the LFO
+        swap, ``perms[0]``). A tie keeps the earlier one."""
+        labs = self.labellings(label, mask)
+        best = self.per_hypothesis(hyp, labs[0][0], labs[0][1], discrete_boost)
         which = torch.zeros(best.shape, dtype=torch.long, device=best.device)
-        for p, perm in enumerate(self.perms):
-            b = self.per_hypothesis(hyp, label[:, perm], mask[:, perm], discrete_boost)
+        for p, (lab, msk) in enumerate(labs[1:]):
+            b = self.per_hypothesis(hyp, lab, msk, discrete_boost)
             better = b < best
             best = torch.where(better, b, best)
             which = torch.where(better, p + 1, which)
