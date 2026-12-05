@@ -43,6 +43,23 @@ pub enum Provenance {
         /// Its embedding distance to the query, in nepers.
         embedding_distance: f64,
     },
+    /// A neighbour from the S2a bank (lane CRE, S2b): an `ENTHBANK` format-2 entry (lane BNK's `ds2` patch on
+    /// template 1), rebuilt from its difference and transposed to the query's note, picked to cover several
+    /// structures (`nearest::v2::Bank::stratified`).
+    KnnS2a {
+        /// Its rank among the S2a bank's neighbours proposed (0 is the nearest).
+        rank: usize,
+        /// Its index in the bank.
+        bank_index: usize,
+        /// Its `ds2` key: the candidate's index in the bank header's stream and run seed.
+        key: u64,
+        /// Its `ds2` stratum (`2 · source + register`).
+        stratum: u8,
+        /// Its structure signature as the bank reads it (`osc1+wt1+dist1 pm lfo`: the modules on, then the routes).
+        structure: String,
+        /// Its embedding distance to the query, in nepers.
+        embedding_distance: f64,
+    },
     /// One of a model's hypotheses (R3b, lane MS; reserved so the type does not change at F3s).
     Model {
         /// The model file's id.
@@ -58,13 +75,14 @@ pub enum Provenance {
 }
 
 impl Provenance {
-    /// The kind as a short word: `heuristic`, `template`, `knn` or `model` (the serde tag).
+    /// The kind as a short word: `heuristic`, `template`, `knn`, `knn_s2a` or `model` (the serde tag).
     #[must_use]
     pub fn kind(&self) -> &'static str {
         match self {
             Provenance::Heuristic => "heuristic",
             Provenance::Template { .. } => "template",
             Provenance::Knn { .. } => "knn",
+            Provenance::KnnS2a { .. } => "knn_s2a",
             Provenance::Model { .. } => "model",
             Provenance::Unknown => "unknown",
         }

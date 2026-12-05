@@ -390,6 +390,8 @@ fn the_model_setting_is_additive_and_round_trips() {
             hypothesis: 5,
             code: "confidence_non_finite".to_owned(),
         }],
+        layout: None,
+        decode: None,
     });
     let with = serde_json::to_string_pretty(&record).unwrap();
     let v: serde_json::Value = serde_json::from_str(&with).unwrap();

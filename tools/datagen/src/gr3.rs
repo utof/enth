@@ -191,6 +191,24 @@ pub fn load_bank(path: &Path, entries: Option<usize>) -> Result<Bank, String> {
     })
 }
 
+/// Load the job's S2a bank (lane CRE): an `ENTHBANK` format-2 file, refused when it is another format.
+pub fn load_s2a_bank(path: &Path) -> Result<enth_solver::nearest::v2::Bank, String> {
+    use enth_solver::nearest::{format_of, v2};
+    let bytes =
+        fs::read(path).map_err(|e| format!("cannot read the S2a bank {}: {e}", path.display()))?;
+    match format_of(&bytes) {
+        Ok(v2::FORMAT) => {
+            v2::Bank::parse(&bytes).map_err(|e| format!("the S2a bank {}: {e}", path.display()))
+        }
+        Ok(f) => Err(format!(
+            "the S2a bank {} is bank format {f}, not {} (the first bank goes in `bank`)",
+            path.display(),
+            v2::FORMAT
+        )),
+        Err(e) => Err(format!("the S2a bank {}: {e}", path.display())),
+    }
+}
+
 /// Append one JSON line to `path` and flush it.
 pub fn append(path: &Path, line: &impl serde::Serialize) -> Result<(), String> {
     let text =
@@ -246,6 +264,10 @@ pub fn run_job(job: &Job) -> Result<(), String> {
         Some(p) => Some(load_bank(p, job.bank_entries)?),
         None => None,
     };
+    let bank_s2a = match &job.bank_s2a {
+        Some(p) => Some(load_s2a_bank(p)?),
+        None => None,
+    };
     let proposer: Option<Box<dyn Proposer>> = match (&job.proposals, job.arm) {
         (Some(p), _) => Some(Box::new(FileProposer::load(p)?)),
         (None, Arm::B | Arm::C) => {
@@ -266,6 +288,7 @@ pub fn run_job(job: &Job) -> Result<(), String> {
         init: &init,
         templates: &templates,
         bank: bank.as_ref(),
+        bank_s2a: bank_s2a.as_ref(),
         pool: &pool,
         proposer: proposer.as_deref(),
     };
@@ -279,7 +302,8 @@ pub fn run_job(job: &Job) -> Result<(), String> {
     };
     append(
         &job.out,
-        &RunHeader::new(job, bank.as_ref(), proposer.as_deref(), job.resume),
+        &RunHeader::new(job, bank.as_ref(), proposer.as_deref(), job.resume)
+            .with_s2a(job, bank_s2a.as_ref()),
     )?;
     if job.resume {
         println!(
@@ -393,6 +417,8 @@ mod tests {
             },
             bank: None,
             bank_entries: None,
+            bank_s2a: None,
+            create_mode: None,
             proposals: None,
             templates: None,
             objective: None,
@@ -416,6 +442,7 @@ mod tests {
             init: &init,
             templates: &templates,
             bank: None,
+            bank_s2a: None,
             pool: &pool,
             proposer,
         };
@@ -716,5 +743,34 @@ mod tests {
         let mut t = dev_target();
         t.phrase = Some(2);
         assert!(Gr3Target::build(&t).err().unwrap().contains("phrase"));
+    }
+
+    /// Lane CRE: a job names create's mode (flash when absent, refused when unknown), and the S2a bank is read only
+    /// from a format-2 file.
+    #[test]
+    fn the_create_mode_and_the_s2a_bank_are_read_from_the_job() {
+        use enth_solver::create::CreateMode;
+        let mut j = job(Arm::A, 40, vec![], 1);
+        assert_eq!(j.create_mode(), Ok(CreateMode::Flash));
+        j.create_mode = Some("quality".into());
+        assert_eq!(j.create_mode(), Ok(CreateMode::Quality));
+        assert!(j.check().is_ok());
+        j.create_mode = Some("turbo".into());
+        assert!(j.check().unwrap_err().contains("create_mode"));
+        let dir = std::env::temp_dir().join(format!("enth-gr3-s2a-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let junk = dir.join("junk.bin");
+        std::fs::write(&junk, b"not a bank").unwrap();
+        assert!(
+            super::load_s2a_bank(&junk)
+                .unwrap_err()
+                .contains("S2a bank")
+        );
+        assert!(
+            super::load_s2a_bank(&dir.join("missing.bin"))
+                .unwrap_err()
+                .contains("cannot read")
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

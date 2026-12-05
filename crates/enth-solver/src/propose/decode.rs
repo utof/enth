@@ -107,8 +107,8 @@
 //! **The manifest block** ([`OutputLayout::manifest_json`], pinned as `layout-v2.json`) carries all of it for
 //! `tools/datagen` and `ml/`.
 //!
-//! [`LATEST_LAYOUT`] is still 1: it is what a model file may name, and the reader does not yet accept generator
-//! 2 and template 1 (lane CRE).
+//! [`LATEST_LAYOUT`] is 2 since lane CRE (S2b): a model file may name layout 2, and the reader takes the newest
+//! generator and template from it (`pack::LATEST_MODEL_GENERATOR`, `pack::LATEST_MODEL_TEMPLATE`).
 
 use core::fmt;
 
@@ -130,10 +130,10 @@ pub const LAYOUT_V1: u16 = 1;
 /// Layout 2: layout 1's entries, then the priors v2 table's on template 1 (see the [module docs](self)).
 pub const LAYOUT_V2: u16 = 2;
 
-/// The newest layout **a model file may name** in this build ([`pack`](super::pack) refuses a newer one as too new).
-/// [`OutputLayout::build`] already builds [`LAYOUT_V2`] for the data tools; a layout-2 model loads once the reader
-/// accepts generator 2 and template 1 (lane CRE, docs/phase-s2b.md), and this constant moves with that.
-pub const LATEST_LAYOUT: u16 = 1;
+/// The newest layout **a model file may name** in this build ([`pack`](super::pack) refuses a newer one as too new):
+/// [`LAYOUT_V2`] since lane CRE (S2b), whose generator and template are the newest a model file may name
+/// ([`LAYOUT_V2_GENERATOR`], [`LAYOUT_V2_TEMPLATE`]).
+pub const LATEST_LAYOUT: u16 = LAYOUT_V2;
 
 /// Layout 1's stable name, the first line of its canonical text.
 pub const LAYOUT_V1_NAME: &str = "propose-layout/1";

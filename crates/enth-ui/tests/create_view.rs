@@ -11,6 +11,7 @@
 //! - the flow from a drop: candidates, select, audition, A/B against the upload, Use this, undo;
 //! - the flow from the folder browser (open a folder, go up, choose a file), and a short clip shown as it is;
 //! - cancel (one request, at once) and a failure's message and hint;
+//! - the mode switch (lane CRE, S2b): a quality job asked for with its 15-minute clock, its clock in minutes, and Stop;
 //! - the overflow report at 1200 × 800 with Create open, for Init and the P1 default, in every state;
 //! - no idle frames in any state;
 //! - snapshots (lavapipe).
@@ -29,8 +30,9 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use enth_patch::{Op, ParamAddr, Patch};
 use enth_session::Session;
 use enth_session::create::{
-    Candidate, CandidateState, CreateEdit, CreateIntake, CreateJobId, CreatePhase, CreatePost,
-    CreateProgress, CreateRequest, CreateStop, Intake, Provenance, Which,
+    Candidate, CandidateState, CreateEdit, CreateIntake, CreateJobId, CreateMode, CreatePhase,
+    CreatePost, CreateProgress, CreateRequest, CreateSettings, CreateStop, Intake, Provenance,
+    Which,
 };
 use enth_ui::Theme;
 use enth_ui::editor::Editor;
@@ -651,6 +653,82 @@ fn cancel_goes_out_at_once_and_a_failure_says_what_to_do() {
     assert!(has(&h, "use WAV, FLAC, Ogg Vorbis or MP3"));
 }
 
+/// Lane CRE (S2b): **the mode switch** sets the next Start's mode at once; a drop then asks for a quality job (its
+/// 15-minute clock, quality's render cap), whose bar reads its clock in minutes, whose button reads Stop and sends one
+/// cancel, and whose stopped end keeps its candidates usable. Switching back asks for flash's settings again.
+#[test]
+fn the_mode_switch_asks_for_a_quality_job_with_its_clock_and_stop() {
+    let mut h = harness();
+    h.run_steps(2);
+    click(&mut h, "Create");
+    assert!(has(&h, "Flash mode") && has(&h, "Quality mode"));
+    click(&mut h, "Quality mode");
+    drop_file(&mut h, "/sounds/reese.wav");
+    let settings = h
+        .state()
+        .asked
+        .iter()
+        .rev()
+        .find_map(|r| match r {
+            CreateRequest::Run(run) => Some(run.settings.clone()),
+            _ => None,
+        })
+        .expect("a Run went out");
+    assert_eq!(settings, CreateSettings::quality());
+    let (id, _) = run_id(&h);
+    post(
+        &mut h,
+        id,
+        CreatePost::Round {
+            progress: CreateProgress::new(3, 12_345, 128_000, 187.6, 900.0),
+            candidates: round(1),
+        },
+    );
+    assert!(has(
+        &h,
+        "Quality: 12,345 of 128,000 renders • 3:07 of 15:00"
+    ));
+    assert!(has(&h, "Stop create"));
+    assert!(!has(&h, "Cancel create"));
+    let before = h.state().asked.len();
+    click(&mut h, "Stop create");
+    assert_eq!(
+        h.state().asked[before..]
+            .iter()
+            .filter(|r| matches!(r, CreateRequest::Cancel(_)))
+            .collect::<Vec<_>>(),
+        [&CreateRequest::Cancel(id)]
+    );
+    post(
+        &mut h,
+        id,
+        CreatePost::Done {
+            progress: CreateProgress::new(3, 12_400, 128_000, 188.0, 900.0),
+            stop: CreateStop::Cancelled,
+            candidates: round(1),
+            notes: vec!["stopped: the candidates are the best so far".to_owned()],
+        },
+    );
+    assert!(has(&h, "Stopped"));
+    click(&mut h, "Use candidate 1");
+    assert_eq!(h.state().session.patch().value(&level()), Some(40.0));
+    // Back to flash: the next Start asks for today's settings (a new seed: a run again).
+    click(&mut h, "Flash mode");
+    click(&mut h, "Start create");
+    let settings = h
+        .state()
+        .asked
+        .iter()
+        .rev()
+        .find_map(|r| match r {
+            CreateRequest::Run(run) => Some(run.settings.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(settings.mode, CreateMode::Flash);
+    assert_eq!((settings.seconds, settings.budget), (60.0, None));
+}
+
 /// The states the overflow and idle checks visit.
 #[derive(Clone, Copy, Debug)]
 enum State {
@@ -796,4 +874,39 @@ fn create_running_snapshot() {
 #[test]
 fn create_done_snapshot() {
     snapshot(State::Done, "create_done");
+}
+
+/// Lane CRE (S2b): a quality job running: Quality selected, the clock in minutes against 15:00, Stop.
+#[test]
+fn create_quality_snapshot() {
+    let mut h = harness_with(Patch::init(), true);
+    h.run_steps(2);
+    click(&mut h, "Create");
+    click(&mut h, "Quality mode");
+    drop_file(&mut h, "/sounds/reese.wav");
+    let (id, _) = run_id(&h);
+    post(
+        &mut h,
+        id,
+        CreatePost::Intake(Box::new(intake(
+            &chord(0.8),
+            vec![
+                "S2a bank: /home/u/Documents/enth/Models/enth-bank-v2.bin (20000 entries)"
+                    .to_owned(),
+                "objective: logmel-pool85-robust-guard/1".to_owned(),
+                "mode: quality (at most 128000 renders and 900 s)".to_owned(),
+            ],
+        ))),
+    );
+    post(
+        &mut h,
+        id,
+        CreatePost::Round {
+            progress: CreateProgress::new(3, 12_345, 128_000, 187.6, 900.0),
+            candidates: round(1),
+        },
+    );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.snapshot("create_quality");
 }

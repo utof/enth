@@ -29,6 +29,11 @@
 //!   [`CreateView::upload`] says it was asked for last, against [`CreateView::auditioning`]. Each candidate's view
 //!   carries its rung of successive halving ([`CandidateView::rung`]) for the view's progress per rung, and the
 //!   intake's types are re-exported here, so the editor and its tests name them without `enth-analysis`.
+//! - **The two modes** (lane CRE, S2b; the owner's ruling of 2026-11-30): [`CreateSettings::mode`] is flash (today's
+//!   create: the solver's 4,000-render cap, a clock of at most [`MAX_SECONDS`]) or quality (flash continued to
+//!   `QUALITY_BUDGET` renders, a clock of up to [`QUALITY_MAX_SECONDS`], 15 minutes, by default
+//!   [`CreateSettings::quality`]). A quality run is stopped like any job ([`CreateRequest::Cancel`]): its last post
+//!   holds the best candidates so far, and a stopped run is a prefix of the full one.
 //! - **Nothing is saved.** A create job does not survive a project reload (the coordinator's decision, kept by the
 //!   F1s judge): the patch you take is in the project, the job is not. So this module adds no field to the `enth`
 //!   state blob, `enth.plugin-state/1` is untouched, and host loads leave the create state alone.
@@ -40,12 +45,15 @@ use std::path::PathBuf;
 
 pub use enth_analysis::intake::{Intake, IntakeCfg, IntakeReport, Warning};
 use enth_patch::Patch;
-pub use enth_solver::create::{Candidate, CandidateState, CreateStop, Provenance};
+pub use enth_solver::create::{
+    Candidate, CandidateState, CreateMode, CreateStop, Provenance, QUALITY_MAX_SECONDS,
+};
 
 use crate::model::{Session, SessionError};
 
-/// The longest wall-clock cap a job may ask for (s): "every result arrives in under 5 minutes" (GR3, clause 3).
-pub const MAX_SECONDS: f64 = 300.0;
+/// The longest wall-clock cap a flash job may ask for (s): "every result arrives in under 5 minutes" (GR3, clause 3).
+/// A quality job's is [`QUALITY_MAX_SECONDS`] ([`CreateMode::max_seconds`], lane CRE).
+pub const MAX_SECONDS: f64 = enth_solver::create::FLASH_MAX_SECONDS;
 /// The most candidates (K) a job may ask for.
 pub const MAX_CANDIDATES: usize = 16;
 
@@ -53,18 +61,22 @@ pub const MAX_CANDIDATES: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CreateJobId(pub u64);
 
-/// What a job is asked for. [`Default`] is the plugin's: 8 candidates in at most 60 s, the solver's render cap, seed 1.
+/// What a job is asked for. [`Default`] is the plugin's: flash, 8 candidates in at most 60 s, the solver's render cap,
+/// seed 1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CreateSettings {
     /// K, the candidates refined at once (1 to [`MAX_CANDIDATES`]).
     pub candidates: usize,
-    /// The wall-clock cap (s), from the file's decoding to the last candidate (above 0, at most [`MAX_SECONDS`]).
+    /// The wall-clock cap (s), from the file's decoding to the last candidate (above 0, at most the mode's:
+    /// [`MAX_SECONDS`] in flash, [`QUALITY_MAX_SECONDS`] in quality).
     pub seconds: f64,
-    /// The render cap; `None` is the solver's default (`CreateCfg::default().budget`). Only a cap: the schedule never
-    /// depends on it.
+    /// The render cap; `None` is the mode's (`CreateMode::cfg().budget`: 4,000 in flash, 128,000 in quality). Only a
+    /// cap: the schedule never depends on it.
     pub budget: Option<usize>,
     /// The search's seed.
     pub seed: u64,
+    /// Flash or quality (lane CRE, S2b): which named setting the shell runs ([`CreateMode::cfg`]).
+    pub mode: CreateMode,
 }
 
 impl Default for CreateSettings {
@@ -74,11 +86,43 @@ impl Default for CreateSettings {
             seconds: 60.0,
             budget: None,
             seed: 1,
+            mode: CreateMode::Flash,
         }
     }
 }
 
 impl CreateSettings {
+    /// The settings of `mode` (lane CRE): [`Default`] for flash; for quality the same with its 15-minute clock
+    /// ([`QUALITY_MAX_SECONDS`]) and the mode's render cap.
+    #[must_use]
+    pub fn of_mode(mode: CreateMode) -> Self {
+        match mode {
+            CreateMode::Flash => CreateSettings::default(),
+            CreateMode::Quality => CreateSettings::quality(),
+        }
+    }
+
+    /// Quality's settings (lane CRE): 8 candidates, a clock of [`QUALITY_MAX_SECONDS`], the mode's render cap, seed 1.
+    #[must_use]
+    pub fn quality() -> Self {
+        CreateSettings {
+            seconds: QUALITY_MAX_SECONDS,
+            mode: CreateMode::Quality,
+            ..CreateSettings::default()
+        }
+    }
+
+    /// The same settings in `mode` (lane CRE): K, the seed and the render cap kept, the clock the mode's default
+    /// (60 s in flash, [`QUALITY_MAX_SECONDS`] in quality).
+    #[must_use]
+    pub fn in_mode(&self, mode: CreateMode) -> Self {
+        CreateSettings {
+            seconds: CreateSettings::of_mode(mode).seconds,
+            mode,
+            ..self.clone()
+        }
+    }
+
     /// Whether the settings are in range.
     ///
     /// # Errors
@@ -87,9 +131,14 @@ impl CreateSettings {
         if !(1..=MAX_CANDIDATES).contains(&self.candidates) {
             return Err(CreateError::BadSettings("candidates must be 1 to 16"));
         }
-        if !(self.seconds.is_finite() && self.seconds > 0.0 && self.seconds <= MAX_SECONDS) {
+        let max = self.mode.max_seconds();
+        if !(self.seconds.is_finite() && self.seconds > 0.0 && self.seconds <= max) {
             return Err(CreateError::BadSettings(
-                "seconds must be above 0 and at most 300",
+                if self.mode == CreateMode::Quality {
+                    "seconds must be above 0 and at most 900 in quality"
+                } else {
+                    "seconds must be above 0 and at most 300"
+                },
             ));
         }
         if self.budget == Some(0) {
@@ -393,6 +442,7 @@ pub fn provenance_label(p: &Provenance) -> String {
         Provenance::Heuristic => "heuristic".to_owned(),
         Provenance::Template { name } => format!("template {name}"),
         Provenance::Knn { rank, .. } => format!("k-NN {}", rank + 1),
+        Provenance::KnnS2a { rank, .. } => format!("S2a k-NN {}", rank + 1),
         Provenance::Model { hypothesis, .. } => format!("model {}", hypothesis + 1),
         _ => "unknown".to_owned(),
     }
@@ -888,6 +938,10 @@ mod tests {
                 ..CreateSettings::default()
             },
             CreateSettings {
+                seconds: 901.0,
+                ..CreateSettings::quality()
+            },
+            CreateSettings {
                 seconds: f64::NAN,
                 ..CreateSettings::default()
             },
@@ -901,6 +955,51 @@ mod tests {
                 Err("bad_create_settings")
             );
         }
+    }
+
+    /// Lane CRE: quality's clock is 15 minutes, flash's stays at most 5; switching keeps K, the seed and the cap.
+    #[test]
+    fn the_modes_have_their_own_clocks() {
+        let q = CreateSettings::quality();
+        assert_eq!(q.check(), Ok(()));
+        assert_eq!(
+            (q.mode, q.seconds, q.budget, q.candidates),
+            (CreateMode::Quality, 900.0, None, 8)
+        );
+        assert_eq!(
+            CreateSettings::of_mode(CreateMode::Flash),
+            CreateSettings::default()
+        );
+        let flash = CreateSettings {
+            candidates: 5,
+            seed: 9,
+            ..CreateSettings::default()
+        };
+        let back = flash
+            .in_mode(CreateMode::Quality)
+            .in_mode(CreateMode::Flash);
+        assert_eq!(back, flash);
+        assert_eq!(flash.in_mode(CreateMode::Quality).seconds, 900.0);
+        assert!(
+            CreateSettings {
+                seconds: 600.0,
+                ..CreateSettings::default()
+            }
+            .check()
+            .is_err(),
+            "flash's clock stays at most 5 minutes"
+        );
+        assert_eq!(
+            provenance_label(&Provenance::KnnS2a {
+                rank: 2,
+                bank_index: 7,
+                key: 70,
+                stratum: 1,
+                structure: "osc1+wt1".to_owned(),
+                embedding_distance: 0.5,
+            }),
+            "S2a k-NN 3"
+        );
     }
 
     #[test]

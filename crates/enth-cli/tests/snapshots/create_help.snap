@@ -20,13 +20,17 @@ Options:
           
           [default: 8]
 
-      --seconds <SECONDS>
-          The wall-clock cap in seconds (above 0, at most 300), from decoding to the last candidate. A capped run depends on the machine's speed; the record's renders replay it exactly
+      --mode <MODE>
+          Flash (today's create: a result in under 5 minutes) or quality (the same job continued to 128,000 renders, up to 15 minutes; a run the clock stops returns its best so far). Recorded as `settings.mode`
           
-          [default: 60]
+          [default: flash]
+          [possible values: flash, quality]
+
+      --seconds <SECONDS>
+          The wall-clock cap in seconds, from decoding to the last candidate: above 0, at most 300 in flash (default 60) and 900 in quality (default 900). A capped run depends on the machine's speed; the record's renders replay it exactly
 
       --budget <N>
-          The most renders (default 4000): only a cap, the schedule never depends on it
+          The most renders (default 4000 in flash, 128000 in quality): only a cap, the schedule never depends on it
 
       --stop-at <D>
           Stop the job as soon as a candidate's distance is at or below this (`stop` reads `goal`). The distance is the objective's, `settings.objective` (`logmel-pool85-robust-guard/1`: 0 is identical, and the patch that made a clean sound scores under 0.02), not `enth compare`'s
@@ -37,7 +41,7 @@ Options:
           [default: 3]
 
       --bank <FILE>
-          The k-NN bank (`enth-bank-v1.bin`, from `cargo xtask bank`). Without it the job runs on the heuristic and the templates
+          The k-NN bank (`enth-bank-v1.bin`, from `cargo xtask bank`). Without it the job runs on the heuristic and the templates. Give it twice for the S2a bank too (`enth-bank-v2.bin`, from `cargo xtask bank --format 2`): each file is read by its format, and the S2a bank's neighbours join after the first bank's
 
       --model <FILE>
           A proposal model (`enth-model-<id>.bin`, R3b): its hypotheses join the starts after the k-NN neighbours. A file the model reader refuses (made for another build, damaged) is not an error: the job runs search alone and a note says why

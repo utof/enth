@@ -268,6 +268,7 @@ One row per adopted change. Lane EVB's kit prints the row; the lane that adopts 
 | # | Change, lane, build | Metric id | Quality at `Q_t`: Δ passes, Δ JND (95 % interval), targets | Flash at 250, 500, 4,000: Δ passes, Δ JND (interval), targets | B, C: percent closer (interval) | CPU ratio | On in flash? | Carried over? |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0 | `base0` | `logmel-pool85-robust/1` | — | — | — | 1.00 | — | — |
+| 1 | The S2a bank's neighbours (`CreateCfg::s2a_neighbours` 16, both modes), lane CRE, `b410de4`, against lane RCH's off arm (main `1ab58aa`; this build's off arm is bit-identical to it on the 23 `pairs`) | `logmel-pool85-robust-guard/1` | not measured | 250: −1 passes, 0.00 (0.00 to 0.00), 141; 500: +1, 0.00 (0.00 to 0.00), 141; 4,000: +1, 0.00 (−0.03 to 0.00), 141 | quality —; flash 4,000 `mfcc-dtw/1` 0.0 % (0.0–0.0), `sot/1` 0.0 % (0.0–0.0) | 0.95 on one machine (the 23 `pairs`, laptop); 1.46 across machines (not comparable) | yes | no |
 
 "Carried over" is **yes** when the change is on in flash and wins there at 4,000; **partly** when it is on and its estimate favours it without winning; **no** when it is on and shows nothing; **off** when it loses in flash or costs more, and so lives behind the quality mode.
 

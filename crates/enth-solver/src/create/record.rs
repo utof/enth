@@ -24,6 +24,14 @@
 //! ids and the pool; `sot/1`, `rms-env/1`, `modspec/1` over the trajectory), `joint` (lane JNT: the joint decode's
 //! id, `keep-r2-e4`; absent = off).
 //!
+//! **Lane CRE (S2b), additive, the same way:** `settings.mode` (`quality`; absent = `flash`, which every record
+//! before S2b ran), `settings.bank_s2a` when the S2a bank (`ENTHBANK` format 2) joined the job ([`S2aBankRecord`]:
+//! its SHA-256, size, `ds2` version, template, layout and the neighbours asked of it; `settings.bank` stays the first
+//! bank's), `settings.model.layout` and `settings.model.decode` for a model on a layout after 1 ([`ModelRecord`]),
+//! and starts from the S2a bank with the provenance `knn_s2a`. A record of a flash run on v0-b and the first bank
+//! alone is byte for byte what it was. Read by a build before CRE, a quality run replays (its budget is recorded),
+//! and an S2a neighbour reads as an `unknown` start whose patch is recorded whole.
+//!
 //! **Lenient on input:** a record read back ignores fields it does not know, so a shell may add its own (the CLI's
 //! `hint`), an enum value it does not know (a newer provenance, state or stop) reads as `unknown`, and an intake report
 //! it cannot read reads as absent. Distances that can be non-finite (a start never evaluated) are `null`. Changing a
@@ -46,8 +54,8 @@ use super::archive::{Checkpoint, TieBand};
 use super::candidate::{BranchStep, CandidateState, CreateResult, CreateStop, Provenance};
 use super::pick::{PickCfg, PoolKind, Select};
 use super::portfolio::{Portfolio, Start};
-use super::{Analysis, CreateCfg, JointCfg, Target};
-use crate::nearest::{Bank, EMBEDDING_ID};
+use super::{Analysis, CreateCfg, CreateMode, JointCfg, Target};
+use crate::nearest::{Bank, EMBEDDING_ID, v2};
 
 /// The schema id of a create record.
 pub const SCHEMA: &str = "enth.create/1";
@@ -117,6 +125,39 @@ pub struct BankRecord {
     pub generator: u16,
 }
 
+/// The S2a bank a job retrieved from (`settings.bank_s2a`, lane CRE, S2b): `ENTHBANK` format 2 (lane BNK).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct S2aBankRecord {
+    /// SHA-256 of the bank file (`v2::Bank::sha256`).
+    pub sha256: String,
+    /// Its entries.
+    pub entries: usize,
+    /// The `ds2` sampler's version its patches were drawn with.
+    pub ds2: u16,
+    /// The template its patches are differences from (1).
+    pub template: u8,
+    /// The output layout its label screen used (2).
+    pub layout: u16,
+    /// The neighbours the job asked of it ([`CreateCfg::s2a_neighbours`]).
+    pub neighbours: usize,
+}
+
+impl S2aBankRecord {
+    /// The record of `bank` asked for `neighbours` neighbours.
+    #[must_use]
+    pub fn new(bank: &v2::Bank, neighbours: usize) -> S2aBankRecord {
+        let h = bank.header();
+        S2aBankRecord {
+            sha256: hex(&bank.sha256()),
+            entries: bank.len(),
+            ds2: h.ds2,
+            template: h.template,
+            layout: h.layout,
+            neighbours,
+        }
+    }
+}
+
 /// The settings a job ran under.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SettingsRecord {
@@ -146,6 +187,14 @@ pub struct SettingsRecord {
     pub embedding: String,
     /// The bank, when one was used.
     pub bank: Option<BankRecord>,
+    /// The S2a bank, when the shell passed one (lane CRE, S2b; additive): absent from a job without it, which every
+    /// record before S2b is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank_s2a: Option<S2aBankRecord>,
+    /// [`CreateCfg::mode`]'s id (lane CRE, S2b; additive): `quality`; absent for `flash`, the mode every record
+    /// before S2b ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
     /// The templates proposed, by name.
     pub templates: Vec<String>,
     /// The model whose hypotheses joined the starts (R3b, lane MS; additive within `/1`): absent from the JSON when
@@ -290,6 +339,15 @@ pub struct ModelRecord {
     /// The hypotheses dropped, in hypothesis order, with why (a non-finite value or confidence, a decode error).
     #[serde(default)]
     pub dropped: Vec<DroppedRecord>,
+    /// The model's output layout (lane CRE, S2b; additive): `2` for an S2b model. Absent for layout 1, the only
+    /// layout before S2b, so a v0-b record reads byte for byte as before; reads back as `None` (layout 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<u16>,
+    /// The decode that made the hypotheses into starts (lane CRE, S2b; additive; `scalar`,
+    /// [`DECODE_SCALAR`](super::schedule::DECODE_SCALAR)), written with `layout`; absent: `scalar`, layout 1's only
+    /// decode. The joint decode is `settings.joint`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decode: Option<String>,
 }
 
 /// A hypothesis that did not become a start.
@@ -428,6 +486,19 @@ pub struct RecordContext<'a> {
 }
 
 impl CreateRecord {
+    /// [`CreateRecord::new`] of a job the shell passed the S2a bank `s2a` (lane CRE, S2b: `Portfolio::build_with`):
+    /// `settings.bank_s2a` names it, with the neighbours the job asked of it. `None` is [`CreateRecord::new`].
+    #[must_use]
+    pub fn new_with_s2a(
+        result: &CreateResult,
+        ctx: &RecordContext<'_>,
+        s2a: Option<&v2::Bank>,
+    ) -> CreateRecord {
+        let mut record = CreateRecord::new(result, ctx);
+        record.settings.bank_s2a = s2a.map(|b| S2aBankRecord::new(b, result.cfg.s2a_neighbours));
+        record
+    }
+
     /// The record of `result` (rounds unstamped: the shell fills `rounds[i].seconds`).
     #[must_use]
     pub fn new(result: &CreateResult, ctx: &RecordContext<'_>) -> CreateRecord {
@@ -471,6 +542,8 @@ impl CreateRecord {
                     entries: b.len(),
                     generator: b.header().generator,
                 }),
+                bank_s2a: None,
+                mode: (cfg.mode != CreateMode::Flash).then(|| cfg.mode.id().to_owned()),
                 templates: ctx.templates.to_vec(),
                 model: None,
                 model_cap: result
@@ -623,6 +696,17 @@ impl CreateRecord {
             seed: s.seed,
             neighbours: s.neighbours,
             min_spread: s.min_spread,
+            // Absent (lane CRE): no S2a bank joined, so the count changed nothing; create's default.
+            s2a_neighbours: s
+                .bank_s2a
+                .as_ref()
+                .map_or(CreateCfg::default().s2a_neighbours, |b| b.neighbours),
+            // Absent (lane CRE): flash, as every record before S2b ran.
+            mode: s
+                .mode
+                .as_deref()
+                .and_then(CreateMode::from_id)
+                .unwrap_or_default(),
             lambda: s.lambda,
             stop_at: s.stop_at,
             first_rung: s.first_rung,
@@ -857,5 +941,39 @@ mod tests {
             pool: "all".to_owned(),
         };
         insta::assert_json_snapshot!("selection", (checkpoint, pick, returned, settings));
+    }
+
+    /// Lane CRE's additions to `enth.create/1` (S2b): a change here is a schema change.
+    #[test]
+    fn the_s2b_create_wire_names_are_pinned() {
+        let start = Provenance::KnnS2a {
+            rank: 2,
+            bank_index: 4321,
+            key: 98_765,
+            stratum: 3,
+            structure: "osc1+wt1+dist1 pm lfo".to_owned(),
+            embedding_distance: 0.5,
+        };
+        assert_eq!(start.kind(), "knn_s2a");
+        let bank = S2aBankRecord {
+            sha256: "20".repeat(32),
+            entries: 20_000,
+            ds2: 1,
+            template: 1,
+            layout: 2,
+            neighbours: 16,
+        };
+        let model = ModelRecord {
+            id: "propose-v1".to_owned(),
+            sha256: "ab".repeat(32),
+            input_sha256: None,
+            outputs_sha256: None,
+            hypotheses: 8,
+            dropped: Vec::new(),
+            layout: Some(2),
+            decode: Some(super::super::schedule::DECODE_SCALAR.to_owned()),
+        };
+        let modes: Vec<&str> = CreateMode::ALL.iter().map(|m| m.id()).collect();
+        insta::assert_json_snapshot!("s2b_create", (start, bank, model, modes));
     }
 }

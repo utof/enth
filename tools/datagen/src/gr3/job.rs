@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use enth_analysis::distance::METRIC_V1;
 use enth_analysis::robust::METRIC_ROBUST;
 use enth_solver::create::guard::METRIC_ROBUST_GUARD;
-use enth_solver::create::{CreateCfg, SCORE_S};
+use enth_solver::create::{CreateCfg, CreateMode, SCORE_S};
 use serde::{Deserialize, Serialize};
 
 /// The job's schema id.
@@ -228,6 +228,14 @@ pub struct Job {
     /// Use only the bank's first N entries.
     #[serde(default)]
     pub bank_entries: Option<usize>,
+    /// The S2a bank file (`ENTHBANK` format 2, lane BNK; lane CRE, S2b): its neighbours join after the first bank's
+    /// (`Portfolio::build_with`). Absent: none, as every run before S2b.
+    #[serde(default)]
+    pub bank_s2a: Option<PathBuf>,
+    /// Create's mode the run reads (lane CRE, S2b): `flash` or `quality` (`CreateMode`); absent: flash. It labels the
+    /// job's `CreateCfg` (`CreateCfg::mode`) and the run's first line; the render cap stays the job's `budget`.
+    #[serde(default)]
+    pub create_mode: Option<String>,
     /// A proposals file for arms B and C (a dry run until R3b's model exists).
     #[serde(default)]
     pub proposals: Option<PathBuf>,
@@ -303,6 +311,7 @@ impl Job {
             return Err("the job has no targets".to_owned());
         }
         self.objective_kind()?;
+        self.create_mode()?;
         if self.resume && self.mode != Mode::Renders {
             return Err(
                 "only a render-capped run resumes (a timed run is not the same in slices)"
@@ -310,6 +319,15 @@ impl Job {
             );
         }
         Ok(())
+    }
+
+    /// The create mode the job names ([`Job::create_mode`], lane CRE): flash when absent.
+    pub fn create_mode(&self) -> Result<CreateMode, String> {
+        match self.create_mode.as_deref() {
+            None => Ok(CreateMode::Flash),
+            Some(id) => CreateMode::from_id(id)
+                .ok_or_else(|| format!("unknown create_mode {id}: use flash or quality")),
+        }
     }
 
     /// Which objective the job names ([`Job::objective`]).

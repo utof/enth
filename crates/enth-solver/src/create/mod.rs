@@ -437,6 +437,16 @@ pub struct CreateCfg {
     /// Neighbours closer than this to an already proposed one (embedding distance, nepers) are skipped, so the
     /// starts differ.
     pub min_spread: f64,
+    /// **The S2a bank's neighbours** (lane CRE, S2b; 16): how many neighbours the second bank (`ENTHBANK` format 2,
+    /// lane BNK's `ds2` bank on template 1) proposes after the first bank's, picked to cover several structures
+    /// (`nearest::v2::Bank::stratified` with [`min_spread`](Self::min_spread) and the default
+    /// `Stratify`, two per signature). Read only when the shell passes that bank ([`Portfolio::build_with`]); a job
+    /// without it is unchanged, whatever this says. `0` proposes none.
+    pub s2a_neighbours: usize,
+    /// **The mode** (lane CRE, S2b): which named setting the job is ([`CreateMode`]): recorded (`settings.mode`) and
+    /// read by the shells for their clock. It changes nothing the job evaluates: [`CreateCfg::quality`] differs from
+    /// [`CreateCfg::flash`] in the budget alone.
+    pub mode: CreateMode,
     /// The population of each branch's first CMA-ES run; `0` is Hansen's default. Never derived from a worker count.
     pub lambda: usize,
     /// Stop the whole job once a branch's distance is at or below this.
@@ -489,6 +499,8 @@ impl Default for CreateCfg {
             seed: 1,
             neighbours: 16,
             min_spread: 0.25,
+            s2a_neighbours: 16,
+            mode: CreateMode::Flash,
             lambda: 0,
             stop_at: None,
             first_rung: 50,
@@ -507,6 +519,15 @@ impl Default for CreateCfg {
 /// The render cap of [`CreateMode::Quality`]: 128,000 renders, about 11.5 minutes at 186 renders a second
 /// (`docs/s2b-eval.md`, decision E7). The 15-minute clock is the shell's; a run it stops is a prefix of this one.
 pub const QUALITY_BUDGET: usize = 128_000;
+
+/// The longest wall-clock cap of [`CreateMode::Flash`] in a shell (s): every result in under 5 minutes (GR3, clause
+/// 3). The solver reads no clock; the shells (`enth create`, the plugin) cap their clocks with it (lane CRE).
+pub const FLASH_MAX_SECONDS: f64 = 300.0;
+
+/// The longest wall-clock cap of [`CreateMode::Quality`] in a shell (s): 15 minutes, the owner's "up to 10–15
+/// minutes" (2026-11-30), and quality's default clock in the shells (lane CRE). A run the clock stops is a prefix
+/// of the [`QUALITY_BUDGET`] run, and its best so far is what it returns.
+pub const QUALITY_MAX_SECONDS: f64 = 900.0;
 
 /// The two named settings of create (the owner's ruling, 2026-11-30; [module docs](self)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -545,6 +566,16 @@ impl CreateMode {
             CreateMode::Quality => CreateCfg::quality(),
         }
     }
+
+    /// The longest wall-clock cap a shell gives the mode (s): [`FLASH_MAX_SECONDS`] or [`QUALITY_MAX_SECONDS`]. Quality's
+    /// is also its default clock; flash's default stays the shells' (60 s).
+    #[must_use]
+    pub fn max_seconds(self) -> f64 {
+        match self {
+            CreateMode::Flash => FLASH_MAX_SECONDS,
+            CreateMode::Quality => QUALITY_MAX_SECONDS,
+        }
+    }
 }
 
 impl CreateCfg {
@@ -554,13 +585,14 @@ impl CreateCfg {
         CreateCfg::default()
     }
 
-    /// **Quality**: flash with the cap at [`QUALITY_BUDGET`]. Nothing that changes what the search evaluates differs
-    /// from flash, so a quality run's first renders are the flash run's and its archive continues flash's marks in
-    /// doublings.
+    /// **Quality**: flash with the cap at [`QUALITY_BUDGET`] (and [`CreateMode::Quality`] as its label). Nothing that
+    /// changes what the search evaluates differs from flash, so a quality run's first renders are the flash run's and
+    /// its archive continues flash's marks in doublings.
     #[must_use]
     pub fn quality() -> CreateCfg {
         CreateCfg {
             budget: QUALITY_BUDGET,
+            mode: CreateMode::Quality,
             ..CreateCfg::flash()
         }
     }

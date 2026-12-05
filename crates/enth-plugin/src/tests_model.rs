@@ -71,6 +71,41 @@ fn small_model(id: &str, ds1: u16, extra: Option<&str>) -> Vec<u8> {
     b.build()
 }
 
+/// [`small_model`] on layout 2 (lane CRE, S2b): width 346, template 1; every switchable module off but `wt1`, so the
+/// hypotheses hold an S2a structure and stay cheap to render.
+fn small_model_l2(id: &str) -> Vec<u8> {
+    use enth_solver::propose::decode::OutputLayout;
+    const KM: u32 = 8;
+    let layout = OutputLayout::v2();
+    let w = layout.width() as u32;
+    let mut b = ModelBuilder::new(id, KM as u16);
+    b.on_layout(&layout);
+    b.provenance("0.4.0", 0, 1, [0; 32]);
+    let g = b.node(OpCode::GlobalAvgPool, &[Val::MEL], &[]); // [3, 1, 1]
+    let g = b.node(OpCode::Reshape, &[g], &[3]);
+    let x = b.node(OpCode::Concat, &[g, Val::CONTEXT], &[0]); // [8]
+    let wt: Vec<f32> = (0..KM * w * 8)
+        .map(|i| ((i % 17) as f32 - 8.0) / 512.0 + 1.0 / 1024.0)
+        .collect();
+    let wt = b.tensor("hyp.w", &[KM * w, 8], &wt);
+    let mut bias: Vec<f32> = (0..KM * w).map(|i| 0.25 + (i % 7) as f32 / 14.0).collect();
+    for k in 0..KM as usize {
+        for e in layout.enables() {
+            bias[k * w as usize + e.offset] = if e.id.as_str() == "wt1" { 1.0 } else { -1.0 };
+        }
+    }
+    let bias = b.tensor("hyp.b", &[KM * w], &bias);
+    let h = b.node(OpCode::Linear, &[x, wt, bias], &[]);
+    let h = b.node(OpCode::Reshape, &[h], &[KM as i32, w as i32]);
+    let wc = b.tensor("conf.w", &[KM, 8], &[1.0 / 64.0; (KM * 8) as usize]);
+    let bc: Vec<f32> = (0..KM).map(|k| k as f32 / 8.0 + 0.5).collect();
+    let bc = b.tensor("conf.b", &[KM], &bc);
+    let c = b.node(OpCode::Linear, &[x, wc, bc], &[]);
+    b.output("hypotheses", h, &[KM, w]);
+    b.output("confidence", c, &[KM]);
+    b.build()
+}
+
 fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let path = dir.join(name);
     std::fs::write(&path, bytes).unwrap();
@@ -261,6 +296,7 @@ fn job(id: u64, k: usize, budget: usize) -> CreateRequest {
             seconds: 240.0,
             budget: Some(budget),
             seed: 1,
+            ..CreateSettings::default()
         },
     })
 }
@@ -382,6 +418,44 @@ fn a_job_with_a_model_has_branches_from_the_model_and_says_which_model() {
     let dropped = ran.notes.iter().filter(|n| n.contains("dropped (")).count();
     assert!(n + dropped <= 8, "{:?}", ran.notes);
     assert_eq!(c.model_loads(), 1);
+}
+
+/// **A layout-2 model in the plugin** (lane CRE, S2b): beside a layout-1 file it is chosen (its header is newer), the
+/// line names its layout, and its hypotheses (template-1 patches with `wt1` on) join the job as model branches.
+#[test]
+fn a_layout_2_model_is_chosen_over_layout_1_and_its_hypotheses_join_the_job() {
+    let _serial = SERIAL.lock();
+    let dir = folder("job-layout-2");
+    write(&dir, "enth-model-tiny.bin", EXP_TINY);
+    write(&dir, "enth-model-a-wide.bin", &small_model_l2("wide-l2"));
+    let c = shell(&dir, 2);
+    let ran = run_to_the_end(&c, 1, 16, 60);
+    assert_eq!(
+        ran.intake.model.as_deref(),
+        Some("Model: wide-l2 (enth-model-a-wide.bin), layout 2")
+    );
+    assert!(
+        ran.intake
+            .notes
+            .iter()
+            .any(|n| n.starts_with("model: wide-l2 from ") && n.contains("output layout 2")),
+        "{:?}",
+        ran.intake.notes
+    );
+    let from_model: Vec<&Candidate> = ran
+        .candidates
+        .iter()
+        .filter(|c| matches!(c.provenance, Provenance::Model { .. }))
+        .collect();
+    assert!(!from_model.is_empty(), "{:?}", ran.notes);
+    for c in &from_model {
+        assert!(c.distance.is_finite());
+        let wt1 = c
+            .proposal
+            .find(&enth_patch::ModuleId::new("wt1").unwrap())
+            .map(|(_, m)| m.enabled);
+        assert_eq!(wt1, Some(true), "a template-1 start with wt1 on");
+    }
 }
 
 /// **Deterministic with the model** for any worker count: the same file, model and settings give the same candidates
