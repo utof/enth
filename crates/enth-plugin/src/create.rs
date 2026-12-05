@@ -1254,7 +1254,7 @@ fn run_job(inner: &Inner, run: &CreateRun, cancel: &AtomicBool, models: &mut mod
     if job.result().stop == CreateStop::Cancelled {
         end_notes.push(match mode {
             enth_solver::create::CreateMode::Quality => quality_stop_note(stopped()),
-            _ => stop_note(stopped()),
+            enth_solver::create::CreateMode::Flash => stop_note(stopped()),
         });
     }
     let result = job.result();

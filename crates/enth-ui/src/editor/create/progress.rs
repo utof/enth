@@ -71,7 +71,7 @@ pub(crate) fn bar_text(view: &CreateView, p: &enth_session::create::CreateProgre
             clock(p.seconds),
             clock(p.cap_s)
         ),
-        _ => format!(
+        CreateMode::Flash => format!(
             "{} of {} renders {} {:.0} of {:.0} s",
             count(p.renders),
             count(p.budget),

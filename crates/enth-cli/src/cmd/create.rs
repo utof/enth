@@ -211,7 +211,7 @@ impl Args {
     fn seconds(&self) -> f64 {
         self.seconds.unwrap_or(match self.mode() {
             CreateMode::Flash => FLASH_SECONDS,
-            _ => self.mode().max_seconds(),
+            CreateMode::Quality => self.mode().max_seconds(),
         })
     }
 
@@ -479,8 +479,13 @@ fn load_model(path: &Path) -> Result<(Option<Model>, String), CliError> {
     let bytes = std::fs::read(path).map_err(|e| model_unreadable(path, &e))?;
     Ok(match Model::parse(&bytes) {
         Ok(m) => {
+            // A model on a layout after 1 says so (lane CRE); a layout-1 model's note reads as before.
+            let layout = match m.layout().id() {
+                1 => String::new(),
+                l => format!(", output layout {l}"),
+            };
             let note = format!(
-                "model: {} from {shown} ({} hypotheses, {:.2} GFLOP per inference)",
+                "model: {} from {shown} ({} hypotheses{layout}, {:.2} GFLOP per inference)",
                 m.id(),
                 m.hypotheses(),
                 m.net().flops() as f64 / 1e9
