@@ -244,6 +244,41 @@ fn am_scaling_has_one_label() {
     }
 }
 
+/// S1: `saw_up` at +d and `saw_down` at −d are bit-identical; layout 2 lists the pair, and the negation it lists
+/// maps one label onto the other.
+#[test]
+fn the_saw_pair_is_a_listed_negation() {
+    let l = OutputLayout::v2();
+    assert_eq!(l.negations().len(), 2);
+    for n in l.negations() {
+        let id = n.name.split(' ').next().unwrap();
+        for phase in [0.0, 90.0] {
+            let mut a = base();
+            set(&mut a, &format!("{id}.shape"), 2.0);
+            set(&mut a, &format!("{id}.rate"), 2.0);
+            set(&mut a, &format!("{id}.phase"), phase);
+            let mut b = a.clone();
+            set(&mut b, &format!("{id}.shape"), 3.0);
+            route(&mut a, id, "filter1.cutoff", 20.0);
+            route(&mut b, id, "filter1.cutoff", -20.0);
+            assert_eq!(heard(&a), heard(&b), "{id} at {phase}: bit for bit");
+            let (la, lb) = (labels(&l, &a), labels(&l, &b));
+            let mut negated = la.values.clone();
+            negated.swap(n.items.0, n.items.1);
+            for d in &n.depths {
+                negated[*d] = 1.0 - negated[*d];
+            }
+            assert_eq!(la.mask, lb.mask);
+            for (i, (x, y)) in negated.iter().zip(&lb.values).enumerate() {
+                assert!(
+                    la.mask[i] == 0 || (x - y).abs() < 1e-6,
+                    "{id} at {phase}: row {i}"
+                );
+            }
+        }
+    }
+}
+
 /// S2: a one-shot MSEG whose restart falls at or after the window renders as the loop within it, and has the loop's
 /// label; a shorter one keeps its own.
 #[test]

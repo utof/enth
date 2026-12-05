@@ -4,7 +4,7 @@
   "generator": 2,
   "template": 1,
   "width": 346,
-  "sha256": "80ed212a6f671776b28ec963f15d94cce402481e6f545f68a77dd3a0f09f23e8",
+  "sha256": "117d7744f0c81c0ed00490b500b3d4eaef18e58566fd3d97f6bea3d7ad4c4a9b",
   "prefix": 102,
   "entries": [
     "voice.glide",
@@ -441,6 +441,10 @@
     {"presence": 275, "all": [212], "any": []},
     {"presence": 276, "all": [66, 212], "any": []},
     {"presence": 277, "all": [66, 212], "any": []}
+  ],
+  "negations": [
+    {"name": "lfo1 saw_up<->saw_down", "items": [54, 55], "depths": [90, 91, 92, 93, 252, 253, 254, 255, 256, 257], "rule": "the same sound with the two items exchanged and every listed depth n read as 1 - n; a loss takes the minimum over the label and this when the label's item is one of the two"},
+    {"name": "lfo2 saw_up<->saw_down", "items": [61, 62], "depths": [94, 95, 96, 97, 258, 259, 260, 261, 262, 263], "rule": "the same sound with the two items exchanged and every listed depth n read as 1 - n; a loss takes the minimum over the label and this when the label's item is one of the two"}
   ],
   "fixed_depths": [278, 280],
   "pad": {

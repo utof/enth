@@ -465,6 +465,23 @@ pub struct Swap {
     pub pairs: Vec<(usize, usize)>,
 }
 
+/// Two items of a modulator's shape that are each other's negation (the F3m judge's S1): `saw_up` at depth +d is
+/// `saw_down` at −d, bit for bit. Layout 1 labels both, and its labels are frozen (the pad), so canonicalising cannot
+/// fold the pair; the layout lists it instead, as it lists the swap, and a loss takes the minimum over the label and
+/// its negation when the label's shape is one of the two (a joint decode counts them as one choice).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Negation {
+    /// `lfo1 saw_up<->saw_down`.
+    pub name: String,
+    /// The row indices of the two items' logits (the negation exchanges them).
+    pub items: (usize, usize),
+    /// The depth rows of every cell of the modulator: the negation maps a normalised depth `n` to `1 − n`.
+    pub depths: Vec<usize>,
+}
+
+/// The shapes whose negation is listed (items of `lfo.shape`): a rising and a falling saw.
+const NEGATED_SHAPES: (&str, &str) = ("saw_up", "saw_down");
+
 /// A run of the pad's mask that is copied from one entry of the narrower label's mask.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MaskCopy {
@@ -622,6 +639,8 @@ pub struct OutputLayout {
     bins: Vec<BinGroup>,
     /// The interchangeable slots.
     swaps: Vec<Swap>,
+    /// The listed negations (layout 2).
+    negations: Vec<Negation>,
     /// How each continuous and categorical entry is read (parallel to the two lists).
     read_continuous: Vec<Read>,
     read_categorical: Vec<Read>,
@@ -1317,6 +1336,7 @@ impl OutputLayout {
             audio: Vec::new(),
             bins: Vec::new(),
             swaps: Vec::new(),
+            negations: Vec::new(),
             folds: Vec::new(),
             mirrors: Vec::new(),
             balances: Vec::new(),
@@ -1609,12 +1629,56 @@ impl OutputLayout {
             .iter()
             .map(|(a, b)| self.swap_of(a, b))
             .collect::<Result<Vec<_>, _>>()?;
+        if self.prefix < self.width {
+            self.negations = self.negations_of();
+        }
         self.text = self.write_text();
         self.sha256 = Sha256::digest(self.text.as_bytes()).into();
         if self.prefix < self.width {
             self.pad = Some(self.make_pad()?);
         }
         Ok(())
+    }
+
+    /// The negation pairs (see [`Negation`]): each LFO's `saw_up` and `saw_down`, with the depth rows of its cells.
+    fn negations_of(&self) -> Vec<Negation> {
+        let mut out = Vec::new();
+        for e in &self.categorical {
+            let Some(id) = e.addr.module_id() else {
+                continue;
+            };
+            let is_lfo = self
+                .template
+                .find(id)
+                .is_some_and(|(_, m)| m.kind == ModuleKind::Lfo);
+            if !is_lfo || e.addr.param() != "shape" {
+                continue;
+            }
+            let item = |key: &str| (0..e.len()).find(|i| e.item_name(*i) == key);
+            let (Some(up), Some(down)) = (item(NEGATED_SHAPES.0), item(NEGATED_SHAPES.1)) else {
+                continue;
+            };
+            let src = ModSource::Module(id.clone());
+            let mut depths: Vec<usize> = self
+                .routes
+                .iter()
+                .filter(|c| c.src == src)
+                .map(|c| c.depth)
+                .collect();
+            depths.sort_unstable();
+            out.push(Negation {
+                name: format!("{id} {}<->{}", NEGATED_SHAPES.0, NEGATED_SHAPES.1),
+                items: (e.offset + up, e.offset + down),
+                depths,
+            });
+        }
+        out
+    }
+
+    /// The listed negations (layout 2; none in layout 1): see [`Negation`].
+    #[must_use]
+    pub fn negations(&self) -> &[Negation] {
+        &self.negations
     }
 
     /// Every pair of row indices that exchanges modules `a` and `b`: their values, their categorical groups item for
@@ -1916,6 +1980,20 @@ impl OutputLayout {
                     s.pairs
                         .iter()
                         .map(|(a, b)| format!("{a}<->{b}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+            }
+            for n in &self.negations {
+                let _ = writeln!(
+                    t,
+                    "negate {}: the same sound with {}<->{} exchanged and every depth n of {} read as 1 - n; labels keep both, a loss takes the minimum when the shape is one of them",
+                    n.name,
+                    n.items.0,
+                    n.items.1,
+                    n.depths
+                        .iter()
+                        .map(usize::to_string)
                         .collect::<Vec<_>>()
                         .join(" ")
                 );
@@ -2290,6 +2368,21 @@ impl OutputLayout {
                         "    {{\"presence\": {cell}, \"all\": {}, \"any\": {}}}",
                         ints(all),
                         ints(any)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(",\n")
+            );
+            let _ = writeln!(
+                t,
+                "  \"negations\": [\n{}\n  ],",
+                self.negations
+                    .iter()
+                    .map(|n| format!(
+                        "    {{\"name\": {}, \"items\": [{}, {}], \"depths\": {}, \"rule\": \"the same sound with the two items exchanged and every listed depth n read as 1 - n; a loss takes the minimum over the label and this when the label's item is one of the two\"}}",
+                        quote(&n.name),
+                        n.items.0,
+                        n.items.1,
+                        ints(&n.depths)
                     ))
                     .collect::<Vec<_>>()
                     .join(",\n")
@@ -3742,7 +3835,7 @@ mod tests {
 
     /// The pinned SHA-256 of layout 2's canonical text (`layout-v2.txt`), as docs/r3.md quotes it.
     const LAYOUT_V2_SHA256: &str =
-        "80ed212a6f671776b28ec963f15d94cce402481e6f545f68a77dd3a0f09f23e8";
+        "117d7744f0c81c0ed00490b500b3d4eaef18e58566fd3d97f6bea3d7ad4c4a9b";
 
     #[test]
     fn the_v2_layout_is_pinned() {
