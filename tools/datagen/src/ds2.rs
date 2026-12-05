@@ -17,6 +17,7 @@
 //! enth-datagen ds2 gen     --count N --seed S --out DIR [--stream K] [--workers W] [--shard-size M] [--sources A,B,C] [--bass P] [--holdout DIR]... [--force]
 //! enth-datagen ds2 bench   --count N [--seed S] [--workers W] [--stream K] [--start I] [--sources ..] [--bass P]
 //! enth-datagen ds2 show    --index I [--count N] [--seed S] [--stream K] [--json]  # samples in words; s2/eval/* allowed here only
+//! enth-datagen ds2 near    --rows FILE                                          # the near pairs among `show --json` rows (select_ds2.py's rule 5)
 //! enth-datagen ds2 anchors [--draws N]                                          # projection and perturbation, measured
 //! enth-datagen ds2 audit   --count N [--seed S] [--workers W] [--stream K]      # inaudible structure labels
 //! enth-datagen exclude check DIR [--against DIR]...                             # a ds2 run against the four lists
@@ -67,6 +68,7 @@ const USAGE: &str = "usage: enth-datagen ds2 <command>
   gen --count N --seed S --out DIR [--stream K] [--workers W] [--shard-size M] [--sources A,B,C] [--bass P] [--force]
   bench --count N [--seed S] [--workers W] [--stream K] [--start I] [--sources A,B,C] [--bass P]
   show --index I [--count N] [--seed S] [--stream K] [--json] [--sources A,B,C] [--bass P]
+  near --rows FILE
   anchors [--draws N]
   audit --count N [--seed S] [--workers W] [--stream K]
 (every command also takes --gr3 DIR and --s2b DIR)";
@@ -78,6 +80,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         Some("gen") => generate(rest),
         Some("bench") => bench(rest),
         Some("show") => show(rest),
+        Some("near") => near_cmd(rest),
         Some("anchors") => anchors_cmd(rest),
         Some("audit") => audit(rest),
         _ => Err(USAGE.to_owned()),
@@ -1125,6 +1128,73 @@ fn show_one(p: &Pipeline, index: u64, json_rows: bool) -> Result<Value, String> 
         }
     }
     Ok(v)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// near
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The near pairs among labelled rows, by the near test itself (layout 2, ds2's loss scale, [`NEAR_RADIUS`]): for
+/// each row in order, every earlier row within the radius, as `(later, earlier, steps)`.
+///
+/// # Errors
+/// A label or mask that is not layout 2's width.
+pub(crate) fn near_pairs(
+    rows: &[(String, Vec<f32>, Vec<f32>)],
+) -> Result<Vec<(String, String, f32)>, String> {
+    let layout = OutputLayout::v2();
+    let mut index = NearIndex::with_scale(&layout, NEAR_RADIUS, jnd::build(&layout).0);
+    let mut pairs = Vec::new();
+    for (id, label, mask) in rows {
+        if label.len() != layout.width() || mask.len() != layout.width() {
+            return Err(format!(
+                "{id}: a label of {} and a mask of {} entries, not layout 2's {}",
+                label.len(),
+                mask.len(),
+                layout.width()
+            ));
+        }
+        for (other, steps) in index.all_near(label, mask) {
+            pairs.push((id.clone(), other.to_owned(), steps));
+        }
+        index.add(id.clone(), label, mask);
+    }
+    Ok(pairs)
+}
+
+/// `ds2 near --rows FILE`: `FILE` holds one JSON object a line with `id` (a string), `label` and `mask` (as
+/// `ds2 show --json` prints them). Prints `enth.ds2-near/1`: every pair of rows within one just-noticeable step.
+/// `content/s2b-eval/select_ds2.py` reads it for the selection's rule 5 (a candidate near an accepted target).
+fn near_cmd(args: &[String]) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Row {
+        id: String,
+        label: Vec<f32>,
+        mask: Vec<f32>,
+    }
+    let f = Flags::parse(args, &["--rows"], &[])?;
+    let path: String = f.need("--rows")?;
+    let text = fs::read_to_string(&path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let mut rows = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let r: Row = serde_json::from_str(line).map_err(|e| format!("{path}:{}: {e}", n + 1))?;
+        rows.push((r.id, r.label, r.mask));
+    }
+    let pairs = near_pairs(&rows)?;
+    let v = json!({
+        "schema": "enth.ds2-near/1",
+        "rows": rows.len(),
+        "near_radius_steps": NEAR_RADIUS,
+        "pairs": pairs.iter().map(|(a, b, d)| json!({"a": a, "b": b, "steps": d})).collect::<Vec<_>>(),
+    });
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+    );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
