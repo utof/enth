@@ -35,6 +35,12 @@ pub struct RunHeader<'a> {
     /// The ids of each checkpoint's `families`, in record order.
     families: Vec<&'static str>,
     bank: Option<BankOut>,
+    /// The S2a bank (lane CRE, S2b): absent when the job has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bank_s2a: Option<BankOut>,
+    /// Create's mode the job labels its settings with (lane CRE): absent for flash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    create_mode: Option<String>,
     proposer: Option<String>,
     engine: &'static str,
     machine: MachineInfo,
@@ -85,11 +91,31 @@ impl<'a> RunHeader<'a> {
                 entries: b.len(),
                 sha256: enth_solver::create::record::hex(&b.sha256()),
             }),
+            bank_s2a: None,
+            create_mode: job
+                .create_mode
+                .clone()
+                .filter(|m| m != enth_solver::create::CreateMode::Flash.id()),
             proposer: proposer.map(Proposer::id),
             engine: enth_patch::file::ENGINE_VERSION,
             machine: MachineInfo::read(),
             header: &job.header,
         }
+    }
+
+    /// The header naming the job's S2a bank (lane CRE): its path, entries and SHA-256.
+    #[must_use]
+    pub fn with_s2a(mut self, job: &Job, bank: Option<&enth_solver::nearest::v2::Bank>) -> Self {
+        self.bank_s2a = bank.map(|b| BankOut {
+            path: job
+                .bank_s2a
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+            entries: b.len(),
+            sha256: enth_solver::create::record::hex(&b.sha256()),
+        });
+        self
     }
 }
 

@@ -166,6 +166,8 @@ pub fn proposals(
     let file = json!({ "schema": PROPOSALS_SCHEMA, "model": model.id(), "targets": targets });
     let side = json!({
         "model": model.id(),
+        "layout": model.layout().id(),
+        "decode": model.decode(),
         "joint": joint.id(),
         "file_sha256": enth_solver::create::record::hex(&model.sha256()),
         "job": job.run_id,
@@ -208,6 +210,8 @@ mod tests {
             },
             bank: None,
             bank_entries: None,
+            bank_s2a: None,
+            create_mode: None,
             proposals,
             templates: None,
             objective: None,
@@ -303,6 +307,7 @@ mod tests {
             init: &init,
             templates: &tpl,
             bank: None,
+            bank_s2a: None,
             pool: &pool,
             proposer: Some(&fp),
         };
