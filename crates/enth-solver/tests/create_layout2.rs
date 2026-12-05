@@ -517,5 +517,5 @@ fn the_perf_override_decodes_a_layout_2_row_under_the_job() {
     };
     let mp = Model::parse(&bytes).unwrap().propose(&intake, &target);
     assert_eq!(mp.starts.len() + mp.dropped.len(), KM as usize);
-    assert!(!mp.starts.is_empty());
+    assert_ne!(mp.starts.len(), 0);
 }
