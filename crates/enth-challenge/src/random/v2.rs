@@ -123,10 +123,10 @@ pub const KINDS: [Kind; 7] = [
     Kind {
         id: "chorus1",
         switch: true,
-        wanted: 10,
-        anchors: 1,
-        percent: 18,
-        reason: "one or two sketches; heard in a mono clip only through its comb and pitch wobble",
+        wanted: 13,
+        anchors: 0,
+        percent: 31,
+        reason: "one or two sketches; heard in a mono clip only through its comb and pitch wobble. Raised from 18 % (wanted 10, one anchor estimated; `ds2 anchors` counts none) after the F3m bench: with the audibility flag on both measures only a third of the drawn choruses are heard (6.4 % kept and heard against 20 % wanted), so the rate rises and its mix and depth priors keep to the audible part (the F3m judge's S3)",
     },
     Kind {
         id: "comb1",
@@ -883,9 +883,9 @@ pub const PARAMS: [Param; 75] = [
     param(
         "chorus1.depth",
         Range::Span(10.0, 100.0),
-        Prior::Linear(20.0, 70.0),
+        Prior::Linear(30.0, 70.0),
         Gate::On,
-        "a share of the delay; under 10 % nothing moves",
+        "a share of the delay; under 10 % nothing moves, and under 30 % a mono 2 s clip rarely hears it (the F3m judge's S3)",
     ),
     param(
         "chorus1.delay",
@@ -912,9 +912,9 @@ pub const PARAMS: [Param; 75] = [
     param(
         "chorus1.mix",
         MIX_RANGE,
-        Prior::Linear(30.0, 100.0),
+        Prior::Linear(50.0, 100.0),
         Gate::On,
-        MIX_REASON,
+        "below 20 % the module is nearly off and its other labels are noise; the prior starts at 50 % because a chorus under half wet is mostly unheard in a mono clip (the F3m judge's S3)",
     ),
     // --- mseg1: 24 continuous, 2 choices ---
     param(

@@ -5,7 +5,7 @@ dist1 switch v2=50% wanted=22% anchors=4/15 | the commonest S2a module: nine of 
 wt1 switch v2=48% wanted=20% anchors=2/15 | the only source of FM, AM, warps and unison; it carries 29 entries and four audio cells, the most to learn
 ott1 switch v2=35% wanted=16% anchors=2/15 | six of the ten sketches end in OTT; rarer than distortion outside bass music
 mseg1 routed v2=29% wanted=14% anchors=1/15 | 33 entries behind one source; routed often enough to learn shapes, less often than an LFO or env2
-chorus1 switch v2=18% wanted=10% anchors=1/15 | one or two sketches; heard in a mono clip only through its comb and pitch wobble
+chorus1 switch v2=31% wanted=13% anchors=0/15 | one or two sketches; heard in a mono clip only through its comb and pitch wobble. Raised from 18 % (wanted 10, one anchor estimated; `ds2 anchors` counts none) after the F3m bench: with the audibility flag on both measures only a third of the drawn choruses are heard (6.4 % kept and heard against 20 % wanted), so the rate rises and its mix and depth priors keep to the audible part (the F3m judge's S3)
 comb1 switch v2=18% wanted=9% anchors=0/15 | two sketches; no anchor has it, so the v2 source carries all of it
 formant1 switch v2=15% wanted=9% anchors=1/15 | two sketches; a vowel filter is easily confused with a band-pass, so it stays the rarest
 params 75:
@@ -46,10 +46,10 @@ ott1.low_gain range=-12.0..12.0 prior=50%:0.0 else linear(-9.0..9.0) gate=on | t
 ott1.high_gain range=-12.0..12.0 prior=50%:0.0 else linear(-9.0..9.0) gate=on | the high band against the mid band, as low_gain
 chorus1.mode range=values [0.0, 1.0, 2.0] prior=pick(0.0:50 1.0:25 2.0:25) gate=on | the plain chorus is the default and the commonest; the flanger is why chorus took the last effect slot
 chorus1.rate range=0.05..8.0 prior=50%:grid(SlowHz) else log(0.1..3.0) gate=on | half on the slow tempo grid (a sweep per bar or two), half free; under 0.05 Hz a 2 s clip sees a standing comb, over 8 Hz it is a vibrato
-chorus1.depth range=10.0..100.0 prior=linear(20.0..70.0) gate=on | a share of the delay; under 10 % nothing moves
+chorus1.depth range=10.0..100.0 prior=linear(30.0..70.0) gate=on | a share of the delay; under 10 % nothing moves, and under 30 % a mono 2 s clip rarely hears it (the F3m judge's S3)
 chorus1.delay range=0.5..25.0 prior=by chorus1.mode [2.0: log(0.5..5.0); else: log(5.0..20.0)] gate=on | 5 to 20 ms is a chorus and 0.5 to 5 ms a flanger (docs/dsp/chorus.md)
 chorus1.feedback range=-80.0..80.0 prior=by chorus1.mode [2.0: signed(30% negative, linear(30.0..80.0)); else: 80%:0.0 else linear(5.0..40.0)] gate=on | a flanger rings, a chorus mostly does not; beyond 80 % it whistles
-chorus1.mix range=20.0..100.0 prior=linear(30.0..100.0) gate=on | below 20 % the module is nearly off and its other labels are noise
+chorus1.mix range=20.0..100.0 prior=linear(50.0..100.0) gate=on | below 20 % the module is nearly off and its other labels are noise; the prior starts at 50 % because a chorus under half wet is mostly unheard in a mono clip (the F3m judge's S3)
 mseg1.mode range=values [0.0, 1.0, 2.0] prior=pick(0.0:55 1.0:35 2.0:10) gate=routed | a loop is a drawn LFO and a one-shot an envelope; the sustain loop holds at point 2 (both loop points stay at the template's 2)
 mseg1.length range=50.0..4000.0 prior=50%:grid(Ms) else log(100.0..2000.0) gate=routed | half on the tempo grid, half free; the model hears 2 s, so the free draw stops there and the range at two passes of it (lane MSK measures where a longer shape goes unseen)
 mseg1.points range=whole 2..8 prior=shape gate=routed | 8 of the 16 points are labelled; the count comes with the shape's family
