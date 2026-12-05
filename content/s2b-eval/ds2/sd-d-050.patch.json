@@ -1,0 +1,371 @@
+{
+  "engine": "0.4.0",
+  "fx": [
+    {
+      "enabled": false,
+      "id": "ott1",
+      "kind": "ott",
+      "params": {
+        "depth": 30.0,
+        "downward": 100.0,
+        "high_gain": 0.0,
+        "high_split": 2500.0,
+        "input": 0.0,
+        "low_gain": 0.0,
+        "low_split": 88.3,
+        "mid_gain": 0.0,
+        "mix": 100.0,
+        "output": 0.0,
+        "time": 100.0,
+        "upward": 100.0
+      }
+    },
+    {
+      "id": "chorus1",
+      "kind": "chorus",
+      "params": {
+        "beats": "bar",
+        "delay": 2.72,
+        "depth": 69.5,
+        "feedback": 56.2,
+        "mix": 94.8,
+        "mode": "flanger",
+        "rate": 0.0708,
+        "sync": false,
+        "width": 100.0
+      }
+    },
+    {
+      "enabled": false,
+      "id": "comp1",
+      "kind": "comp",
+      "params": {
+        "attack": 10.0,
+        "knee": 6.0,
+        "makeup": 0.0,
+        "mix": 100.0,
+        "ratio": 4.0,
+        "release": 200.0,
+        "threshold": -18.0
+      }
+    },
+    {
+      "id": "reverb1",
+      "kind": "reverb",
+      "params": {
+        "decay": 319.0,
+        "detune": 2.0,
+        "dry": 0.0,
+        "early": 150.0,
+        "high_cut": 14800.0,
+        "high_damp": 2.5,
+        "low_cut": 80.0,
+        "low_damp": 1.5,
+        "room": 32.6,
+        "wet": -19.6
+      }
+    }
+  ],
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "fine": 0.0,
+        "level": 100.0,
+        "phase": 0.0,
+        "phase_mode": "free",
+        "position": 0.0,
+        "pw": 50.0,
+        "seed": 0.0,
+        "semi": -5.2,
+        "sync": false,
+        "table": "basic",
+        "wave": "saw"
+      }
+    },
+    {
+      "enabled": false,
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "fine": 0.0,
+        "level": 100.0,
+        "phase": 0.0,
+        "phase_mode": "free",
+        "position": 0.0,
+        "pw": 50.0,
+        "seed": 0.0,
+        "semi": 0.0,
+        "sync": false,
+        "table": "basic",
+        "wave": "saw"
+      }
+    },
+    {
+      "id": "noise1",
+      "kind": "noise",
+      "params": {
+        "color": "white",
+        "level": 95.2
+      }
+    },
+    {
+      "enabled": false,
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "am": 100.0,
+        "blend": 100.0,
+        "detune": 20.0,
+        "feedback": 0.0,
+        "fine": 0.0,
+        "level": 100.0,
+        "phase": 0.0,
+        "phase_mode": "reset",
+        "pm": 100.0,
+        "pm_index": 1.0,
+        "position": 0.0,
+        "seed": 0.0,
+        "semi": 0.0,
+        "spread": 50.0,
+        "table": "basic",
+        "unison": 1.0,
+        "warp": "off",
+        "warp_amount": 0.0
+      }
+    }
+  ],
+  "macros": [
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    }
+  ],
+  "master": {
+    "level": -6.0
+  },
+  "meta": {
+    "description": "S2b evaluation target sd-d-050: ds2 version 1, stream s2/eval/dev, run seed 1, index 82 (content/s2b-eval/select_ds2.py). Never trained on.",
+    "name": "S2b eval ds2 sd-d-050",
+    "tags": [
+      "s2b-eval",
+      "synth-ds2"
+    ]
+  },
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 42.1,
+        "decay": 53.5,
+        "release": 0.00171,
+        "sustain": 82.5,
+        "velocity": 0.0
+      }
+    },
+    {
+      "id": "env2",
+      "kind": "adsr",
+      "params": {
+        "attack": 5.0,
+        "decay": 300.0,
+        "release": 400.0,
+        "sustain": 70.0,
+        "velocity": 0.0
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "beats": "quarter",
+        "one_shot": false,
+        "phase": 0.0,
+        "phase_mode": "reset",
+        "polarity": "bipolar",
+        "rate": 2.0,
+        "scope": "voice",
+        "seed": 0.0,
+        "shape": "sine",
+        "sync": false
+      }
+    },
+    {
+      "id": "lfo2",
+      "kind": "lfo",
+      "params": {
+        "beats": "quarter",
+        "one_shot": true,
+        "phase": 0.0,
+        "phase_mode": "reset",
+        "polarity": "bipolar",
+        "rate": 4.78,
+        "scope": "voice",
+        "seed": 0.0,
+        "shape": "triangle",
+        "sync": false
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "beats": "bar",
+        "curve1": 0.0,
+        "curve10": 0.0,
+        "curve11": 0.0,
+        "curve12": 0.0,
+        "curve13": 0.0,
+        "curve14": 0.0,
+        "curve15": 0.0,
+        "curve16": 0.0,
+        "curve2": 70.0,
+        "curve3": 0.0,
+        "curve4": 0.0,
+        "curve5": 0.0,
+        "curve6": 0.0,
+        "curve7": 0.0,
+        "curve8": 0.0,
+        "curve9": 0.0,
+        "length": 1400.0,
+        "level1": 98.0,
+        "level10": 0.0,
+        "level11": 0.0,
+        "level12": 0.0,
+        "level13": 0.0,
+        "level14": 0.0,
+        "level15": 0.0,
+        "level16": 0.0,
+        "level2": 0.0,
+        "level3": 100.0,
+        "level4": 33.0,
+        "level5": 0.0,
+        "level6": 0.0,
+        "level7": 0.0,
+        "level8": 0.0,
+        "level9": 0.0,
+        "loop_end": 2.0,
+        "loop_start": 2.0,
+        "mode": "loop",
+        "phase": 0.0,
+        "points": 4.0,
+        "polarity": "unipolar",
+        "scope": "voice",
+        "sync": false,
+        "time1": 0.0,
+        "time10": 100.0,
+        "time11": 100.0,
+        "time12": 100.0,
+        "time13": 100.0,
+        "time14": 100.0,
+        "time15": 100.0,
+        "time16": 100.0,
+        "time2": 31.0,
+        "time3": 40.0,
+        "time4": 100.0,
+        "time5": 100.0,
+        "time6": 100.0,
+        "time7": 100.0,
+        "time8": 100.0,
+        "time9": 100.0,
+        "velocity": 0.0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "depth": 30.0,
+      "dst": "osc1.level",
+      "src": "lfo2"
+    },
+    {
+      "depth": 5.0,
+      "dst": "osc1.level",
+      "src": "mseg1"
+    }
+  ],
+  "schema": 1,
+  "slots": {},
+  "voice": {
+    "amp_env": "env1",
+    "glide": 0.0,
+    "glide_mode": "always",
+    "mode": "poly",
+    "pan": 0.0,
+    "polyphony": 8.0
+  },
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "cutoff": 284.0,
+        "drive": 0.854,
+        "keytrack": 0.0,
+        "mode": "lp",
+        "resonance": 38.8
+      }
+    },
+    {
+      "id": "comb1",
+      "kind": "comb",
+      "params": {
+        "damping": 15000.0,
+        "feedback": -21.2,
+        "keytrack": 100.0,
+        "mix": 55.3,
+        "semi": -7.0
+      }
+    },
+    {
+      "enabled": false,
+      "id": "formant1",
+      "kind": "formant",
+      "params": {
+        "f1": 850.0,
+        "f2": 1610.0,
+        "mix": 100.0,
+        "resonance": 50.0,
+        "shift": 0.0
+      }
+    },
+    {
+      "enabled": false,
+      "id": "dist1",
+      "kind": "dist",
+      "params": {
+        "bias": 0.0,
+        "bits": 8.0,
+        "drive": 6.0,
+        "keep_lows": 20.0,
+        "mix": 100.0,
+        "mode": "soft",
+        "oversample": "x2",
+        "rate": 6000.0,
+        "tone": 20000.0
+      }
+    }
+  ]
+}
