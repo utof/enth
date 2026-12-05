@@ -37,6 +37,12 @@ proptest! {
                 prop_assert_eq!(q.options.kind, OptionKind::None);
                 prop_assert!(onsets_ms.iter().all(|t| *t < u32::from(*window_ms)));
             }
+            Answer::Value { value, tolerance_milli, min, max } => {
+                prop_assert_eq!(game.answer_kind(level), AnswerKind::Value);
+                prop_assert!(q.options.ids.is_empty());
+                prop_assert!(min < value && value < max && *tolerance_milli > 0);
+                prop_assert!(q.answer_label().is_some());
+            }
         }
         prop_assert!(q.skill().is_some());
     }
@@ -481,13 +487,15 @@ fn the_note_naming_ladder_grows_in_wongs_order() {
 #[test]
 fn the_bands_ladder_holds_its_rows() {
     use ear::{EqKind, timbre};
-    use ladder::bands::{EQ_LEVELS, LEVELS, MAX_LEVEL, SAW_KEY, SVF_LEVELS};
+    use ladder::bands::{EQ_LEVELS, LEVELS, MAX_LEVEL, SAW_KEY, SLIDER_LEVELS, SVF_LEVELS};
     assert_eq!(usize::from(MAX_LEVEL), LEVELS.len());
     assert_eq!(*SVF_LEVELS.start(), 1);
     assert_eq!(*SVF_LEVELS.end() + 1, *EQ_LEVELS.start());
-    assert_eq!(*EQ_LEVELS.end(), MAX_LEVEL);
+    // The slider levels (lane EUF) follow the EQ form and end the ladder; their own test is in `ladder/bands.rs`.
+    assert_eq!(*EQ_LEVELS.end() + 1, *SLIDER_LEVELS.start());
+    assert_eq!(*SLIDER_LEVELS.end(), MAX_LEVEL);
     assert!(SVF_LEVELS.count() >= 4 && EQ_LEVELS.count() >= 4);
-    for level in 1..=MAX_LEVEL {
+    for level in 1..=*EQ_LEVELS.end() {
         let l = &LEVELS[usize::from(level) - 1];
         // The form: the synth's band-pass with no gain, or a peak that boosts or cuts.
         if SVF_LEVELS.contains(&level) {

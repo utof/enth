@@ -112,6 +112,8 @@ pub enum AnswerKind {
     Choice,
     /// Tap times ([`Answer::Taps`]).
     Taps,
+    /// A value set on a slider ([`Answer::Value`]; lane EUF: Frequency finder's "place it" level).
+    Value,
 }
 
 impl Game {
@@ -192,9 +194,12 @@ impl Game {
 
     /// What the game's questions at `level` are answered with.
     #[must_use]
-    pub const fn answer_kind(self, _level: u8) -> AnswerKind {
+    pub const fn answer_kind(self, level: u8) -> AnswerKind {
         match self {
             Self::TapBack => AnswerKind::Taps,
+            Self::FrequencyFinder if level >= *ladder::bands::SLIDER_LEVELS.start() => {
+                AnswerKind::Value
+            }
             _ => AnswerKind::Choice,
         }
     }
@@ -591,6 +596,20 @@ pub enum Answer {
         /// The length of the response window.
         window_ms: u16,
     },
+    /// A place on a slider (lane EUF; docs/ear.md, "Round types": the slider estimate). `value` is the right place in
+    /// the unit [`Question::options`]' kind names (Hz for [`OptionKind::Band`], whose error is taken in octaves), and
+    /// an answer is right within `tolerance_milli` thousandths of that scale's unit; `min` and `max` are the slider's
+    /// ends. The question lists no options. Scored by `ear-value/1` in `enth-challenge`.
+    Value {
+        /// The right value.
+        value: u32,
+        /// How far from it an answer is still right, in thousandths of the scale's unit (500 = half an octave).
+        tolerance_milli: u16,
+        /// The slider's low end.
+        min: u32,
+        /// The slider's high end.
+        max: u32,
+    },
 }
 
 /// One question: what to play, and the key.
@@ -646,6 +665,8 @@ pub enum QuestionError {
     AnswerNotAnOption,
     /// Taps out of order, outside the window, or a window past the clip.
     BadTaps,
+    /// A value outside its slider, a slider that starts at 0, or no tolerance.
+    BadValue,
 }
 
 impl fmt::Display for QuestionError {
@@ -722,6 +743,20 @@ impl Question {
                     return Err(QuestionError::BadTaps);
                 }
             }
+            Answer::Value {
+                value,
+                tolerance_milli,
+                min,
+                max,
+            } => {
+                // A value is a band's place today: its kind names the unit, and it lists no options.
+                if self.options.kind != OptionKind::Band || !self.options.ids.is_empty() {
+                    return Err(QuestionError::BadOptions);
+                }
+                if *min == 0 || min >= value || value >= max || *tolerance_milli == 0 {
+                    return Err(QuestionError::BadValue);
+                }
+            }
         }
         Ok(())
     }
@@ -739,6 +774,15 @@ impl Question {
     pub fn skill(&self) -> Option<String> {
         let index = match &self.answer {
             Answer::Taps { .. } => return Some("ear.rhythm.taps".to_owned()),
+            // A placed band trains the octave band it is nearest to: the slider form shares the choice form's skills.
+            Answer::Value { value, .. } => {
+                return (self.options.kind == OptionKind::Band).then(|| {
+                    format!(
+                        "ear.band.{}",
+                        band_slug(ladder::bands::nearest_octave(*value))
+                    )
+                });
+            }
             Answer::Choice(i) => usize::from(*i),
         };
         let id = *self.options.ids.get(index)?;
@@ -759,11 +803,15 @@ impl Question {
         }
     }
 
-    /// The right option's label (`P5`), for feedback after an answer; `None` for taps.
+    /// The right option's label (`P5`), for feedback after an answer, or the right place of a value (`2.5 kHz`);
+    /// `None` for taps.
     #[must_use]
     pub fn answer_label(&self) -> Option<String> {
         match &self.answer {
             Answer::Choice(i) => self.options.label(usize::from(*i)),
+            Answer::Value { value, .. } => {
+                (self.options.kind == OptionKind::Band).then(|| band_label(*value))
+            }
             Answer::Taps { .. } => None,
         }
     }
@@ -804,6 +852,18 @@ impl Question {
                     put_u32(out, *t);
                 }
                 out.extend_from_slice(&window_ms.to_be_bytes());
+            }
+            Answer::Value {
+                value,
+                tolerance_milli,
+                min,
+                max,
+            } => {
+                out.push(2);
+                put_u32(out, *value);
+                out.extend_from_slice(&tolerance_milli.to_be_bytes());
+                put_u32(out, *min);
+                put_u32(out, *max);
             }
         }
         out.push(self.options.kind as u8);
