@@ -17,6 +17,11 @@ comma-separated list of replicate runs (other seeds), paired by position: ``comp
   second-difference noise of the two runs' own dev curves over the last third of their evaluation grid (at least 5
   evaluations; Rice's estimator, sd(Δ²x)/√6), and the per-sample distinct choices as a paired test;
 * best-of-K per data source (generator v1, preset, uniform);
+* **old-dev and new-dev apart (lane MLW step 2):** a run evaluated on both (its file holds ``set``) is read on one with
+  ``--set old`` or ``--set new``; a file without ``set`` (a layout-1 run, v0-b's ``eval --persample``) is all of the
+  set named. ``--metric prefix`` reads each side's layout-1 loss on the first 102 entries (``best_prefix``, ...; a
+  layout-1 file's own losses are that measure), so ``compare v0b.npz RUN --set old --metric prefix`` is GS2b's "the
+  old space is kept";
 * **the verdict**, on best-of-K: "B better" or "A better" when the gap is over ``max(3 x paired SE, 2 x seed SD)``
   (and, with replicates, every seed's gap has the same sign), else "no decision at this tier". The seed SD is measured
   when replicates are given (the pooled within-arm SD of the runs' mean losses), else taken from ``--seed-sd`` (the
@@ -55,8 +60,31 @@ def persample_files(run: pathlib.Path) -> dict[int, pathlib.Path]:
     return {int(m.group(1)): p for p in run.glob("dev-persample-*.npz") if (m := _FILE.match(p.name))}
 
 
-def load(source: str | pathlib.Path, step: int | None = None) -> dict:
-    """One side: a per-sample file's arrays, its step, its name and (for a run directory) the directory."""
+#: The per-sample arrays ``--metric prefix`` reads instead of ``best``, ``top`` and ``meank``.
+PREFIX = {"best": "best_prefix", "top": "top_prefix", "meank": "meank_prefix"}
+
+
+def select(out: dict, set_name: str | None = None, metric: str = "") -> dict:
+    """One side read on one dev set (``set_name``, by the names the file's meta gives its ``set`` numbers) and/or by
+    the prefix's losses (``metric="prefix"``). A file without ``set`` is taken whole; one without the prefix arrays
+    (layout 1) keeps its losses, which are that measure."""
+    if metric not in ("", "prefix"):
+        raise ValueError(f"--metric {metric!r}: '' or 'prefix'")
+    if metric == "prefix" and "best_prefix" in out:
+        out = out | {k: out[v] for k, v in PREFIX.items()}
+    if set_name and "set" in out:
+        names = {v: int(k) for k, v in (out["meta"].get("sets") or {}).items()}
+        if set_name not in names:
+            raise ValueError(f"{out['name']}: no dev set {set_name!r} (it has {sorted(names)})")
+        sel = out["set"] == names[set_name]
+        n = len(out["best"])
+        out = {k: (v[sel] if isinstance(v, np.ndarray) and v.shape[:1] == (n,) else v) for k, v in out.items()}
+    return out
+
+
+def load(source: str | pathlib.Path, step: int | None = None, set_name: str | None = None, metric: str = "") -> dict:
+    """One side: a per-sample file's arrays, its step, its name and (for a run directory) the directory; read on one
+    dev set and by one measure when asked (:func:`select`)."""
     path = pathlib.Path(source)
     run = None
     if path.is_dir():
@@ -79,7 +107,7 @@ def load(source: str | pathlib.Path, step: int | None = None) -> dict:
     for k in LOSSES:
         if k not in out:
             raise ValueError(f"{path}: no {k!r} array")
-    return out
+    return select(out, set_name, metric) if (set_name or metric) else out
 
 
 def align(a: dict, b: dict) -> dict:
@@ -198,11 +226,14 @@ def dev_records(run: pathlib.Path) -> list[dict]:
     return [by_step[s] for s in sorted(by_step)]
 
 
-def discrete_at(run: pathlib.Path | None, step: int | None) -> dict:
-    """Each discrete metric at ``step`` and its jitter over the run's last third of evaluations (at least 5)."""
+def discrete_at(run: pathlib.Path | None, step: int | None, set_name: str | None = None) -> dict:
+    """Each discrete metric at ``step`` and its jitter over the run's last third of evaluations (at least 5); of one
+    dev set's record (``dev_sets``) when ``set_name`` names one the run logged."""
     if run is None:
         return {}
     recs = dev_records(run)
+    if set_name:
+        recs = [r["dev_sets"][set_name] | {"step": r["step"], "final": r.get("final")} if set_name in (r.get("dev_sets") or {}) else r for r in recs]
     if not recs:
         return {}
     at = [r for r in recs if int(r["step"]) == step] if step is not None else []
@@ -234,10 +265,10 @@ def verdict(delta: float, se: float, seed_sd: float | None, per_seed: list[float
     return "no decision at this tier", thr, why
 
 
-def compare(a_sources: list[str], b_sources: list[str], step: int | None = None, seed_sd: float | None = None, n_boot: int = 4000) -> dict:
-    """The comparison as a dict (``format_report`` prints it)."""
-    A = [load(s, step) for s in a_sources]
-    B = [load(s, step) for s in b_sources]
+def compare(a_sources: list[str], b_sources: list[str], step: int | None = None, seed_sd: float | None = None, n_boot: int = 4000, set_name: str | None = None, metric: str = "") -> dict:
+    """The comparison as a dict (``format_report`` prints it); ``set_name`` and ``metric``: :func:`select`."""
+    A = [load(s, step, set_name, metric) for s in a_sources]
+    B = [load(s, step, set_name, metric) for s in b_sources]
     ref = A[0]
     A = [ref] + [align(ref, x) for x in A[1:]]
     B = [align(ref, x) for x in B]
@@ -247,7 +278,7 @@ def compare(a_sources: list[str], b_sources: list[str], step: int | None = None,
         "b": [{"name": x["name"], "step": x["step"]} for x in B],
         "n": len(ref["best"]),
         "replicates": k,
-    }
+    } | ({"set": set_name} if set_name else {}) | ({"metric": metric} if metric else {})
     # The decision metric and its companions: averaged over the seeds when replicates are given.
     rep["losses"] = {}
     for m in LOSSES:
@@ -280,7 +311,7 @@ def compare(a_sources: list[str], b_sources: list[str], step: int | None = None,
         db = np.mean([x["distinct"].astype(np.float64) for x in B[:k]], axis=0)
         rep["distinct_paired"] = paired(da, db, n_boot=1000)
     # Discrete metrics from the runs' logs, with jitter bands (the first replicate of each side).
-    da_, db_ = discrete_at(A[0]["run"], A[0]["step"]), discrete_at(B[0]["run"], B[0]["step"])
+    da_, db_ = discrete_at(A[0]["run"], A[0]["step"], set_name), discrete_at(B[0]["run"], B[0]["step"], set_name)
     rep["discrete"] = {}
     for label, _ in DISCRETE:
         xa, xb = da_.get(label, {}), db_.get(label, {})
@@ -313,7 +344,8 @@ def _f(x, nd: int = 4, sign: bool = False) -> str:
 def format_report(rep: dict) -> str:
     a = ", ".join(f"{x['name']} (step {x['step']})" for x in rep["a"])
     b = ", ".join(f"{x['name']} (step {x['step']})" for x in rep["b"])
-    lines = [f"A: {a}", f"B: {b}", f"{rep['n']} dev samples, paired by index; {rep['replicates']} replicate pair(s). Delta = A - B (positive: B lower, B better).", ""]
+    on = (f" of dev set {rep['set']}" if rep.get("set") else "") + (f", losses: {rep['metric']} (layout 1's loss on the first 102 entries)" if rep.get("metric") else "")
+    lines = [f"A: {a}", f"B: {b}", f"{rep['n']} dev samples{on}, paired by index; {rep['replicates']} replicate pair(s). Delta = A - B (positive: B lower, B better).", ""]
     lines.append("| Loss | A | B | Delta | SE | t | bootstrap 95 % CI | Wilcoxon z (p) | B lower on | corr |")
     lines.append("| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | ---: |")
     for m in LOSSES:
@@ -354,9 +386,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--step", type=int, default=None, help="the evaluation step (default: each run's newest per-sample file)")
     ap.add_argument("--seed-sd", type=float, default=None, help="the seed SD of one run's dev best-of-K, from the T1 calibration")
     ap.add_argument("--boot", type=int, default=4000, help="bootstrap resamples")
+    ap.add_argument("--set", default=None, help="read one dev set of a run evaluated on two: old (r3/dev) or new (s2/dev)")
+    ap.add_argument("--metric", default="", choices=["", "prefix"], help="prefix: layout 1's loss on the first 102 entries (old-dev against v0-b)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
-    rep = compare(args.a.split(","), args.b.split(","), args.step, args.seed_sd, args.boot)
+    rep = compare(args.a.split(","), args.b.split(","), args.step, args.seed_sd, args.boot, args.set, args.metric)
     print(json.dumps(rep, indent=1) if args.json else format_report(rep))
     return 0
 

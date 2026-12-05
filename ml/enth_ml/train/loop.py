@@ -24,6 +24,14 @@ available, waiting at an epoch boundary for more parts (the wait is logged and d
 by name (``warm.py``), with that checkpoint's input standardisation; ``run.json`` records what was copied. The layout
 is the data's (``model/layout.py``), and the model is as wide as it.
 
+**Layout 2 (lane MLW step 2).** The layout is the widest of the dev set's and the training directories'; a ``ds1``
+set (layout 1) beside a layout-2 one is read through the layout's pad (``shards.Dataset.widened``). ``ds1_share``
+mixes ``ds1`` and ``ds2`` parts per epoch (``data.mix_shards``; ``run.json``'s ``data.mix`` and each epoch's record say
+what was drawn). A dev set of both samplers is read apart as old-dev and new-dev (``dev_sets`` in each dev record;
+``set`` in the per-sample files), ``dev_select`` says which picks ``best.pt``, and each dev record of a layout with
+appended entries carries the norms of the old and new head columns (``head_columns``). A layout-2 checkpoint carries its
+layout block and its JND block, so ``eval`` can read it on old-dev alone.
+
 **The fast loop (lane FTL).** ``persample_evals`` writes each evaluated sample's losses to ``dev-persample-<step>.npz``
 (``compare.py`` pairs two runs by sample); a final evaluation that improves rewrites ``best.pt``; ``train_in_ram``
 cuts the batches from a slice held in RAM (``data.RamSlice``), in the same order as from disk; ``ckpt_keep_every_steps``
@@ -57,10 +65,10 @@ from .ckpt import CheckpointStore, atomic_write_json
 from .config import TrainConfig
 from . import schedule as S
 from .control import StopFlag, write_status
-from .data import DevSet, EpochPlan, RamSlice, batches_from, batches_from_ram, compute_standardisation
+from .data import DevSet, EpochPlan, RamSlice, batches_from, batches_from_ram, compute_standardisation, mix_shards
 from . import seam, warm
 from .loss import ProposeLoss
-from .shards import Dataset, open_dataset, streams_disjoint
+from .shards import Dataset, load_run, open_dataset, streams_disjoint
 
 RUN_SCHEMA = "enth.train-run/1"
 CKPT_RETRY_S = 10.0  # between attempts at a checkpoint write that failed
@@ -156,12 +164,39 @@ lr_factor = S.lr_factor_cosine
 
 
 @torch.no_grad()
+def head_columns(model) -> dict | None:
+    """The norms of the per-hypothesis output layer's columns, old entries (layout 1's) against appended ones (docs/
+    phase-s2b.md, "Read at every tier"): per part, the mean over heads and columns of each column's L2 norm over the
+    hidden units and of its bias's magnitude, and the same per kind. None for a layout without appended entries or a
+    model without ``hyp_w``."""
+    lay = getattr(model, "layout", None)
+    if lay is None or not lay.appended or not hasattr(model, "hyp_w"):
+        return None
+    w = model.hyp_w.detach().float().norm(dim=1).mean(0).cpu().numpy()  # [W]: per column, mean over heads
+    b = model.hyp_b.detach().float().abs().mean(0).cpu().numpy()
+    kind_of = {i: k for k, a, e in lay.segments for i in range(a, e)}
+    out: dict = {}
+    for part, cols in (("old", range(lay.old_width)), ("new", range(lay.old_width, lay.width))):
+        cols = list(cols)
+        rec = {"columns": len(cols), "w_norm_mean": float(w[cols].mean()), "b_abs_mean": float(b[cols].mean()), "by_kind": {}}
+        for kind in dict.fromkeys(kind_of[i] for i in cols):
+            ks = [i for i in cols if kind_of[i] == kind]
+            rec["by_kind"][kind] = {"columns": len(ks), "w_norm_mean": float(w[ks].mean()), "b_abs_mean": float(b[ks].mean())}
+        out[part] = rec
+    out["w_norm_ratio_new_old"] = out["new"]["w_norm_mean"] / max(out["old"]["w_norm_mean"], 1e-12)
+    return out
+
+
+@torch.no_grad()
 def evaluate(model: ProposeV0, loss_fn: ProposeLoss, dev: DevSet, device: torch.device, cfg: TrainConfig, mel_dtype: str = "f4", per_entry: bool = True, persample: bool = False) -> dict:
     """Dev metrics; ``persample=True`` adds ``"persample"``: each sample's arrays (``DevMetrics.persample``) with the
-    dev set's ``source`` and ``index``."""
+    dev set's ``source`` and ``index`` (and ``set`` when the dev set holds old-dev and new-dev). A dev set of two
+    samplers also gets ``dev_sets``: each set's own metrics (``old``, ``new``); a layout with appended entries gets
+    ``head_columns``."""
     model.eval()
     loss_fn.eval()
     m = seam.build_metrics(cfg, loss_fn, cfg.model.hypotheses, persample=persample)
+    parts = {num: seam.build_metrics(cfg, loss_fn, cfg.model.hypotheses) for num in dev.set_names}
     t0 = time.perf_counter()
     for b in dev.batches(cfg.dev_batch, mel_dtype=mel_dtype):
         mel = b["mel"].to(device, non_blocking=True).float()
@@ -170,14 +205,34 @@ def evaluate(model: ProposeV0, loss_fn: ProposeLoss, dev: DevSet, device: torch.
         ctx = b["context"].to(device, non_blocking=True)
         with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=cfg.amp and device.type == "cuda"):
             hyp, conf = model(mel, ctx)
-        m.update(hyp, conf, b["label"].to(device), b["mask"].to(device))
+        label, mask = b["label"].to(device), b["mask"].to(device)
+        m.update(hyp, conf, label, mask)
+        for num, pm in parts.items():
+            sel = (b["set"] == num).to(device)
+            if bool(sel.any()):
+                pm.update(hyp[sel], conf[sel], label[sel], mask[sel])
     out = m.summary(per_entry=per_entry)
+    if parts:
+        out["dev_sets"] = {dev.set_names[num]: pm.summary(per_entry=per_entry) | {"set": int(num)} for num, pm in parts.items()}
+    hc = head_columns(model)
+    if hc is not None:
+        out["head_columns"] = hc
     out["eval_seconds"] = time.perf_counter() - t0
     if persample:
         out["persample"] = m.persample() | {k: v for k, v in dev.meta.items()}
     model.train()
     loss_fn.train()
     return out
+
+
+def selected_loss(ev: dict, dev_select: str) -> float:
+    """The dev best-of-K that picks ``best.pt``: the pooled one, or one dev set's (``dev_select``)."""
+    if not dev_select:
+        return ev["loss_best"]
+    sets = ev.get("dev_sets") or {}
+    if dev_select not in sets:
+        raise ValueError(f"dev_select {dev_select!r}, but the dev set has {sorted(sets) or 'one set only'}")
+    return sets[dev_select]["loss_best"]
 
 
 PERSAMPLE_SCHEMA = "enth.dev-persample/1"
@@ -225,11 +280,12 @@ def _completed(p: pathlib.Path) -> tuple:
         return (float("inf"), _natural_key(p))
 
 
-def scan_train(cfg: TrainConfig, cutoff_unix: float | None = None) -> Dataset:
+def scan_train(cfg: TrainConfig, cutoff_unix: float | None = None, wide: Dataset | None = None) -> Dataset:
     """The training set as it stands: ``train_dirs`` plus every complete part ``train_glob`` matches, in the order
     they were completed; with ``train_window_samples``, only the newest parts holding about that many samples.
 
-    ``cutoff_unix`` (a replay): only the parts complete by then, in name order (the order the replayed run's scan used)."""
+    ``cutoff_unix`` (a replay): only the parts complete by then, in name order (the order the replayed run's scan used).
+    ``wide``: a set of a wider layout (layout 2) this one is read on when it is narrower (``Dataset.widened``)."""
     dirs = [pathlib.Path(d) for d in cfg.train_dirs]
     if cfg.train_glob:
         g = pathlib.Path(cfg.train_glob)
@@ -250,7 +306,23 @@ def scan_train(cfg: TrainConfig, cutoff_unix: float | None = None) -> Dataset:
         dirs += found
     if not dirs:
         raise FileNotFoundError("no training data: train_dirs is empty and train_glob matches no complete part")
-    return open_dataset(dirs, "train")
+    ds = open_dataset(dirs, "train")
+    if wide is not None and wide.layout.width > ds.layout.width:
+        ds = ds.widened(wide.layout, wide.jnd)
+    return ds
+
+
+def resolve_layout(cfg: TrainConfig, dev_ds: Dataset) -> tuple[Dataset, Dataset]:
+    """``(dev set, the set whose layout the run has)``: the widest of the dev set's layout and the training
+    directories' (the parts a ``train_glob`` finds later are read on it too). A ``ds1``-only dev set beside a
+    ``ds2`` training set is padded to layout 2, and the other way round. For layout 1 both are the dev set."""
+    found = [d for d in cfg.train_dirs if (pathlib.Path(d) / "manifest.json").exists()]
+    wide = dev_ds
+    if found:
+        train0 = Dataset(runs=[load_run(d) for d in found], role="train")
+        if train0.layout.width > wide.layout.width:
+            wide = train0
+    return (dev_ds.widened(wide.layout, wide.jnd) if wide is not dev_ds else dev_ds), wide
 
 
 class SafeLog:
@@ -341,7 +413,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     # The layout is the data's (the shard manifest's block, model/layout.py), and the model is as wide as it. A config
     # for layout 1 already says 102; for any other layout the width is adopted here, before the resume check, so the
     # saved config, the checkpoint and a resume all carry the real one.
-    dev_ds = open_dataset(cfg.dev_dirs, "dev")
+    dev_ds, wide_ds = resolve_layout(cfg, open_dataset(cfg.dev_dirs, "dev"))
     layout = dev_ds.layout
     if cfg.model.width != layout.width:
         log_line(f"the data is layout {layout.id}, {layout.width} wide: model.width {cfg.model.width} -> {layout.width}")
@@ -374,7 +446,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     wait_s = 0.0
     while True:
         try:
-            train_ds = scan_train(cfg, replay.cutoff(0) if replay else None)
+            train_ds = scan_train(cfg, replay.cutoff(0) if replay else None, wide_ds)
             if state is not None or train_ds.n >= cfg.min_train_samples:
                 break
             have = train_ds.n
@@ -393,6 +465,11 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         raise ValueError("train and dev disagree on the JND table")
     if train_ds.layout != layout:
         raise ValueError(f"train is layout {train_ds.layout.id} ({train_ds.layout.width}), dev is layout {layout.id} ({layout.width})")
+    if cfg.dev_select and len(dev_ds.samplers) < 2:
+        raise ValueError(f"dev_select {cfg.dev_select!r} needs a dev set of both ds1 (old-dev) and ds2 (new-dev) runs")
+    # Epoch 0's shards (the mix when ds1_share is set; else every shard): the standardisation and the label prior read
+    # them, so both follow the share the run trains at.
+    shards0, mix0 = mix_shards(train_ds.shards, train_ds.shard_samplers(), cfg.ds1_share, cfg.seed, 0)
 
     model = seam.build_model(cfg, layout)
     init_record = None
@@ -401,10 +478,10 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         init_record = state.get("init_from")  # what the run's first start copied; a resume or a branch reads no source
     elif cfg.init_from:
         # A warm start (warm.py): the checkpoint's weights by name, and its input standardisation with them.
-        init_record, stats = warm.init_run(model, cfg.init_from, layout, train_ds.shards, cfg.stats_shards, cfg.seed, log_line)
+        init_record, stats = warm.init_run(model, cfg.init_from, layout, shards0, cfg.stats_shards, cfg.seed, log_line, pad=train_ds.pad)
     else:
         t0 = time.perf_counter()
-        stats = compute_standardisation(train_ds.shards, cfg.stats_shards, cfg.seed)
+        stats = compute_standardisation(shards0, cfg.stats_shards, cfg.seed)
         log_line(f"standardisation from {int(stats['samples'])} samples in {time.perf_counter() - t0:.1f} s")
         if replay is not None:
             mine = _sha256_bytes(b"".join(np.ascontiguousarray(stats[k]).tobytes() for k in ("mel_mean", "mel_std", "ctx_mean", "ctx_std")))
@@ -424,7 +501,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     elif cfg.train_glob:
         raise ValueError("a run on growing data (train_glob) needs schedule_steps")
     else:
-        schedule_steps = cfg.epochs * (train_ds.n // cfg.batch_size)
+        schedule_steps = cfg.epochs * (sum(n for _, n in shards0) // cfg.batch_size)
     budget_s = cfg.max_minutes * 60.0
 
     # The run's counters; a checkpoint holds all of them.
@@ -455,13 +532,14 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         win_steps, ep_samples = state["win_steps"], state["ep_samples"]
         _set_rng_state(state["rng"], device_t)
 
-    dev = DevSet(dev_ds.shards, cfg.dev_limit)
+    dev = DevSet.of(dev_ds, cfg.dev_limit)
     run = {
         "schema": RUN_SCHEMA,
         "started": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
         "config": cfg.to_dict(),
         "environment": environment(),
-        "data": {"train": train_ds.describe(), "dev": dev_ds.describe() | {"in_ram": dev.n}},
+        "data": {"train": train_ds.describe(), "dev": dev_ds.describe() | {"in_ram": dev.n} | ({"sets": {v: int((dev.meta["set"] == k).sum()) for k, v in dev.set_names.items()}} if dev.set_names else {})}
+        | ({"mix": {"ds1_share": cfg.ds1_share, "rule": "per epoch: the scarcer side whole, whole shards of the other drawn from (seed, epoch) to the share", "epoch0": mix0}} if mix0 else {}),
         "augmentation": "pre-baked into parts of kind 'clips' (see each part's manifest)" if cfg.train_glob else "none (clean ds1 renders only)",
         "layout": layout.summary(),  # layout 1: {id, sha256, width}, as always
         "feature_set": {"id": L.FEATURE_SET_ID, "name": L.FEATURE_SET_NAME},
@@ -543,7 +621,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
             "rng": _rng_state(device_t),
             "stats": {k: np.asarray(v) for k, v in stats.items()},
             "config": cfg.to_dict(),
-        } | ({} if layout.id == L.LAYOUT_ID else {"layout": layout.to_block()}) | ({"init_from": init_record} if init_record else {})
+        } | ({} if layout.id == L.LAYOUT_ID else {"layout": layout.to_block(), "jnd": {"scale": train_ds.jnd["scale"], "table": train_ds.jnd["table"]}}) | ({"init_from": init_record} if init_record else {})
         # (No layout block: layout 1, L.of_checkpoint. No init_from: a run from scratch. So such a checkpoint's keys are
         # the ones it always had.)
 
@@ -624,11 +702,12 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
         ev = evaluate(model, loss_fn, dev, device_t, cfg, per_entry=per_entry, persample=keep)
         if keep:
             per = ev.pop("persample")
-            write_persample(out, step, per, {"run": out.name, "loss_best": ev["loss_best"], "samples_seen": samples_seen})
+            write_persample(out, step, per, {"run": out.name, "loss_best": ev["loss_best"], "samples_seen": samples_seen} | ({"sets": {str(k): v for k, v in dev.set_names.items()}} if dev.set_names else {}))
         last_eval.update(step=step, persample=keep)
-        improved = ev["loss_best"] < best_dev - cfg.min_dev_improvement
+        crit = selected_loss(ev, cfg.dev_select)
+        improved = crit < best_dev - cfg.min_dev_improvement
         if improved:
-            best_dev = ev["loss_best"]
+            best_dev = crit
             evals_since_best = 0
         else:
             evals_since_best += 1
@@ -645,7 +724,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
                 t_w = time.perf_counter()
                 last_growth = time.perf_counter()
                 while True:
-                    train_ds = scan_train(cfg, replay.cutoff(epoch) if replay else None)
+                    train_ds = scan_train(cfg, replay.cutoff(epoch) if replay else None, wide_ds)
                     if replay is not None:
                         replay.check(epoch, train_ds)
                     if train_ds.n > available:
@@ -668,15 +747,17 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
                     log.flush()
                 if stop():
                     break
-                plan = EpochPlan(train_ds.shards, cfg.seed, epoch, cfg.buffer_shards, cfg.batch_size)
+                ep_shards, mix = mix_shards(train_ds.shards, train_ds.shard_samplers(), cfg.ds1_share, cfg.seed, epoch)
+                plan = EpochPlan(ep_shards, cfg.seed, epoch, cfg.buffer_shards, cfg.batch_size)
                 position = 0
                 ep_samples = 0
-                log.write(json.dumps({"kind": "epoch", "epoch": epoch, "step": step, "samples": plan.samples, "parts": n_parts, "available": available, "utc": _utc()}) + "\n")
+                log.write(json.dumps({"kind": "epoch", "epoch": epoch, "step": step, "samples": plan.samples, "parts": n_parts, "available": available, "utc": _utc()} | ({"mix": mix} if mix else {})) + "\n")
                 log.flush()
             if cfg.train_in_ram and (ram is None or not ram.covers(plan)):
                 t_r = time.perf_counter()
                 ram = None  # release the old slice before reading the new one
-                ram = RamSlice(plan.shards, cfg.train_mel_dtype, cfg.train_in_ram_max_gb)
+                # A mixed run holds every part in RAM: each epoch's draw is a subset of them.
+                ram = RamSlice(train_ds.shards if cfg.ds1_share is not None else plan.shards, cfg.train_mel_dtype, cfg.train_in_ram_max_gb, pad=train_ds.pad, width=layout.width)
                 log.write(json.dumps({"kind": "ram", "step": step, "epoch": epoch, "samples": ram.n, "bytes": ram.bytes, "seconds": time.perf_counter() - t_r}) + "\n")
                 log_line(f"train_in_ram: {ram.n} samples ({ram.bytes / 2**30:.2f} GiB) read in {time.perf_counter() - t_r:.0f} s")
             ep_t0 = time.perf_counter()
@@ -685,7 +766,7 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
             if cfg.train_in_ram:
                 batches = batches_from_ram(plan, position, ram, cfg.prefetch)
             else:
-                batches = batches_from(plan, position, cfg.workers, cfg.prefetch, cfg.pin_memory and device_t.type == "cuda", cfg.train_mel_dtype)
+                batches = batches_from(plan, position, cfg.workers, cfg.prefetch, cfg.pin_memory and device_t.type == "cuda", cfg.train_mel_dtype, train_ds.pad)
             cut = False
             while True:
                 td = time.perf_counter()
@@ -777,9 +858,9 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
                     ev, improved = do_eval(per_entry=False)
                     log.write(json.dumps({"kind": "dev", "step": step, "epoch": epoch, "elapsed_min": elapsed() / 60.0, "samples_seen": samples_seen, "improved": improved, **ev}) + "\n")
                     log.flush()
-                    log_line(f"== dev at step {step}: best-of-K {ev['loss_best']:.4f} top {ev['loss_top']:.4f} distinct {ev['discrete']['distinct_mean']:.2f}{' (new best)' if improved else ''}")
+                    log_line(f"== dev at step {step}: best-of-K {ev['loss_best']:.4f} top {ev['loss_top']:.4f} distinct {ev['discrete']['distinct_mean']:.2f}{_sets_line(ev)}{' (new best)' if improved else ''}")
                     if improved:
-                        save("best", "dev improved", ev["loss_best"])
+                        save("best", "dev improved", selected_loss(ev, cfg.dev_select))
                     if early_stop_due():
                         finished_reason = "early stop"
                 if cfg.stop_at_step and step >= cfg.stop_at_step:
@@ -808,10 +889,10 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
                 log_line(
                     f"== epoch {epoch} done: {ep_samples} samples in {ep_wall:.0f} s; dev best-of-K {ev['loss_best']:.4f} "
                     f"top {ev['loss_top']:.4f} mean-K {ev['loss_mean_k']:.4f} conf top1 {ev['conf_top1']:.3f} heads {ev['wta']['heads_winning_2pct']} "
-                    f"distinct {ev['discrete']['distinct_mean']:.2f} cont med {ev['best']['continuous_median_jnd']:.2f} JND (eval {ev['eval_seconds']:.0f} s)"
+                    f"distinct {ev['discrete']['distinct_mean']:.2f} cont med {ev['best']['continuous_median_jnd']:.2f} JND (eval {ev['eval_seconds']:.0f} s){_sets_line(ev)}"
                 )
                 if improved:
-                    save("best", "dev improved", ev["loss_best"])
+                    save("best", "dev improved", selected_loss(ev, cfg.dev_select))
                 if early_stop_due():
                     finished_reason = "early stop"
             epoch += 1
@@ -832,11 +913,11 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
             log.write(json.dumps({"kind": "dev", "step": step, "epoch": epoch, "final": True, "elapsed_min": elapsed() / 60.0, "samples_seen": samples_seen, "improved": improved, **final_eval}) + "\n")
             if improved:
                 # The end-of-run quirk lane EVM found: a final evaluation that improves now rewrites best.pt too.
-                save("best", "dev improved (final evaluation)", final_eval["loss_best"])
+                save("best", "dev improved (final evaluation)", selected_loss(final_eval, cfg.dev_select))
         elif not stopped and cfg.persample_evals == "final" and not last_eval["persample"]:
             # The last evaluation was an epoch end's (eval_at_epoch_end) without its per-sample file: write it now.
             ev_f = evaluate(model, loss_fn, dev, device_t, cfg, per_entry=False, persample=True)
-            write_persample(out, step, ev_f.pop("persample"), {"run": out.name, "loss_best": ev_f["loss_best"], "samples_seen": samples_seen})
+            write_persample(out, step, ev_f.pop("persample"), {"run": out.name, "loss_best": ev_f["loss_best"], "samples_seen": samples_seen} | ({"sets": {str(k): v for k, v in dev.set_names.items()}} if dev.set_names else {}))
         log.write(json.dumps({"kind": "stop" if stopped else "end", "step": step, "epoch": epoch, "position": position, "reason": reason, "utc": _utc()}) + "\n")
         log.flush()
         heartbeat("stopped" if stopped else "finished", reason, force=True)
@@ -866,6 +947,12 @@ def train(cfg: TrainConfig, resume: bool = True, device: str | None = None, allo
     return summary
 
 
+def _sets_line(ev: dict) -> str:
+    """`` (old 1.2345, new 2.3456)`` for a dev record with two dev sets, else nothing (layout 1's log lines as before)."""
+    sets = ev.get("dev_sets")
+    return " (" + ", ".join(f"{k} {v['loss_best']:.4f}" for k, v in sets.items()) + ")" if sets else ""
+
+
 def _sleep_or_stop(stop: StopFlag, seconds: float) -> bool:
     """Sleep up to ``seconds``, waking for a stop request; True when one came."""
     t0 = time.monotonic()
@@ -888,6 +975,8 @@ def evaluate_checkpoint(path: str | pathlib.Path, dev_dirs: list[str] | None = N
     device_t = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     dev_ds = open_dataset(dev_dirs or cfg.dev_dirs, "dev")
     layout = L.of_checkpoint(state)
+    if dev_ds.layout != layout and state.get("jnd") and layout.pad is not None and dev_ds.layout.id == layout.pad.from_layout:
+        dev_ds = dev_ds.widened(layout, state["jnd"])  # old-dev alone under a layout-2 checkpoint: padded, its JND block
     if dev_ds.layout != layout:
         raise ValueError(f"the checkpoint was trained on layout {layout.id} ({layout.width}), the dev data is layout {dev_ds.layout.id} ({dev_ds.layout.width})")
     model = seam.build_model(cfg, layout)
@@ -896,7 +985,7 @@ def evaluate_checkpoint(path: str | pathlib.Path, dev_dirs: list[str] | None = N
     if cfg.channels_last:
         model = model.to(memory_format=torch.channels_last)
     loss_fn = seam.build_loss(cfg, dev_ds.jnd_table, dev_ds.jnd_scale, layout).to(device_t)
-    dev = DevSet(dev_ds.shards, cfg.dev_limit)
+    dev = DevSet.of(dev_ds, cfg.dev_limit)
     res = evaluate(model, loss_fn, dev, device_t, cfg, mel_dtype=mel_dtype, persample=persample_out is not None)
     if persample_out is not None:
         extra = {"checkpoint": pathlib.Path(path).name, "loss_best": res["loss_best"]}

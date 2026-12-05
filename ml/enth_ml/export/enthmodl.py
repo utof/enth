@@ -47,6 +47,8 @@ LAYOUT_V1_GENERATOR = 1
 LAYOUT_V1_TEMPLATE = 0
 LAYOUT_V1_WIDTH = 102
 LAYOUT_V1_TEXT = pathlib.Path(__file__).resolve().parents[3] / "crates/enth-solver/src/propose/layout-v1.txt"
+#: Every layout's canonical text, by id (layout 2: lane LAY, S2b; its header names generator 2 and template 1).
+LAYOUT_TEXTS = {LAYOUT_V1: LAYOUT_V1_TEXT, 2: LAYOUT_V1_TEXT.with_name("layout-v2.txt")}
 
 #: Op set 1: name -> (code, (fewest inputs, most inputs), attributes, whether the count is "at least").
 OPS: dict[str, tuple[int, tuple[int, int], int, bool]] = {
@@ -84,6 +86,11 @@ MIN_NORMAL_F32 = 2.0**-126
 def layout_v1_sha256() -> bytes:
     """The layout hash of layout 1 as this checkout pins it (the SHA-256 of ``layout-v1.txt``)."""
     return hashlib.sha256(LAYOUT_V1_TEXT.read_bytes()).digest()
+
+
+def layout_sha256_of(layout: int) -> bytes:
+    """The layout hash of ``layout`` as this checkout pins it (the SHA-256 of its canonical text)."""
+    return hashlib.sha256(LAYOUT_TEXTS[layout].read_bytes()).digest()
 
 
 def f32_bits(v: float) -> int:
@@ -138,6 +145,10 @@ class ModelWriter:
         ds1: int = 0,
         manifest_sha256: bytes = bytes(32),
         layout_sha256: bytes | None = None,
+        layout: int = LAYOUT_V1,
+        generator: int = LAYOUT_V1_GENERATOR,
+        template: int = LAYOUT_V1_TEMPLATE,
+        width: int = LAYOUT_V1_WIDTH,
     ) -> None:
         if not (1 <= len(model_id) <= 32) or not model_id.isascii():
             raise ValueError("the model id is 1 to 32 ASCII bytes, [a-z0-9][a-z0-9._-]*")
@@ -149,7 +160,9 @@ class ModelWriter:
         self.flops = flops
         self.ds1 = ds1
         self.manifest_sha256 = manifest_sha256
-        self.layout_sha256 = layout_sha256 if layout_sha256 is not None else layout_v1_sha256()
+        self.layout_sha256 = layout_sha256 if layout_sha256 is not None else layout_sha256_of(layout)
+        # The header's layout fields (layout 1 on generator 1 and template 0, 102 wide, unless the caller says otherwise).
+        self.layout, self.generator, self.template, self.width = layout, generator, template, width
         self.tensors: list[_Tensor] = []
         self.nodes: list[tuple[int, list[Val], list[int]]] = []
         self.outputs: list[tuple[str, Val, tuple[int, ...]]] = []
@@ -244,8 +257,8 @@ class ModelWriter:
         data_offset = -(-(HEADER_LEN + len(tables)) // DATA_ALIGN) * DATA_ALIGN
         header = bytearray()
         header += MAGIC
-        header += struct.pack("<HHHHHH", FORMAT, HEADER_LEN, OP_SET, FEATURE_V1, LAYOUT_V1, LAYOUT_V1_GENERATOR)
-        header += struct.pack("<BBHII", LAYOUT_V1_TEMPLATE, 0, self.hypotheses, LAYOUT_V1_WIDTH, 0)
+        header += struct.pack("<HHHHHH", FORMAT, HEADER_LEN, OP_SET, FEATURE_V1, self.layout, self.generator)
+        header += struct.pack("<BBHII", self.template, 0, self.hypotheses, self.width, 0)
         header += self.model_id.encode("ascii").ljust(32, b"\0")
         header += self.engine.encode("ascii").ljust(16, b"\0")
         header += self.layout_sha256
