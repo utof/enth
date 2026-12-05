@@ -597,10 +597,12 @@ pub struct Stratify {
 }
 
 impl Default for Stratify {
-    /// Four per signature, every bit (lane BNK's probe, docs/r3.md).
+    /// Two per signature, every bit: lane BNK's probe (docs/r3.md, "The S2a bank") found every stratified pick level
+    /// with distance alone before any search, and this one the most varied (at least 10 signatures among 16) that
+    /// loses no pass.
     fn default() -> Stratify {
         Stratify {
-            per_signature: 4,
+            per_signature: 2,
             mask: Signature::ALL,
         }
     }

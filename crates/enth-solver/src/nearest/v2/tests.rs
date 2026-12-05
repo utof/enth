@@ -278,6 +278,8 @@ fn stratified_neighbours_cover_signatures_then_fill_by_distance() {
         per_signature: 2,
         mask: Signature::ALL,
     };
+    // The default is the probe's choice (docs/r3.md, "The S2a bank").
+    assert_eq!(Stratify::default(), two);
     // Two of signature 1, two of 2, the one of 4, then the next nearest; nearest first.
     assert_eq!(idx(bank.stratified(&q, 6, 0.0, two)), [0, 1, 2, 8, 9, 11]);
     // Too few strata: the cap gives way to distance (the entries it passed over, nearest first).

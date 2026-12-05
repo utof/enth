@@ -5,7 +5,7 @@
 //! cargo xtask bank --format 2 [--entries 20000] [--out PATH] [--threads 3] [--stream s2/bank] [--seed 1]
 //!                  [--holdout STREAM:SEED:COUNT]... [--sources A,B,C] [--bass P] [--gr3 DIR] [--s2b DIR]
 //! cargo xtask bank check PATH [--remake]     # a format-2 file is re-asserted here (the format is read from the file)
-//! cargo xtask bank probe PATH [--targets N] [--v1-bank PATH] [--stratify 1:all,2:all,4:all,2:modules] [--json PATH]
+//! cargo xtask bank probe PATH [--targets N] [--v1-bank PATH] [--stratify 1:all,2:modules,...] [--json PATH]
 //! ```
 //!
 //! # What a build does
@@ -126,19 +126,23 @@ type FileHashes = Vec<(String, String)>;
 fn screened_sha256(gr3: &Path, s2b: &Path) -> Result<([u8; 32], FileHashes), String> {
     let mut all = Sha256::new();
     let mut each = Vec::new();
-    let files: Vec<PathBuf> = LISTS
+    let files: Vec<(&Path, &str)> = LISTS
         .iter()
-        .map(|n| gr3.join(n))
+        .map(|n| (gr3, *n))
         .chain([
-            s2b.join(S2B_LIST),
-            gr3.join(TARGET_FILES[0]),
-            s2b.join(TARGET_FILES[1]),
+            (s2b, S2B_LIST),
+            (gr3, TARGET_FILES[0]),
+            (s2b, TARGET_FILES[1]),
         ])
         .collect();
-    for f in files {
+    for (dir, name) in files {
+        let f = dir.join(name);
         let bytes = fs::read(&f).map_err(|e| format!("cannot read {}: {e}", f.display()))?;
         all.update(&bytes);
-        each.push((f.display().to_string(), hex(&Sha256::digest(&bytes))));
+        // The folder's own name and the file's (`gr3/synth.toml`), never the full path: the manifest travels with
+        // the bank.
+        let shown = Path::new(dir.file_name().unwrap_or_default()).join(name);
+        each.push((shown.display().to_string(), hex(&Sha256::digest(&bytes))));
     }
     Ok((all.finalize().into(), each))
 }
@@ -1227,11 +1231,24 @@ struct Row {
     register: &'static str,
     key: u8,
     signature: String,
-    /// Per arm: the best start's `sound/1` JND, percent and metric v1 (each the arm's best by its own measure), the
-    /// signatures its starts cover, and whether one of them has the target's.
-    arms: Vec<(String, Scored, usize, bool)>,
-    /// Signatures among every entry that shares bands with the query.
+    arms: Vec<ArmRow>,
+    /// Signatures, and module sets, among every entry that shares enough bands with the query.
     available: usize,
+    available_modules: usize,
+}
+
+/// One arm's reading on one target.
+#[derive(Serialize)]
+struct ArmRow {
+    name: String,
+    /// Its starts' best `sound/1` JND, best percent and best metric v1 (each the best by its own measure).
+    best: Scored,
+    /// Distinct signatures, and module sets (the switch bits), among its bank starts.
+    signatures: usize,
+    module_sets: usize,
+    /// Whether one of its starts has the target's heard signature, or its module set.
+    hit: bool,
+    hit_modules: bool,
 }
 
 fn median(mut v: Vec<f64>) -> f64 {
@@ -1285,7 +1302,9 @@ pub fn probe(path: &str, bytes: &[u8], args: &[String]) -> Result<(), String> {
             format!("{path} does not hold out {stream}: its targets would not be held aside")
         })?;
     let want: usize = num(args, "--targets", usize::MAX)?;
-    let arms_s = parse_stratify(opt(args, "--stratify").unwrap_or("1:all,2:all,4:all,2:modules"))?;
+    let arms_s = parse_stratify(
+        opt(args, "--stratify").unwrap_or("1:all,2:all,4:all,1:modules,2:modules,4:modules,2:pm"),
+    )?;
     let v1 = match opt(args, "--v1-bank") {
         Some(p) => Some(
             nearest::Bank::parse(&fs::read(p).map_err(|e| format!("cannot read {p}: {e}"))?)
@@ -1513,16 +1532,15 @@ fn probe_one(
                 .collect(),
         ));
     }
-    let available = {
-        let mut sigs: Vec<u32> = bank
-            .nearest(q, bank.len(), 0.0)
+    let distinct = |mask: u32| {
+        bank.entries()
             .iter()
-            .map(|n| bank.entries()[n.index].signature.0)
-            .collect();
-        sigs.sort_unstable();
-        sigs.dedup();
-        sigs.len()
+            .filter(|e| q.distance(&e.embedding).is_some())
+            .map(|e| e.signature.0 & mask)
+            .collect::<BTreeSet<u32>>()
+            .len()
     };
+    let (available, available_modules) = (distinct(Signature::ALL), distinct(Signature::MODULES));
 
     // Score every start once.
     let mut scored: BTreeMap<Key, Option<(Scored, Option<Signature>)>> = BTreeMap::new();
@@ -1560,11 +1578,16 @@ fn probe_one(
                 percent: got.iter().map(|g| g.0.percent).fold(0.0, f64::max),
                 metric: got.iter().map(|g| g.0.metric).fold(f64::INFINITY, f64::min),
             };
-            let mut sigs: Vec<u32> = got.iter().filter_map(|g| g.1.map(|s| s.0)).collect();
-            sigs.sort_unstable();
-            sigs.dedup();
-            let hit = sigs.contains(&heard_sig.0);
-            (name.clone(), best, sigs.len(), hit)
+            let sigs: BTreeSet<u32> = got.iter().filter_map(|g| g.1.map(|s| s.0)).collect();
+            let sets: BTreeSet<u32> = sigs.iter().map(|s| s & Signature::MODULES).collect();
+            ArmRow {
+                name: name.clone(),
+                best,
+                signatures: sigs.len(),
+                module_sets: sets.len(),
+                hit: sigs.contains(&heard_sig.0),
+                hit_modules: sets.contains(&(heard_sig.0 & Signature::MODULES)),
+            }
         })
         .collect();
     Ok(Row {
@@ -1579,6 +1602,7 @@ fn probe_one(
         signature: heard_sig.to_string(),
         arms: row_arms,
         available,
+        available_modules,
     })
 }
 
@@ -1587,62 +1611,71 @@ fn report(rows: &[Row], k: usize) {
         println!("no targets");
         return;
     };
-    let names: Vec<&String> = first.arms.iter().map(|a| &a.0).collect();
-    let col = |a: usize| -> Vec<&(String, Scored, usize, bool)> {
-        rows.iter().map(|r| &r.arms[a]).collect()
+    let names: Vec<&String> = first.arms.iter().map(|a| &a.name).collect();
+    let col = |a: usize| -> Vec<&ArmRow> { rows.iter().map(|r| &r.arms[a]).collect() };
+    let mean_min = |v: Vec<usize>| {
+        let mean = v.iter().sum::<usize>() as f64 / v.len().max(1) as f64;
+        (mean, v.iter().copied().min().unwrap_or(0))
     };
     println!(
-        "{} held-aside ds2 targets (one note at the target's own first key, 3 s), before any search:\n",
+        "{} held-aside ds2 targets (one note at the target's own first key, velocity 100, held 1.5 s of 3 s), each start before any search:\n",
         rows.len()
     );
     println!(
-        "| Start | Median best `sound/1` JND | Passes (best ≥ 90 %) | Median best metric v1 | Signatures covered (mean, min) | Has the target's signature |"
+        "| Start | Median best `sound/1` JND | Passes (best ≥ 90 %) | Median best metric v1 | Signatures (mean, min) | Module sets (mean, min) | Has the target's signature | Has its module set |"
     );
-    println!("| --- | --- | --- | --- | --- | --- |");
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- |");
     for (a, name) in names.iter().enumerate() {
         let c = col(a);
-        let jnd = median(c.iter().map(|x| x.1.jnd).collect());
-        let passes = c.iter().filter(|x| x.1.percent >= 90.0).count();
-        let metric = median(c.iter().map(|x| x.1.metric).collect());
-        let covered: Vec<usize> = c.iter().map(|x| x.2).collect();
-        let hits = c.iter().filter(|x| x.3).count();
-        let mean = covered.iter().sum::<usize>() as f64 / covered.len().max(1) as f64;
-        let min = covered.iter().copied().min().unwrap_or(0);
-        println!("| {name} | {jnd:.2} | {passes} | {metric:.3} | {mean:.1}, {min} | {hits} |");
-    }
-    // Paired: each stratified arm and the templates against distance alone, by best JND.
-    let base = names
-        .iter()
-        .position(|n| n.starts_with(&format!("best of {k} by distance")))
-        .unwrap_or(0);
-    println!(
-        "\nPaired against the best of {k} by distance alone (best `sound/1` JND; lower is better):\n"
-    );
-    println!("| Start | Better | Worse | Equal | Sign test p |");
-    println!("| --- | --- | --- | --- | --- |");
-    for (a, name) in names.iter().enumerate() {
-        if a == base {
-            continue;
-        }
-        let (mut better, mut worse, mut equal) = (0, 0, 0);
-        for r in rows {
-            let (x, y) = (r.arms[a].1.jnd, r.arms[base].1.jnd);
-            if (x - y).abs() < 1e-9 {
-                equal += 1;
-            } else if x < y {
-                better += 1;
-            } else {
-                worse += 1;
-            }
-        }
+        let jnd = median(c.iter().map(|x| x.best.jnd).collect());
+        let passes = c.iter().filter(|x| x.best.percent >= 90.0).count();
+        let metric = median(c.iter().map(|x| x.best.metric).collect());
+        let (sm, sn) = mean_min(c.iter().map(|x| x.signatures).collect());
+        let (mm, mn) = mean_min(c.iter().map(|x| x.module_sets).collect());
+        let hits = c.iter().filter(|x| x.hit).count();
+        let hits_m = c.iter().filter(|x| x.hit_modules).count();
         println!(
-            "| {name} | {better} | {worse} | {equal} | {:.3} |",
-            sign_p(better, worse)
+            "| {name} | {jnd:.2} | {passes} | {metric:.3} | {sm:.1}, {sn} | {mm:.1}, {mn} | {hits} | {hits_m} |"
         );
     }
-    // Coverage: the acceptance's "at least three signatures where the bank has them".
+    for base_name in [
+        format!("best of {k} by distance alone"),
+        "the four S2a templates".to_owned(),
+    ] {
+        let Some(base) = names.iter().position(|n| **n == base_name) else {
+            continue;
+        };
+        println!(
+            "\nPaired against {base_name} (best `sound/1` JND per target; lower is better):\n"
+        );
+        println!("| Start | Better | Worse | Equal | Sign test p | Median difference (JND) |");
+        println!("| --- | --- | --- | --- | --- | --- |");
+        for (a, name) in names.iter().enumerate() {
+            if a == base {
+                continue;
+            }
+            let (mut better, mut worse, mut equal) = (0, 0, 0);
+            let mut diffs = Vec::new();
+            for r in rows {
+                let (x, y) = (r.arms[a].best.jnd, r.arms[base].best.jnd);
+                diffs.push(x - y);
+                if (x - y).abs() < 1e-9 {
+                    equal += 1;
+                } else if x < y {
+                    better += 1;
+                } else {
+                    worse += 1;
+                }
+            }
+            println!(
+                "| {name} | {better} | {worse} | {equal} | {:.3} | {:+.2} |",
+                sign_p(better, worse),
+                median(diffs)
+            );
+        }
+    }
     println!(
-        "\nCoverage (targets whose starts cover fewer than min(3, signatures available) signatures):\n"
+        "\nCoverage: targets whose bank starts cover fewer than min(3, what the bank has near the query) signatures, and module sets:\n"
     );
     for (a, name) in names.iter().enumerate() {
         if !name.contains("stratified") && !name.contains("distance") {
@@ -1650,38 +1683,54 @@ fn report(rows: &[Row], k: usize) {
         }
         let short = rows
             .iter()
-            .filter(|r| r.arms[a].2 < r.available.min(3))
+            .filter(|r| r.arms[a].signatures < r.available.min(3))
             .count();
-        println!("- {name}: {short} of {}", rows.len());
+        let short_m = rows
+            .iter()
+            .filter(|r| r.arms[a].module_sets < r.available_modules.min(3))
+            .count();
+        println!(
+            "- {name}: signatures {short} of {}, module sets {short_m} of {}",
+            rows.len(),
+            rows.len()
+        );
     }
-    // By source.
-    println!("\nMedian best `sound/1` JND by source:\n");
-    let sources = ["v2", "preset", "uniform"];
-    println!(
-        "| Start | {} |",
-        sources
-            .iter()
-            .map(|s| format!("{s} ({})", rows.iter().filter(|r| r.source == *s).count()))
-            .collect::<Vec<_>>()
-            .join(" | ")
-    );
-    println!("| --- |{}", " --- |".repeat(sources.len()));
-    for (a, name) in names.iter().enumerate() {
-        let cells: Vec<String> = sources
-            .iter()
-            .map(|s| {
-                format!(
-                    "{:.2}",
-                    median(
-                        rows.iter()
-                            .filter(|r| r.source == *s)
-                            .map(|r| r.arms[a].1.jnd)
-                            .collect()
+    let (am, an) = mean_min(rows.iter().map(|r| r.available_modules).collect());
+    println!("- module sets the bank has near a query: mean {am:.1}, min {an}");
+    for (label, pick) in [
+        ("source", (|r: &Row| r.source) as fn(&Row) -> &'static str),
+        ("register", |r: &Row| r.register),
+    ] {
+        let mut groups: Vec<&'static str> = rows.iter().map(pick).collect();
+        groups.sort_unstable();
+        groups.dedup();
+        println!("\nMedian best `sound/1` JND by {label}:\n");
+        println!(
+            "| Start | {} |",
+            groups
+                .iter()
+                .map(|g| format!("{g} ({})", rows.iter().filter(|r| pick(r) == *g).count()))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        );
+        println!("| --- |{}", " --- |".repeat(groups.len()));
+        for (a, name) in names.iter().enumerate() {
+            let cells: Vec<String> = groups
+                .iter()
+                .map(|g| {
+                    format!(
+                        "{:.2}",
+                        median(
+                            rows.iter()
+                                .filter(|r| pick(r) == *g)
+                                .map(|r| r.arms[a].best.jnd)
+                                .collect()
+                        )
                     )
-                )
-            })
-            .collect();
-        println!("| {name} | {} |", cells.join(" | "));
+                })
+                .collect();
+            println!("| {name} | {} |", cells.join(" | "));
+        }
     }
 }
 
