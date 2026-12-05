@@ -19,8 +19,8 @@
 //! - **The tap path** is lane TAP's: editor taps stamped on arrival (fork patch 12, lane FK4) first, and a host-MIDI ring
 //!   on the audio thread only with the owner's OK. **Nothing here touches the audio thread** until then.
 //!
-//! **As built (lane SKE, F2e).** Every game whose answer is a choice prepares and plays; the panel lists the two the
-//! skeleton walks, Spot the change and Interval stacks ([`games`]).
+//! **As built (lane SKE, F2e).** Every game whose answer is a choice prepares and plays; the panel listed the two the
+//! skeleton walks, Spot the change and Interval stacks, and lists every game but Tap back since ([`games`]).
 //!
 //! | Request ([`Ear::act`], after unlocking) | What the shell does |
 //! | --- | --- |
@@ -36,8 +36,15 @@
 //! takes the view's records, and [`Ear::act`] writes them (`ProgressFile::observe_drill`, `finish_workout`: re-read,
 //! merge, a temporary file, a rename) and reads the file back. **The replay's clips** are the counterfactuals
 //! (`spot_option_draw`, `enth_music::ladder::with_answer`): what each other option would have sounded like, listed as
-//! `EarExample::replay` clips and rendered only when one is first played. Dial it in (a Match-it round) and Tap back are
-//! not wired: neither is listed, so the view never asks for them.
+//! `EarExample::replay` clips and rendered only when one is first played. Tap back is not wired and not listed.
+//!
+//! **The view's open items (lane EUF; docs/ear.md, "The Ear view's open items, as built").** Dial it in is listed and
+//! runs: the view's `EarRecord::Match` starts a constrained Recreate round in the session
+//! (`Session::ear_match_start`, `apply_matches`), `matched` reports it, `MatchEnd` ends it with the player's patch
+//! back. Each game carries what its levels mean in a physical unit ([`ladder_of`], from the ladders' own definitions),
+//! an Ear check drill plays the cutoff's staircase (`drill_questions_at`), a value question is asked on the
+//! generator's slider, the words about the sound are the generators', note naming is listed opt-in with its copy, and
+//! the confusable skill pairs go to the view ([`confusable`]).
 //!
 //! **Clips are rendered a question at a time**, the open one and the next (one render is 15 to 30 ms): the store never
 //! holds more than two questions' audio, whatever the run's length, and a host rate change re-renders on the next
@@ -86,7 +93,7 @@ pub const SLOT_TAKEN: &str =
 /// ladder's height in this build, a session's length (docs/ear.md, "The games") and **what a level means in a physical
 /// unit** where the game has one (lane EUF: [`ladder_of`], from the ladders' own definitions). Spot the change and
 /// Interval stacks come first (the REAPER `ear` scenario clicks them by position). Dial it in is a Match-it game (a
-/// constrained Recreate round, [`Ear::start_match`]); note naming is listed opt-in with its honest copy and is never in
+/// constrained Recreate round the session runs, `apply_matches`); note naming is listed opt-in with its honest copy and is never in
 /// a workout; Tap back (lane TAP) is not listed. No skills: [`games_for`] adds them for a learner.
 pub fn games() -> Vec<EarGame> {
     use enth_challenge::ear::params;
