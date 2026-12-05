@@ -603,7 +603,7 @@ No pair of the shipped levels is unmeasured. These are kept out of the ladder be
 
 | Game | Words (after the answer) | Made in |
 | --- | --- | --- |
-| Spot the change | "Cutoff went down 16 semitones, from 2kHz to 794Hz"; "Attack went up × 3.4, from 5ms to 20.4ms"; "Mode changed from lp to bp" | `question::move_words`: the size in the control's own just-noticeable unit (`priors::jnd`), the values as the editor prints them |
+| Spot the change | "Cutoff went down 16 semitones, from 2kHz to 794Hz"; a time says its ratio ("went up × 3.4, from … to …"); "Mode changed from lp to bp" | `question::move_words`: the size in the control's own just-noticeable unit (`priors::jnd`), the values as the editor prints them |
 | Ear check | "Clip 2 had Cutoff lower by 16 semitones: 794Hz against 2kHz" | the same |
 | Interval stacks | "A perfect octave: 12 semitones, F#4 and F#5 together" | `enth_music::ladder::facts::about` |
 | Frequency finder | "A band of the sound around 500 Hz (Q 8.0)"; "A 19 dB cut around 500 Hz (Q 1.4)" | the same |

@@ -491,7 +491,7 @@ The design and the reasons are [ear.md](ear.md#the-ear-views-open-items-as-built
 - **Dial it in.** `after_frame` applies the view's Match records under the session lock: `Match { spec, index }` starts `dial_round(&spec, index)` through `Session::ear_match_start` (the worker prepares the challenge as any other), `MatchEnd` calls `Session::ear_match_end` (Restore). `before_frame` reports `ShellEar::matched` from the round's first scored submit. A refused start is said on the panel ("Dial it in could not start: …"). The ear log gets a `match` line per round started.
 - **Confusable pairs** (`ear::confusable`): `enth-music`'s interval pairs and `enth-challenge`'s parameter pairs, handed over as `ShellEar::confusable`.
 
-`cargo test -p enth-plugin --features ear,create --lib tests_ear`: 20 tests, among them a whole Dial it in round on the real worker (started, submitted, scored, next, closed, the player's patch back).
+`cargo test -p enth-plugin --features ear,create --lib tests_ear`: 19 tests, among them a whole Dial it in round on the real worker (started, submitted, scored, next, closed, the player's patch back).
 
 ## Determinism
 
