@@ -481,6 +481,27 @@ pub struct EarQuestion {
     pub skill: Option<String>,
     /// For a parameter game, how far the moved control moved, in its parameter steps.
     pub steps: Option<f64>,
+    /// The slider of a value question (lane EUF): what it places, its unit and its ends. `None` for a choice or taps.
+    pub slider: Option<EarSlider>,
+    /// Words about the sound of the right answer, for the replay (lane EUF; docs/ear.md, "Workouts": feedback talks
+    /// about the sound): "Cutoff went down 16 semitones, from 2kHz to 794Hz", "A major third: 4 semitones, C4 and E4
+    /// together". Empty when there are none. It gives the answer away: show it only once the question is answered.
+    pub about: String,
+}
+
+/// The slider a value question is answered on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EarSlider {
+    /// What it places ("the band").
+    pub name: String,
+    /// The unit of its ends and of the key ("Hz").
+    pub unit: String,
+    /// The low end.
+    pub min: f32,
+    /// The high end.
+    pub max: f32,
+    /// Whether it is logarithmic (a frequency, a time).
+    pub log: bool,
 }
 
 /// A prepared ear target: its questions, and how they are judged.
@@ -635,7 +656,28 @@ pub fn music_question(
             control: None,
         })
         .collect();
+    let mut slider = None;
     let key = match &q.answer {
+        enth_music::ear::Answer::Value {
+            value,
+            tolerance_milli,
+            min,
+            max,
+        } => {
+            // A placed band: Hz on a logarithmic slider, the error in octaves (`ear-value/1`).
+            slider = Some(EarSlider {
+                name: "the band".to_owned(),
+                unit: "Hz".to_owned(),
+                min: *min as f32,
+                max: *max as f32,
+                log: true,
+            });
+            EarKey::Value(scorers::ValueKey::new(
+                scorers::ValueScale::Octaves,
+                *value as f32,
+                u32::from(*tolerance_milli),
+            ))
+        }
         enth_music::ear::Answer::Choice(i) => EarKey::Choice {
             index: *i,
             options: u8::try_from(q.options.ids.len())
@@ -656,6 +698,8 @@ pub fn music_question(
         key,
         skill: q.skill(),
         steps: None,
+        slider,
+        about: enth_music::ladder::facts::about(q).unwrap_or_default(),
     })
 }
 
@@ -669,6 +713,7 @@ fn spot_question(spec: &EarSpec, index: u8) -> Result<EarQuestion, ChallengeErro
         .map_err(ChallengeError::Draw)?
         .patch;
     let moved = &item.options[usize::from(item.key)];
+    let about = move_words(&base, &b, moved).map_or_else(String::new, |w| w.sentence());
     Ok(EarQuestion {
         index,
         clips: vec![
@@ -688,18 +733,47 @@ fn spot_question(spec: &EarSpec, index: u8) -> Result<EarQuestion, ChallengeErro
         },
         skill: skill_of(&base, moved),
         steps: Some(item.steps),
+        slider: None,
+        about,
     })
 }
 
 /// An Ear check question: three intervals, one moved; the options are the positions.
 fn check_question(spec: &EarSpec, index: u8) -> Result<EarQuestion, ChallengeError> {
     let trial = params::ear_check(spec, index).map_err(params::as_challenge_error)?;
+    trial_question(index, &trial)
+}
+
+/// An Ear check trial as a question.
+fn trial_question(index: u8, trial: &params::OddOneOut) -> Result<EarQuestion, ChallengeError> {
     let base = params::base();
     let odd = trial
         .draw
         .draw(&base, params::phrase())
         .map_err(ChallengeError::Draw)?
         .patch;
+    // "Clip 2 had Cutoff lower by 16 semitones: 794Hz against 2kHz".
+    let about = move_words(&base, &odd, &trial.control).map_or_else(String::new, |w| {
+        let how = match w.up {
+            None => "different".to_owned(),
+            Some(up) => format!(
+                "{}{}",
+                if up { "higher" } else { "lower" },
+                if w.size.is_empty() {
+                    String::new()
+                } else {
+                    format!(" by {}", w.size)
+                }
+            ),
+        };
+        format!(
+            "Clip {} had {} {how}: {} against {}",
+            trial.position + 1,
+            w.name,
+            w.to,
+            w.from
+        )
+    });
     let clips = (0..EAR_CHECK_INTERVALS)
         .map(|p| Clip::Patch {
             patch: Box::new(if p == trial.position {
@@ -725,6 +799,135 @@ fn check_question(spec: &EarSpec, index: u8) -> Result<EarQuestion, ChallengeErr
         },
         skill: skill_of(&base, &trial.control),
         steps: Some(trial.steps),
+        slider: None,
+        about,
+    })
+}
+
+/// **What a drill asks** (lane EUF): [`questions_at`], except that **an Ear check drill is a staircase**: its level
+/// is a rung of the measured ladder of the set's control ([`super::ladder::check_staircase`]; rung 1 is the set's own
+/// level, question for question), so the drill's threshold is a size in the control's unit. A rung past the ladder is
+/// `code_too_new`, as a level past a game's top is. [`super::drill_levels`] says how many levels a drill has.
+pub fn drill_questions_at(spec: &EarSpec, first: u32) -> Result<Vec<EarQuestion>, ChallengeError> {
+    if spec.game != EAR_CHECK {
+        return questions_at(spec, first);
+    }
+    let stair = super::ladder::check_staircase();
+    super::validate(&EarSpec { level: 1, ..*spec }).map_err(ChallengeError::Ear)?;
+    if spec.level == 0 || spec.level > stair.rungs() {
+        return Err(ChallengeError::Ear(crate::v3::EarError::LevelTooNew {
+            game: spec.game,
+            level: spec.level,
+            top: stair.rungs(),
+        }));
+    }
+    let control: ParamAddr = stair
+        .control
+        .parse()
+        .map_err(|_| ChallengeError::BadChallenge {
+            message: format!("{} is not an address", stair.control),
+        })?;
+    (0..spec.count)
+        .map(|k| {
+            let item = u8::try_from(first + u32::from(k)).map_err(|_| ChallengeError::Answer {
+                reason: format!(
+                    "a parameter game's items are numbered 0 to 255, not {}",
+                    first + u32::from(k)
+                ),
+            })?;
+            let trial = params::ear_check_rung(&control, spec.level, spec, item)
+                .map_err(params::as_challenge_error)?;
+            let mut q = trial_question(item, &trial)?;
+            q.index = k;
+            Ok(q)
+        })
+        .collect()
+}
+
+/// How a control moved between two patches, in words.
+struct MoveWords {
+    name: &'static str,
+    /// Up, down, or neither (a discrete control).
+    up: Option<bool>,
+    /// How far, in a unit a listener thinks in ("16 semitones", "× 3.4"); empty when the two values say it.
+    size: String,
+    from: String,
+    to: String,
+}
+
+impl MoveWords {
+    /// "Cutoff went down 16 semitones, from 2kHz to 794Hz"; "Wave changed from saw to sine".
+    fn sentence(&self) -> String {
+        match self.up {
+            None => format!("{} changed from {} to {}", self.name, self.from, self.to),
+            Some(up) => format!(
+                "{} went {}{}, from {} to {}",
+                self.name,
+                if up { "up" } else { "down" },
+                if self.size.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", self.size)
+                },
+                self.from,
+                self.to
+            ),
+        }
+    }
+}
+
+/// A number for a sentence: whole when it is, else one decimal.
+fn short_number(v: f64) -> String {
+    let tenths = libm::round(v * 10.0) / 10.0;
+    if tenths == libm::round(tenths) {
+        format!("{tenths:.0}")
+    } else {
+        format!("{tenths:.1}")
+    }
+}
+
+/// How `control` differs between `from` and `to`, with the move's size from the control's own step
+/// ([`crate::priors::jnd`]: semitones for a frequency, a ratio for a time), values as the editor prints them.
+fn move_words(from: &Patch, to: &Patch, control: &ParamAddr) -> Option<MoveWords> {
+    use crate::priors::{Jnd, jnd};
+    let spec = from.spec(control)?;
+    let (a, b) = (from.value(control)?, to.value(control)?);
+    let shown = |v: f32| spec.display_rounded(v, 3).to_string();
+    let (lo, hi) = (f64::from(a.min(b)), f64::from(a.max(b)));
+    let plural = |n: &str, unit: &str| {
+        if n == "1" {
+            format!("{n} {unit}")
+        } else {
+            format!("{n} {unit}s")
+        }
+    };
+    let (up, size) = match jnd(spec) {
+        Jnd::Any => (None, String::new()),
+        Jnd::Semitones(_) if lo > 0.0 => (
+            Some(b > a),
+            plural(&short_number(12.0 * libm::log2(hi / lo)), "semitone"),
+        ),
+        Jnd::Ratio { floor, .. } if lo + f64::from(floor) > 0.0 => {
+            let f = f64::from(floor);
+            (
+                Some(b > a),
+                format!("× {}", short_number((hi + f) / (lo + f))),
+            )
+        }
+        Jnd::Abs(_) if spec.unit == enth_params::Unit::Semitones => {
+            (Some(b > a), plural(&short_number(hi - lo), "semitone"))
+        }
+        Jnd::Abs(_) if spec.unit == enth_params::Unit::Cents => {
+            (Some(b > a), plural(&short_number(hi - lo), "cent"))
+        }
+        _ => (Some(b > a), String::new()),
+    };
+    Some(MoveWords {
+        name: spec.name,
+        up,
+        size,
+        from: shown(a),
+        to: shown(b),
     })
 }
 

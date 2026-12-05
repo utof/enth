@@ -326,6 +326,34 @@ pub fn check_ladder(control: &str) -> Option<&'static CheckLadder> {
     CHECK_LADDERS.iter().find(|l| l.control == control)
 }
 
+/// **The staircase an Ear check drill plays** (lane EUF): the measured ladder of the control the set's one level moves
+/// (the cutoff, the only control whose first rung reaches 6 JND on the base). Level `n` of the drill is rung `n`, and
+/// rung 1 is the set's level, so a drill starts where a set is. A threshold on it is one number in the ladder's unit
+/// ([`CheckLadder::sizes`]: semitones of cutoff). The resonance's and the fine tuning's staircases are not played by a
+/// drill yet: a drill names its game, not a control.
+pub fn check_staircase() -> &'static CheckLadder {
+    check_ladder(CHECK[0].moves[0].control).expect("the set's control has a staircase (tested)")
+}
+
+/// **The pairs of parameters that are easily confused** (docs/ear.md, "The drill player": attack/decay, room/decay),
+/// as addresses on the games' base: the workout composer mixes two of a pair only after each was met alone. A pair
+/// whose control is in no game's pool yet (the decay, the reverb) is listed all the same, so it holds the moment a
+/// ladder asks it.
+pub const CONFUSABLE: [(&str, &str); 2] = [(ATTACK, DECAY), ("reverb1.room", "reverb1.decay")];
+
+/// [`CONFUSABLE`] as Review skill keys (`adsr.attack`, `adsr.decay`), which is what the composer's catalogue takes.
+pub fn confusable_skills() -> Vec<(String, String)> {
+    let base = super::params::base();
+    let skill = |control: &str| {
+        let addr = control.parse().ok()?;
+        super::question::control_skill(&base, &addr)
+    };
+    CONFUSABLE
+        .iter()
+        .filter_map(|(a, b)| Some((skill(a)?, skill(b)?)))
+        .collect()
+}
+
 /// A parameter step `sound/1` cannot rule on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotMeasured {

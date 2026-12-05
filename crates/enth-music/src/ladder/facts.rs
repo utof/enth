@@ -104,7 +104,7 @@ fn semitones(n: u32) -> String {
     }
 }
 
-/// **Words about the sound of `q`'s right answer**, for the replay (docs/ear.md, "Workouts": feedback talks about the
+/// **Words about the sound of `q`'s right answer** (the game is read off the options' kind), for the replay (docs/ear.md, "Workouts": feedback talks about the
 /// sound, never the person). `None` for a tap answer and for a question the tables cannot describe.
 ///
 /// | Game | The line |
@@ -116,15 +116,15 @@ fn semitones(n: u32) -> String {
 /// | Rhythm pattern | `Notes on steps 1, 4, 7 and 11 of 16` |
 /// | Progressions | `I-V-vi-IV in G major` |
 #[must_use]
-pub fn about(game: Game, q: &Question) -> Option<String> {
+pub fn about(q: &Question) -> Option<String> {
     let chosen = match &q.answer {
         Answer::Choice(i) => q.options.ids.get(usize::from(*i)).copied(),
         Answer::Value { value, .. } => Some(*value),
         Answer::Taps { .. } => return None,
     }?;
     let keys = keys_in_order(q);
-    match (game, q.options.kind) {
-        (Game::IntervalStacks, OptionKind::Interval) => {
+    match q.options.kind {
+        OptionKind::Interval => {
             let interval = theory::interval(u8::try_from(chosen).ok()?)?;
             let first = *keys.first()?;
             let name = theory::note_name;
@@ -145,7 +145,7 @@ pub fn about(game: Game, q: &Question) -> Option<String> {
                 semitones(chosen)
             ))
         }
-        (Game::ChordQuality, OptionKind::Chord) => {
+        OptionKind::Chord => {
             let chord = theory::chord(u8::try_from(chosen).ok()?)?;
             let names: Vec<String> = keys.iter().map(|k| theory::note_name(*k)).collect();
             Some(format!(
@@ -154,11 +154,11 @@ pub fn about(game: Game, q: &Question) -> Option<String> {
                 list(&names)
             ))
         }
-        (Game::NoteNaming, OptionKind::PitchClass) => Some(format!(
+        OptionKind::PitchClass => Some(format!(
             "The note was {}",
             theory::note_name(*keys.first()?)
         )),
-        (Game::FrequencyFinder, OptionKind::Band) => {
+        OptionKind::Band => {
             let band = q.post?;
             let place = band_label(u32::from(band.freq_hz));
             let q10 = (u32::from(band.q_milli) + 50) / 100;
@@ -170,7 +170,7 @@ pub fn about(game: Game, q: &Question) -> Option<String> {
                 _ => format!("A {db} dB boost around {place} ({width})"),
             })
         }
-        (Game::RhythmPattern, OptionKind::Pattern) => {
+        OptionKind::Pattern => {
             let steps: Vec<String> = Pattern(u16::try_from(chosen).ok()?)
                 .steps()
                 .map(|s| (u32::from(s) + 1).to_string())
@@ -181,7 +181,7 @@ pub fn about(game: Game, q: &Question) -> Option<String> {
                 crate::rhythm::STEPS
             ))
         }
-        (Game::Progressions, OptionKind::Progression) => {
+        OptionKind::Progression => {
             let p = theory::progression(u8::try_from(chosen).ok()?)?;
             // The first chord's root is in the bass (`voice_progression`): the tonic is that root less its offset.
             let bass = q
@@ -198,7 +198,7 @@ pub fn about(game: Game, q: &Question) -> Option<String> {
                 if p.minor { "minor" } else { "major" }
             ))
         }
-        _ => None,
+        OptionKind::None => None,
     }
 }
 
@@ -289,7 +289,7 @@ mod tests {
             for level in 1..=game.max_level() {
                 for item in 0..40 {
                     let q = question(game, level, 11, item).unwrap();
-                    let words = about(game, &q);
+                    let words = about(&q);
                     if game == Game::TapBack {
                         assert_eq!(words, None);
                         continue;
@@ -337,7 +337,7 @@ mod tests {
                 ids: vec![size, 12],
             },
         };
-        let say = |q: &Question| about(Game::IntervalStacks, q).unwrap();
+        let say = |q: &Question| about(q).unwrap();
         assert_eq!(
             say(&stack(&[60, 64], 0, 4)),
             "A major third: 4 semitones, C4 and E4 together"
@@ -366,10 +366,7 @@ mod tests {
             gain_cdb: -1900,
             q_milli: 1400,
         });
-        assert_eq!(
-            about(Game::FrequencyFinder, &band).unwrap(),
-            "A 19 dB cut around 2 kHz (Q 1.4)"
-        );
+        assert_eq!(about(&band).unwrap(), "A 19 dB cut around 2 kHz (Q 1.4)");
         band.post = Some(crate::ear::EqBand {
             kind: EqKind::BandPass,
             freq_hz: 2000,
@@ -377,10 +374,12 @@ mod tests {
             q_milli: 8000,
         });
         assert_eq!(
-            about(Game::FrequencyFinder, &band).unwrap(),
+            about(&band).unwrap(),
             "A band of the sound around 2 kHz (Q 8.0)"
         );
-        // A mismatched game and question says nothing.
-        assert_eq!(about(Game::ChordQuality, &band), None);
+        // A question the tables cannot describe says nothing.
+        band.options.ids = vec![99, 100];
+        band.options.kind = OptionKind::Chord;
+        assert_eq!(about(&band), None);
     }
 }
