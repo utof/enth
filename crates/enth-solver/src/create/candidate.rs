@@ -11,6 +11,8 @@ use enth_patch::Patch;
 use serde::{Deserialize, Serialize};
 
 use super::CreateCfg;
+use super::archive::Checkpoint;
+use super::pick::{self, Judge, Pick, Select};
 
 /// Where a start came from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -192,9 +194,94 @@ pub struct CreateResult {
     pub stop: CreateStop,
     /// What the user should know (a bank entry that no longer regenerates, a clip too short to describe).
     pub notes: Vec<String>,
+    /// **The checkpoint archive** (lane SEL): every branch's incumbent at each of
+    /// [`CreateCfg::archive_from`]'s marks the job reached, mark by mark, in branch order.
+    pub archive: Vec<Checkpoint>,
+    /// **The held-out pick** (lane SEL), once a shell judged the result ([`judge`](Self::judge)).
+    pub pick: Option<Pick>,
+}
+
+/// What create returns: the patch a shell writes or loads, and how it was chosen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Returned<'a> {
+    /// The patch.
+    pub patch: &'a Patch,
+    /// Its objective distance.
+    pub distance: f64,
+    /// The branch it is an incumbent of.
+    pub branch: usize,
+    /// How it was chosen: [`Select::Objective`], or [`Select::HeldOut`] when the pick chose it.
+    pub by: Select,
+    /// Whether it is an earlier checkpoint rather than a final candidate (only the pick returns one).
+    pub earlier: bool,
 }
 
 impl CreateResult {
+    /// Judge the result: score the pick's pool ([`pick::pool`], [`CreateCfg::pick`]) with `judge` through a window of
+    /// `window_s` seconds, and keep the held-out pick and its disagreement with the objective
+    /// ([`CreateResult::pick`]). Costs one render per pool entry, beside the budget. Nothing is judged when the job
+    /// has no candidate, or when `judge` returns the wrong number of scores.
+    pub fn judge(&mut self, judge: &mut dyn Judge, window_s: f64) {
+        let pool = pick::pool(self, self.cfg.pick.pool);
+        if pool.is_empty() {
+            self.pick = None;
+            return;
+        }
+        let patches: Vec<Patch> = pool.iter().map(|e| e.patch.clone()).collect();
+        let scores = judge.scores(&patches);
+        self.pick = pick::choose(
+            pool,
+            scores,
+            &self.cfg.pick,
+            self.cfg.tie_band.width(),
+            window_s,
+        );
+    }
+
+    /// The held-out pick **a run capped at `mark` makes**, from this run's archive ([`pick::pool_at`]): one long run
+    /// gives the pick at every mark it reached, as the same job capped there would (the prefix property). `None` when
+    /// the archive does not hold `mark`, or `judge` returns the wrong number of scores.
+    pub fn judge_at(&self, mark: usize, judge: &mut dyn Judge, window_s: f64) -> Option<Pick> {
+        let pool = pick::pool_at(&self.archive, mark, self.cfg.pick.pool);
+        if pool.is_empty() {
+            return None;
+        }
+        let patches: Vec<Patch> = pool.iter().map(|e| e.patch.clone()).collect();
+        let scores = judge.scores(&patches);
+        pick::choose(
+            pool,
+            scores,
+            &self.cfg.pick,
+            self.cfg.tie_band.width(),
+            window_s,
+        )
+    }
+
+    /// What create returns under [`CreateCfg::select`]: the held-out pick once the result is judged and the rule
+    /// asks for it, else the objective's best ([`best`](Self::best)). `None` when the job has no candidate.
+    #[must_use]
+    pub fn returned(&self) -> Option<Returned<'_>> {
+        if self.cfg.select == Select::HeldOut
+            && let Some(p) = &self.pick
+        {
+            let e = p.chosen();
+            return Some(Returned {
+                patch: &e.patch,
+                distance: e.distance,
+                branch: e.branch,
+                by: Select::HeldOut,
+                earlier: p.earlier,
+            });
+        }
+        self.best().map(|c| Returned {
+            patch: &c.patch,
+            distance: c.distance,
+            branch: c.branch,
+            by: Select::Objective,
+            earlier: false,
+        })
+    }
+
     /// The candidate with the lowest distance (ties to the lower branch).
     #[must_use]
     pub fn best(&self) -> Option<&Candidate> {

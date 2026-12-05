@@ -140,6 +140,41 @@ exit: 0
   "notes": [
     "no --bank: running on the heuristic and the templates (k-NN needs enth-bank-v1.bin from `cargo xtask bank`)"
   ],
+  "pick": {
+    "band": "<num>",
+    "chosen": "<num>",
+    "disagrees": false,
+    "earlier": false,
+    "entries": [
+      {
+        "branch": "<num>",
+        "distance": "<num>",
+        "last": true,
+        "marks": [],
+        "rank_sum": "<num>",
+        "scores": [
+          "<num>",
+          "<num>",
+          "<num>",
+          "<num>"
+        ]
+      }
+    ],
+    "members": [
+      "sot/1",
+      "rms-env/1",
+      "modspec/1"
+    ],
+    "order": [
+      "<num>"
+    ],
+    "pool": "trajectory",
+    "renders": "<num>",
+    "rule": "rank-sum/1",
+    "steps": "<num>",
+    "steps_worse": "<num>",
+    "window_s": "<num>"
+  },
   "played": {
     "dur_s": "<num>",
     "notes": [
@@ -153,6 +188,12 @@ exit: 0
     "schema": "enth.perf/1"
   },
   "renders": "<num>",
+  "returned": {
+    "branch": "<num>",
+    "by": "objective",
+    "distance": "<num>",
+    "mark": null
+  },
   "rounds": [
     {
       "live": "<num>",

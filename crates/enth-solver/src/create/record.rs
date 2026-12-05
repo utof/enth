@@ -15,6 +15,13 @@
 //! | `candidates` | the K branches: the refined patch, its distance, the proposal's distance, state, last rung, renders, runs, trace |
 //! | `rounds` | per round: renders, rung, live branches, and `seconds` when the shell stamped its clock |
 //! | `renders`, `stop`, `best`, `notes` | the total, why it ended, the best candidate's index, notices |
+//! | `archive` | lane SEL, additive: every branch's incumbent at each mark the job reached ([`CheckpointRecord`]); a patch is written once per branch, `null` meaning "the same as at the branch's previous mark". Absent when no mark was reached |
+//! | `pick` | lane SEL, additive: the held-out pick when the shell judged the result ([`PickRecord`]): the pool, every entry's four held-out scores and rank sum, the choice, the pick and step disagreements, the band they were counted above, and the judge's renders (beside the budget) |
+//! | `returned` | lane SEL, additive, with `pick`: what create returned and by which rule |
+//!
+//! `settings` gains, each only when it differs from create's default so that a record of a default run reads as
+//! before: `archive_from` (250), `tie_band` (the width; absent = off), `select` (`objective`), `pick` (the members'
+//! ids and the pool; `sot/1`, `rms-env/1`, `modspec/1` over the trajectory).
 //!
 //! **Lenient on input:** a record read back ignores fields it does not know, so a shell may add its own (the CLI's
 //! `hint`), an enum value it does not know (a newer provenance, state or stop) reads as `unknown`, and an intake report
@@ -32,7 +39,11 @@ use enth_patch::file::PatchFile;
 use enth_patch::{Invalid, Patch};
 use serde::{Deserialize, Serialize};
 
+use enth_analysis::heldout::Measure;
+
+use super::archive::{Checkpoint, TieBand};
 use super::candidate::{BranchStep, CandidateState, CreateResult, CreateStop, Provenance};
+use super::pick::{PickCfg, PoolKind, Select};
 use super::portfolio::{Portfolio, Start};
 use super::{Analysis, CreateCfg, Target};
 use crate::nearest::{Bank, EMBEDDING_ID};
@@ -146,6 +157,110 @@ pub struct SettingsRecord {
     /// from a record with model starts (one written before the cap), it reads back as `false`: the job ran uncapped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_cap: Option<bool>,
+    /// [`CreateCfg::archive_from`] (lane SEL, additive): written only when it is not 250, the default an older record
+    /// reads back as (the archive renders nothing, so a replay is the same either way).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_from: Option<usize>,
+    /// [`CreateCfg::tie_band`]'s width in objective units (lane SEL, additive): absent when the band is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_band: Option<f64>,
+    /// [`CreateCfg::select`]'s id (lane SEL, additive): absent for `objective`, create's rule before S2b.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub select: Option<String>,
+    /// [`CreateCfg::pick`] (lane SEL, additive): absent when it is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<PickSettingsRecord>,
+}
+
+/// What the held-out pick ranks and by what (`settings.pick`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickSettingsRecord {
+    /// The member measures' ids (`sot/1`, …); an id this build does not know is dropped on reading.
+    pub members: Vec<String>,
+    /// The pool's id (`trajectory` or `all`).
+    pub pool: String,
+}
+
+/// One branch's incumbent at one mark (`archive[i]`, lane SEL).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CheckpointRecord {
+    /// The mark (job renders).
+    pub mark: usize,
+    /// The job's renders in the state archived (at most the mark).
+    pub renders: usize,
+    /// The branch.
+    pub branch: usize,
+    /// Its start's index.
+    pub start: usize,
+    /// The incumbent, or `null` when it is the same patch as at this branch's previous mark.
+    pub patch: Option<PatchFile>,
+    /// Its objective distance.
+    pub distance: Option<f64>,
+    /// The branch's renders at the mark.
+    pub branch_renders: usize,
+    /// Whether successive halving had pruned it by the mark.
+    pub pruned: bool,
+}
+
+/// One entry of the pick's pool (`pick.entries[i]`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PickEntryRecord {
+    /// The branch it is an incumbent of.
+    pub branch: usize,
+    /// The marks it was archived at (its patch is the archive's at the branch and any of them).
+    pub marks: Vec<usize>,
+    /// Whether it is a final candidate (its patch is `candidates[branch]`'s).
+    pub last: bool,
+    /// Its objective distance.
+    pub distance: Option<f64>,
+    /// Its held-out scores: `mfcc-dtw/1`, `sot/1`, `rms-env/1`, `modspec/1` (`null` where it did not render).
+    pub scores: [Option<f64>; 4],
+    /// Its rank sum over the members.
+    pub rank_sum: usize,
+}
+
+/// The held-out pick (`pick`, lane SEL).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PickRecord {
+    /// The aggregate's rule (`rank-sum/1`).
+    pub rule: String,
+    /// The member measures' ids.
+    pub members: Vec<String>,
+    /// The pool's id.
+    pub pool: String,
+    /// The judge's window (s): the intake's whole clip in a shell.
+    pub window_s: f64,
+    /// The pool, entry 0 the objective's best.
+    pub entries: Vec<PickEntryRecord>,
+    /// The entries from the lowest rank sum up.
+    pub order: Vec<usize>,
+    /// The entry the pick chose.
+    pub chosen: usize,
+    /// The pick is not the objective's best.
+    pub disagrees: bool,
+    /// The pick is an earlier checkpoint.
+    pub earlier: bool,
+    /// Neighbouring marks where the objective's best fell by more than `band`.
+    pub steps: usize,
+    /// Those where the held-out rank got worse.
+    pub steps_worse: usize,
+    /// The band the steps were counted above (objective units).
+    pub band: f64,
+    /// The judge's renders, beside the budget.
+    pub renders: usize,
+}
+
+/// What create returned (`returned`, lane SEL): written with `pick`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReturnedRecord {
+    /// The rule that chose it: `objective` or `held-out`.
+    pub by: String,
+    /// The branch.
+    pub branch: usize,
+    /// For an earlier checkpoint, the latest mark it was archived at; `null` for a final candidate.
+    pub mark: Option<usize>,
+    /// Its objective distance.
+    pub distance: Option<f64>,
 }
 
 /// The model a job drew starts from (`settings.model`, lane MS). The starts themselves are recorded as patches with
@@ -278,6 +393,15 @@ pub struct CreateRecord {
     pub best: Option<usize>,
     /// Notices.
     pub notes: Vec<String>,
+    /// The checkpoint archive (lane SEL, additive; absent when no mark was reached).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archive: Vec<CheckpointRecord>,
+    /// The held-out pick (lane SEL, additive; absent when the shell did not judge the result).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<PickRecord>,
+    /// What create returned (lane SEL, additive; written with `pick`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<ReturnedRecord>,
 }
 
 /// What a record needs besides the result: the job's inputs. The settings come from the result (what the job ran
@@ -349,6 +473,14 @@ impl CreateRecord {
                     .iter()
                     .any(|s| matches!(s.provenance, Provenance::Model { .. }))
                     .then_some(cfg.model_cap),
+                archive_from: (cfg.archive_from != CreateCfg::default().archive_from)
+                    .then_some(cfg.archive_from),
+                tie_band: cfg.tie_band.is_on().then(|| cfg.tie_band.width()),
+                select: (cfg.select != Select::Objective).then(|| cfg.select.id().to_owned()),
+                pick: (cfg.pick != PickCfg::default()).then(|| PickSettingsRecord {
+                    members: cfg.pick.members.iter().map(|m| m.id().to_owned()).collect(),
+                    pool: cfg.pick.pool.id().to_owned(),
+                }),
             },
             starts: result
                 .starts
@@ -394,7 +526,85 @@ impl CreateRecord {
             stop: result.stop,
             best: result.best().map(|c| c.branch),
             notes: result.notes.clone(),
+            archive: archive_records(&result.archive),
+            pick: result.pick.as_ref().map(|p| PickRecord {
+                rule: p.rule.to_owned(),
+                members: p.members.iter().map(|m| m.id().to_owned()).collect(),
+                pool: p.kind.id().to_owned(),
+                window_s: p.window_s,
+                entries: p
+                    .pool
+                    .iter()
+                    .zip(&p.scores)
+                    .zip(&p.rank_sum)
+                    .map(|((e, sc), &rank_sum)| PickEntryRecord {
+                        branch: e.branch,
+                        marks: e.marks.clone(),
+                        last: e.last,
+                        distance: finite(e.distance),
+                        scores: sc.map(finite),
+                        rank_sum,
+                    })
+                    .collect(),
+                order: p.order.clone(),
+                chosen: p.chosen,
+                disagrees: p.disagrees,
+                earlier: p.earlier,
+                steps: p.steps,
+                steps_worse: p.steps_worse,
+                band: p.band,
+                renders: p.renders,
+            }),
+            returned: result.pick.as_ref().and(result.returned()).map(|r| {
+                let mark = if r.earlier {
+                    result
+                        .pick
+                        .as_ref()
+                        .and_then(|p| p.chosen().marks.last().copied())
+                } else {
+                    None
+                };
+                ReturnedRecord {
+                    by: r.by.id().to_owned(),
+                    branch: r.branch,
+                    mark,
+                    distance: finite(r.distance),
+                }
+            }),
         }
+    }
+
+    /// The archive as checkpoints, each patch rebuilt (a `null` patch is the branch's previous one).
+    ///
+    /// # Errors
+    /// The first patch file that does not load in this build.
+    pub fn archive(&self) -> Result<Vec<Checkpoint>, Invalid> {
+        let mut last: Vec<Option<Patch>> = Vec::new();
+        let mut out = Vec::with_capacity(self.archive.len());
+        for c in &self.archive {
+            if last.len() <= c.branch {
+                last.resize(c.branch + 1, None);
+            }
+            let patch = match &c.patch {
+                Some(f) => f.to_patch()?,
+                None => match &last[c.branch] {
+                    Some(p) => p.clone(),
+                    None => continue,
+                },
+            };
+            last[c.branch] = Some(patch.clone());
+            out.push(Checkpoint {
+                mark: c.mark,
+                renders: c.renders,
+                branch: c.branch,
+                start: c.start,
+                patch,
+                distance: c.distance.unwrap_or(f64::INFINITY),
+                branch_renders: c.branch_renders,
+                pruned: c.pruned,
+            });
+        }
+        Ok(out)
     }
 
     /// The settings the job ran under, its budget (the cap) included.
@@ -418,6 +628,29 @@ impl CreateRecord {
                     .starts
                     .iter()
                     .any(|st| matches!(st.provenance, Provenance::Model { .. }))
+            }),
+            // Absent (lane SEL): create's defaults, which is also how a record from before S2b ran.
+            archive_from: s.archive_from.unwrap_or(CreateCfg::default().archive_from),
+            tie_band: s.tie_band.map_or(TieBand::Off, TieBand::Width),
+            select: s
+                .select
+                .as_deref()
+                .and_then(Select::from_id)
+                .unwrap_or_default(),
+            pick: s.pick.as_ref().map_or_else(PickCfg::default, |p| {
+                let members: Vec<Measure> = p
+                    .members
+                    .iter()
+                    .filter_map(|m| Measure::from_id(m))
+                    .collect();
+                PickCfg {
+                    members: if members.is_empty() {
+                        PickCfg::default().members
+                    } else {
+                        members
+                    },
+                    pool: PoolKind::from_id(&p.pool).unwrap_or_default(),
+                }
             }),
         }
     }
@@ -468,6 +701,31 @@ fn lenient_intake<'de, D: serde::Deserializer<'de>>(
         Maybe::Report(r) => Some(*r),
         Maybe::Other(_) => None,
     })
+}
+
+/// The archive's records: each branch's patch written at its first mark and again only when it changed.
+fn archive_records(archive: &[Checkpoint]) -> Vec<CheckpointRecord> {
+    let mut last: Vec<Option<&Patch>> = Vec::new();
+    archive
+        .iter()
+        .map(|c| {
+            if last.len() <= c.branch {
+                last.resize(c.branch + 1, None);
+            }
+            let same = last[c.branch].is_some_and(|p| *p == c.patch);
+            last[c.branch] = Some(&c.patch);
+            CheckpointRecord {
+                mark: c.mark,
+                renders: c.renders,
+                branch: c.branch,
+                start: c.start,
+                patch: (!same).then(|| c.patch.to_file()),
+                distance: finite(c.distance),
+                branch_renders: c.branch_renders,
+                pruned: c.pruned,
+            }
+        })
+        .collect()
 }
 
 fn step_record(s: &BranchStep) -> StepRecord {
@@ -539,5 +797,53 @@ mod tests {
         };
         insta::assert_json_snapshot!("round_and_step", (round, step));
         assert_eq!(SCHEMA, "enth.create/1");
+    }
+
+    /// Lane SEL's additions to `enth.create/1`: a change here is a schema change.
+    #[test]
+    fn the_selection_wire_names_are_pinned() {
+        let checkpoint = CheckpointRecord {
+            mark: 500,
+            renders: 498,
+            branch: 1,
+            start: 3,
+            patch: None,
+            distance: Some(0.25),
+            branch_renders: 120,
+            pruned: true,
+        };
+        let pick = PickRecord {
+            rule: "rank-sum/1".to_owned(),
+            members: vec!["sot/1".to_owned(), "rms-env/1".to_owned()],
+            pool: "trajectory".to_owned(),
+            window_s: 4.5,
+            entries: vec![PickEntryRecord {
+                branch: 1,
+                marks: vec![250, 500],
+                last: false,
+                distance: Some(0.25),
+                scores: [Some(1.5), Some(0.5), None, Some(2.0)],
+                rank_sum: 3,
+            }],
+            order: vec![0],
+            chosen: 0,
+            disagrees: true,
+            earlier: true,
+            steps: 2,
+            steps_worse: 1,
+            band: 0.0,
+            renders: 1,
+        };
+        let returned = ReturnedRecord {
+            by: "held-out".to_owned(),
+            branch: 1,
+            mark: Some(500),
+            distance: Some(0.25),
+        };
+        let settings = PickSettingsRecord {
+            members: vec!["sot/1".to_owned()],
+            pool: "all".to_owned(),
+        };
+        insta::assert_json_snapshot!("selection", (checkpoint, pick, returned, settings));
     }
 }
