@@ -44,6 +44,7 @@ const USAGE: &str = "usage: enth-datagen <command> [args...]
   shards verify DIR | info DIR                          re-hash and re-read a run (ds1 or ds2)
   shards features --samples F --clips DIR --out DIR     degraded clips to shards (also `features ...`)
   exclude lists | check DIR [--against DIR]...          the GR3 exclusion lists; assert a run against them
+  exclude screen DS1_DIR                                a ds1 run against the S2b targets (lane DS2; reports hits)
   gr3 run --job FILE  GR3 clause 1's arms over a job (R3 lane EVK; run it through `cargo xtask gr3-run`)
   gr3 proposals --job FILE --model M --out F [--side S]   a model's proposals for a job's targets (lane FTL)
 Run `bank` through `cargo xtask bank`.";

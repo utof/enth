@@ -27,6 +27,7 @@
 //! ```text
 //! enth-datagen exclude lists [--gr3 DIR]                          # the lists' counts and hashes
 //! enth-datagen exclude check RUN_DIR [--gr3 DIR] [--against RUN_DIR]...
+//! enth-datagen exclude screen DS1_RUN_DIR [--gr3 DIR] [--s2b DIR]    # a ds1 run against the S2b targets (reports)
 //! ```
 //!
 //! `check` re-reads every shard of `RUN_DIR` (hash against the manifest), asserts every stored seed against the lists,
@@ -696,7 +697,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 crate::ds1::check_run(dir, &gr3, &against)
             }
         }
-        _ => Err("usage: exclude lists [--gr3 DIR] [--s2b [DIR]] | exclude check RUN_DIR [--gr3 DIR] [--s2b DIR] [--against RUN_DIR]...".to_owned()),
+        Some("screen") => {
+            let run_dir = args
+                .get(1)
+                .filter(|a| !a.starts_with("--"))
+                .ok_or("usage: exclude screen RUN_DIR [--gr3 DIR] [--s2b DIR]")?;
+            let s2b = opts(args, "--s2b")
+                .pop()
+                .map_or_else(default_s2b, PathBuf::from);
+            crate::ds2::screen_ds1_run(Path::new(run_dir), &gr3, &s2b)
+        }
+        _ => Err("usage: exclude lists [--gr3 DIR] [--s2b [DIR]] | exclude check RUN_DIR [--gr3 DIR] [--s2b DIR] [--against RUN_DIR]... | exclude screen DS1_RUN_DIR [--gr3 DIR] [--s2b DIR]".to_owned()),
     }
 }
 

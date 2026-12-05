@@ -1504,5 +1504,161 @@ fn check_rows(p: &Pipeline, m: &Manifest, dir: &Path) -> Result<(u64, u64, Label
     Ok((checked, duplicates, out))
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The screen of ds1 runs against the S2b targets
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A label row and its loss mask.
+type LabelMask = (Vec<f32>, Vec<f32>);
+
+/// A target to label for the screen: its id, its patch on layout 1, its notes and length (ms).
+type ScreenJob = (
+    String,
+    enth_patch::Patch,
+    Vec<enth_challenge::model::PhraseNote>,
+    u32,
+);
+
+/// `exclude screen RUN_DIR`: a `ds1` run (made under GR3's three lists, which `ds1` keeps) screened against the S2b
+/// list's targets, as EVD's hygiene asks before the sealed read: every EVD generator target and every `sets.toml`
+/// patch target layout 1 can hold (projected onto it), labelled by the product's intake, against every sample's
+/// label (one step of `ds1`'s scale), and rule 3 for the `v1` samples against EVD's generator targets. It reports
+/// every hit and fails nothing: a dev target with a hit is flagged, a test target dropped (`content/s2b-eval/README.md`,
+/// "The near-duplicate screen").
+pub(crate) fn screen_ds1_run(dir: &Path, gr3: &Path, s2b: &Path) -> Result<(), String> {
+    use crate::ds1::pipeline::{
+        Clip, REFERENCE_RATE, References, label_clip, near_duplicate, parse_targets,
+    };
+    let m = shards::verify(dir)?;
+    let l1 = OutputLayout::v1();
+    let all = Exclusions::load_s2b(gr3, s2b)?;
+    let gr3_only = Exclusions::load(gr3)?;
+    let s2b_codes: Vec<String> = all
+        .codes()
+        .filter(|c| gr3_only.code(c).is_none())
+        .cloned()
+        .collect();
+    let gens = References::generators(&all, &l1)?.generator;
+    let gens: Vec<_> = gens
+        .into_iter()
+        .filter(|g| s2b_codes.contains(&g.code))
+        .collect();
+    let mut jobs: Vec<ScreenJob> = gens
+        .iter()
+        .map(|g| {
+            let ph = g.generated.phrase();
+            (
+                g.code.clone(),
+                g.generated.patch.clone(),
+                ph.notes.to_vec(),
+                ph.length_ms,
+            )
+        })
+        .collect();
+    let text = fs::read_to_string(s2b.join("sets.toml")).map_err(|e| format!("sets.toml: {e}"))?;
+    let anchors = crate::ds1::anchors::load(&l1)?;
+    for t in parse_targets(&text) {
+        let (Some(f), Some((key, velocity, hold_ms, length_ms))) = (t.file, t.perf) else {
+            continue;
+        };
+        if t.kind != "preset"
+            || anchors
+                .iter()
+                .any(|a| f.ends_with(&format!("/{}.patch.json", a.stem)))
+        {
+            continue;
+        }
+        let body =
+            fs::read_to_string(gr3.join("../..").join(&f)).map_err(|e| format!("{f}: {e}"))?;
+        let loaded = enth_patch::file::load(&body).map_err(|e| format!("{f}: {e}"))?;
+        let patch = crate::ds1::anchors::project(&l1, &loaded.patch)?;
+        let note = enth_challenge::model::PhraseNote {
+            key,
+            velocity,
+            start_ms: 0,
+            hold_ms,
+        };
+        jobs.push((t.id, patch, vec![note], length_ms));
+    }
+    let labelled: Vec<(String, Option<LabelMask>)> = jobs
+        .par_iter()
+        .map(|(id, patch, notes, length_ms)| {
+            let clip = Clip {
+                patch,
+                notes,
+                length_ms: *length_ms,
+                rate: REFERENCE_RATE,
+                render_seed: enth_challenge::model::SCORING_SEED,
+            };
+            (
+                id.clone(),
+                label_clip(&l1, &clip).ok().map(|l| (l.label, l.mask)),
+            )
+        })
+        .collect();
+    let mut near = NearIndex::new(&l1, NEAR_RADIUS);
+    let mut unlabelled = Vec::new();
+    for (id, l) in &labelled {
+        match l {
+            Some((label, mask)) => near.add(id.clone(), label, mask),
+            None => unlabelled.push(id.clone()),
+        }
+    }
+    let sampler = crate::ds1::sampler::Sampler::new(None)?;
+    let mut hits: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut checked = 0u64;
+    for s in &m.shards {
+        let bytes = fs::read(dir.join(&s.file)).map_err(|e| format!("{}: {e}", s.file))?;
+        let (_, rows) = shards::decode(&bytes).map_err(|e| format!("{}: {e}", s.file))?;
+        let found: Vec<(String, String)> = (0..rows.len())
+            .into_par_iter()
+            .flat_map_iter(|i| {
+                let (label, mask) = rows.row(i);
+                let at = format!("{}:{}", m.stream, rows.index[i]);
+                let mut out = Vec::new();
+                if let Some((id, d)) = near.near(label, mask) {
+                    out.push((id.to_owned(), format!("{at} label within {d:.2} steps")));
+                }
+                if rows.gen_seed[i] != 0
+                    && let Ok(d) = sampler.draw(&m.stream, m.run_seed, rows.index[i])
+                    && let Some(g) = &d.generator
+                {
+                    for r in gens
+                        .iter()
+                        .filter(|r| near_duplicate(&g.generated, &r.generated))
+                    {
+                        out.push((r.code.clone(), format!("{at} rule 3")));
+                    }
+                }
+                out
+            })
+            .collect();
+        for (id, what) in found {
+            hits.entry(id).or_default().push(what);
+        }
+        checked += rows.len() as u64;
+    }
+    println!(
+        "screened {checked} samples of {} ({} stream {}, run seed {}) against {} S2b targets layout 1 can hold ({} labelled; {} generator targets for rule 3; unlabelled: {:?})",
+        dir.display(),
+        m.role,
+        m.stream,
+        m.run_seed,
+        jobs.len(),
+        near.len(),
+        gens.len(),
+        unlabelled
+    );
+    println!("targets with a near sample: {}", hits.len());
+    for (id, v) in &hits {
+        println!(
+            "- {id}: {} ({})",
+            v.len(),
+            v.iter().take(3).cloned().collect::<Vec<_>>().join("; ")
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;
