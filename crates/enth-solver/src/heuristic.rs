@@ -13,9 +13,17 @@
 //! | Descriptor | Parameter | How |
 //! | --- | --- | --- |
 //! | `envelope.attack_ms`, `decay_ms`, `sustain_db`, `release_ms` | the amp envelope's `attack`, `decay`, `sustain`, `release` | the descriptors are thresholds on the rendered level, not the knobs: the ratios below were measured on the engine (attack: the 1 dB point is 0.75–0.8 of the knob; release: the −40 dB point is 0.5; decay: 0.45 down to 0.1 as the sustain rises) |
-//! | `pitch.f0_hz` | the first oscillator's `semi` and `fine` | the interval between the played note and the measured pitch, split into whole semitones and cents when both are free |
-//! | `spectrum.centroid_hz` | the filter's `cutoff` | a harmonic model of the first oscillator's wave through the filter's response (lp, hp, bp, with the patch's resonance), its centroid matched on a 1/12-octave grid; the model follows the engine's centroids within 1–13 % |
-//! | `detune.beating_hz` | the second oscillator's `fine` | `beating_hz` over the pitch, in cents (the spike's rule) |
+//! | `pitch.f0_hz` | the first oscillator heard in the voice: its `semi` and `fine` | the interval between the played note and the measured pitch, split into whole semitones and cents when both are free |
+//! | `spectrum.centroid_hz` | the filter's `cutoff` | a harmonic model of that oscillator's wave through the filter's response (lp, hp, bp, with the patch's resonance), its centroid matched on a 1/12-octave grid; the model follows the engine's centroids within 1–13 % |
+//! | `detune.beating_hz` | the second oscillator heard in the voice: its `fine` | `beating_hz` over the pitch, in cents (the spike's rule) |
+//!
+//! **Which oscillators** (lane HEU, S2b): an `osc` is heard in the voice when it is enabled and its level is above
+//! 0, or a route of non-zero depth moves its level (the mask's test for a silent generator,
+//! `enth_challenge::random::mask`). An oscillator at level 0 that feeds an audio route, such as `fm_bass`'s `osc2`
+//! (a sine at +24 st into `wt1`'s PM input), is heard only through its carrier: the mask leaves its parameters free
+//! since S2b, but it is a modulator, and its `semi` is a frequency ratio, not the pitch. Tuning it to the measured
+//! pitch turned `fm_bass`'s 4:1 ratio into 1:1 while the fundamental stayed put, so neither the pitch guard nor the
+//! probe saw it. A `wt` is never tuned (as before): a patch whose only voice is a `wt` gets no pitch suggestion.
 //!
 //! It does **not** guess categorical parameters (a waveform is not in the descriptors; [`search`](crate::search)
 //! probes the neighbours and keeps the best), resonance, drive, key tracking, filter envelopes, LFOs or effects.
@@ -174,6 +182,28 @@ fn first_enabled(patch: &Patch, kind: ModuleKind) -> Option<&ModuleInstance> {
         .find(|m| m.enabled && m.kind == kind)
 }
 
+/// Whether generator `m` adds to the voice: its level is above 0, or a route of non-zero depth moves its level (the
+/// complement of the mask's silent generator). A generator at level 0 that only feeds an audio route is a
+/// modulator: it is heard through its carrier, not in the voice.
+fn in_the_voice(patch: &Patch, m: &ModuleInstance) -> bool {
+    let level = OscParam::Level.key();
+    m.get(level).is_none_or(|v| v > 0.0)
+        || patch
+            .routes
+            .iter()
+            .any(|r| r.depth != 0.0 && r.dst.module_id() == Some(&m.id) && r.dst.param() == level)
+}
+
+/// The enabled oscillators heard in the voice ([`in_the_voice`]), in patch order: the pitch tunes the first, the
+/// detune moves the second.
+fn voices(patch: &Patch) -> Vec<&ModuleInstance> {
+    patch
+        .modules()
+        .map(|(_, m)| m)
+        .filter(|m| m.enabled && m.kind == ModuleKind::Osc && in_the_voice(patch, m))
+        .collect()
+}
+
 fn addr_of(m: &ModuleInstance, key: &str) -> Option<ParamAddr> {
     ParamAddr::module(m.id.clone(), key).ok()
 }
@@ -272,8 +302,9 @@ impl Heuristic {
             }
         }
 
-        // --- the pitch ---
-        let osc = first_enabled(patch, ModuleKind::Osc);
+        // --- the pitch: the first oscillator heard in the voice, never an FM operator at level 0 ---
+        let voices = voices(patch);
+        let osc = voices.first().copied();
         let f0 = self
             .desc
             .pitch
@@ -354,24 +385,19 @@ impl Heuristic {
             }
         }
 
-        // --- the detune between two oscillators ---
-        if let Some(beat) = self.desc.detune {
-            let mut oscs = patch
-                .modules()
-                .map(|(_, m)| m)
-                .filter(|m| m.enabled && m.kind == ModuleKind::Osc);
-            let _first = oscs.next();
-            if let Some(second) = oscs.next() {
-                let pitch = f0.unwrap_or(self.note_hz);
-                let cents = 1200.0 * libm::log2(1.0 + beat.beating_hz / pitch);
-                push(
-                    patch,
-                    addr_of(second, OscParam::Fine.key()),
-                    cents,
-                    "detune.beating_hz",
-                    SPREAD_DETUNE,
-                );
-            }
+        // --- the detune between the two oscillators heard in the voice ---
+        if let Some(beat) = self.desc.detune
+            && let Some(second) = voices.get(1)
+        {
+            let pitch = f0.unwrap_or(self.note_hz);
+            let cents = 1200.0 * libm::log2(1.0 + beat.beating_hz / pitch);
+            push(
+                patch,
+                addr_of(second, OscParam::Fine.key()),
+                cents,
+                "detune.beating_hz",
+                SPREAD_DETUNE,
+            );
         }
         out
     }
@@ -523,6 +549,148 @@ mod tests {
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].addr.to_string(), "env1.attack");
         assert_eq!(s[0].from, "envelope.attack_ms");
+    }
+
+    fn osc(p: &mut Patch, id: &str, index: usize) {
+        let m = ModuleInstance::new(id.parse().unwrap(), ModuleKind::Osc);
+        apply(
+            p,
+            Op::AddModule {
+                at: Position {
+                    section: Section::Generators,
+                    index,
+                },
+                module: m,
+            },
+        )
+        .unwrap();
+    }
+
+    fn beating() -> enth_analysis::beat::Beating {
+        enth_analysis::beat::Beating {
+            beating_hz: 2.0,
+            depth_db: 6.0,
+            harmonics_used: 3,
+            prominence: 10.0,
+        }
+    }
+
+    fn on(s: &[Suggestion], module: &str) -> Vec<String> {
+        s.iter()
+            .map(|s| s.addr.to_string())
+            .filter(|a| a.split('.').next() == Some(module))
+            .collect()
+    }
+
+    /// `fm_bass`'s FM operator (`osc2`: a sine at +24 st and level 0 into `wt1`'s PM input) is free in a create job
+    /// since S2b's masks, but it is a modulator: the pitch goes to the sub (`osc3`), the first oscillator heard in the
+    /// voice, and the operator keeps its 4:1 ratio. Before (lane HEU), the heuristic tuned `osc2` to the measured
+    /// pitch (+24 st to 0, a 1:1 ratio), and S9 fell from 87 to 78 % in every run.
+    #[test]
+    fn an_fm_operator_at_level_0_keeps_its_ratio() {
+        let fm = crate::create::s2a::s2a_template("fm_bass").unwrap().patch;
+        let perf = Performance::note(48, 100.0 / 127.0, 1.5, 3.0);
+        // The target: the template itself, a third of a semitone sharp as a whole (every ratio kept).
+        let mut target = fm.clone();
+        for a in ["wt1.fine", "osc2.fine", "osc3.fine"] {
+            set(&mut target, a, 30.0);
+        }
+        let mut desc = describe(&target, &perf);
+        let f0 = desc.pitch.as_ref().map(|p| p.f0_hz);
+        assert!(f0.is_some(), "the target has a pitch: {f0:?}");
+        // A beating reading too, so the detune rule runs (`wt1`'s unison beats, but `osc3` is the only voice).
+        desc.detune = Some(beating());
+        let job = crate::create::TargetPerf {
+            key: 48,
+            velocity: 100.0 / 127.0,
+            on_s: 0.0,
+            hold_s: 1.5,
+            duration_s: 3.0,
+            f0_hz: None,
+        };
+        let free = crate::create::free_set(&fm, &job).unwrap();
+        for a in ["osc2.semi", "osc2.fine", "osc3.semi", "osc3.fine"] {
+            assert!(free.contains(&a.parse().unwrap()), "{a} is searched");
+        }
+
+        let s = Heuristic::new(&desc, &perf).suggest(&fm, &free);
+        assert_eq!(on(&s, "osc2"), Vec::<String>::new(), "{s:?}");
+        assert_eq!(value(&s, "osc3.semi"), 0.0);
+        let fine = value(&s, "osc3.fine");
+        assert!((fine - 30.0).abs() < 15.0, "osc3.fine {fine}");
+        // One suggestion per parameter: the pitch's fine is not overwritten by a detune.
+        assert_eq!(on(&s, "osc3"), ["osc3.semi", "osc3.fine"], "{s:?}");
+        let mut applied = fm.clone();
+        for x in &s {
+            set(&mut applied, &x.addr.to_string(), x.value);
+        }
+        assert_eq!(applied.value(&"osc2.semi".parse().unwrap()), Some(24.0));
+        assert_eq!(applied.value(&"osc2.fine".parse().unwrap()), Some(0.0));
+
+        // `growl`'s only voice is a `wt`, its `osc2` an operator at level 0: no oscillator to tune.
+        let growl = crate::create::s2a::s2a_template("growl").unwrap().patch;
+        let free = crate::create::free_set(&growl, &job).unwrap();
+        assert!(free.contains(&"osc2.fine".parse().unwrap()));
+        let s = Heuristic::new(&desc, &perf).suggest(&growl, &free);
+        assert_eq!(on(&s, "osc2"), Vec::<String>::new(), "{s:?}");
+        assert!(!s.iter().any(|s| s.from == "pitch.f0_hz"), "{s:?}");
+    }
+
+    /// A silent oscillator (level 0, nothing on its level) is passed over for the pitch and the detune; a route on its
+    /// level makes it heard again, and it is tuned as before.
+    #[test]
+    fn a_silent_oscillator_is_passed_over_unless_a_route_moves_its_level() {
+        let perf = perf();
+        let mut target = Patch::init();
+        set(&mut target, "osc1.semi", 7.0);
+        let mut desc = describe(&target, &perf);
+        desc.detune = Some(beating());
+
+        let mut start = Patch::init();
+        osc(&mut start, "osc2", 1);
+        osc(&mut start, "osc3", 2);
+        set(&mut start, "osc1.level", 0.0);
+        let free = free_all(
+            &start,
+            &[
+                "osc1.semi",
+                "osc1.fine",
+                "osc2.semi",
+                "osc2.fine",
+                "osc3.semi",
+                "osc3.fine",
+            ],
+        );
+        let s = Heuristic::new(&desc, &perf).suggest(&start, &free);
+        assert_eq!(on(&s, "osc1"), Vec::<String>::new(), "{s:?}");
+        assert_eq!(value(&s, "osc2.semi"), 7.0);
+        assert!(value(&s, "osc2.fine").abs() < 1.0);
+        assert_eq!(on(&s, "osc3"), ["osc3.fine"], "{s:?}");
+        assert!(
+            s.iter()
+                .any(|s| s.from == "detune.beating_hz" && s.addr.to_string() == "osc3.fine")
+        );
+
+        // Velocity on osc1's level: it adds to the voice again.
+        apply(
+            &mut start,
+            Op::InsertRoute {
+                index: 0,
+                route: enth_patch::Route {
+                    src: enth_patch::ModSource::Velocity,
+                    dst: "osc1.level".parse().unwrap(),
+                    depth: 50.0,
+                },
+            },
+        )
+        .unwrap();
+        let s = Heuristic::new(&desc, &perf).suggest(&start, &free);
+        assert_eq!(value(&s, "osc1.semi"), 7.0);
+        assert!(
+            s.iter()
+                .any(|s| s.from == "detune.beating_hz" && s.addr.to_string() == "osc2.fine")
+        );
+        assert_eq!(on(&s, "osc3"), Vec::<String>::new(), "{s:?}");
     }
 
     #[test]
