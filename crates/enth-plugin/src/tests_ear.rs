@@ -329,6 +329,12 @@ fn clips_are_level_matched_and_never_clip() {
     ] {
         let view = sh.start(spec(game, level, 3));
         let clips = view.question.unwrap().examples.len();
+        // Answered first (lane EUI), so the replay-only clips play too: they are level-matched like the rest.
+        sh.session
+            .ear_answer(0, EarAnswer::Choice(0), sh.now + 10)
+            .unwrap();
+        sh.drain();
+        assert!(clips >= 2, "a replay clip beside the question's own");
         for example in 0..clips {
             sh.play(example);
             sh.until_set(sh.game.ear.newest_set());
