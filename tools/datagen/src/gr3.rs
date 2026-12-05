@@ -695,6 +695,16 @@ mod tests {
                 .map(|c| &c["families"])
                 .collect();
             assert_eq!(got, want);
+            // The rescore's own scores are the run's.
+            let scores = |v: &serde_json::Value| -> Vec<serde_json::Value> {
+                v["checkpoints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| c["score"].clone())
+                    .collect()
+            };
+            assert_eq!(scores(l), scores(r));
         }
     }
 

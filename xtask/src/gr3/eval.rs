@@ -810,6 +810,16 @@ fn header_text(arm: &Arm<'_>, s: &mut String) -> Value {
             v.join(", ")
         }
     };
+    let (merged, replaced, moved) = arm.data.runs.rescored;
+    if merged > 0 {
+        let _ = writeln!(
+            s,
+            "- **Rescored:** families merged into {merged} checkpoints by `enth-datagen gr3 rescore`; its `sound/1` replaced \
+             the recorded one on {replaced} (largest change {} points): the scorer moved since the run's build, and \
+             every arm is read with one scorer",
+            f(moved, 2)
+        );
+    }
     let _ = writeln!(
         s,
         "- **Runs:** {} ({})",
@@ -1914,6 +1924,7 @@ mod tests {
             patch_sha256: sha.to_owned(),
             provenance: String::new(),
             score: None,
+            recorded_score: None,
             families: Some(
                 [("sot/1", a), ("rms-env/1", b), ("modspec/1", m)]
                     .into_iter()

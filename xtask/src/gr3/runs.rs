@@ -297,6 +297,9 @@ pub struct CheckpointRec {
     /// for a value that was not finite.
     #[serde(default)]
     pub families: Option<BTreeMap<String, Option<f64>>>,
+    /// The score as the run recorded it, when a rescore by a later build replaced `score` (filled by [`parse_runs`]).
+    #[serde(skip)]
+    pub recorded_score: Option<ScoreRec>,
 }
 
 impl CheckpointRec {
@@ -485,6 +488,8 @@ pub struct Runs {
     pub ended: BTreeMap<String, serde_json::Value>,
     /// `families` lines not merged yet (only while reading).
     pending: PendingFamilies,
+    /// Rescored checkpoints merged; of them, whose `sound/1` the rescoring build changed; the largest change (points).
+    pub rescored: (usize, usize, f64),
 }
 
 /// Read a runs file; a line of another schema or record kind is skipped with a note, never an error, so a newer
@@ -518,12 +523,11 @@ pub fn read_runs_files(paths: &[PathBuf]) -> Result<(Runs, Vec<String>), String>
     Ok((runs, notes))
 }
 
-/// `families` lines waiting to be merged: (run id, target id) to (mark, patch SHA-256, families).
-type PendingFamilies = Vec<(
-    String,
-    String,
-    Vec<(f64, String, BTreeMap<String, Option<f64>>)>,
-)>;
+/// A rescored checkpoint: mark, patch SHA-256, families, and the rescoring build's score.
+type Rescored = (f64, String, BTreeMap<String, Option<f64>>, Option<ScoreRec>);
+
+/// `families` lines waiting to be merged: run id, target id, checkpoints.
+type PendingFamilies = Vec<(String, String, Vec<Rescored>)>;
 
 fn add_runs(runs: &mut Runs, text: &str, tag: &str, notes: &mut Vec<String>) -> Result<(), String> {
     for (i, line) in text.lines().enumerate() {
@@ -580,6 +584,8 @@ fn add_runs(runs: &mut Runs, text: &str, tag: &str, notes: &mut Vec<String>) -> 
                                         .unwrap_or_default()
                                         .to_owned(),
                                     fam,
+                                    c.get("score")
+                                        .and_then(|x| serde_json::from_value(x.clone()).ok()),
                                 ))
                             })
                             .collect()
@@ -615,13 +621,24 @@ fn finish(runs: &mut Runs, notes: &mut Vec<String>) {
             ));
             continue;
         };
-        for (mark, sha, fam) in cps {
+        for (mark, sha, fam, score) in cps {
             if let Some(c) = t.checkpoints.iter_mut().find(|c| c.mark == mark)
                 && c.families.is_none()
             {
                 if c.patch_sha256 == sha {
                     c.families = Some(fam);
                     merged += 1;
+                    // One scorer for every arm: the rescoring build's `sound/1` replaces the recorded one.
+                    if let Some(new) = score
+                        && c.score != Some(new)
+                    {
+                        let moved = c
+                            .score
+                            .map_or(f64::INFINITY, |old| (new.percent - old.percent).abs());
+                        runs.rescored.1 += 1;
+                        runs.rescored.2 = runs.rescored.2.max(moved);
+                        c.recorded_score = c.score.replace(new);
+                    }
                 } else {
                     notes.push(format!(
                         "families for {run_id}/{target} at {mark}: another patch, not merged"
@@ -630,11 +647,7 @@ fn finish(runs: &mut Runs, notes: &mut Vec<String>) {
             }
         }
     }
-    if merged > 0 {
-        notes.push(format!(
-            "merged rescored families into {merged} checkpoints"
-        ));
-    }
+    runs.rescored.0 += merged;
     let seeds: BTreeMap<String, Option<u64>> = runs
         .headers
         .iter()
@@ -794,6 +807,35 @@ phrase = 1
             assert_eq!(select(&m, "test", Set::Rest, None).unwrap().len(), 74);
         }
         check_freeze(&gr3_dir(&root)).unwrap();
+    }
+
+    #[test]
+    fn rescored_families_and_scores_merge_into_their_checkpoints() {
+        let text = r#"{"schema":"enth.gr3-run/1","record":"run","run_id":"r","arm":"B","mode":"renders","budget":4000,"cfg":{"seed":2}}
+{"schema":"enth.gr3-run/1","record":"target","run_id":"r","arm":"B","mode":"renders","cap":4000.0,"target":{"id":"t"},"checkpoints":[{"mark":250.0,"renders":200,"patch_sha256":"aa","score":{"percent":80.0,"jnd":1.0,"passed":false}},{"mark":4000.0,"renders":3990,"patch_sha256":"bb","score":{"percent":91.0,"jnd":0.5,"passed":true}}]}
+{"schema":"enth.gr3-run/1","record":"families","run_id":"r","target":"t","checked":"differs","checkpoints":[{"mark":250.0,"patch_sha256":"aa","families":{"sot/1":0.5},"score":{"percent":70.0,"jnd":1.5,"passed":false}},{"mark":4000.0,"patch_sha256":"zz","families":{"sot/1":0.1},"score":{"percent":95.0,"jnd":0.2,"passed":true}}]}
+"#;
+        let (runs, notes) = parse_runs(text).unwrap();
+        let t = &runs.targets["r"][0];
+        assert_eq!(t.seed, Some(2));
+        // Mark 250: the families merge and the rescoring build's score replaces the recorded one, which is kept.
+        let c = t.at(250.0).unwrap();
+        assert_eq!(c.family("sot/1"), Some(0.5));
+        assert_eq!(c.score.unwrap().percent, 70.0);
+        assert_eq!(c.recorded_score.unwrap().percent, 80.0);
+        // Mark 4,000: another patch hash, so nothing merges.
+        let c = t.at(4000.0).unwrap();
+        assert!(c.families.is_none());
+        assert_eq!(c.score.unwrap().percent, 91.0);
+        assert_eq!(runs.rescored, (1, 1, 10.0));
+        assert!(
+            notes.iter().any(|n| n.contains("not checked the same")),
+            "{notes:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n.contains("another patch")),
+            "{notes:?}"
+        );
     }
 
     #[test]

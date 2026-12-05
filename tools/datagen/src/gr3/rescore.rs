@@ -12,7 +12,10 @@
 //!
 //! **The check:** every patch must hash to the checkpoint's recorded `patch_sha256`, and its `sound/1` score now must
 //! be the recorded one, bit for bit. A line says `"checked": "same"` only when both hold for every checkpoint;
-//! otherwise its notes say which differed (a build whose render moved would show here).
+//! otherwise its notes say which differed. Each checkpoint also carries the score this build gives it (`score`), so a
+//! report reads both arms of an A/B with one scorer: `sound/1` depends on the mask rules (its JND scale, the
+//! nuisance parameters and the module pairing), and lane MSK's rules for the S2a kinds moved it on targets with S2a
+//! modules between `base0`'s build and F1b.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,7 +29,7 @@ use super::arm::score_checkpoint;
 use super::job::{Job, TargetJob};
 use super::machine::now_utc;
 use super::record::SCHEMA;
-use super::target::{Families, Gr3Target, family_ids, patch_sha256};
+use super::target::{Families, Gr3Target, ScoreOut, family_ids, patch_sha256};
 
 const USAGE: &str = "usage: enth-datagen gr3 rescore --job JOB.json --runs RUNS.jsonl --patches PATCHES.jsonl [--out FAMILIES.jsonl] [--workers N]";
 
@@ -43,6 +46,8 @@ struct CheckpointFamilies {
     mark: f64,
     patch_sha256: String,
     families: Option<Families>,
+    /// The score this build gives the patch (moved by the register shift), as a run records it.
+    score: Option<ScoreOut>,
 }
 
 /// One target's line.
@@ -155,7 +160,7 @@ fn one(
     let scorer = target.scorer()?;
     let mut notes = Vec::new();
     let mut same = true;
-    let mut cache: BTreeMap<String, (Option<f64>, Option<Families>)> = BTreeMap::new();
+    let mut cache: BTreeMap<String, (Option<ScoreOut>, Option<Families>)> = BTreeMap::new();
     let mut out = Vec::new();
     for (mark, sha, percent) in &rec.checkpoints {
         if sha.is_empty() {
@@ -164,6 +169,7 @@ fn one(
                 mark: *mark,
                 patch_sha256: String::new(),
                 families: None,
+                score: None,
             });
             continue;
         }
@@ -187,20 +193,22 @@ fn one(
             }
             let (score, _, fam) =
                 score_checkpoint(Some(&scorer), &patch, rec.shift, *mark, &mut notes);
-            let c = (score.map(|s| s.percent), fam);
+            let c = (score, fam);
             cache.insert(sha.clone(), c.clone());
             c
         };
-        if now != *percent {
+        if now.map(|s| s.percent) != *percent {
             same = false;
             notes.push(format!(
-                "mark {mark}: sound/1 {now:?} now, {percent:?} in the record"
+                "mark {mark}: sound/1 {:?} now, {percent:?} in the record",
+                now.map(|s| s.percent)
             ));
         }
         out.push(CheckpointFamilies {
             mark: *mark,
             patch_sha256: sha.clone(),
             families: fam,
+            score: now,
         });
     }
     Ok(FamiliesLine {
