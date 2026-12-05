@@ -65,7 +65,7 @@ fn a_match_it_round_never_takes_over_the_players_round() {
     let refused = s.ear_match_start(dial(0)).unwrap_err();
     assert_eq!(refused, GameError::RoundLive);
     assert_eq!(refused.code(), "round_live");
-    assert!(!refused.hint().is_empty());
+    assert_ne!(refused.hint(), "");
     // The player's round is untouched, and `ear_match_end` does not end it.
     s.ear_match_end();
     let record = s.game_record().unwrap();
