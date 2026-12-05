@@ -80,11 +80,13 @@ The other suggestions narrow the first step instead (`v = u / scale` in the opti
 | `envelope.attack_ms` | amp envelope `attack` | the descriptor is the time to within 1 dB of the peak: knob = descriptor / 0.77 (below 15 ms the descriptor reads the measurement floor and is taken as it is) | within 1.3x |
 | `envelope.release_ms` | `release` | the -40 dB point: knob = descriptor / 0.5 | within 1.3x |
 | `envelope.decay_ms`, `sustain_db` | `decay`, `sustain` | sustain: the descriptor is 1.15x the knob's level; decay: ratio table by sustain, 0.45 at 0 down to 0.01 at 1 | decay within 2x, sustain within 8 % |
-| `pitch.f0_hz` | `osc1.semi` and `fine` | the interval between the note played and the measured f0, whole semitones to `semi` and the cents to `fine` when both are free | semi exact |
-| `spectrum.centroid_hz` | filter `cutoff` | a harmonic model of the first oscillator's wave (saw, pulse, triangle, sine) through the filter's response (lp, hp, bp, with the patch's resonance), its centroid matched on a 1/12-octave grid from 20 Hz to 20 kHz; the model follows the engine's centroids within 1-13 % | within 1.6x |
-| `detune.beating_hz` | `osc2.fine` | cents = 1200 log2(1 + beating / pitch) (the spike's rule) | - |
+| `pitch.f0_hz` | `semi` and `fine` of the first oscillator heard in the voice (`osc1` in a v1 patch) | the interval between the note played and the measured f0, whole semitones to `semi` and the cents to `fine` when both are free | semi exact |
+| `spectrum.centroid_hz` | filter `cutoff` | a harmonic model of that oscillator's wave (saw, pulse, triangle, sine) through the filter's response (lp, hp, bp, with the patch's resonance), its centroid matched on a 1/12-octave grid from 20 Hz to 20 kHz; the model follows the engine's centroids within 1-13 % | within 1.6x |
+| `detune.beating_hz` | `fine` of the second oscillator heard in the voice (`osc2`) | cents = 1200 log2(1 + beating / pitch) (the spike's rule) | - |
 
 The cutoff depends on the waveform and the filter mode, so `suggest` takes the patch **with the categorical choice already applied**; the search calls it once per choice. It does not guess waveforms, resonance, drive, key tracking, filter envelopes, LFOs or effects.
+
+**Heard in the voice** (lane HEU, S2b): an `osc` that is enabled with its level above 0, or with a route of non-zero depth on its level (the mask's test for a silent generator). An oscillator at level 0 that feeds an audio route (an FM operator into a `wt`'s PM input) is a modulator: its `semi` is a ratio, not the pitch, so the heuristic never tunes it, and a `wt` is never tuned. A patch whose enabled oscillators are all heard gets exactly the suggestions it got before ([r3.md](../r3.md#the-heuristic-tunes-what-is-heard-lane-heu)).
 
 ## Measured floor
 
@@ -125,7 +127,7 @@ Ask-tell, Hansen 2016 defaults (population `4 + floor(3 ln n)`, the weights, `cs
 - **More than 32 categorical combinations** are walked one flip at a time (Expand), which finds a target several flips away only if each flip helps by itself. A target that needs two simultaneous flips from every neighbour is missed.
 - **Automation and time-varying parameters** are not searched: the performance is fixed (`MetricTarget`'s), and a parameter is one number for the whole render.
 - **Seeds** (`osc1.seed`, 65,536 values) are continuous axes in name only: the metric is flat or noise in them. Leave them out of the free set.
-- **The heuristic assumes the first oscillator and the amplitude envelope** carry the pitch and the envelope descriptors, and the first filter the centroid. A patch that routes differently gets weaker suggestions, not wrong ones, because every suggestion is probed against the start before it is used.
+- **The heuristic assumes the first oscillator heard in the voice and the amplitude envelope** carry the pitch and the envelope descriptors, and the first filter the centroid. A patch that routes differently gets weaker suggestions, not wrong ones, because every suggestion is probed against the start before it is used. The probe is only as good as the distance, though: in create the objective preferred `fm_bass` with its FM operator tuned to a 1:1 ratio, which `sound/1` scores 78 % against the start's 87 % (S9), so the heuristic no longer tunes an operator at all. Open: the pitch is set on one oscillator as an absolute interval. In create the job's key is the clip's own pitch, so that oscillator's `semi` goes to 0 even in a stack where it is not the lowest (`reese`'s first saw at +12 over a sine sub drops an octave on a target whose pitch is the sub's); moving every oscillator of the stack together would keep its intervals.
 - The distance is whatever the `Objective` returns. Metric v1 is provisional (ADR-0007: the listening test decides); SS's scorer replaces it without a change here.
 
 ## Closest (`closest.rs`, R2 lane CLS)
