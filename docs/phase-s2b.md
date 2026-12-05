@@ -42,7 +42,7 @@ Lanes should read these before the tables. The note and the report have the evid
 **The layout**
 
 - **One template cannot hold all eleven kinds.** The caps are 4 generators, 4 voice effects, 4 effects and 8 modulators, and template 0 uses 3, 1, 2 and 4 of them. Layout 2 covers **seven kinds**: `wt`, `dist`, `comb`, `formant`, `ott`, `chorus` and `mseg`. `ladder`, `phaser`, `eq` and `delay` wait for layout 3.
-- **Layout 2 is about 287 wide,** or about 335 with the reserved bins ([below](#what-layout-2-holds-proposal-lay-fixes-it-at-f2b)). That fits the model file's cap of 2²² parameters ([r3.md](r3.md#budgets)) with room for about 150 more columns.
+- **Layout 2 is 346 wide as built** (102 + 180 + 64 reserved interval-class columns; the plan said about 287, or 335 with bins: [below](#what-layout-2-holds-proposal-lay-fixes-it-at-f2b)). That fits the model file's cap of 2²² parameters ([r3.md](r3.md#budgets)) with room for about 150 more columns.
 - **The model hears a mono clip of 2 s and is not told the tempo.** So stereo-only parameters stay out, and every `sync` and `beats` key stays out: the sampler renders unsynced, at speeds that often sit on a tempo grid, and the model predicts Hz and milliseconds.
 - **The MSEG is labelled with 8 of its 16 points,** and `points` says how many are live.
 
@@ -192,6 +192,9 @@ Sizes are agent-hours and this plan's estimates. H = heavy local build, L = ligh
 **Totals:** about 42–73 agent-hours without ENG2: the objective and the judge 8.5–13.5, the spine 10–17.5, structure and search 13–24, training 8–13, integration 3–5. RCH is the widest estimate. Neither RCH nor DPL is on the path to the model's ship: S2b ships with whichever of their steps have passed their A/B.
 
 ## What layout 2 holds (proposal; LAY fixes it at F2b)
+
+> [!NOTE]
+> **As built (F3m signed off, 2026-12-05; layout pinned `fd05885e…`):** width **346** = layout 1's 102 + **180** appended (59 continuous, 51 logits in 11 groups, 6 structure, 28 + 28 route, 4 + 4 audio) + **64 reserved columns as four interval-class groups** (`osc1.semi`, `osc2.semi`, `wt1.semi`, `comb1.semi`: MHP's 15 offsets and "other", each beside its scalar). **No equal bins:** MHP's T1 arms showed them losing badly and the classes winning ([s2b-heads.md](s2b-heads.md#t1-results-2026-12-05)); the F3m judge asked for classes on the `osc` semis too (F3J). The `osc` class groups carry mask 0 in padded `ds1` rows. The section below is the proposal as written before F2b; [r3.md](r3.md) has the layout-2 and `ds2` sections as built.
 
 | Section | Template 0 | Template 1 adds |
 | --- | --- | --- |
