@@ -114,6 +114,10 @@ pub(crate) fn show(
             .max_rect(inner)
             .layout(Layout::top_down(Align::Min)),
     );
+    // The floating bar gets a lane of its own while the column scrolls (the room a solid bar would take), so it never
+    // covers the last letter of a full-width line (lane UIP); a column that fits reserves nothing.
+    let bar = &mut col.spacing_mut().scroll;
+    bar.floating_allocated_width = bar.bar_inner_margin + bar.bar_width + bar.bar_outer_margin;
     let shown = ScrollArea::vertical()
         .id_salt("enth.create.scroll")
         .auto_shrink([false, false])
@@ -148,6 +152,66 @@ fn mode_switch(mode: CreateMode, ui: &mut Ui, t: &Theme, out: &mut Intents) {
             out.push(Intent::Create(CreateIntent::Mode(m)));
         }
     }
+}
+
+/// Where an absolute path starts in `text` at byte `i`: a `/`, or a drive letter with `:\` or `:/`, at the start of the
+/// text or after a space or an opening bracket.
+fn path_starts(text: &str, i: usize) -> bool {
+    let b = text.as_bytes();
+    let rest = &b[i..];
+    let at_start = i == 0 || matches!(b[i - 1], b' ' | b'(');
+    at_start
+        && (rest[0] == b'/'
+            || (rest.len() >= 3
+                && rest[0].is_ascii_alphabetic()
+                && rest[1] == b':'
+                && matches!(rest[2], b'/' | b'\\')))
+}
+
+/// A shell note with every absolute path to a `.bin` file (the banks and the proposal model) cut to its file name:
+/// "S2a bank: /home/u/Documents/enth/Models/enth-bank-v2.bin (20000 entries)" reads "S2a bank: enth-bank-v2.bin (20000
+/// entries)", so a real job's notes take a line each and the panel does not scroll for them (lane UIP). `None` when
+/// the note names no such path. Only what the view shows changes: the note itself, in the session's read model, is
+/// as the shell wrote it, and the view puts it in the hover. A note that lists the places a file was looked for
+/// ("looked in …") keeps its paths: they are what it says.
+pub(crate) fn short_note(note: &str) -> Option<String> {
+    if note.contains("looked in") {
+        return None;
+    }
+    let mut out = String::with_capacity(note.len());
+    let mut copied = 0;
+    let mut from = 0;
+    while let Some(found) = note[from..].find(".bin") {
+        let end = from + found + ".bin".len();
+        from = end;
+        // Not "enth-bank.binary": the extension must end the word.
+        if note[end..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
+        {
+            continue;
+        }
+        // The path is what follows the last place one could start since the text last copied.
+        let Some(start) = (copied..end)
+            .rev()
+            .filter(|&i| note.is_char_boundary(i))
+            .find(|&i| path_starts(note, i))
+        else {
+            continue;
+        };
+        let name_at = note[start..end]
+            .rfind(['/', '\\'])
+            .map_or(start, |i| start + i + 1);
+        out.push_str(&note[copied..start]);
+        out.push_str(&note[name_at..end]);
+        copied = end;
+    }
+    if copied == 0 {
+        return None;
+    }
+    out.push_str(&note[copied..]);
+    Some(out)
 }
 
 fn body(create: &mut Create, ui: &mut Ui, t: &Theme, hovering: bool, out: &mut Intents) {
@@ -238,14 +302,83 @@ fn body(create: &mut Create, ui: &mut Ui, t: &Theme, hovering: bool, out: &mut I
     if !view.notes.is_empty() {
         ui.add_space(t.space.tight);
         for note in &view.notes {
-            ui.add(
+            // A model or bank path is cut to its file name; the note as the shell wrote it is the hover (lane UIP).
+            let short = short_note(note);
+            let shown = ui.add(
                 Label::new(
-                    RichText::new(note)
+                    RichText::new(short.as_deref().unwrap_or(note))
                         .font(t.text.label.clone())
                         .color(t.color.text.dimmed),
                 )
                 .wrap(),
             );
+            if short.is_some() {
+                shown.on_hover_text(note);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_note;
+
+    #[test]
+    fn a_banks_and_a_models_path_is_cut_to_its_file_name() {
+        for (note, short) in [
+            (
+                "k-NN bank: /home/u/Documents/enth/Models/enth-bank-v1.bin",
+                "k-NN bank: enth-bank-v1.bin",
+            ),
+            (
+                "S2a bank: /home/u/Documents/enth/Models/enth-bank-v2.bin (20000 entries)",
+                "S2a bank: enth-bank-v2.bin (20000 entries)",
+            ),
+            (
+                "model: propose-v0-b from /home/u/.clap/enth-model-propose-v0-b.bin (8 hypotheses, output layout 1, 0.48 GFLOP per inference)",
+                "model: propose-v0-b from enth-model-propose-v0-b.bin (8 hypotheses, output layout 1, 0.48 GFLOP per inference)",
+            ),
+            (
+                "the model file /m/a.bin was refused (bank_format: x): y",
+                "the model file a.bin was refused (bank_format: x): y",
+            ),
+        ] {
+            assert_eq!(short_note(note).as_deref(), Some(short), "{note}");
+        }
+    }
+
+    #[test]
+    fn folders_with_spaces_and_windows_paths_are_cut_too() {
+        assert_eq!(
+            short_note("k-NN bank: /home/u/My Documents/enth/Models/enth-bank-v1.bin").as_deref(),
+            Some("k-NN bank: enth-bank-v1.bin")
+        );
+        assert_eq!(
+            short_note("S2a bank: C:\\Users\\me\\Documents\\enth\\enth-bank-v2.bin (7 entries)")
+                .as_deref(),
+            Some("S2a bank: enth-bank-v2.bin (7 entries)")
+        );
+        assert_eq!(
+            short_note("two: (/a/b/x.bin) and /c d/y.bin.").as_deref(),
+            Some("two: (x.bin) and y.bin.")
+        );
+    }
+
+    #[test]
+    fn other_notes_are_left_as_they_are() {
+        for note in [
+            "objective: logmel-pool85-robust-guard/1",
+            "mode: quality (at most 128000 renders and 900 s)",
+            "stopped at the time cap: the candidates are the best so far",
+            // A file name alone, a longer extension and a folder have no path to cut.
+            "no S2a bank (enth-bank-v2.bin) found: the starts hold no S2a neighbours",
+            "see /home/u/enth-bank.binary",
+            "looked at /home/u/Documents/enth/Models",
+            // The places a file was looked for are what the note says.
+            "no k-NN bank (enth-bank-v1.bin) found (looked in /home/u/.clap/enth-bank-v1.bin, /home/u/Documents/enth/Models/enth-bank-v1.bin): running on the heuristic and the templates",
+            "",
+        ] {
+            assert_eq!(short_note(note), None, "{note}");
         }
     }
 }

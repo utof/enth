@@ -11,8 +11,8 @@
 //! - **A/B**: the candidate if the upload was played last or nothing was, else the upload, so repeated clicks
 //!   alternate. **Level-matched**: the shell plays the louder of the two at the quieter one's RMS (never louder than
 //!   it is), so the comparison is of sounds, not levels. Each side restarts from its beginning (a clip is at most
-//!   `create::SCORE_S`, 3 s, long). The button is drawn selected while the upload was asked for last; **■ Stop** stops
-//!   either; a line says what was asked for last;
+//!   `create::SCORE_S`, 3 s, long). The button is drawn selected while the upload was asked for last; **■ Stop sound**
+//!   stops either (not "Stop": the job's own button is in the panel); a line says what was asked for last;
 //! - **Use this** and **Use the start**: the session loads that patch as **one undo step** (no host writes; refused
 //!   while a lesson is live, as a preset load is), named after the file; the header's **Undo** gives the patch before
 //!   back. "✓ Took candidate 2" says which was taken last.
@@ -133,15 +133,18 @@ pub(crate) fn show(
             out.push(Intent::Create(CreateIntent::Flip(branch)));
         }
         let playing = view.upload || view.auditioning.is_some();
+        // Not just "Stop": the job's own button (Stop in a quality run, Cancel in a flash run) is in the same panel.
         button(
             ui,
             t,
-            &format!("{} Stop", glyph::STOP),
+            &format!("{} Stop sound", glyph::STOP),
             "Stop audition",
             playing,
             CreateIntent::StopAudition,
             out,
-        );
+        )
+        .on_hover_text("Stop the sound that is playing (the search goes on)")
+        .on_disabled_hover_text("Nothing is playing");
         if let Some(last) = last_played(view) {
             let text = format!("{} {last}", glyph::PLAY);
             let shown = ui.add(
