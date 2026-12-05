@@ -258,7 +258,7 @@ Not settled by the research; each is owned by a lane, by you or by a later miles
 | `sound/1`'s deaf spots in the parameter games: the *not measured* list and its listening review | G4, ECK | Waves 3–4 |
 | 3-down/1-up in simulation: 75–85 % success, thresholds pooled 90 % within one level on ~1-JND ladders, every cell 75 %, flat ladders 90 % within two (ruled at F1e; DRL measured 92.2 % pooled, worst cell 77.3 %, flat 97 % within two) | DRL | Done (F1e) |
 | Every REAPER setup runs effects with the transport stopped (Target ▶ already relies on it). **Measured 2026-11-30 (lane SKE):** in REAPER 7.82 on Linux an ear clip sounded with the transport stopped on the defaults and with "Run FX when stopped" off; the REAPER `ear` scenario repeats both readings on every run. Other hosts, Windows and macOS are not covered ([plugin.md](plugin.md#effects-with-the-transport-stopped)) | SKE | F2e |
-| The Ear column's overflow at 1200 × 800 | EUI | Wave 6 |
+| The Ear column's overflow at 1200 × 800. **Measured 2026-12-05 (lane EUI):** nothing scrolls in any state of the column (`crates/enth-ui/tests/ear.rs`, [editor.md](editor.md#the-ear-view-lane-eui)); the header's overlap with **Save** when Recreate, Learn, Create and Ear all show is unchanged | EUI | Wave 6 |
 | The daily formula and the UTC day boundary (as Review's, it turns at local midnight only in UTC) | RC | F1e |
 | **macOS's local-network permission** for later live play: behaviour when the DAW lacks the usage key; Windows' first-listen alert naming the DAW; unloading an async runtime in a plugin | A live-duel research session | Before any live-duel lane |
 | No R3b root-manifest edits in flight before S0e | The coordinator | Wave 1 |

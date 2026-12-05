@@ -451,6 +451,14 @@ impl Editor {
         self.ear.apply(session, now_ms, seed);
     }
 
+    /// After [`Editor::apply_ear`] (lane EUI): what the Ear view leaves for the shell, oldest first: finished drills
+    /// for the per-user progress file (`Progress::observe_drill`), the workout's end (`Progress::finish_workout`), a
+    /// Match-it round to start.
+    #[cfg(feature = "ear")]
+    pub fn take_ear_records(&mut self) -> Vec<super::ear::EarRecord> {
+        self.ear.take_records()
+    }
+
     /// The Ear panel's state (tests and the dev window).
     #[cfg(feature = "ear")]
     pub fn ear(&self) -> &super::ear::Ear {
