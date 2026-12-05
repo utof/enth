@@ -26,6 +26,7 @@
 //! | [`guard`] | the objective's pitch guard ([`guard::ClipGuard`]): `sound/1`'s pitch reading on the upload and on each candidate's render, a penalty a shell adds to its log-mel distance (`logmel-pool85-robust-guard/1`) | CRO (S2) |
 //! | [`archive`] | the checkpoint archive (every branch's incumbent at 250, 500, 1,000 … renders) and the tie band | SEL (S2b) |
 //! | [`pick`] | the held-out pick: the pool of candidates and checkpoints, the [`pick::Judge`] that scores them through the scorer's window, the rank aggregate and the disagreement with the objective | SEL (S2b) |
+//! | [`reach`] | search reach on the axes: interval axes, the mixed-variable optimiser, steps from the starts' spread ([`Reach`], each off) | RCH (S2b) |
 //! | [`record`] | `enth.create/1`: everything a run needs to replay, the K starts recorded as patches | TP |
 //!
 //! # The determinism contract (docs/r3.md, points 2–4)
@@ -75,6 +76,7 @@ pub mod candidate;
 pub mod guard;
 pub mod pick;
 pub mod portfolio;
+pub mod reach;
 pub mod record;
 pub mod s2a;
 pub mod schedule;
@@ -104,6 +106,7 @@ pub use candidate::{
 };
 pub use pick::{Judge, JudgeTarget, Pick, PickCfg, PoolKind, Select};
 pub use portfolio::{Portfolio, Start, Template};
+pub use reach::Reach;
 pub use record::{CreateRecord, ModelRecord, SCHEMA};
 pub use schedule::{BranchView, CreateJob, Dropped, Model, ModelProposals, Progress};
 
@@ -473,6 +476,11 @@ pub struct CreateCfg {
     /// **Which candidate create returns** (lane SEL): the objective's best, or the held-out pick once the result is
     /// judged ([`CreateResult::returned`]).
     pub select: Select,
+    /// **Search reach on the axes** (lane RCH, S2b part 1; every step off): interval axes for the pitch classes, the
+    /// mixed-variable optimiser under the discrete axes, and first steps from the spread of the neighbours and
+    /// hypotheses ([`reach`]). Each changes how a branch searches, never the schedule, so a job stays a prefix of a
+    /// longer one with any of them on.
+    pub reach: Reach,
 }
 
 impl Default for CreateCfg {
@@ -493,6 +501,7 @@ impl Default for CreateCfg {
             tie_band: TieBand::Off,
             pick: PickCfg::default(),
             select: Select::Objective,
+            reach: Reach::OFF,
         }
     }
 }

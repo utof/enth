@@ -45,6 +45,7 @@ use super::archive::{Checkpoint, TieBand};
 use super::candidate::{BranchStep, CandidateState, CreateResult, CreateStop, Provenance};
 use super::pick::{PickCfg, PoolKind, Select};
 use super::portfolio::{Portfolio, Start};
+use super::reach::Reach;
 use super::{Analysis, CreateCfg, Target};
 use crate::nearest::{Bank, EMBEDDING_ID};
 
@@ -170,6 +171,28 @@ pub struct SettingsRecord {
     /// [`CreateCfg::pick`] (lane SEL, additive): absent when it is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<PickSettingsRecord>,
+    /// [`CreateCfg::reach`] (lane RCH, additive): absent when every step is off, which is how a record from before
+    /// them reads back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<ReachSettingsRecord>,
+}
+
+/// The search-reach steps a job ran with (`settings.reach`, lane RCH): each `true` when on; a missing one is off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the three switches of CreateCfg::reach, as recorded"
+)]
+pub struct ReachSettingsRecord {
+    /// Step 1: interval axes.
+    #[serde(default)]
+    pub intervals: bool,
+    /// Step 2: the mixed-variable optimiser.
+    #[serde(default)]
+    pub mixed: bool,
+    /// Step 3: first steps from the starts' spread.
+    #[serde(default)]
+    pub spread: bool,
 }
 
 /// What the held-out pick ranks and by what (`settings.pick`).
@@ -481,6 +504,11 @@ impl CreateRecord {
                     members: cfg.pick.members.iter().map(|m| m.id().to_owned()).collect(),
                     pool: cfg.pick.pool.id().to_owned(),
                 }),
+                reach: (!cfg.reach.is_off()).then_some(ReachSettingsRecord {
+                    intervals: cfg.reach.intervals,
+                    mixed: cfg.reach.mixed,
+                    spread: cfg.reach.spread,
+                }),
             },
             starts: result
                 .starts
@@ -651,6 +679,12 @@ impl CreateRecord {
                     },
                     pool: PoolKind::from_id(&p.pool).unwrap_or_default(),
                 }
+            }),
+            // Absent (lane RCH): every step off, as every record before them ran.
+            reach: s.reach.map_or(Reach::OFF, |r| Reach {
+                intervals: r.intervals,
+                mixed: r.mixed,
+                spread: r.spread,
             }),
         }
     }
