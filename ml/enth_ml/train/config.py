@@ -101,6 +101,13 @@ class TrainConfig:
     # Lane MLW: a checkpoint to start the weights from (warm.py; `run --init-from CKPT`). "": from scratch. Read once,
     # at the run's first start; a resume carries on from the run's own checkpoints.
     init_from: str = ""
+    # Lane MLW step 2 (S2b, layout 2): the share of each epoch's samples that come from ds1 parts when train_dirs (or
+    # train_glob) holds both ds1 and ds2 parts (data.mix_shards; arm 4 reads 0.5 against 0.3). None: every part as
+    # found, as before. Recorded in run.json (data.mix) and in each epoch's record.
+    ds1_share: float | None = None
+    # Which dev set's best-of-K picks best.pt and drives early stopping when dev_dirs holds old-dev (ds1, r3/dev) and
+    # new-dev (ds2, s2/dev): "" both pooled (every dev sample once), "old" or "new".
+    dev_select: str = ""
     model: ModelConfig = field(default_factory=ModelConfig)
     loss: LossConfig = field(default_factory=LossConfig)
 
@@ -115,13 +122,16 @@ class TrainConfig:
 
     # Keys added after v0-b that are left out of the saved config while at their default (the value follows): a config
     # that uses none of them writes the config.json it always wrote, and older code still reads it.
-    OMIT_AT_DEFAULT = {"model_class": "", "loss_class": "", "metrics_class": "", "model_args": {}, "loss_args": {}, "init_from": ""}
+    OMIT_AT_DEFAULT = {"model_class": "", "loss_class": "", "metrics_class": "", "model_args": {}, "loss_args": {}, "init_from": "", "ds1_share": None, "dev_select": ""}
 
     def to_dict(self) -> dict:
         d = asdict(self)
         for k, default in self.OMIT_AT_DEFAULT.items():
-            if d.get(k) == default:
+            if k in d and d[k] == default:
                 d.pop(k, None)
+        for k, default in LossConfig.OMIT_AT_DEFAULT.items():  # the loss's step-2 keys, likewise
+            if k in d["loss"] and d["loss"][k] == default:
+                d["loss"].pop(k)
         return d
 
     def identity_diff(self, other: dict) -> list[str]:

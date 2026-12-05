@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     cd.add_argument("--out", required=True)
     cd.add_argument("--set", action="append", default=[], help="decay_shape or an operational key (workers, persample_evals, ...)")
     cd.add_argument("--device", default=None)
-    i = sub.add_parser("info", help="describe ds1 run directories")
+    i = sub.add_parser("info", help="describe ds1 and ds2 run directories (mixed: layout 2, ds1 padded)")
     i.add_argument("dirs", nargs="+")
     rp = sub.add_parser("report", help="a run's learning curves and throughput as Markdown")
     rp.add_argument("run")
