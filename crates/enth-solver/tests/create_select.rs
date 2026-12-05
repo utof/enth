@@ -51,6 +51,17 @@ fn judge(p: &Patch) -> Scores {
     ]
 }
 
+/// Scores a batch from its last patch to its first, as one worker per candidate might finish.
+struct Reversed;
+
+impl pick::Judge for Reversed {
+    fn scores(&mut self, c: &[Patch]) -> Vec<Scores> {
+        let mut out: Vec<Scores> = c.iter().rev().map(judge).collect();
+        out.reverse();
+        out
+    }
+}
+
 /// The support's settings with small archive marks, so a short proxy run reaches several.
 fn small(budget: usize) -> CreateCfg {
     CreateCfg {
@@ -139,7 +150,11 @@ fn a_quality_runs_first_renders_are_the_flash_runs() {
             .cloned()
             .collect::<Vec<_>>()
     };
-    assert!(!flash.archive.is_empty());
+    assert_eq!(
+        flash.archive.iter().map(|c| c.mark).max(),
+        Some(1_000),
+        "flash archived its marks"
+    );
     assert_eq!(at(&quality, 1_000), at(&flash, 1_000));
 }
 
@@ -267,20 +282,8 @@ fn the_pick_is_the_same_for_any_judging_order_and_returned_follows_the_rule() {
     };
     let (mut r, _) = logged(&t, &base);
     r.judge(&mut judge, 2.0);
-    // One worker per candidate, in reverse: the same pick.
-    let mut reversed = |c: &[Patch]| -> Vec<Scores> {
-        let mut out: Vec<Scores> = c.iter().rev().map(judge).collect();
-        out.reverse();
-        out
-    };
-    struct F<'a>(&'a mut dyn FnMut(&[Patch]) -> Vec<Scores>);
-    impl pick::Judge for F<'_> {
-        fn scores(&mut self, c: &[Patch]) -> Vec<Scores> {
-            (self.0)(c)
-        }
-    }
     let mut again = r.clone();
-    again.judge(&mut F(&mut reversed), 2.0);
+    again.judge(&mut Reversed, 2.0);
     assert_eq!(again.pick, r.pick);
     let p = r.pick.as_ref().unwrap();
     assert_eq!(p.renders, p.pool.len());
@@ -397,5 +400,5 @@ fn the_record_holds_the_archive_and_the_pick_and_older_records_still_load() {
     older.settings.select = None;
     older.settings.pick = None;
     assert_eq!(older.cfg(), cfg(c.budget));
-    assert!(older.archive().unwrap().is_empty());
+    assert_eq!(older.archive().unwrap().len(), 0);
 }
