@@ -871,7 +871,7 @@ mod panel {
                 .overflow
                 .iter()
                 .filter(|(part, _)| *part == "ear")
-                .cloned()
+                .copied()
                 .collect();
             report.push(format!("{what}: ear overflow {over:?}"));
             assert!(
@@ -884,7 +884,7 @@ mod panel {
 
     /// One skill, two labels; the right one is "a" except on every fourth seed, so answering "a" turns the staircase.
     fn one_skill(plan: &EarPlan) -> EarPost {
-        let key = u8::from(plan.spec.seed % 4 == 0);
+        let key = u8::from(plan.spec.seed.is_multiple_of(4));
         EarPost::Ready {
             questions: vec![
                 EarQuestion::choice("osc.detune", vec!["a".to_owned(), "b".to_owned()], key)
