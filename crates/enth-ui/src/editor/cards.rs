@@ -26,7 +26,7 @@ pub mod present;
 pub mod shapes;
 pub mod view;
 
-pub use card::{Card, CardOutput};
+pub use card::{Card, CardOutput, strip_min_width};
 pub(crate) use card::{Form, control};
 pub use envelope::stages as envelope_stages;
 pub use intent::{Grip, Hovered, Intent, Intents};
