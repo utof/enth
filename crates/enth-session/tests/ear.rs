@@ -596,3 +596,62 @@ proptest! {
         prop_assert_eq!(judged, results);
     }
 }
+
+/// Lane EUI (additive): a slider-estimate question is judged as `ear-value/1` judges it, its key and its words about
+/// the sound stay hidden until the answer, and an answer of the other kind is refused.
+#[test]
+fn a_value_question_is_judged_within_its_tolerance_and_hides_its_words() {
+    use enth_session::ear::{EarSlider, ValueKey, ValueScale};
+    let ask = || {
+        EarQuestion::value(
+            "svf.cutoff",
+            EarSlider::new("Cutoff", "Hz", 20.0, 20_000.0, true),
+            ValueKey::new(ValueScale::Octaves, 1000.0, 250),
+        )
+        .about("The cutoff was 1,000 Hz")
+        .with_examples(vec![EarExample::open("Play")])
+    };
+    for (answer, right) in [(1100.0_f32, true), (2000.0, false)] {
+        let mut s = Session::new(init_patch());
+        let id = started(&mut s, 1);
+        s.ear_post(
+            id,
+            EarPost::Ready {
+                questions: vec![ask()],
+            },
+        )
+        .unwrap();
+        let q = s.ear().unwrap().question.unwrap();
+        assert_eq!(q.slider.as_ref().map(|sl| sl.name.as_str()), Some("Cutoff"));
+        assert_eq!((q.key, q.about.as_str()), (None, ""), "hidden while open");
+        assert_eq!(
+            s.ear_answer(0, EarAnswer::Choice(0), 10),
+            Err(EarError::BadAnswer(
+                "the answer is not of the question's kind"
+            ))
+        );
+        let judged = s.ear_answer(0, EarAnswer::value(answer), 20).unwrap();
+        assert_eq!(judged.correct, right);
+        assert_eq!(judged.answer.as_value(), Some(answer));
+        let q = s.ear().unwrap().question.unwrap();
+        assert!(matches!(q.key, Some(EarKey::Value(k)) if k.target() == 1000.0));
+        assert_eq!(q.about, "The cutoff was 1,000 Hz");
+    }
+    // A value question without a range, or with options, does not fit.
+    let mut s = Session::new(init_patch());
+    let id = started(&mut s, 1);
+    let bad = EarQuestion::value(
+        "svf.cutoff",
+        EarSlider::new("Cutoff", "Hz", 0.0, 20_000.0, true),
+        ValueKey::new(ValueScale::Octaves, 1000.0, 250),
+    );
+    assert!(matches!(
+        s.ear_post(
+            id,
+            EarPost::Ready {
+                questions: vec![bad]
+            }
+        ),
+        Err(EarError::BadPost(_))
+    ));
+}

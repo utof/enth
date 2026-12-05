@@ -369,6 +369,28 @@ impl ProgressFile {
         self.update(|progress| progress.observe(rings, day))
     }
 
+    /// Apply a finished ear drill to the file on `day` (lane EUI, R4): under the lock file, re-read,
+    /// `Progress::observe_drill` (its bursts move review boxes; the `drills` field takes the level, the accuracy, the
+    /// threshold and the day), a temporary file and a rename.
+    ///
+    /// # Errors
+    /// The folder or the file cannot be written (the drill is lost; nothing else changes).
+    pub fn observe_drill(
+        &self,
+        summary: &enth_learn::drill::Summary,
+        day: enth_learn::review::Day,
+    ) -> io::Result<()> {
+        self.update(|progress| progress.observe_drill(summary, day))
+    }
+
+    /// Note in the file that the day's ear workout was played to its end (lane EUI, R4): `Progress::finish_workout`.
+    ///
+    /// # Errors
+    /// The folder or the file cannot be written.
+    pub fn finish_workout(&self, day: enth_learn::review::Day) -> io::Result<()> {
+        self.update(|progress| progress.finish_workout(day))
+    }
+
     /// Re-read the file under the lock file, change it with `change`, write it through a temporary file and a rename,
     /// and count the write ([`progress_writes`]).
     fn update(&self, change: impl FnOnce(&mut Progress)) -> io::Result<()> {

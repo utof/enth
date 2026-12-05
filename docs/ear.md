@@ -13,7 +13,7 @@ R4 trains the ear that sound design needs: which knob moved, how far, where a ba
 | The drill player: staircase, ear skills in Review, `StepKind::Drill`, the `drills` field, the workout composer | `enth-learn` (L5) | DRL | Built (F1e; [learn.md](learn.md#ear-skills-bursts-and-drills-r4-lane-drl)) |
 | Ear sessions | `enth-session/src/ear.rs` (L6) | SE | Planned (F1e) |
 | Ear jobs, examples, the restart flag; `enth ear` | `enth-plugin/src/ear.rs`, `enth-cli/src/cmd/ear.rs` (L8) | SKE, EV4 | SKE built ([as built](#the-ear-skeleton-as-built-lane-ske)); EV4 planned |
-| The Ear view | `enth-ui/src/editor/ear/` (L7, feature `ear`) | EUI | Planned |
+| The Ear view | `enth-ui/src/editor/ear/` (L7, feature `ear`) | EUI | Built ([as built](#the-ear-view-as-built-lane-eui); [editor.md](editor.md#the-ear-view-lane-eui)) |
 | Tap input | Fork patch 12 (`vendor/egui-baseview`), the plugin's tap path | FK4, TAP | Planned |
 | `ear-check` | `tools/lesson/src/ear/`, `cargo xtask ear-check`, `ear.yml`, the `scripts/gate.sh lane` hook | ECK | Built ([as built](#ear-check-as-built-lane-eck)) |
 | GR4 | `docs/r4-gates.md`, `cargo xtask gr4-report` (both planned) | INT4 | Planned |
@@ -550,6 +550,18 @@ No pair of the shipped levels is unmeasured. These are kept out of the ladder be
 **Taste check.** 30 WAVs (never played by the lane) and `MANIFEST.tsv` are in `~/code/enth-scratch/r45/g3/wav/`: per level, a question, the option next to its answer, and a second question. Clips are matched to one RMS level, as playback matches them.
 
 **Open.** (1) The listening review of levels 5 to 10, above: whether the saw levels are really the hard end. (2) Whether to add EQ levels `sound/1` cannot measure (+6 and +3 dB, the low octaves in noise, thirds), placed by parameter steps and listed as not measured, as G4 did for the attack and the sustain; it needs one rule in `ear-check`'s `audibility.rs` and a listening review. (3) A longer noise clip or more calibration seeds may lower the noise floor enough to measure the low octaves; not tried. (4) The log slider needs a value answer in the generator, which is ear generator v2 after INT4's freeze.
+
+## The Ear view as built (lane EUI)
+
+**Built 2026-12-05.** The Ear column plays workouts and single games through the drill player, in the plugin (feature `ear`, still off by default) and in kittest. The reference is [editor.md](editor.md#the-ear-view-lane-eui); what the next lanes need:
+
+- **Where the drill loop runs.** In the view's state (`enth-ui`'s `editor/ear/state.rs`), on `enth-learn`'s pure `Drill`, `compose` and `one_more`: an item is a one-question run of the session (`Item::plan`), the session judges, the drill takes the answer, and a finished drill goes to the shell as a record, which the plugin writes to the progress file after unlocking (`ProgressFile::observe_drill`, `finish_workout`). The session takes no type from the drill player, as before.
+- **Games listed in the plugin:** every game answered by a choice (Spot the change, Interval stacks, Ear check, Frequency finder, Chord quality, Rhythm pattern, Progressions), with sessions of 16, 20, 40, 15, 15, 10 and 10 items. Not listed: Dial it in (the view's Match-it half is built; the shell's Recreate round is not), Tap back (lane TAP), note naming (opt-in; it needs its entry and its copy).
+- **The catalogue is the learner's.** A game offers the composer the skills its questions train **at the levels the learner has reached** (level 1 for a game never played), read off the generators' own questions (`enth_plugin::ear::games_for`), so a workout never asks for a skill not met yet, and a ladder that grows needs no table.
+- **The replay with the answer** has its clips: after the answer the question's own clips stay open, and one replay-only clip per other option plays what that option would have sounded like, everything else held (`spot_option_draw` for Spot the change, `enth_music::ladder::with_answer` for the music games; Ear check has none, its options being the clips). They are rendered when one is first played, so an unanswered question costs no extra render. The words about the sound are the shell's (`EarQuestion::about`): today "Cutoff moved by 4.0 of its steps" for the parameter games, nothing for the music games.
+- **Thresholds:** a session that stayed on one skill records a threshold (`Summary::measuring`): in the game's unit when the shell hands a ladder (`EarGame::ladder`), in levels otherwise. **The plugin hands no ladder yet**, so every threshold is in levels today; the Progress page prints whatever unit the file holds. Mapping G4's measured ladders (`check_ladder`) to semitones, ms, cents and dB is open.
+- **Round types:** label choice, clip choice and odd one out, and Match it are driven end to end by the view; the **slider estimate** is built on an additive session type (`EarQuestion::value`, `EarAnswer::value`, `EarKey::Value`, judged as `ear-value/1` judges) and driven in kittest, but **no generator asks a value question yet** (Frequency finder's "place it on a log slider" form would).
+- **Not decided here:** when `ear` turns on (lane INT4); the confusable pairs (`Catalog::confusing`: m3/M3, attack/decay), which the plugin does not fill, so the composer's "met alone first" rule has no pairs to act on.
 
 ## Rhythm input
 

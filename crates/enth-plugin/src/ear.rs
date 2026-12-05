@@ -28,7 +28,16 @@
 //! | `Play` | a fresh set id; [`EarShared::play`](crate::game::EarShared::play) names it and the clip; a task publishes the question's clips as a from-the-top set ([`TargetLoop::from_the_top`]) and renders the next question's clips ahead. Refused, and stopped in the session, while a round's target or a lesson's examples hold the slot |
 //! | `Stop` | [`EarShared::stop`](crate::game::EarShared::stop): the clip fades out |
 //! | `Cancel` | the queued preparation is skipped |
-//! | `Result` | a line in the ear log. **Not yet the progress file:** the drill player's loop (the staircase, the bursts, `drills`) is wired with lane EUI's view |
+//! | `Result` | a line in the ear log. The drill player's loop runs in the Ear view (lane EUI, `enth-ui`'s `editor/ear/state.rs`): what it leaves, [`EarRecord`]s, is taken after the frame and written here, after unlocking |
+//!
+//! **The drill loop's shell side (lane EUI).** The view plays `enth-learn`'s drills, one one-question run per item, and
+//! the shell does the I/O: before a frame it hands over the progress file as it last read it, today's day and the
+//! games with the skills each can drill **at the levels the learner has reached** ([`games_for`]); after a frame it
+//! takes the view's records, and [`Ear::act`] writes them (`ProgressFile::observe_drill`, `finish_workout`: re-read,
+//! merge, a temporary file, a rename) and reads the file back. **The replay's clips** are the counterfactuals
+//! (`spot_option_draw`, `enth_music::ladder::with_answer`): what each other option would have sounded like, listed as
+//! `EarExample::replay` clips and rendered only when one is first played. Dial it in (a Match-it round) and Tap back are
+//! not wired: neither is listed, so the view never asks for them.
 //!
 //! **Clips are rendered a question at a time**, the open one and the next (one render is 15 to 30 ms): the store never
 //! holds more than two questions' audio, whatever the run's length, and a host rate change re-renders on the next
@@ -59,7 +68,7 @@ use enth_session::ear::{
     EarResult, EarRunId, EarView,
 };
 use enth_ui::editor::Editor;
-use enth_ui::editor::ear::{EarGame, ShellEar};
+use enth_ui::editor::ear::{EarGame, EarRecord, ShellEar};
 use parking_lot::Mutex;
 
 use crate::game::{Game, TargetLoop, WorkerTask};
@@ -71,34 +80,75 @@ pub const LOG_SCHEMA: &str = "enth.ear-log/1";
 pub const SLOT_TAKEN: &str =
     "End your round or lesson step first: its sound plays where an ear clip would";
 
-/// The games the skeleton's panel lists (F2e: Spot the change and Interval stacks), read from the crates that make
-/// them: the id, the family's generator, the title, the ladder's height in this build, and a run's length
-/// (docs/ear.md, "The games": 16 and 20 items). Lane EUI's view takes its list from the workout composer's catalogue.
+/// The games the Ear view lists, read from the crates that make them: the id, the family's generator, the title, the
+/// ladder's height in this build and a session's length (docs/ear.md, "The games"). Spot the change and Interval stacks
+/// come first (the REAPER `ear` scenario clicks them by position). Every game here is answered by a choice; Dial it in
+/// (a Recreate round), Tap back (lane TAP) and the opt-in note naming are not listed. No skills: [`games_for`] adds
+/// them for a learner.
 pub fn games() -> Vec<EarGame> {
     use enth_challenge::ear::params;
-    let stacks = enth_music::ear::Game::IntervalStacks;
+    use enth_music::ear::Game as Music;
+    let param = |id: u8, title: &str, items: u8| EarGame {
+        id,
+        generator: params::PARAMS_GENERATOR,
+        title: title.to_owned(),
+        levels: params::top_level(id),
+        items,
+        ..EarGame::default()
+    };
+    let music = |game: Music, items: u8| EarGame {
+        id: game.id(),
+        generator: enth_music::ear::LATEST_GENERATOR,
+        title: game.title().to_owned(),
+        levels: game.max_level(),
+        items,
+        ..EarGame::default()
+    };
     vec![
-        EarGame {
-            id: params::SPOT_THE_CHANGE,
-            generator: params::PARAMS_GENERATOR,
-            title: "Spot the change".to_owned(),
-            levels: params::top_level(params::SPOT_THE_CHANGE),
-            items: 16,
-        },
-        EarGame {
-            id: stacks.id(),
-            generator: enth_music::ear::LATEST_GENERATOR,
-            title: stacks.title().to_owned(),
-            levels: stacks.max_level(),
-            items: 20,
-        },
+        param(params::SPOT_THE_CHANGE, "Spot the change", 16),
+        music(Music::IntervalStacks, 20),
+        param(params::EAR_CHECK, "Ear check", 40),
+        music(Music::FrequencyFinder, 15),
+        music(Music::ChordQuality, 15),
+        music(Music::RhythmPattern, 10),
+        music(Music::Progressions, 10),
     ]
+}
+
+/// How many items of a level are read for their skills ([`games_for`]).
+const SKILL_SAMPLE: u8 = 16;
+
+/// [`games`] with the skills each game can drill for the learner of `progress`: the skills its questions train **at
+/// the levels the learner has reached** (level 1 for a game never played), read off the generators' own questions, so
+/// the workout composer never asks for a skill the learner has not met and a ladder that grows needs no table here.
+pub fn games_for(progress: &enth_learn::Progress) -> Vec<EarGame> {
+    let mut games = games();
+    for game in &mut games {
+        let reached = progress.drills.game(game.id).level.clamp(1, game.levels.max(1));
+        let mut skills = std::collections::BTreeSet::new();
+        for level in 1..=reached {
+            let spec = enth_challenge::model::EarSpec {
+                game: game.id,
+                generator: game.generator,
+                level,
+                seed: 1,
+                count: SKILL_SAMPLE,
+            };
+            if let Ok(questions) = questions_at(&spec, 0) {
+                skills.extend(questions.into_iter().filter_map(|q| q.skill));
+            }
+        }
+        game.skills = skills.into_iter().collect();
+    }
+    games
 }
 
 /// A run's questions on the worker's side: what to render, and the clips rendered so far.
 struct Store {
     run: EarRunId,
     questions: Vec<Question>,
+    /// Each question's replay-only clips (the counterfactuals), after its own: rendered when one is first played.
+    replays: Vec<Vec<Clip>>,
     /// The rate the kept clips were rendered at.
     rate: u32,
     /// Rendered and level-matched clips by question: the open one and the next, never more.
@@ -107,19 +157,28 @@ struct Store {
 
 impl Store {
     /// The clips of question `item` at `rate`, rendered now unless they are kept. A rate change drops what is kept.
-    fn clips_at(&mut self, item: u32, rate: u32) -> Result<Vec<RenderOutput>, String> {
+    ///
+    /// `replay` asks for the question's replay-only clips too (lane EUI): they are rendered the first time one is
+    /// played and kept after the question's own, in the order the session lists them.
+    fn clips_at(&mut self, item: u32, rate: u32, replay: bool) -> Result<Vec<RenderOutput>, String> {
         if self.rate != rate {
             self.clips.clear();
             self.rate = rate;
-        }
-        if let Some(kept) = self.clips.get(&item) {
-            return Ok(kept.clone());
         }
         let question = self
             .questions
             .get(item as usize)
             .ok_or_else(|| format!("the run has no question {item}"))?;
-        let outs = render_question(question, rate)?;
+        let own = question.clips.len();
+        let extra = self.replays.get(item as usize).map_or(&[][..], Vec::as_slice);
+        let mut outs = match self.clips.get(&item) {
+            Some(kept) => kept.clone(),
+            None => render_question(question, rate)?,
+        };
+        if replay && outs.len() < own + extra.len() {
+            outs.truncate(own);
+            outs.extend(render_clips(extra, rate)?);
+        }
         self.clips.insert(item, outs.clone());
         Ok(outs)
     }
@@ -149,8 +208,14 @@ pub struct Ear {
     sets: AtomicU32,
     /// What the shell last said, for the panel.
     said: Mutex<Option<String>>,
-    /// The games the panel lists ([`games`]), read once: the editor gets them every frame.
-    games: Vec<EarGame>,
+    /// The progress file as last read, with the write count it was read at and the games it gives ([`Ear::offer`]).
+    #[allow(
+        clippy::type_complexity,
+        reason = "one cached triple: the write count, the progress, the games"
+    )]
+    progress: Mutex<Option<(u64, Arc<enth_learn::Progress>, Vec<EarGame>)>>,
+    /// What the Ear view left for the progress file, until [`Ear::act`] writes it after unlocking.
+    records: Mutex<Vec<EarRecord>>,
     /// The shell could not play a clip: the next frame stops it in the session.
     stop_play: AtomicBool,
     log: Mutex<Option<PathBuf>>,
@@ -170,7 +235,8 @@ impl Default for Ear {
             inner: Arc::new(Inner::default()),
             sets: AtomicU32::new(0),
             said: Mutex::new(None),
-            games: games(),
+            progress: Mutex::new(None),
+            records: Mutex::new(Vec::new()),
             stop_play: AtomicBool::new(false),
             log: Mutex::new(
                 std::env::var_os("ENTH_EAR_LOG")
@@ -219,6 +285,64 @@ impl Ear {
                 _ => {}
             }
         }
+        self.write_records(game);
+    }
+
+    /// The Ear view's records ([`after_frame`] took them under the session lock), written to the per-user progress
+    /// file here, after unlocking: a finished drill, the workout's end. Then the file is read back for the view. A
+    /// write that fails is said on the panel; the game goes on.
+    fn write_records(&self, game: &Game) {
+        let records = std::mem::take(&mut *self.records.lock());
+        if records.is_empty() {
+            return;
+        }
+        let lessons = game.lessons();
+        let file = lessons.progress();
+        let today = crate::learn::today();
+        for record in records {
+            let written = match &record {
+                EarRecord::Drill(summary) => {
+                    self.log_line(&serde_json::json!({
+                        "schema": LOG_SCHEMA,
+                        "event": "drill",
+                        "game": summary.game,
+                        "items": summary.items,
+                        "right": summary.right,
+                        "start_level": summary.start_level,
+                        "end_level": summary.end_level,
+                    }));
+                    file.observe_drill(summary, today)
+                }
+                EarRecord::WorkoutDone => {
+                    self.log_line(
+                        &serde_json::json!({ "schema": LOG_SCHEMA, "event": "workout_done" }),
+                    );
+                    file.finish_workout(today)
+                }
+                // A Match-it round (Dial it in) is not wired: no listed game asks for one.
+                _ => Ok(()),
+            };
+            if let Err(e) = written {
+                *self.said.lock() = Some(format!("Progress could not be saved: {e}"));
+            }
+        }
+        *self.progress.lock() = None;
+    }
+
+    /// The progress file and the games with the learner's skills, read when first asked and after every write of
+    /// this process's (any instance's: `progress_writes`), so the view's workout follows the file.
+    fn offer(&self, game: &Game) -> (Arc<enth_learn::Progress>, Vec<EarGame>) {
+        let writes = crate::learn::progress_writes();
+        let mut kept = self.progress.lock();
+        if let Some((seen, progress, games)) = kept.as_ref()
+            && *seen == writes
+        {
+            return (Arc::clone(progress), games.clone());
+        }
+        let progress = Arc::new(game.lessons().progress().load());
+        let games = games_for(&progress);
+        *kept = Some((writes, Arc::clone(&progress), games.clone()));
+        (progress, games)
     }
 
     /// A run closed before its questions arrived. Under the store's lock, as the worker's hand-over is: either the
@@ -294,7 +418,11 @@ impl Ear {
             let mut store = inner.store.lock();
             let store = store.as_mut().filter(|s| s.run == id)?;
             store.keep_from(item);
-            let outs = match store.clips_at(item, rate) {
+            let own = store
+                .questions
+                .get(item as usize)
+                .map_or(0, |q| q.clips.len());
+            let outs = match store.clips_at(item, rate, usize::from(example) >= own) {
                 Ok(outs) => outs,
                 Err(e) => {
                     *inner.failed.lock() = Some(e);
@@ -302,7 +430,7 @@ impl Ear {
                 }
             };
             // The next question's clips, ahead of its first Play (a failure there is said when it is played).
-            let _ = store.clips_at(item + 1, rate);
+            let _ = store.clips_at(item + 1, rate, false);
             Some(Box::new(TargetLoop::examples(outs).from_the_top(set)))
         })));
     }
@@ -371,17 +499,21 @@ fn prepare_run(
             "this build cannot play that game at that level: pick another, or update enth",
         )
     })?;
-    let asked = questions
-        .iter()
-        .map(|q| session_question(plan.spec.game, q))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut asked = Vec::with_capacity(questions.len());
+    let mut replays = Vec::with_capacity(questions.len());
+    for (k, q) in questions.iter().enumerate() {
+        let (labels, clips) = replay_clips(plan, k as u32, q);
+        asked.push(session_question(plan.spec.game, q, labels)?);
+        replays.push(clips);
+    }
     let mut store = Store {
         run: id,
         questions,
+        replays,
         rate,
         clips: BTreeMap::new(),
     };
-    store.clips_at(0, rate).map_err(|e| {
+    store.clips_at(0, rate, false).map_err(|e| {
         failure(
             "render_failed",
             e,
@@ -393,7 +525,10 @@ fn prepare_run(
 
 /// A question as the session asks it: the generator's labels, its key and its skill, and one button per clip. Every
 /// clip plays while the question is open (hearing B is the question); a tap answer is lane TAP's.
-fn session_question(game: u8, q: &Question) -> Result<EarQuestion, EarPost> {
+///
+/// Lane EUI: `replays` are the labels of the replay-only clips ([`replay_clips`]), listed after the question's own, and
+/// a parameter game's question says how far its control moved, for the replay's words about the sound.
+fn session_question(game: u8, q: &Question, replays: Vec<String>) -> Result<EarQuestion, EarPost> {
     let Key::Choice { index, .. } = &q.key else {
         return Err(failure(
             "not_built_yet",
@@ -408,18 +543,82 @@ fn session_question(game: u8, q: &Question) -> Result<EarQuestion, EarPost> {
         }
         n => (1..=n).map(|i| i.to_string()).collect(),
     };
+    let examples = labels
+        .into_iter()
+        .map(EarExample::open)
+        .chain(replays.into_iter().map(EarExample::replay))
+        .collect();
+    let about = match (q.steps, q.options.get(usize::from(*index))) {
+        (Some(steps), Some(moved)) if game == enth_challenge::ear::params::SPOT_THE_CHANGE => {
+            format!("{} moved by {steps:.1} of its steps", moved.label)
+        }
+        (Some(steps), _) => format!("The odd one was {steps:.1} steps away"),
+        _ => String::new(),
+    };
     Ok(EarQuestion::choice(
         q.skill.clone().unwrap_or_default(),
         q.options.iter().map(|o| o.label.clone()).collect(),
         *index,
     )
-    .with_examples(labels.into_iter().map(EarExample::open).collect()))
+    .with_examples(examples)
+    .about(about))
+}
+
+/// The replay-only clips of question `k` of `plan` (lane EUI; docs/ear.md, "Workouts": A, B and the answer): **what
+/// each other option would have sounded like**, everything else held, with their button labels. Spot the change: B
+/// with that option's control moved instead (`spot_option_draw`); a music game: the question as if that option were
+/// right (`enth_music::ladder::with_answer`). Ear check has none (its options are the clips). At most what the
+/// examples slot holds beside the question's own clips; a counterfactual that cannot be built is left out.
+fn replay_clips(plan: &EarPlan, k: u32, q: &Question) -> (Vec<String>, Vec<Clip>) {
+    use enth_challenge::ear::params;
+    let none = (Vec::new(), Vec::new());
+    let Key::Choice { index: key, .. } = &q.key else {
+        return none;
+    };
+    let room = enth_session::ear::MAX_EXAMPLES.saturating_sub(q.clips.len());
+    let spec = &plan.spec;
+    let item = plan.first + k;
+    let mut out = none;
+    for (option, shown) in q.options.iter().enumerate() {
+        if option == usize::from(*key) || out.0.len() >= room {
+            continue;
+        }
+        let clip = match spec.game {
+            params::SPOT_THE_CHANGE => u8::try_from(item)
+                .ok()
+                .zip(u8::try_from(option).ok())
+                .and_then(|(i, o)| params::spot_option_draw(spec, i, o).ok())
+                .and_then(|draw| draw.draw(&params::base(), params::phrase()).ok())
+                .map(|drawn| Clip::Patch {
+                    patch: Box::new(drawn.patch),
+                    phrase: params::PARAMS_PHRASE,
+                }),
+            params::EAR_CHECK | params::DIAL_IT_IN => None,
+            game => enth_music::ear::Game::from_id(game).and_then(|g| {
+                let asked = enth_music::ear::question(g, spec.level, spec.seed, item).ok()?;
+                let other = enth_music::ladder::with_answer::with_answer(g, spec.level, &asked, option)?;
+                let mut clips = enth_challenge::ear::question::music_question(0, &other)
+                    .ok()?
+                    .clips;
+                (clips.len() == 1).then(|| clips.remove(0))
+            }),
+        };
+        if let Some(clip) = clip {
+            out.0.push(format!("{} instead", shown.label));
+            out.1.push(clip);
+        }
+    }
+    out
 }
 
 /// A question's clips at `rate`, each level-matched.
 fn render_question(question: &Question, rate: u32) -> Result<Vec<RenderOutput>, String> {
-    question
-        .clips
+    render_clips(&question.clips, rate)
+}
+
+/// `clips` at `rate`, each level-matched.
+fn render_clips(clips: &[Clip], rate: u32) -> Result<Vec<RenderOutput>, String> {
+    clips
         .iter()
         .map(|clip: &Clip| {
             let mut out = clip.render_at(rate).map_err(|e| e.to_string())?;
@@ -508,11 +707,15 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
         }
     }
     ear.log_state(view.as_ref());
+    let (progress, games) = ear.offer(game);
     editor.set_ear(
         view,
         ShellEar {
-            games: ear.games.clone(),
+            games,
             said: ear.said.lock().clone(),
+            progress,
+            today: crate::learn::today(),
+            matched: None,
         },
     );
 }
@@ -521,5 +724,10 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
 /// and a fresh seed for a run that starts. The requests they raise are acted on after unlocking ([`Ear::act`]).
 pub fn after_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
     editor.apply_ear(session, crate::game::now_ms(), crate::game::fresh_seed());
+    // What the view leaves for the progress file (lane EUI): written after unlocking ([`Ear::act`]).
+    let records = editor.take_ear_records();
+    if !records.is_empty() {
+        game.ear.records.lock().extend(records);
+    }
     game.ear.log_state(EarEdit::ear(session).as_ref());
 }
