@@ -386,3 +386,60 @@ fn the_manifest_carries_lays_block_the_loss_scale_and_the_strata() {
     assert_eq!(d["exclusions"]["files"].as_object().unwrap().len(), 4);
     assert_eq!(d["arrays"].as_array().unwrap().len(), 10);
 }
+
+/// The F3m judge's M2: on `ds2` samples, each semi's interval class is its re-keyed scalar's, under its mask.
+#[test]
+fn a_ds2_samples_semi_classes_are_its_rekeyed_scalars() {
+    let p = bare(lists(""), STREAM_TRAIN, 21);
+    let l = p.sampler.layout();
+    let (mut seen, mut rekeyed, mut osc1) = (0, 0, [0u32; 2]);
+    for i in 0..40 {
+        let o = p.sample(i);
+        let (Some(d), Ok(s)) = (o.draw, o.result) else {
+            continue;
+        };
+        let (label, mask) = (&s.labelled.label, &s.labelled.mask);
+        for g in l.bins() {
+            let v = g.twin.spec.from_norm(label[g.twin.offset]);
+            let group = &label[g.offset..g.offset + g.len()];
+            let class = group.iter().position(|x| *x == 1.0).unwrap();
+            let exact = g.values.iter().position(|c| (c - v).abs() < 1e-3);
+            assert_eq!(
+                class,
+                exact.unwrap_or(15),
+                "sample {i}: {} {v}",
+                g.twin.addr
+            );
+            assert!(
+                mask[g.offset..g.offset + g.len()]
+                    .iter()
+                    .all(|m| *m == mask[g.twin.offset]),
+                "sample {i}: {}",
+                g.twin.addr
+            );
+            if g.twin.addr.to_string() == "osc1.semi" && mask[g.twin.offset] == 1.0 {
+                osc1[usize::from(exact.is_some())] += 1;
+            }
+        }
+        // The re-key: the label's osc1.semi is the patch's plus (played key - told key).
+        let semi = l
+            .continuous()
+            .iter()
+            .find(|e| e.addr.to_string() == "osc1.semi")
+            .unwrap();
+        let shift = f32::from(d.notes[0].key) - f32::from(s.labelled.cue.key);
+        let drawn = s.canonical.value(&semi.addr).unwrap();
+        if mask[semi.offset] == 1.0 {
+            assert!(
+                (semi.spec.from_norm(label[semi.offset]) - (drawn + shift)).abs() < 1e-3,
+                "sample {i}"
+            );
+            rekeyed += u32::from(shift != 0.0);
+        }
+        seen += 1;
+    }
+    assert!(
+        seen > 30 && osc1[1] > 20,
+        "{seen} samples, osc1.semi other / class {osc1:?}, {rekeyed} re-keyed"
+    );
+}

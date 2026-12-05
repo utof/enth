@@ -180,10 +180,10 @@ audio routes 4: a generator into an audio input; present when the logit is above
 275 279 osc1=>wt1.am depth % as a route's
 276 280 osc2=>wt1.pm depth fixed 100.0
 277 281 osc2=>wt1.am depth % as a route's
-reserved 64: second encodings of a scalar entry, written by labels from the same value with the scalar's loss; decoding reads the scalar unless told to read a group
-282..298 wt1.semi bins of 104 centres [-28.0, -24.0, -20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0] sigma 2.0: weight exp(-(c - v)^2 / (2 sigma^2)) for v clamped to the centres' span, normalised to sum 1; read as the softmax mean of the centres
-298..314 wt1.semi classes of 104 exact [-24.0, -19.0, -12.0, -7.0, -5.0, -1.0, 0.0, 1.0, 5.0, 7.0, 11.0, 12.0, 19.0, 24.0, 31.0] within 0.001, then other; read as the arg-max class, ties to the lower, other reads the scalar
-314..330 comb1.semi bins of 112 centres [-28.0, -24.0, -20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0] sigma 2.0: weight exp(-(c - v)^2 / (2 sigma^2)) for v clamped to the centres' span, normalised to sum 1; read as the softmax mean of the centres
+reserved 64: second encodings of a scalar entry, written by labels from the same value with the scalar's loss; decoding reads the scalar unless told to read a group; the pad gives a group of a prefix entry no loss
+282..298 osc1.semi classes of 1 exact [-24.0, -19.0, -12.0, -7.0, -5.0, -1.0, 0.0, 1.0, 5.0, 7.0, 11.0, 12.0, 19.0, 24.0, 31.0] within 0.001, then other; read as the arg-max class, ties to the lower, other reads the scalar
+298..314 osc2.semi classes of 4 exact [-24.0, -19.0, -12.0, -7.0, -5.0, -1.0, 0.0, 1.0, 5.0, 7.0, 11.0, 12.0, 19.0, 24.0, 31.0] within 0.001, then other; read as the arg-max class, ties to the lower, other reads the scalar
+314..330 wt1.semi classes of 104 exact [-24.0, -19.0, -12.0, -7.0, -5.0, -1.0, 0.0, 1.0, 5.0, 7.0, 11.0, 12.0, 19.0, 24.0, 31.0] within 0.001, then other; read as the arg-max class, ties to the lower, other reads the scalar
 330..346 comb1.semi classes of 112 exact [-24.0, -19.0, -12.0, -7.0, -5.0, -1.0, 0.0, 1.0, 5.0, 7.0, 11.0, 12.0, 19.0, 24.0, 31.0] within 0.001, then other; read as the arg-max class, ties to the lower, other reads the scalar
 context osc1.fine = 100 * context[1] clamped to -50.0..50.0 when pitched, else the template's: float -100.0..100.0 Linear unit=Cents norm=[-100.0, -50.0, 0.0, 50.0, 100.0] template=0.0
 told osc1.semi osc2.semi wt1.semi comb1.semi relative to the told key: labels add the first key - the told key, decoding subtracts the job's key - the told key; refused past the range or with filter1.keytrack heard

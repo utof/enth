@@ -250,22 +250,14 @@ pub const NOT_SWAPPED_V2: [(&str, &str); 5] = [
 /// indices of `lfo.shape`), so canonicalising folds a phase of 180° or more onto 0–180° and negates the LFO's depths.
 const HALF_TURN_SHAPES: [f32; 3] = [0.0, 1.0, 4.0];
 
-/// The entries with reserved bin groups (amendment A6), in row order.
-const BINNED_V2: [&str; 2] = ["wt1.semi", "comb1.semi"];
-
-/// The centres of a semi's 16 smoothed bins (semitones): an even grid of 4, from −28 to +32.
-pub const SEMI_BIN_CENTRES: [f32; 16] = [
-    -28.0, -24.0, -20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0,
-    32.0,
-];
-
-/// The smoothing of a semi's bins: the label's weights are a Gaussian of this deviation (semitones) around the
-/// value, half a bin.
-pub const SEMI_BIN_SIGMA: f32 = 2.0;
+/// The entries with a reserved interval-class group (amendment A6), in row order: layout 1's two oscillator semis,
+/// where lane MHP's T1 measured the classes' win, and the two semis layout 2 appends. Equal smoothed bins lost in
+/// T1 (docs/s2b-heads.md, "T1 results"), so layout 2 reserves classes only (the F3m judge's M2).
+const CLASSED_V2: [&str; 4] = ["osc1.semi", "osc2.semi", "wt1.semi", "comb1.semi"];
 
 /// The 15 exact offsets of a semi's interval classes (semitones), ascending; the 16th class is "other". They are
 /// the 15 commonest exact values of v0-b's re-keyed semi labels (lane MHP, 2026-11-30), which hold every spike of
-/// the priors v2 rows for `wt1.semi` and `comb1.semi`.
+/// the priors v2 rows for `wt1.semi`, `comb1.semi` and an operator's `osc2.semi`.
 pub const SEMI_CLASS_OFFSETS: [f32; 15] = [
     -24.0, -19.0, -12.0, -7.0, -5.0, -1.0, 0.0, 1.0, 5.0, 7.0, 11.0, 12.0, 19.0, 24.0, 31.0,
 ];
@@ -377,15 +369,10 @@ pub struct AudioCell {
     pub fixed_depth: Option<f32>,
 }
 
-/// How a reserved group encodes its scalar twin (amendment A6).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// How a reserved group encodes its scalar twin (amendment A6). Layout 2 reserves interval classes only: lane MHP's
+/// T1 arms measured equal smoothed bins losing badly and the classes winning (docs/s2b-heads.md, "T1 results").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinKind {
-    /// Ordered bins with smoothed labels: the weight of the bin at centre `c` is `exp(−(c − v)² / 2σ²)` for the value
-    /// `v` clamped to the centres' span, the weights normalised to sum 1.
-    Smoothed {
-        /// σ, in the twin's plain unit.
-        sigma: f32,
-    },
     /// Interval classes: one hard class per exact value, and a last class "other".
     Classes,
 }
@@ -400,17 +387,15 @@ pub struct BinGroup {
     pub kind: BinKind,
     /// The first logit's index in a hypothesis row.
     pub offset: usize,
-    /// The bins' centres, or the classes' exact values (the class "other" comes after them), in the twin's plain
-    /// unit, ascending.
+    /// The classes' exact values (the class "other" comes after them), in the twin's plain unit, ascending.
     pub values: Vec<f32>,
 }
 
 impl BinGroup {
-    /// The logits it takes: one per centre, or one per exact value and one for "other".
+    /// The logits it takes: one per exact value and one for "other".
     #[must_use]
     pub fn len(&self) -> usize {
         match self.kind {
-            BinKind::Smoothed { .. } => self.values.len(),
             BinKind::Classes => self.values.len() + 1,
         }
     }
@@ -421,39 +406,10 @@ impl BinGroup {
         false
     }
 
-    /// The edges between neighbouring bins (the midpoints of the centres); empty for classes.
-    #[must_use]
-    pub fn edges(&self) -> Vec<f32> {
-        match self.kind {
-            BinKind::Smoothed { .. } => self
-                .values
-                .windows(2)
-                .map(|w| f32::midpoint(w[0], w[1]))
-                .collect(),
-            BinKind::Classes => Vec::new(),
-        }
-    }
-
-    /// The label of the plain value `v`: the group's target weights (they sum to 1).
+    /// The label of the plain value `v`: one-hot on its class, or on "other".
     #[must_use]
     pub fn label(&self, v: f32) -> Vec<f32> {
         match self.kind {
-            BinKind::Smoothed { sigma } => {
-                let lo = self.values.first().copied().unwrap_or(v);
-                let hi = self.values.last().copied().unwrap_or(v);
-                let x = f64::from(v.clamp(lo, hi));
-                let s = f64::from(sigma);
-                let w: Vec<f64> = self
-                    .values
-                    .iter()
-                    .map(|c| {
-                        let d = (f64::from(*c) - x) / s;
-                        libm::exp(-0.5 * d * d)
-                    })
-                    .collect();
-                let sum: f64 = w.iter().sum();
-                w.iter().map(|x| (x / sum) as f32).collect()
-            }
             BinKind::Classes => {
                 let mut out = vec![0.0; self.len()];
                 let class = self
@@ -467,30 +423,14 @@ impl BinGroup {
         }
     }
 
-    /// The plain value the group's `logits` say, if they say one: for smoothed bins the mean of the centres under
-    /// the softmax of the logits; for classes the arg-max class's exact value (ties: the lower class), or `None`
-    /// when that class is "other" (the scalar is then the reading).
+    /// The plain value the group's `logits` say, if they say one: the arg-max class's exact value (ties: the lower
+    /// class), or `None` when that class is "other" (the scalar is then the reading).
     #[must_use]
     pub fn read(&self, logits: &[f32]) -> Option<f32> {
         if logits.len() != self.len() {
             return None;
         }
         match self.kind {
-            BinKind::Smoothed { .. } => {
-                let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-                let w: Vec<f64> = logits
-                    .iter()
-                    .map(|l| libm::exp(f64::from(*l - top)))
-                    .collect();
-                let sum: f64 = w.iter().sum();
-                let mean: f64 = w
-                    .iter()
-                    .zip(&self.values)
-                    .map(|(w, c)| w * f64::from(*c))
-                    .sum::<f64>()
-                    / sum;
-                Some(mean as f32)
-            }
             BinKind::Classes => {
                 let mut best = 0;
                 for (i, v) in logits.iter().enumerate() {
@@ -504,14 +444,12 @@ impl BinGroup {
     }
 }
 
-/// Which encoding of the binned entries [`OutputLayout::decode_as`] reads: a model card says which one its recipe
+/// Which encoding of the classed entries [`OutputLayout::decode_as`] reads: a model card says which one its recipe
 /// trained (docs/phase-s2b.md, "The reserved bins").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reading {
     /// The scalar entries (what [`OutputLayout::decode`] reads).
     Scalar,
-    /// The smoothed bins' mean.
-    Bins,
     /// The interval class, and the scalar when the class is "other".
     Classes,
 }
@@ -541,6 +479,11 @@ pub struct MaskCopy {
 /// How a layout-1 label becomes a layout-2 label (docs/phase-s2b.md, "Relabelling is a pad"): a `ds1` sample is a
 /// template-0 patch, so under layout 2 its appended entries are a constant, bar the masks listed in `copies`.
 /// [`Pad::apply`] is the rule; the loader in `ml/` applies the same table as it reads a layout-1 shard.
+///
+/// **What the pad cannot know** (`unlabelled`): the interval classes of a prefix entry (`osc1.semi`, `osc2.semi`)
+/// follow a value that differs per `ds1` sample, and rule 6 forbids Python from computing them. The pad gives them
+/// no loss and the template's class as a placeholder, so they train on the `ds2` half only (the F3m judge's M2);
+/// everywhere else the pad is exactly `encode` ([`Pad::agrees`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pad {
     /// The width of the label it extends ([`LAYOUT_V1_WIDTH`]).
@@ -551,6 +494,8 @@ pub struct Pad {
     pub mask: Vec<u8>,
     /// The masks that follow an entry of the narrower label.
     pub copies: Vec<MaskCopy>,
+    /// The row ranges (start, end) the pad cannot know: mask 0, values a placeholder.
+    pub unlabelled: Vec<(usize, usize)>,
 }
 
 impl Pad {
@@ -568,6 +513,28 @@ impl Pad {
             mask[c.start..c.end].fill(label.mask[c.source]);
         }
         Some(Labels { values, mask })
+    }
+
+    /// Whether `padded` (from [`apply`](Self::apply)) is `encoded` (the same patch's layout-2 label) wherever the
+    /// pad can know it, and carries no loss where it cannot ([`Pad::unlabelled`]).
+    #[must_use]
+    pub fn agrees(&self, padded: &Labels, encoded: &Labels) -> bool {
+        let width = padded.values.len();
+        if encoded.values.len() != width
+            || padded.mask.len() != width
+            || encoded.mask.len() != width
+        {
+            return false;
+        }
+        let blind = |i: usize| self.unlabelled.iter().any(|(a, b)| (*a..*b).contains(&i));
+        (0..width).all(|i| {
+            if blind(i) {
+                padded.mask[i] == 0
+            } else {
+                padded.values[i].to_bits() == encoded.values[i].to_bits()
+                    && padded.mask[i] == encoded.mask[i]
+            }
+        })
     }
 }
 
@@ -1477,26 +1444,15 @@ impl OutputLayout {
                 .cloned()
                 .ok_or_else(|| missing(addr))
         };
-        for addr in BINNED_V2 {
-            let twin = entry(&self.continuous, addr)?;
-            for (kind, values) in [
-                (
-                    BinKind::Smoothed {
-                        sigma: SEMI_BIN_SIGMA,
-                    },
-                    SEMI_BIN_CENTRES.to_vec(),
-                ),
-                (BinKind::Classes, SEMI_CLASS_OFFSETS.to_vec()),
-            ] {
-                let group = BinGroup {
-                    twin: twin.clone(),
-                    kind,
-                    offset,
-                    values,
-                };
-                offset += group.len();
-                self.bins.push(group);
-            }
+        for addr in CLASSED_V2 {
+            let group = BinGroup {
+                twin: entry(&self.continuous, addr)?,
+                kind: BinKind::Classes,
+                offset,
+                values: SEMI_CLASS_OFFSETS.to_vec(),
+            };
+            offset += group.len();
+            self.bins.push(group);
         }
         for addr in REKEYED_V2 {
             self.rekeyed.push(entry(&self.continuous, addr)?);
@@ -1753,18 +1709,12 @@ impl OutputLayout {
             }
             let _ = writeln!(
                 t,
-                "reserved {}: second encodings of a scalar entry, written by labels from the same value with the scalar's loss; decoding reads the scalar unless told to read a group",
+                "reserved {}: second encodings of a scalar entry, written by labels from the same value with the scalar's loss; decoding reads the scalar unless told to read a group; the pad gives a group of a prefix entry no loss",
                 self.bins.iter().map(BinGroup::len).sum::<usize>()
             );
             for g in &self.bins {
                 let at = format!("{}..{} {}", g.offset, g.offset + g.len(), g.twin.addr);
                 let _ = match g.kind {
-                    BinKind::Smoothed { sigma } => writeln!(
-                        t,
-                        "{at} bins of {} centres {} sigma {sigma:?}: weight exp(-(c - v)^2 / (2 sigma^2)) for v clamped to the centres' span, normalised to sum 1; read as the softmax mean of the centres",
-                        g.twin.offset,
-                        floats(&g.values)
-                    ),
                     BinKind::Classes => writeln!(
                         t,
                         "{at} classes of {} exact {} within {CLASS_TOLERANCE:?}, then other; read as the arg-max class, ties to the lower, other reads the scalar",
@@ -2002,7 +1952,6 @@ impl OutputLayout {
         }
         for g in &self.bins {
             kinds[g.offset..g.offset + g.len()].fill(match g.kind {
-                BinKind::Smoothed { .. } => "bins",
                 BinKind::Classes => "classes",
             });
         }
@@ -2046,7 +1995,6 @@ impl OutputLayout {
         }
         for g in &self.bins {
             let kind = match g.kind {
-                BinKind::Smoothed { .. } => "bins",
                 BinKind::Classes => "classes",
             };
             for i in 0..g.len() {
@@ -2220,11 +2168,6 @@ impl OutputLayout {
                             quote(&format!("{:?}", g.twin.spec.unit))
                         );
                         match g.kind {
-                            BinKind::Smoothed { sigma } => format!(
-                                "    {{\"kind\": \"bins\", {head}, \"centres\": {}, \"edges\": {}, \"sigma\": {sigma:?}, \"label\": \"exp(-(c - v)^2 / (2 sigma^2)) for v clamped to the centres' span, normalised to sum 1\", \"read\": \"the softmax mean of the centres\"}}",
-                                nums(&g.values),
-                                nums(&g.edges())
-                            ),
                             BinKind::Classes => format!(
                                 "    {{\"kind\": \"classes\", {head}, \"exact\": {}, \"tolerance\": {CLASS_TOLERANCE:?}, \"other\": {}, \"label\": \"one-hot on the exact value, else on other\", \"read\": \"the arg-max class's value; other reads the scalar twin\"}}",
                                 nums(&g.values),
@@ -2260,7 +2203,7 @@ impl OutputLayout {
             let mask: Vec<usize> = pad.mask.iter().map(|m| usize::from(*m)).collect();
             let _ = writeln!(
                 t,
-                "  \"pad\": {{\n    \"from_layout\": {LAYOUT_V1},\n    \"from_width\": {},\n    \"values\": {},\n    \"mask\": {},\n    \"mask_copies\": [{}]\n  }},",
+                "  \"pad\": {{\n    \"from_layout\": {LAYOUT_V1},\n    \"from_width\": {},\n    \"values\": {},\n    \"mask\": {},\n    \"mask_copies\": [{}],\n    \"unlabelled\": [{}]\n  }},",
                 pad.from,
                 nums(&pad.values),
                 ints(&mask),
@@ -2270,6 +2213,11 @@ impl OutputLayout {
                         "{{\"start\": {}, \"end\": {}, \"source\": {}}}",
                         c.start, c.end, c.source
                     ))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                pad.unlabelled
+                    .iter()
+                    .map(|(a, b)| format!("{{\"start\": {a}, \"end\": {b}}}"))
                     .collect::<Vec<_>>()
                     .join(", ")
             );
@@ -2308,11 +2256,23 @@ impl OutputLayout {
                 source: shape.offset,
             });
         }
+        // A class group of a prefix entry follows a value the pad does not have: no loss (see [`Pad`]).
+        let unlabelled: Vec<(usize, usize)> = self
+            .bins
+            .iter()
+            .filter(|g| g.twin.offset < self.prefix)
+            .map(|g| (g.offset, g.offset + g.len()))
+            .collect();
+        let mut mask = labels.mask[self.prefix..].to_vec();
+        for (a, b) in &unlabelled {
+            mask[a - self.prefix..b - self.prefix].fill(0);
+        }
         Ok(Pad {
             from: self.prefix,
             values: labels.values[self.prefix..].to_vec(),
-            mask: labels.mask[self.prefix..].to_vec(),
+            mask,
             copies,
+            unlabelled,
         })
     }
 
@@ -2389,7 +2349,6 @@ impl OutputLayout {
             .collect();
         for g in &self.bins {
             let wanted = match g.kind {
-                BinKind::Smoothed { .. } => reading == Reading::Bins,
                 BinKind::Classes => reading == Reading::Classes,
             };
             if !wanted {
@@ -3483,7 +3442,7 @@ mod tests {
 
     /// The pinned SHA-256 of layout 2's canonical text (`layout-v2.txt`), as docs/r3.md quotes it.
     const LAYOUT_V2_SHA256: &str =
-        "a2f87bc1b38880f7bb38751db36b451ef19492768a79b7b5c8befc7111113ee3";
+        "05c10ef228fbda2bdd235e2214417c777e77b7c00f844c3be871ac7a1b17fc85";
 
     #[test]
     fn the_v2_layout_is_pinned() {
@@ -3605,9 +3564,9 @@ mod tests {
             ("depth", 246, 274),
             ("presence", 274, 278),
             ("depth", 278, 282),
-            ("bins", 282, 298),
+            ("classes", 282, 298),
             ("classes", 298, 314),
-            ("bins", 314, 330),
+            ("classes", 314, 330),
             ("classes", 330, 346),
         ];
         assert_eq!(segments, want);
@@ -3624,7 +3583,9 @@ mod tests {
             ("mseg1.points=2", 205),
             ("dist1.enabled", 215),
             ("audio osc2=>wt1.pm present", 276),
-            ("wt1.semi bins=-28", 282),
+            ("osc1.semi classes=-24", 282),
+            ("osc2.semi classes=other", 313),
+            ("wt1.semi classes=0", 320),
             ("comb1.semi classes=other", 345),
         ] {
             assert_eq!(names[at], name);
@@ -3876,13 +3837,14 @@ mod tests {
     }
 
     /// The acceptance row: `decode(encode(p))` gives `p` back under the sample's phrase for 1,000 `ds2`-style
-    /// patches, with every reading of the reserved groups, and the two encodings of a binned entry agree.
+    /// patches, with both readings of the reserved groups, and each class group agrees with its scalar.
     #[test]
     fn a_thousand_ds2_style_patches_round_trip() {
         let l = OutputLayout::v2();
         let (mut done, mut rekeys, mut seed) = (0, 0, 0u64);
         let mut on = vec![0u32; l.enables().len()];
         let (mut routed, mut audio, mut folded, mut slopes, mut masked) = (0, 0, 0, 0, 0u64);
+        let mut classed = [0u32; 2];
         while done < 1000 {
             seed += 1;
             assert!(seed < 1400, "too many draws refused: {rekeys} re-keys");
@@ -3906,39 +3868,19 @@ mod tests {
             l.canonicalise(&mut again, sample.phrase()).unwrap();
             assert_eq!(again, canon, "{what}");
             assert_eq!(l.encode(&canon, &sample).unwrap(), labels, "{what}");
-            // A model's row holds logits where the label holds weights: the log of a group's weights is the row
-            // whose softmax is the label.
+            // A model's row holds logits where the label holds a one-hot: the log of a group's label is the row whose
+            // arg-max is the label's class.
             let mut row = labels.values.clone();
             for g in l.bins() {
                 for v in &mut row[g.offset..g.offset + g.len()] {
                     *v = libm::logf(v.max(1e-30));
                 }
             }
-            for reading in [Reading::Scalar, Reading::Bins, Reading::Classes] {
+            for reading in [Reading::Scalar, Reading::Classes] {
                 let decoded = l.decode_as(&row, &job, reading).unwrap();
-                if reading == Reading::Bins {
-                    // The bins' mean is the scalar to within an eighth of a semitone from -24 to +28.
-                    for g in l
-                        .bins()
-                        .iter()
-                        .filter(|g| matches!(g.kind, BinKind::Smoothed { .. }))
-                    {
-                        let (x, y) = (
-                            decoded.value(&g.twin.addr).unwrap(),
-                            canon.value(&g.twin.addr).unwrap(),
-                        );
-                        let inside = (-24.0..=28.0).contains(&(y + sample.shift() as f32));
-                        assert!(
-                            !inside || (x - y).abs() < 0.125,
-                            "{what}: {}: {x} vs {y}",
-                            g.twin.addr
-                        );
-                    }
-                } else {
-                    assert_same_on_layout_2(&l, &decoded, &canon, &format!("{what} {reading:?}"));
-                }
+                assert_same_on_layout_2(&l, &decoded, &canon, &format!("{what} {reading:?}"));
             }
-            // The two encodings of each binned entry say what the scalar says, under the scalar's mask.
+            // Each class group says what its (re-keyed) scalar says, under the scalar's mask.
             for g in l.bins() {
                 let v = g.twin.spec.from_norm(labels.values[g.twin.offset]);
                 let group = &labels.values[g.offset..g.offset + g.len()];
@@ -3949,18 +3891,10 @@ mod tests {
                         .all(|m| *m == labels.mask[g.twin.offset]),
                     "{what}"
                 );
-                match g.kind {
-                    BinKind::Classes => {
-                        let class = group.iter().position(|x| *x == 1.0).unwrap();
-                        let exact = g.values.iter().position(|c| (c - v).abs() < 1e-3);
-                        assert_eq!(class, exact.unwrap_or(15), "{what}: {v}");
-                    }
-                    BinKind::Smoothed { .. } => {
-                        let mean: f32 = group.iter().zip(&g.values).map(|(w, c)| w * c).sum();
-                        let clamped = v.clamp(g.values[0], g.values[15]);
-                        assert!((mean - clamped).abs() < 0.6, "{what}: {mean} vs {v}");
-                    }
-                }
+                let class = group.iter().position(|x| *x == 1.0).unwrap();
+                let exact = g.values.iter().position(|c| (c - v).abs() < 1e-3);
+                assert_eq!(class, exact.unwrap_or(15), "{what}: {} {v}", g.twin.addr);
+                classed[usize::from(exact.is_some())] += u32::from(labels.mask[g.offset] == 1);
             }
             assert!(labels.mask.contains(&0) && labels.mask.contains(&1));
             for (n, e) in on.iter_mut().zip(l.enables()) {
@@ -4005,6 +3939,10 @@ mod tests {
         assert!(slopes > 20, "{slopes} shapes the window cuts");
         assert!(masked > 20_000, "{masked}");
         assert!(folded > 50, "{folded} half turns folded");
+        assert!(
+            classed[1] > 1000 && classed[0] > 100,
+            "trained groups on a class / on other: {classed:?}"
+        );
     }
 
     /// The acceptance row: a non-finite row is dropped, wherever the value sits (a reserved group included).
@@ -4112,46 +4050,38 @@ mod tests {
         assert!(moved > 60, "{moved}");
     }
 
-    /// A6: each reserved group's edges, smoothing and scalar twin, and the two encodings against the scalar.
+    /// A6 after the F3m judge's M2: four interval-class groups, one per semi, each with its scalar twin; the class
+    /// against the scalar; and the pad's mask 0 on the two whose twin is a layout-1 entry.
     #[test]
     fn the_reserved_groups_are_listed_and_agree_with_their_scalars() {
         let l = OutputLayout::v2();
-        let got: Vec<(String, usize, usize, usize, bool)> = l
+        let got: Vec<(String, usize, usize, usize)> = l
             .bins()
             .iter()
-            .map(|g| {
-                (
-                    g.twin.addr.to_string(),
-                    g.twin.offset,
-                    g.offset,
-                    g.len(),
-                    matches!(g.kind, BinKind::Classes),
-                )
-            })
+            .map(|g| (g.twin.addr.to_string(), g.twin.offset, g.offset, g.len()))
             .collect();
         let want = [
-            ("wt1.semi", 104, 282, 16, false),
-            ("wt1.semi", 104, 298, 16, true),
-            ("comb1.semi", 112, 314, 16, false),
-            ("comb1.semi", 112, 330, 16, true),
+            ("osc1.semi", 1, 282, 16),
+            ("osc2.semi", 4, 298, 16),
+            ("wt1.semi", 104, 314, 16),
+            ("comb1.semi", 112, 330, 16),
         ];
         assert_eq!(got.len(), want.len());
         for (g, w) in got.iter().zip(want) {
-            assert_eq!((g.0.as_str(), g.1, g.2, g.3, g.4), w);
+            assert_eq!((g.0.as_str(), g.1, g.2, g.3), w);
         }
-        let bins = &l.bins()[0];
-        assert_eq!(bins.kind, BinKind::Smoothed { sigma: 2.0 });
-        assert_eq!(bins.values, SEMI_BIN_CENTRES);
-        assert_eq!(
-            bins.edges(),
-            [
-                -26.0, -22.0, -18.0, -14.0, -10.0, -6.0, -2.0, 2.0, 6.0, 10.0, 14.0, 18.0, 22.0,
-                26.0, 30.0
-            ]
+        assert!(
+            l.bins()
+                .iter()
+                .all(|g| g.kind == BinKind::Classes && g.values == SEMI_CLASS_OFFSETS)
         );
-        // Every spike of the two priors is a class of its own, and sits on a bin's centre or an edge of the grid.
-        let classes = &l.bins()[1];
-        for row in v2::PARAMS.iter().filter(|r| BINNED_V2.contains(&r.addr)) {
+        // Every spike of the semi priors is a class of its own: the two appended semis' and an operator's interval
+        // above `wt1.semi` (whose own spikes are classes; the sum is a class unless clamped).
+        let classes = &l.bins()[2];
+        for row in v2::PARAMS
+            .iter()
+            .filter(|r| ["wt1.semi", "comb1.semi"].contains(&r.addr))
+        {
             let v2::Prior::Pick(items) = row.prior else {
                 panic!("{} is not a pick", row.addr)
             };
@@ -4159,35 +4089,10 @@ mod tests {
                 assert!(classes.values.contains(v), "{}: {v}", row.addr);
             }
         }
-        // On a centre the label is 0.787 with 0.107 either side; on an edge, half and half; past the ends, the end.
-        let w = bins.label(12.0);
-        assert!(
-            (w[10] - 0.7866).abs() < 1e-3 && (w[9] - 0.1065).abs() < 1e-3,
-            "{w:?}"
-        );
-        assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6);
-        let w = bins.label(2.0);
-        assert!((w[7] - w[8]).abs() < 1e-6 && w[7] > 0.49);
-        assert_eq!(bins.label(-48.0), bins.label(-28.0));
-        // The mean of the label gives the value back to a tenth of a semitone (under half a just-noticeable step)
-        // from -24 to +28, so a model that trains the bins alone still decodes a fine value; in the grid's two end
-        // bins the mean is pulled inward by up to half a semitone.
-        let (mut worst, mut ends) = (0.0f32, 0.0f32);
-        for i in 0..=600 {
-            let v = -28.0 + 0.1 * i as f32;
-            let logits: Vec<f32> = bins
-                .label(v)
-                .iter()
-                .map(|w| libm::logf(w.max(1e-30)))
-                .collect();
-            let error = (bins.read(&logits).unwrap() - v).abs();
-            if (-24.0..=28.0).contains(&v) {
-                worst = worst.max(error);
-            } else {
-                ends = ends.max(error);
-            }
-        }
-        assert!(worst < 0.1 && ends < 0.5, "{worst} {ends}");
+        // The pad knows no class of a layout-1 semi: no loss there, so those two train on the ds2 half only.
+        let pad = l.pad().unwrap();
+        assert_eq!(pad.unlabelled, [(282, 298), (298, 314)]);
+        assert!(pad.mask[282 - 102..314 - 102].iter().all(|m| *m == 0));
         // Classes: exact values only, and "other" reads as no value.
         assert_eq!(classes.label(12.0)[11], 1.0);
         assert_eq!(classes.label(12.4)[15], 1.0);
@@ -4197,25 +4102,33 @@ mod tests {
         assert_eq!(classes.read(&logits), Some(24.0));
         logits[15] = 3.0;
         assert_eq!(classes.read(&logits), None);
-        // Decoding by reading: the scalar says 11.6, the class says 12, the bins say 8.
+        // Decoding by reading: the scalar says 11.6, the class says 12; "other" reads the scalar.
         let h = held();
         let mut p = l.template().clone();
         enable(&mut p, "wt1");
         set(&mut p, "wt1.semi", 11.6);
-        let mut row = l.encode(&p, &h).unwrap().values;
-        let semi: ParamAddr = "wt1.semi".parse().unwrap();
-        row[298..314].fill(0.0);
-        row[298 + 11] = 4.0;
-        row[282..298].fill(-30.0);
-        row[282 + 9] = 4.0;
-        let value =
-            |row: &[f32], reading| l.decode_as(row, &h, reading).unwrap().value(&semi).unwrap();
-        assert!((value(&row, Reading::Scalar) - 11.6).abs() < 1e-4);
-        assert_eq!(value(&row, Reading::Classes), 12.0);
-        assert!((value(&row, Reading::Bins) - 8.0).abs() < 1e-3);
-        row[298 + 15] = 9.0;
+        set(&mut p, "osc1.semi", -6.6);
+        let labels = l.encode(&p, &h).unwrap();
+        assert_eq!(labels.values[282 + 15], 1.0, "osc1.semi -6.6 is other");
+        assert_eq!(labels.values[314 + 15], 1.0, "wt1.semi 11.6 is other");
+        assert!(labels.mask[282..298].iter().all(|m| *m == 1));
+        let mut row = labels.values.clone();
+        let (semi, osc): (ParamAddr, ParamAddr) =
+            ("wt1.semi".parse().unwrap(), "osc1.semi".parse().unwrap());
+        row[314..330].fill(0.0);
+        row[314 + 11] = 4.0;
+        row[282..298].fill(0.0);
+        row[282 + 3] = 4.0;
+        let value = |row: &[f32], reading, a: &ParamAddr| {
+            l.decode_as(row, &h, reading).unwrap().value(a).unwrap()
+        };
+        assert!((value(&row, Reading::Scalar, &semi) - 11.6).abs() < 1e-4);
+        assert_eq!(value(&row, Reading::Classes, &semi), 12.0);
+        assert!((value(&row, Reading::Scalar, &osc) + 6.6).abs() < 1e-4);
+        assert!((value(&row, Reading::Classes, &osc) + 7.0).abs() < 1e-4);
+        row[314 + 15] = 9.0;
         assert!(
-            (value(&row, Reading::Classes) - 11.6).abs() < 1e-4,
+            (value(&row, Reading::Classes, &semi) - 11.6).abs() < 1e-4,
             "other reads the scalar"
         );
     }
@@ -4425,8 +4338,9 @@ mod tests {
         assert!((read("osc1.semi") + 12.0).abs() < 1e-4);
         assert!(read("wt1.semi").abs() < 1e-4);
         assert!((read("comb1.semi") + 5.0).abs() < 1e-4);
-        assert_eq!(labels.values[298 + 6], 1.0, "wt1.semi's class is 0");
+        assert_eq!(labels.values[314 + 6], 1.0, "wt1.semi's class is 0");
         assert_eq!(labels.values[330 + 4], 1.0, "comb1.semi's class is -5");
+        assert_eq!(labels.values[282 + 2], 1.0, "osc1.semi's class is -12");
         let back = l
             .decode(&labels.values, &job_like(&told, &[note(48, 1500)], 3000))
             .unwrap();
@@ -4576,7 +4490,7 @@ mod tests {
                 (Ok(a), Ok(b)) => {
                     assert_eq!(b.values[..102], a.values[..], "seed {seed}");
                     assert_eq!(b.mask[..102], a.mask[..], "seed {seed}");
-                    assert_eq!(pad.apply(&a).unwrap(), b, "seed {seed}");
+                    assert!(pad.agrees(&pad.apply(&a).unwrap(), &b), "seed {seed}");
                     live += usize::from(b.mask[190] == 1 || b.mask[196] == 1);
                     rekeyed += usize::from(h.shift() != 0);
                     n += 1;
@@ -4627,8 +4541,9 @@ mod tests {
     }
 
     /// The pad as a file for `ml/` (lane MLW's check "a padded `ds1` batch equals what `encode` under layout 2
-    /// gives"): twelve generator-v1 samples, each with its layout-1 label and mask and the layout-2 ones `encode`
-    /// gives. The loader applies `layout-v2.json`'s pad to the first pair and must get the second.
+    /// gives"): twelve generator-v1 samples, each with its layout-1 label and mask and the layout-2 ones the pad
+    /// gives, which are `encode`'s bar the pad's `unlabelled` columns (no loss there). The loader applies
+    /// `layout-v2.json`'s pad to the first pair and must get the second.
     #[test]
     fn the_pad_samples_file_is_pinned() {
         use core::fmt::Write as _;
@@ -4655,8 +4570,10 @@ mod tests {
             };
             let h = Hearing::sample(&c, notes, *length).unwrap();
             let a = l1.encode(&target, &h).unwrap();
-            let b = l2.encode(&l2.carry(&target).unwrap(), &h).unwrap();
-            assert_eq!(l2.pad().unwrap().apply(&a).unwrap(), b);
+            let encoded = l2.encode(&l2.carry(&target).unwrap(), &h).unwrap();
+            // What the loader must give: `encode`'s label, bar the classes of a layout-1 semi (no loss, a placeholder).
+            let b = l2.pad().unwrap().apply(&a).unwrap();
+            assert!(l2.pad().unwrap().agrees(&b, &encoded));
             rows.push(format!(
                 "    {{\"seed\": {}, \"label_1\": [{}], \"mask_1\": [{}], \"label_2\": [{}], \"mask_2\": [{}]}}",
                 9_500_000 + seed,
