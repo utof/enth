@@ -623,3 +623,68 @@ fn the_uniform_source_covers_the_new_rows() {
         );
     }
 }
+
+#[test]
+fn the_sampler_never_moves_a_gauge_or_a_parameter_outside_the_layout() {
+    // Rule 3 (the label space is what the sampler draws) and rule 4 (a gauge is fixed, not labelled): every
+    // parameter of template 1 outside layout 2's entries keeps the template's value in every draw, bar the context
+    // entry `osc1.fine` (the note noise) and `master.level` (the headroom gauge); every gauge of the table among them.
+    use enth_challenge::random::v2::GAUGES;
+    let s = sampler();
+    let l = s.layout();
+    let t = l.template();
+    let in_layout = |a: &ParamAddr| {
+        l.continuous()
+            .iter()
+            .chain(l.categorical())
+            .any(|e| &e.addr == a)
+    };
+    let mut addrs: Vec<ParamAddr> = Vec::new();
+    for (_, m) in t.modules() {
+        for spec in m.kind.params() {
+            if let Ok(a) = ParamAddr::module(m.id.clone(), spec.key) {
+                addrs.push(a);
+            }
+        }
+    }
+    let outside: Vec<ParamAddr> = addrs
+        .into_iter()
+        .filter(|a| !in_layout(a) && a.to_string() != "osc1.fine")
+        .collect();
+    for g in &GAUGES {
+        let a: ParamAddr = g.addr.parse().unwrap();
+        assert!(
+            outside.contains(&a),
+            "{} is a gauge, so not a layout entry",
+            g.addr
+        );
+        assert_eq!(
+            t.value(&a),
+            Some(g.value),
+            "template 1 holds {} at its gauge value",
+            g.addr
+        );
+    }
+    let mut by_source: BTreeMap<&str, u32> = BTreeMap::new();
+    for d in draws(&s, 141, 1_500) {
+        for a in &outside {
+            assert_eq!(
+                d.patch.value(a),
+                t.value(a),
+                "{} ({}): {a}",
+                d.index,
+                d.source.name()
+            );
+        }
+        for (_, m) in d.patch.modules() {
+            assert!(t.find(&m.id).is_some(), "{}: module {}", d.index, m.id);
+        }
+        *by_source.entry(d.source.name()).or_default() += 1;
+    }
+    assert_eq!(by_source.len(), 3);
+    for a in s.anchors() {
+        for x in &outside {
+            assert_eq!(a.projected.value(x), t.value(x), "anchor {}: {x}", a.stem);
+        }
+    }
+}

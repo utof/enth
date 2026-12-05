@@ -27,11 +27,13 @@ use std::time::Instant;
 use enth_analysis::Describer;
 use enth_analysis::descriptors::Want;
 use enth_analysis::features::{FeatureCfg, FeatureExtractor};
+use enth_analysis::intake::Intake;
 use enth_challenge::model::{PhraseNote, SCORING_SEED};
 use enth_patch::{Op, Patch, apply, file};
 use enth_render::{Performance, RenderSpec, render};
 use enth_solver::nearest::{Embedding, embed, reference_hz};
 use enth_solver::propose::decode::OutputLayout;
+use enth_solver::propose::features::ModelInput;
 use rayon::prelude::*;
 
 use super::anchors;
@@ -174,6 +176,22 @@ pub fn embed_at(mid: &[f32], rate: u32, reference: f64) -> Option<Embedding> {
         reference,
         f64::from(rate) / 2.0,
     ))
+}
+
+/// The mean absolute difference (nepers) between `full_mel`, a clip's feature set 1 log-mel, and the log-mel of
+/// `mid` read by the product's intake, over the entries neither masks; `None` when `mid` does not read.
+pub fn model_distance(full_mel: &[f32], mid: &[f32], rate: u32) -> Option<f64> {
+    let intake = Intake::new(mid, 1, rate).ok()?;
+    let other = ModelInput::from_intake(&intake).ok()?.mel;
+    let floor = enth_solver::propose::features::masked() + 1e-3;
+    let (mut sum, mut n) = (0.0f64, 0u64);
+    for (a, b) in full_mel.iter().zip(&other) {
+        if *a > floor && *b > floor {
+            sum += f64::from((a - b).abs());
+            n += 1;
+        }
+    }
+    (n > 0).then(|| sum / n as f64)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -459,6 +477,49 @@ impl Pipeline {
                     .and_then(|out| embed_at(&out.mid(), d.rate, reference))
                     .and_then(|b| full.distance(&b));
                 Some(Heard { enable: i, nepers })
+            })
+            .collect()
+    }
+
+    /// For `ds2 audit`: each switch at `which` that is on in `canonical`, measured two ways against the full render
+    /// (`full_mid`, whose model input is `full_mel`): the flag's pooled log-mel distance (nepers), and the mean
+    /// absolute difference of the model's own input, feature set 1's log-mel (natural log, so also nepers), over the
+    /// entries both renders carry. The second is what the model can tell apart; the audit reports both so the flag's
+    /// measure can be judged.
+    pub fn audit_switches(
+        &self,
+        canonical: &Patch,
+        d: &Draw,
+        full_mid: &[f32],
+        full_mel: &[f32],
+        which: &[usize],
+    ) -> Vec<(usize, Option<f64>, Option<f64>)> {
+        let layout = self.sampler.layout();
+        let perf = d.phrase().performance();
+        let spec = RenderSpec::new(d.rate, d.render_seed);
+        let Some((full, reference)) = embed_mid(full_mid, &perf, d.rate) else {
+            return Vec::new();
+        };
+        which
+            .iter()
+            .filter_map(|&i| {
+                let e = &layout.enables()[i];
+                if !canonical.find(&e.id).is_some_and(|(_, m)| m.enabled) {
+                    return None;
+                }
+                let mut off = canonical.clone();
+                apply(
+                    &mut off,
+                    Op::SetEnabled {
+                        id: e.id.clone(),
+                        enabled: false,
+                    },
+                )
+                .ok()?;
+                let mid = render(&off, &perf, &spec).ok()?.mid();
+                let nepers = embed_at(&mid, d.rate, reference).and_then(|b| full.distance(&b));
+                let mel = model_distance(full_mel, &mid, d.rate);
+                Some((i, nepers, mel))
             })
             .collect()
     }

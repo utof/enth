@@ -52,7 +52,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use self::pipeline::{Heard, INAUDIBLE_NEPERS, Outcome, Pipeline, Refs, Sample, Timing};
+use self::pipeline::{INAUDIBLE_NEPERS, Outcome, Pipeline, Refs, Sample, Timing};
 use self::sampler::{
     DS2_VERSION, MSEG_LENGTH_CAP_MS, Register, STREAM_DEV, STREAM_EVAL_DEV, STREAM_EVAL_TEST,
     STREAM_PREFIX, STREAM_TRAIN, Sampler, Source, Weights, stratum_name,
@@ -771,6 +771,9 @@ fn bench(args: &[String]) -> Result<(), String> {
         s.labelled,
         s.unlabelled.len()
     );
+    for u in &s.unlabelled {
+        println!("- a reference that does not label (it stays out of the near index): {u}");
+    }
     println!(
         "throughput: {:.2} candidates/s, {:.2} samples/s kept, on {workers} workers in {wall:.1} s (load average {}); kept {} of {count} ({})",
         n / wall,
@@ -1166,6 +1169,19 @@ fn changed_entries(l: &OutputLayout, a: &enth_patch::Patch, b: &enth_patch::Patc
 // audit
 // ---------------------------------------------------------------------------------------------------------------
 
+/// A kept sample's source and, for every switch that is on (old and new), both distances.
+type AuditRow = (&'static str, Vec<(usize, Option<f64>, Option<f64>)>);
+
+/// Per (source, switch): on, inaudible by the flag's measure, inaudible by the model-input measure, both distances.
+#[derive(Default)]
+struct Cell {
+    on: u64,
+    pooled_quiet: u64,
+    mel_quiet: u64,
+    pooled: Vec<f64>,
+    mel: Vec<f64>,
+}
+
 fn audit(args: &[String]) -> Result<(), String> {
     let f = Flags::parse(
         args,
@@ -1195,8 +1211,8 @@ fn audit(args: &[String]) -> Result<(), String> {
     )?;
     let layout = p.sampler.layout();
     let all: Vec<usize> = (0..layout.enables().len()).collect();
-    // Per kept sample: (source, switch index, heard) for every switch that is on, old and new; and the MSEG routed.
-    let rows: Vec<(&'static str, Vec<Heard>)> = pool.install(|| {
+    // Per kept sample: its source and, for every switch that is on (old and new), both distances.
+    let rows: Vec<AuditRow> = pool.install(|| {
         (0..count)
             .into_par_iter()
             .filter_map(|i| {
@@ -1210,27 +1226,28 @@ fn audit(args: &[String]) -> Result<(), String> {
                     &enth_render::RenderSpec::new(d.rate, d.render_seed),
                 )
                 .ok()?;
-                let (full, reference) = pipeline::embed_mid(&rendered.mid(), &perf, d.rate)?;
                 Some((
                     d.source.name(),
-                    p.audibility(&s.canonical, &d, (&full, reference), &all),
+                    p.audit_switches(&s.canonical, &d, &rendered.mid(), &s.labelled.mel, &all),
                 ))
             })
             .collect()
     });
-    let mut table: BTreeMap<(&str, String), (u64, u64, Vec<f64>)> = BTreeMap::new();
+    let mut table: BTreeMap<(&str, String), Cell> = BTreeMap::new();
     for (src, heard) in &rows {
-        for h in heard {
-            let id = layout.enables()[h.enable].id.to_string();
+        for (i, pooled, mel) in heard {
+            let id = layout.enables()[*i].id.to_string();
             for s in [*src, "all"] {
-                let e = table.entry((s, id.clone())).or_default();
-                e.0 += 1;
-                if h.inaudible() {
-                    e.1 += 1;
+                let c = table.entry((s, id.clone())).or_default();
+                c.on += 1;
+                if pooled.is_some_and(|x| x < INAUDIBLE_NEPERS) {
+                    c.pooled_quiet += 1;
                 }
-                if let Some(n) = h.nepers {
-                    e.2.push(n);
+                if mel.is_some_and(|x| x < INAUDIBLE_NEPERS) {
+                    c.mel_quiet += 1;
                 }
+                c.pooled.extend(pooled);
+                c.mel.extend(mel);
             }
         }
     }
@@ -1240,43 +1257,53 @@ fn audit(args: &[String]) -> Result<(), String> {
         p.stream
     );
     println!(
-        "A structure label says 'on' when the module is switched on; it is inaudible when switching it off moves the pooled log-mel by under {INAUDIBLE_NEPERS} nepers. `ds2` masks the six new switches' inaudible 'on' labels (the audibility flag); the four old switches keep `ds1`'s rule (always a loss) so the pad stays a constant.\n"
+        "A structure label says 'on' when the module is switched on. **The flag's measure** (what `ds2` masks by): switching the module off moves the bank's pooled log-mel by under {INAUDIBLE_NEPERS} nepers. **The model-input measure** (reported, not used): the mean absolute difference of feature set 1's log-mel, what the model hears, under the same {INAUDIBLE_NEPERS} nepers. `ds2` masks the six new switches' inaudible 'on' labels; the four old switches keep `ds1`'s rule (always a loss), so the pad stays a constant.\n"
     );
     println!(
-        "| source | switch | new | on | on and inaudible | share | median distance when on (nepers) |"
+        "| source | switch | new | on | inaudible (flag) | share | inaudible (model input) | share | median nepers: pooled / model input |"
     );
-    println!("| --- | --- | --- | --- | --- | --- | --- |");
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     let new: Vec<String> = p
         .new_switches()
         .iter()
         .map(|i| layout.enables()[*i].id.to_string())
         .collect();
-    let mut totals: BTreeMap<(&str, bool), (u64, u64)> = BTreeMap::new();
-    for ((src, id), (on, quiet, d)) in &table {
-        let mut d = d.clone();
-        d.sort_by(f64::total_cmp);
+    let median = |v: &[f64]| {
+        let mut v = v.to_vec();
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2)
+            .map_or("-".to_owned(), |m| format!("{m:.3}"))
+    };
+    let mut totals: BTreeMap<(&str, bool), (u64, u64, u64)> = BTreeMap::new();
+    for ((src, id), c) in &table {
         let is_new = new.contains(id);
         println!(
-            "| {src} | {id} | {} | {on} | {quiet} | {} | {} |",
+            "| {src} | {id} | {} | {} | {} | {} | {} | {} | {} / {} |",
             if is_new { "yes" } else { "no" },
-            pct(*quiet, *on),
-            d.get(d.len() / 2)
-                .map_or("-".to_owned(), |m| format!("{m:.3}"))
+            c.on,
+            c.pooled_quiet,
+            pct(c.pooled_quiet, c.on),
+            c.mel_quiet,
+            pct(c.mel_quiet, c.on),
+            median(&c.pooled),
+            median(&c.mel)
         );
         let t = totals.entry((src, is_new)).or_default();
-        t.0 += on;
-        t.1 += quiet;
+        t.0 += c.on;
+        t.1 += c.pooled_quiet;
+        t.2 += c.mel_quiet;
     }
     println!();
-    for ((src, is_new), (on, quiet)) in &totals {
+    for ((src, is_new), (on, quiet, mel)) in &totals {
         println!(
-            "{src}, {} switches: {quiet} of {on} 'on' labels inaudible ({})",
+            "{src}, {} switches: {quiet} of {on} 'on' labels inaudible by the flag's measure ({}), {mel} by the model-input measure ({})",
             if *is_new {
                 "the six new"
             } else {
                 "the four old"
             },
-            pct(*quiet, *on)
+            pct(*quiet, *on),
+            pct(*mel, *on)
         );
     }
     Ok(())
