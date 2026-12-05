@@ -622,6 +622,28 @@ impl NearIndex {
         }
         best
     }
+
+    /// Every item within the radius, in the order they were added: each name and its worst difference in steps
+    /// (`ds2 near`, which the S2b evaluation sets' selection reads for its rule 5).
+    pub fn all_near(&self, label: &[f32], mask: &[f32]) -> Vec<(&str, f32)> {
+        let mut found: Vec<(usize, f32)> = self
+            .buckets
+            .get(&self.key(label))
+            .map(|b| {
+                b.iter()
+                    .filter_map(|&i| {
+                        let (_, l, m) = &self.items[i];
+                        self.compare((label, mask), (l, m)).map(|d| (i, d))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        found.sort_by_key(|(i, _)| *i);
+        found
+            .into_iter()
+            .map(|(i, d)| (self.items[i].0.as_str(), d))
+            .collect()
+    }
 }
 
 fn argmax(v: &[f32]) -> usize {

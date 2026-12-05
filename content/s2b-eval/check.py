@@ -5,10 +5,13 @@ Recomputes every hash in hashes.txt and re-derives every rule of sets.toml from 
 their formula, codes from code v1, the bass keys, split and dry twins, the quality core and the quick look, the sizes,
 and that nothing here is a GR3 target (test half or dev, the two documented anchor renders aside). It also checks
 that exclude-s2b.txt holds every target that must be excluded and nothing that must not be. Standard library only.
+The ds2 half (amendment 1) is checked by its own rule: ids, files, registers and kinds here, and the whole selection
+again with --datagen (select_ds2.py --check's comparison, byte for byte).
 
     python3 content/s2b-eval/check.py                      # offline, a second: exit 0 = every check passes
     python3 content/s2b-eval/check.py --enth <enth build>  # also re-derives every generator code and fingerprint
     python3 content/s2b-eval/check.py --enth <build> --reselect   # and re-runs the whole seed selection (minutes)
+    python3 content/s2b-eval/check.py --datagen <enth-datagen release build>   # re-selects the ds2 half (minutes)
 """
 from __future__ import annotations
 
@@ -31,6 +34,8 @@ GEN_BASE = {"dev": 770_300_000_000, "test": 770_400_000_000}
 GEN_COUNTS = {"dev": {2: 6, 3: 12, 4: 18, 5: 24}, "test": {2: 4, 3: 8, 4: 12, 5: 16}}
 LIST_TYPES = {"seed-range", "stream", "code", "fingerprint", "preset-stem", "preset-name", "file-sha256", "path"}
 ANCHOR_STEMS = {"wobble-machine", "warm-reese"}
+S2A_KINDS = {"wt1", "dist1", "comb1", "formant1", "ott1", "chorus1", "mseg1"}
+DS2_COUNTS = {"dev": 60, "test": 40}
 WET_KINDS = ("dist", "ott")
 
 failures: list[str] = []
@@ -204,7 +209,12 @@ def check_sets(sets: dict, gr3: dict, gr3_list: list[tuple[str, str]], ours: lis
     check({"content/s2b-eval/**", "content/templates/s2a/sketches/**"} <= have.get("path", set()), "exclude-s2b.txt: the paths")
     for t in gen:
         check(t["code"] in have["code"] and t["fingerprint"] in have["fingerprint"], f"{t['id']}: not in exclude-s2b.txt")
-    for t in pairs + bass + ds2:
+    # The ds2 targets are held out by the list's `stream s2/eval/*` and `path content/s2b-eval/**` entries and by the
+    # near test (every sampler and the bank read sets.toml's patch targets): the amendment adds no line, so the lists'
+    # hash, which every ds2 run's key holds, does not move (README, "For lanes DS2 and BNK", point 5).
+    for t in ds2:
+        check(t["stem"] not in have["preset-stem"] and t["sha256"] not in have["file-sha256"], f"{t['id']}: the ds2 half must not move exclude-s2b.txt")
+    for t in pairs + bass:
         listed = t["stem"] in have["preset-stem"] and t["preset"] in have["preset-name"] and t["sha256"] in have["file-sha256"]
         if t["stem"] in ANCHOR_STEMS:
             check(t["stem"] not in have["preset-stem"] and t["sha256"] not in have["file-sha256"], f"{t['id']}: an anchor must not be excluded")
@@ -215,6 +225,33 @@ def check_sets(sets: dict, gr3: dict, gr3_list: list[tuple[str, str]], ours: lis
     check(not (anchors & have["preset-stem"]), "exclude-s2b.txt: lists a training anchor")
     old = {(k, v) for k, v in gr3_list if k not in ("path",)}
     check(not (old & set(ours)), "exclude-s2b.txt: repeats an entry GR3's list already has")
+
+    # the ds2 half (amendment 1): ids in order, one file each under ds2/, the register classes, an S2a kind heard
+    if ds2:
+        text = (HERE / "sets.toml").read_text(encoding="utf-8")
+        first = text.find('set = "synth-ds2"')
+        check(first > text.find("# ----- targets: synth-ds2") > max(text.rfind('set = "synth-gen"'), text.rfind('set = "bass"'), text.rfind('set = "pairs"')), "synth-ds2: the entries are not the file's tail, after the marker line")
+        for split, n in DS2_COUNTS.items():
+            got = by("synth-ds2", split)
+            check([t["id"] for t in got] == [f"sd-{split[0]}-{i:03d}" for i in range(1, n + 1)], f"synth-ds2 {split}: {n} targets in id order")
+            check([t["stream_index"] for t in got] == sorted({t["stream_index"] for t in got}), f"synth-ds2 {split}: stream indices not increasing")
+            check(sum(1 for t in got if t["register"] == "bass") == n // 2 == sum(1 for t in got if t["register"] == "above"), f"synth-ds2 {split}: half in the bass register, half above")
+        for t in ds2:
+            key = t["perf"]["key"]
+            check(t["file"] == f"content/s2b-eval/ds2/{t['id']}.patch.json" and t["stem"] == t["id"], f"{t['id']}: file or stem")
+            check(t["register"] == ("bass" if 24 <= key <= 48 else "above"), f"{t['id']}: register class against its key")
+            check(t["kinds"] and set(t["kinds"]) <= S2A_KINDS and t["phrase"] == 1, f"{t['id']}: no S2a kind, or not one note")
+            check(t["source"] in ("v2", "preset", "uniform") and ("anchor_stem" in t) == (t["source"] == "preset"), f"{t['id']}: mixture source")
+            check(1 <= t["perf"]["velocity"] <= 127 and t["lufs"] > -60, f"{t['id']}: performance or loudness")
+            p = REPO / t["file"]
+            if p.is_file():
+                j = json.loads(p.read_text())
+                on = {m["id"] for sect in ("generators", "voice_fx", "fx") for m in j.get(sect, []) if m.get("enabled", True)}
+                on |= {"mseg1"} if any(r["src"] == "mseg1" for r in j.get("routes", [])) else set()
+                check(set(t["kinds"]) <= on, f"{t['id']}: a listed kind is not on in its file")
+        check(len({t["sha256"] for t in ds2}) == len(ds2) and len({t["sample_seed"] for t in ds2}) == len(ds2), "synth-ds2: files or sample seeds not unique")
+        check(sets["ds2"]["run_seed"] == 1 and sets["ds2"]["streams"] == {"dev": "s2/eval/dev", "test": "s2/eval/test"}, "synth-ds2: streams or run seed")
+        check({p.name for p in (HERE / "ds2").glob("*")} == {f"{t['id']}.patch.json" for t in ds2}, "ds2/: files that are no target's")
 
     # the quality core and the quick look
     qb = ranked([t["id"] for t in bass if t["split"] == "dev"], "s2b-eval/qcore/v1")
@@ -258,11 +295,20 @@ def check_reselect(enth: str, sets: dict, jobs: int) -> None:
     print(f"reselect: {len(sel['targets'])} seeds re-selected")
 
 
+def check_reselect_ds2(datagen: str) -> None:
+    mod = load_module(HERE / "select_ds2.py", "select_ds2")
+    sel = mod.select(datagen)
+    for bad in mod.compare(sel):
+        check(False, f"reselect ds2: {bad}")
+    print(f"reselect ds2: {len(sel['targets'])} targets re-selected")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--enth", help="an enth build: re-derive every generator code and fingerprint (no render)")
     ap.add_argument("--reselect", action="store_true", help="with --enth: re-run the whole seed selection (minutes)")
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--datagen", help="an enth-datagen release build: re-run the ds2 half's selection and compare the bytes (minutes)")
     args = ap.parse_args()
 
     check_hashes()
@@ -276,6 +322,9 @@ def main() -> int:
         check_enth(args.enth, sets, args.jobs)
         if args.reselect:
             check_reselect(args.enth, sets, args.jobs)
+
+    if args.datagen:
+        check_reselect_ds2(args.datagen)
 
     if failures:
         for f in failures:
