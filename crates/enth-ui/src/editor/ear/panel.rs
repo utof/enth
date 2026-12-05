@@ -173,9 +173,7 @@ fn body(ear: &Ear, ui: &mut Ui, t: &Theme, out: &mut Intents) {
 /// move; its accessible name (and its hover text) is the whole text.
 fn short_line(ui: &mut Ui, t: &Theme, text: &str, color: egui::Color32) {
     let shown = ui
-        .add(
-            Label::new(RichText::new(text).font(t.text.label.clone()).color(color)).truncate(),
-        )
+        .add(Label::new(RichText::new(text).font(t.text.label.clone()).color(color)).truncate())
         .on_hover_text(text);
     labeled(&shown, Role::Label, text);
 }
@@ -184,8 +182,8 @@ fn short_line(ui: &mut Ui, t: &Theme, text: &str, color: egui::Color32) {
 fn home(ear: &Ear, ui: &mut Ui, t: &Theme, out: &mut Intents) {
     let workout = ear.workout();
     let segments = workout.map_or(&[][..], |w| w.segments.as_slice());
-    let played = workout
-        .is_some_and(|w| w.day > 0 && ear.shell().progress.drills.workout_day == w.day);
+    let played =
+        workout.is_some_and(|w| w.day > 0 && ear.shell().progress.drills.workout_day == w.day);
     let (title, details) = if !segments.is_empty() {
         let items: u32 = segments.iter().map(|s| u32::from(s.items)).sum();
         let titles: Vec<&str> = segments.iter().map(|s| s.title.as_str()).collect();

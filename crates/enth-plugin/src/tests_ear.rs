@@ -478,10 +478,11 @@ fn the_glue_runs_a_drill_from_the_panels_intents_and_logs_it() {
     let mut sh = Shell::new();
     // The progress file of this test alone: never the user's.
     let progress = dir.join("progress.json");
-    sh.game.set_lessons(std::sync::Arc::new(crate::learn::Lessons::new(
-        None,
-        Some(progress.clone()),
-    )));
+    sh.game
+        .set_lessons(std::sync::Arc::new(crate::learn::Lessons::new(
+            None,
+            Some(progress.clone()),
+        )));
     sh.game.ear.set_log_path(Some(log.clone()));
     let mut editor = enth_ui::editor::Editor::new(&enth_ui::Theme::dark());
     let mut frame = |sh: &mut Shell, intents: Vec<EarIntent>| {
@@ -514,7 +515,11 @@ fn the_glue_runs_a_drill_from_the_panels_intents_and_logs_it() {
     sh.settle();
     sh.until_set(before + 1);
     let held = sh.player.current().expect("the set arrived");
-    assert_eq!(held.example_count(), q.examples.len(), "every clip of the replay");
+    assert_eq!(
+        held.example_count(),
+        q.examples.len(),
+        "every clip of the replay"
+    );
     frame(&mut sh, vec![EarIntent::Next]);
     frame(&mut sh, vec![]);
     let second = sh.view();
@@ -531,7 +536,9 @@ fn the_glue_runs_a_drill_from_the_panels_intents_and_logs_it() {
     assert_eq!(editor.ear().shell().progress.drills.game(stacks).items, 1);
     let listed = &editor.ear().shell().games;
     assert!(
-        listed.iter().any(|g| g.id == stacks && !g.skills.is_empty()),
+        listed
+            .iter()
+            .any(|g| g.id == stacks && !g.skills.is_empty()),
         "the games carry the skills their reached levels train"
     );
     let text = std::fs::read_to_string(&log).unwrap();
@@ -566,7 +573,10 @@ fn the_glue_runs_a_drill_from_the_panels_intents_and_logs_it() {
     );
     let drills: Vec<&serde_json::Value> = lines.iter().filter(|l| l["event"] == "drill").collect();
     assert_eq!(drills.len(), 1);
-    assert_eq!((&drills[0]["game"], &drills[0]["items"]), (&serde_json::json!(stacks), &serde_json::json!(1)));
+    assert_eq!(
+        (&drills[0]["game"], &drills[0]["items"]),
+        (&serde_json::json!(stacks), &serde_json::json!(1))
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -581,9 +591,17 @@ fn the_games_offer_the_skills_of_the_levels_reached() {
     };
     let level1 = at(&fresh, stacks);
     assert!(!level1.is_empty() && level1.iter().all(|s| s.starts_with("ear.interval.")));
-    assert!(at(&fresh, SPOT_THE_CHANGE).iter().all(|s| !s.starts_with("ear.")));
+    assert!(
+        at(&fresh, SPOT_THE_CHANGE)
+            .iter()
+            .all(|s| !s.starts_with("ear."))
+    );
     for skills in fresh.iter().map(|g| &g.skills) {
-        assert!(skills.iter().all(|s| enth_learn::review::Skill::parse(s).is_some()));
+        assert!(
+            skills
+                .iter()
+                .all(|s| enth_learn::review::Skill::parse(s).is_some())
+        );
     }
     // After a session that climbed, the higher levels' skills join.
     let mut drill = Drill::new(DrillSpec::new(stacks, 10, 30, 3)).unwrap();

@@ -47,7 +47,12 @@ impl Round {
             .filter(|e| !e.after_answer)
             .map(|e| e.label.as_str())
             .collect();
-        if open.len() >= 2 && open.iter().copied().eq(q.options.iter().map(String::as_str)) {
+        if open.len() >= 2
+            && open
+                .iter()
+                .copied()
+                .eq(q.options.iter().map(String::as_str))
+        {
             Round::Clips
         } else {
             Round::Labels
@@ -119,14 +124,7 @@ fn stop(ui: &mut Ui, t: &Theme, out: &mut Intents) {
 /// Draws the open question `q` of game `game_id`: its prompt, its clips and its way of answering.
 ///
 /// `run` is the session's run (a slider's handle is kept per run and question).
-pub fn show(
-    game_id: u8,
-    run: u64,
-    q: &EarQuestionView,
-    ui: &mut Ui,
-    t: &Theme,
-    out: &mut Intents,
-) {
+pub fn show(game_id: u8, run: u64, q: &EarQuestionView, ui: &mut Ui, t: &Theme, out: &mut Intents) {
     let round = Round::of(q);
     let answered = q.key.is_some();
     line(ui, t, &prompt(game_id, round, q), t.color.text.label);
@@ -202,9 +200,11 @@ fn estimate(
     let middle = if slider.log {
         (min * max).sqrt()
     } else {
-        (min + max) * 0.5
+        f32::midpoint(min, max)
     };
-    let id = ui.scope_id().with(("enth.ear.estimate", run, q.item, &slider.name));
+    let id = ui
+        .scope_id()
+        .with(("enth.ear.estimate", run, q.item, &slider.name));
     let mut value = q
         .chosen
         .and_then(|a| a.as_value())

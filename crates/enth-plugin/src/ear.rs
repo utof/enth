@@ -124,7 +124,11 @@ const SKILL_SAMPLE: u8 = 16;
 pub fn games_for(progress: &enth_learn::Progress) -> Vec<EarGame> {
     let mut games = games();
     for game in &mut games {
-        let reached = progress.drills.game(game.id).level.clamp(1, game.levels.max(1));
+        let reached = progress
+            .drills
+            .game(game.id)
+            .level
+            .clamp(1, game.levels.max(1));
         let mut skills = std::collections::BTreeSet::new();
         for level in 1..=reached {
             let spec = enth_challenge::model::EarSpec {
@@ -160,7 +164,12 @@ impl Store {
     ///
     /// `replay` asks for the question's replay-only clips too (lane EUI): they are rendered the first time one is
     /// played and kept after the question's own, in the order the session lists them.
-    fn clips_at(&mut self, item: u32, rate: u32, replay: bool) -> Result<Vec<RenderOutput>, String> {
+    fn clips_at(
+        &mut self,
+        item: u32,
+        rate: u32,
+        replay: bool,
+    ) -> Result<Vec<RenderOutput>, String> {
         if self.rate != rate {
             self.clips.clear();
             self.rate = rate;
@@ -170,7 +179,10 @@ impl Store {
             .get(item as usize)
             .ok_or_else(|| format!("the run has no question {item}"))?;
         let own = question.clips.len();
-        let extra = self.replays.get(item as usize).map_or(&[][..], Vec::as_slice);
+        let extra = self
+            .replays
+            .get(item as usize)
+            .map_or(&[][..], Vec::as_slice);
         let mut outs = match self.clips.get(&item) {
             Some(kept) => kept.clone(),
             None => render_question(question, rate)?,
@@ -596,7 +608,8 @@ fn replay_clips(plan: &EarPlan, k: u32, q: &Question) -> (Vec<String>, Vec<Clip>
             params::EAR_CHECK | params::DIAL_IT_IN => None,
             game => enth_music::ear::Game::from_id(game).and_then(|g| {
                 let asked = enth_music::ear::question(g, spec.level, spec.seed, item).ok()?;
-                let other = enth_music::ladder::with_answer::with_answer(g, spec.level, &asked, option)?;
+                let other =
+                    enth_music::ladder::with_answer::with_answer(g, spec.level, &asked, option)?;
                 let mut clips = enth_challenge::ear::question::music_question(0, &other)
                     .ok()?
                     .clips;

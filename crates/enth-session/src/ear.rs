@@ -185,7 +185,13 @@ pub struct EarSlider {
 impl EarSlider {
     /// A slider called `name` from `min` to `max` in `unit`.
     #[must_use]
-    pub fn new(name: impl Into<String>, unit: impl Into<String>, min: f32, max: f32, log: bool) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        unit: impl Into<String>,
+        min: f32,
+        max: f32,
+        log: bool,
+    ) -> Self {
         let milli = |v: f32| (f64::from(v) * 1000.0).round() as i64;
         EarSlider {
             name: name.into(),
@@ -828,10 +834,16 @@ impl EarEdit for Session {
                 let error = right
                     .scale
                     .error(right.target(), f32::from_bits(bits))
-                    .ok_or(EarError::BadAnswer("the value cannot be measured on its scale"))?;
+                    .ok_or(EarError::BadAnswer(
+                        "the value cannot be measured on its scale",
+                    ))?;
                 error <= right.tolerance()
             }
-            _ => return Err(EarError::BadAnswer("the answer is not of the question's kind")),
+            _ => {
+                return Err(EarError::BadAnswer(
+                    "the answer is not of the question's kind",
+                ));
+            }
         };
         let at = run.stamp(at_ms);
         let result = EarItemResult {

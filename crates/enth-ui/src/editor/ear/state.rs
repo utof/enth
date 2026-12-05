@@ -172,6 +172,10 @@ pub enum EarRecord {
 
 /// The game being played, as the panel reads it ([`Ear::playing`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "a read model: four independent facts the panel draws from"
+)]
 pub struct EarPlaying {
     /// The game's title.
     pub title: String,
@@ -208,6 +212,10 @@ pub struct EarEnd {
 
 /// The drill being played and what follows it.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "four independent facts of the game being played"
+)]
 struct Play {
     game: EarGame,
     drill: Drill,
@@ -233,7 +241,7 @@ struct Home {
 }
 
 /// The editor's Ear state (see the [module docs](self)).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Ear {
     /// The shell hands the editor an ear read model (so the header shows **Ear**).
     available: bool,
@@ -248,24 +256,6 @@ pub struct Ear {
     records: Vec<EarRecord>,
     /// The last refusal of the session's or the drill's, for the panel.
     said: Option<String>,
-}
-
-impl Default for Ear {
-    fn default() -> Self {
-        Ear {
-            available: false,
-            open: false,
-            tab: EarTab::default(),
-            view: None,
-            shell: ShellEar::default(),
-            home: None,
-            play: None,
-            end: None,
-            queued: Vec::new(),
-            records: Vec::new(),
-            said: None,
-        }
-    }
 }
 
 /// A line of the end page for one drill.
@@ -429,10 +419,12 @@ impl Ear {
                     self.begin(session, more.into_iter().collect(), false)
                 }
                 EarIntent::Start(id) => self.start(session, id, seed),
-                EarIntent::Answer(option) => self.answer(session, EarAnswer::Choice(option), now_ms),
+                EarIntent::Answer(option) => {
+                    self.answer(session, EarAnswer::Choice(option), now_ms)
+                }
                 EarIntent::Value(bits) => self.answer(session, EarAnswer::ValueBits(bits), now_ms),
                 EarIntent::Next => self.next(session),
-                EarIntent::Play(example) => session.ear_play(example).map_err(refusal),
+                EarIntent::Play(example) => session.ear_play(example).map_err(|e| refusal(&e)),
                 EarIntent::Stop => {
                     session.ear_stop();
                     Ok(())
@@ -485,14 +477,14 @@ impl Ear {
         self.end = None;
         self.tab = EarTab::Practice;
         let part = (workout || of > 1).then_some((1, of));
-        self.segment(session, first, segments, part, workout, EarEnd::default())
+        self.segment(session, &first, segments, part, workout, EarEnd::default())
     }
 
     /// Play `segment` as the current drill.
     fn segment(
         &mut self,
         session: &mut dyn EarEdit,
-        segment: Segment,
+        segment: &Segment,
         rest: VecDeque<Segment>,
         part: Option<(u8, u8)>,
         workout: bool,
@@ -542,7 +534,7 @@ impl Ear {
         session
             .ear_start(EarPlan::new(spec).starting_at(first))
             .map(|_| ())
-            .map_err(refusal)
+            .map_err(|e| refusal(&e))
     }
 
     /// Answer the open question; the session judges it and the drill takes the judged answer.
@@ -559,7 +551,9 @@ impl Ear {
         else {
             return Ok(());
         };
-        let judged = session.ear_answer(open, answer, now_ms).map_err(refusal)?;
+        let judged = session
+            .ear_answer(open, answer, now_ms)
+            .map_err(|e| refusal(&e))?;
         self.judge(&judged.skill, judged.correct)
     }
 
@@ -611,7 +605,7 @@ impl Ear {
         session.ear_clear();
         if let Some(next) = play.rest.pop_front() {
             let part = play.part.map(|(n, of)| (n + 1, of));
-            return self.segment(session, next, play.rest, part, play.workout, play.done);
+            return self.segment(session, &next, play.rest, part, play.workout, play.done);
         }
         if play.workout {
             self.records.push(EarRecord::WorkoutDone);
@@ -670,6 +664,6 @@ impl Ear {
 const MILLI: u16 = 1000;
 
 /// A session refusal in words, with what to do about it.
-fn refusal(e: enth_session::ear::EarError) -> String {
+fn refusal(e: &enth_session::ear::EarError) -> String {
     format!("{e}: {}", e.hint())
 }

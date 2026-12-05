@@ -276,7 +276,9 @@ mod panel {
                     for request in requests {
                         match request {
                             EarRequest::Prepare(job) => {
-                                let post = app.post.map_or_else(|| prepare(&job.plan), |f| f(&job.plan));
+                                let post = app
+                                    .post
+                                    .map_or_else(|| prepare(&job.plan), |f| f(&job.plan));
                                 let _ = app.session.ear_post(job.id, post);
                             }
                             EarRequest::Play { item, example, .. } => {
@@ -462,13 +464,9 @@ mod panel {
         examples.push(EarExample::replay("the pattern"));
         EarPost::Ready {
             questions: vec![
-                EarQuestion::choice(
-                    "ear.rhythm.sync1",
-                    labels.map(str::to_owned).to_vec(),
-                    2,
-                )
-                .with_examples(examples)
-                .about("The third clip had the off-beat hit"),
+                EarQuestion::choice("ear.rhythm.sync1", labels.map(str::to_owned).to_vec(), 2)
+                    .with_examples(examples)
+                    .about("The third clip had the off-beat hit"),
             ],
         }
     }
@@ -553,7 +551,8 @@ mod panel {
             [EarRecord::Match { spec, .. }] if spec.game == 2 && spec.count == 1
         ));
         assert!(h.state().session.ear().is_none(), "no session run");
-        let turn = "Turn Filter Cutoff until your sound matches the target, then Submit in the bar above.";
+        let turn =
+            "Turn Filter Cutoff until your sound matches the target, then Submit in the bar above.";
         assert!(shown(&h, turn));
         assert!(!enabled(&h, "Next question"), "nothing submitted yet");
         for (result, said) in [
@@ -698,7 +697,8 @@ mod panel {
     /// before today at level 3.
     fn practised(ago: u32) -> Progress {
         let skill = Skill::parse("svf.cutoff").unwrap();
-        let ladder = Ladder::new(Unit::Semitones, vec![12.0, 7.0, 4.0, 2.0, 1.0, 0.5, 0.25]).unwrap();
+        let ladder =
+            Ladder::new(Unit::Semitones, vec![12.0, 7.0, 4.0, 2.0, 1.0, 0.5, 0.25]).unwrap();
         let mut p = Progress::new();
         for (day, wrong_every) in [(TODAY - ago - 9, 5), (TODAY - ago, 4)] {
             let mut drill = Drill::new(DrillSpec::new(1, 7, 40, 7).starting_at(3)).unwrap();
@@ -727,8 +727,7 @@ mod panel {
         let lines = threshold_lines(&drills);
         assert_eq!(lines.len(), 1);
         assert!(
-            lines[0].starts_with("Filter Cutoff: ")
-                && lines[0].contains(" semitones, from "),
+            lines[0].starts_with("Filter Cutoff: ") && lines[0].contains(" semitones, from "),
             "{lines:?}"
         );
         assert!(shown(&h, &lines[0]), "{lines:?}");
@@ -809,8 +808,18 @@ mod panel {
         // The other rounds.
         for (id, title, post, name) in [
             (3, "Ear check", None, "an odd one out"),
-            (7, "Rhythm pattern", Some(four_clips as fn(&EarPlan) -> EarPost), "a clip choice"),
-            (4, "Frequency finder", Some(a_cutoff as fn(&EarPlan) -> EarPost), "a slider estimate"),
+            (
+                7,
+                "Rhythm pattern",
+                Some(four_clips as fn(&EarPlan) -> EarPost),
+                "a clip choice",
+            ),
+            (
+                4,
+                "Frequency finder",
+                Some(a_cutoff as fn(&EarPlan) -> EarPost),
+                "a slider estimate",
+            ),
         ] {
             let mut a = app(true);
             a.games = vec![game(id, title, 5, 2)];
@@ -865,7 +874,10 @@ mod panel {
                 .cloned()
                 .collect();
             report.push(format!("{what}: ear overflow {over:?}"));
-            assert!(over.is_empty(), "{what}: the Ear column overflows by {over:?}");
+            assert!(
+                over.is_empty(),
+                "{what}: the Ear column overflows by {over:?}"
+            );
         });
         println!("Ear column overflow at 1200 x 800:\n{}", report.join("\n"));
     }
