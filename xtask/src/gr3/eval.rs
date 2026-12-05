@@ -1555,14 +1555,21 @@ pub fn ab_report(a: &Arm<'_>, b: &Arm<'_>, s: &mut String) -> Value {
         _ => None,
     };
     let comparable = cpu_per_render(a, Mode::Flash).1 == cpu_per_render(b, Mode::Flash).1;
-    let renders = |arm: &Arm<'_>| -> f64 {
-        common_ids(a, b, Mode::Flash)
-            .iter()
-            .filter_map(|id| arm.val(id, Mode::Flash, At::R(FLASH_CAP), None))
-            .map(|v| v.renders)
-            .sum()
-    };
-    let no_more_renders = renders(b) <= renders(a);
+    // "A flash run uses no more renders than base0's": the most renders any of B's flash runs used, against A's
+    // flash cap (rounds end where they end below the cap, so comparing totals would flip on noise).
+    let a_cap = a
+        .units
+        .values()
+        .flat_map(|u| u.flash.values())
+        .map(|t| t.cap)
+        .fold(0.0f64, f64::max);
+    let b_most = b
+        .units
+        .values()
+        .flat_map(|u| u.flash.values())
+        .map(|t| t.fin.renders as f64)
+        .fold(0.0f64, f64::max);
+    let no_more_renders = b_most <= a_cap;
     let cpu_ok = cpu_ratio.map(|r| r <= CPU_BAND.1).filter(|_| comparable);
     let on_in_flash = vf.as_ref().is_some_and(|v| v.measured)
         && !loses_f
