@@ -21,7 +21,8 @@
 //!
 //! `settings` gains, each only when it differs from create's default so that a record of a default run reads as
 //! before: `archive_from` (250), `tie_band` (the width; absent = off), `select` (`objective`), `pick` (the members'
-//! ids and the pool; `sot/1`, `rms-env/1`, `modspec/1` over the trajectory).
+//! ids and the pool; `sot/1`, `rms-env/1`, `modspec/1` over the trajectory), `joint` (lane JNT: the joint decode's
+//! id, `keep-r2-e4`; absent = off).
 //!
 //! **Lenient on input:** a record read back ignores fields it does not know, so a shell may add its own (the CLI's
 //! `hint`), an enum value it does not know (a newer provenance, state or stop) reads as `unknown`, and an intake report
@@ -45,7 +46,7 @@ use super::archive::{Checkpoint, TieBand};
 use super::candidate::{BranchStep, CandidateState, CreateResult, CreateStop, Provenance};
 use super::pick::{PickCfg, PoolKind, Select};
 use super::portfolio::{Portfolio, Start};
-use super::{Analysis, CreateCfg, Target};
+use super::{Analysis, CreateCfg, JointCfg, Target};
 use crate::nearest::{Bank, EMBEDDING_ID};
 
 /// The schema id of a create record.
@@ -170,6 +171,10 @@ pub struct SettingsRecord {
     /// [`CreateCfg::pick`] (lane SEL, additive): absent when it is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<PickSettingsRecord>,
+    /// [`CreateCfg::joint`]'s id (lane JNT, additive: `keep-r2-e4`): absent when the joint decode is off, the decode
+    /// every record before it ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joint: Option<String>,
 }
 
 /// What the held-out pick ranks and by what (`settings.pick`).
@@ -481,6 +486,7 @@ impl CreateRecord {
                     members: cfg.pick.members.iter().map(|m| m.id().to_owned()).collect(),
                     pool: cfg.pick.pool.id().to_owned(),
                 }),
+                joint: (!cfg.joint.is_off()).then(|| cfg.joint.id()),
             },
             starts: result
                 .starts
@@ -652,6 +658,12 @@ impl CreateRecord {
                     pool: PoolKind::from_id(&p.pool).unwrap_or_default(),
                 }
             }),
+            // Absent (lane JNT): today's decode.
+            joint: s
+                .joint
+                .as_deref()
+                .and_then(JointCfg::from_id)
+                .unwrap_or_default(),
         }
     }
 
