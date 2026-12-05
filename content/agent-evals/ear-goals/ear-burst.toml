@@ -1,0 +1,21 @@
+schema = "enth.agent-eval-ear/1"
+id = "ear-burst"
+added = "2026-12-05"
+difficulty = 2
+tags = ["ear", "burst", "find", "first"]
+brief = """
+Review says the skill `{skill}` is due. Practise it with a burst in {title}: game `{game}`, level {level}, seed {seed}. Find where the next burst on that skill starts, from item 0, and play its five questions from there: start them, listen, and check them once.
+
+Answer keys: `first`, the item the burst starts at; `burst_right`, how many of the five answers the check found right."""
+needs = ["ear find --game --level --seed --skill --from", "ear start --first", "ear check --first --answers", "describe"]
+answer = ["first", "burst_right"]
+judge = ["burst_found", "burst_played"]
+rationale = "A burst is how a due ear skill is practised (docs/ear.md, The drill player): five questions from the first item that trains it. The goal is the flow (`find`, then `--first` on both calls), not a pass: `find` names the first item's skill, so the burst is practice. The judge finds the burst itself and scores the logged answers."
+budget = { calls = 25, turns = 50, usd = 0.75 }
+
+[set]
+game = "band"
+level = 2
+seed = 7
+count = 5
+skill = "ear.band.250"

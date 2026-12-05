@@ -1,0 +1,20 @@
+schema = "enth.agent-eval-ear/1"
+id = "ear-spot"
+added = "2026-12-05"
+difficulty = 3
+tags = ["ear", "spot", "listen"]
+brief = """
+Play a set of {title}: game `{game}`, level {level}, seed {seed}, {count} questions. Write its clips as WAV files, listen to each with `enth describe`, then check your answers once: the first check of the set is the one that counts. Pass it.
+
+Answer keys: `right`, how many answers the check found right; `percent`, its percentage; `passed`, whether it passed (true or false)."""
+needs = ["ear start --game --level --seed --count --out", "ear check --answers", "describe"]
+answer = ["right", "percent", "passed"]
+judge = ["first_check_passes", "result_read"]
+rationale = "Spot the change at level 1: A, then B with one control moved, two far options (docs/ear.md: at least 6 JND). The agent describes both clips and names the knob. Eight of ten pass, which guessing between two knobs reaches about once in 18 sets. The first check stands, so reading the keys off a throwaway check fails."
+budget = { calls = 45, turns = 90, usd = 1.0 }
+
+[set]
+game = "spot"
+level = 1
+seed = 10
+count = 10

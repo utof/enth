@@ -1,0 +1,11 @@
+schema = "enth.agent-eval-ear-witness/1"
+goal = "ear-start-code"
+steps = [
+  ["ear", "start", "--code", "{code}", "--out", "clips"],
+]
+
+[answer]
+title = "@1.title"
+questions = 3
+options = "@1.questions.0.options"
+clips = ["clips/q01-play.wav", "clips/q02-play.wav", "clips/q03-play.wav"]

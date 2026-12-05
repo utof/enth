@@ -1,0 +1,95 @@
+{
+  "agent": "witness",
+  "cost_usd": 0.0,
+  "date": "2026-12-05",
+  "eval_version": 1,
+  "goals": [
+    {
+      "budget": 5,
+      "calls": 1,
+      "checks": [
+        "games"
+      ],
+      "difficulty": 1,
+      "goal": "ear-list",
+      "on": "band L1 s1 x1",
+      "pass": true
+    },
+    {
+      "budget": 10,
+      "calls": 1,
+      "checks": [
+        "set_read",
+        "clips_written"
+      ],
+      "difficulty": 1,
+      "goal": "ear-start-code",
+      "on": "interval L2 s11 x3",
+      "pass": true
+    },
+    {
+      "budget": 30,
+      "calls": 3,
+      "checks": [
+        "first_check_passes",
+        "result_read"
+      ],
+      "difficulty": 2,
+      "goal": "ear-band",
+      "on": "band L1 s16 x10",
+      "pass": true
+    },
+    {
+      "budget": 25,
+      "calls": 4,
+      "checks": [
+        "burst_found",
+        "burst_played"
+      ],
+      "difficulty": 2,
+      "goal": "ear-burst",
+      "on": "band L2 s7 x5",
+      "pass": true
+    },
+    {
+      "budget": 45,
+      "calls": 3,
+      "checks": [
+        "first_check_passes",
+        "result_read"
+      ],
+      "difficulty": 3,
+      "goal": "ear-spot",
+      "on": "spot L1 s10 x10",
+      "pass": true
+    },
+    {
+      "budget": 60,
+      "calls": 3,
+      "checks": [
+        "drill_done",
+        "drill_answers_stand",
+        "drill_climbs"
+      ],
+      "difficulty": 4,
+      "goal": "ear-drill",
+      "on": "spot drill s5 x12",
+      "pass": true
+    },
+    {
+      "budget": 40,
+      "calls": 3,
+      "checks": [
+        "first_check_passes",
+        "result_read"
+      ],
+      "difficulty": 4,
+      "goal": "ear-spot-fine",
+      "on": "spot L4 s9 x8",
+      "pass": true
+    }
+  ],
+  "model": "none",
+  "passed": 7,
+  "schema": "enth.agent-eval-ear.summary/1"
+}

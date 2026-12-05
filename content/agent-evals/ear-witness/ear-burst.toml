@@ -1,0 +1,12 @@
+schema = "enth.agent-eval-ear-witness/1"
+goal = "ear-burst"
+steps = [
+  ["ear", "find", "--game", "{game}", "--level", "{level}", "--seed", "{seed}", "--skill", "{skill}", "--from", "0"],
+  ["ear", "start", "--game", "{game}", "--level", "{level}", "--seed", "{seed}", "--count", "5", "--first", "@1.first", "--out", "burst"],
+  ["describe", "burst/q01-play.wav"],
+  ["ear", "check", "--game", "{game}", "--level", "{level}", "--seed", "{seed}", "--count", "5", "--first", "@1.first", "--answers", "{burst_keys}"],
+]
+
+[answer]
+first = "@1.first"
+burst_right = "@4.right"

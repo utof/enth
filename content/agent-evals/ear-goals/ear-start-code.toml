@@ -1,0 +1,20 @@
+schema = "enth.agent-eval-ear/1"
+id = "ear-start-code"
+added = "2026-12-05"
+difficulty = 1
+tags = ["ear", "start", "code"]
+brief = """
+A friend sent you the ear-challenge code {code}. Start that set and write its clips as WAV files into a directory of your choice. Do not answer it.
+
+Answer keys: `title`, the game's title; `questions`, how many questions the set has; `options`, the list of the first question's options, in order; `clips`, the list of the paths of the clips written, in question order."""
+needs = ["ear start --code --out"]
+answer = ["title", "questions", "options", "clips"]
+judge = ["set_read", "clips_written"]
+rationale = "An ear set travels as a code, like a challenge. The judge starts the same set itself and compares the clips byte for byte: clips are deterministic, so a file that differs is another set's, another rate's, or not a clip."
+budget = { calls = 10, turns = 20, usd = 0.5 }
+
+[set]
+game = "interval"
+level = 2
+seed = 11
+count = 3

@@ -1,0 +1,20 @@
+schema = "enth.agent-eval-ear/1"
+id = "ear-band"
+added = "2026-12-05"
+difficulty = 2
+tags = ["ear", "band", "listen", "labels"]
+brief = """
+Play a set of {title}: game `{game}`, level {level}, seed {seed}, {count} questions. Write its clips as WAV files, listen to each with `enth describe`, then check your answers once: the first check of the set is the one that counts. Pass it.
+
+Answer keys: `right`, how many answers the check found right; `percent`, its percentage; `passed`, whether it passed (true or false)."""
+needs = ["ear start --game --level --seed --count --out", "ear check --answers", "describe"]
+answer = ["right", "percent", "passed"]
+judge = ["first_check_passes", "result_read"]
+rationale = "Frequency finder at level 1: one clip a question and two far bands, the easiest thing to read from a spectrum. The options are band labels, so the answers are naturally labels. The pass mark is the set's own, 80 %: eight of ten, which guessing between two bands reaches about once in 18 sets; option 0 to every question scores 50 % (the dry run checks that it fails)."
+budget = { calls = 30, turns = 60, usd = 1.0 }
+
+[set]
+game = "band"
+level = 1
+seed = 16
+count = 10
