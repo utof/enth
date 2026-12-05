@@ -289,3 +289,26 @@ The checkpoint patches go to a sidecar that is not committed (`$CARGO_TARGET_DIR
 - **Degraded synth targets** (clause 1 "per degradation"): DEG's held-out files need a WAV upload path in the tool (a target that reads its upload from a file whose SHA-256 the manifest pins, scored against the clean target). Not built.
 - **The plugin's worker count** (4) beside the CLI's 8: renders do not depend on it, but timed runs do.
 - **The listening kit** (clause 2): LT's set manifest (`tools/listen/src/gr3/set.rs`) is filled from each arm's top-ranked candidate. The sidecar patches hold them.
+
+## As built for S2b (lane EVB, 2026-12-05)
+
+The kit also reads lane EVD's S2b sets ([s2b-eval.md](s2b-eval.md#as-built-lane-evb-2026-12-05) has those commands and the report). For GR3 itself:
+
+**Unchanged:** `content/gr3/` (the sets, `hashes.txt`, `synth.toml`, `runs.jsonl`), the selections, the arms, the decision rule fixed in advance and every number `gr3-report` prints. A test run is still refused without a clean tree, and still appends to `content/gr3/runs.jsonl`.
+
+**What a record gains** (additive fields in `enth.gr3-run/1`: every reader is lenient, as lane CRO's `objective` field was added before):
+
+| Where | Field | Holds |
+| --- | --- | --- |
+| `run` line | `objective` | The metric id the search minimised (rule 11); `logmel-l1/1` for a job that names none |
+| `run` line | `selection` | What a checkpoint reports: `objective-best` (lane SEL adds its held-out pick) |
+| `run` line | `families` | The ids of each checkpoint's `families`, in record order |
+| `checkpoints[]` | `families` | `logmel-jnd`, `pitch-jnd` and `odd-jnd` (`sound/1`'s JND split: they add up to `jnd`), then lane HOM's `mfcc-dtw/1`, `sot/1`, `rms-env/1`, `modspec/1`; `null` where not finite |
+| new record | `run_resume` | A resumed render run's header (`job.resume`): the targets it had recorded are skipped |
+| new record | `families` | Written by `enth-datagen gr3 rescore`: a run's families measured later from its patches sidecar; `gr3-report` merges them by run, target, mark and patch hash |
+
+- **The families are measured on the two renders `sound/1` hears:** the target through its performance, and the candidate after the register shift with its modules paired onto the target's ids and the target's nuisance values (`sound/1`'s own pairing; the kit prepares `sound/1` on a generator round's context a second time to reach it). Both are loudness-matched by `HeldOut::prepare`. `mfcc` (the October guard) keeps its old render, so October's numbers do not move.
+- **`enth-datagen gr3 rescore --job J --runs R --patches P [--out F] [--workers N]`** checks every patch against its recorded hash and its `sound/1` against the record (`"checked": "same"`), so a build whose render moved shows.
+- **GR3's dev presets.** Ten dev targets point at `content/presets-candidates/` files that moved on 2026-10-26 (lane FUP restored only the test copies). `gr3-run --split dev` refused them; it now reads the bytes from `synth.toml`'s `frozen_at_commit` (`git show eb2fb6d:<file>`, written once to `$CARGO_TARGET_DIR/gr3/frozen/<sha256>.patch.json`), checked against the listed SHA-256: the rule `content/gr3/check.py` states. A test preset never takes this path.
+- **The freeze guard** (lane FUP found nothing caught a repeat of the regeneration): `xtask`'s test `the_freezes_hold` checks every file `content/gr3/hashes.txt` and `content/s2b-eval/hashes.txt` pin, and every GR3 test preset against its listed SHA-256, in every gate that runs xtask's tests.
+- **Fixed:** the run line's `dirty_files` lost the first letter of the first path (the status was trimmed at both ends).
