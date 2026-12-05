@@ -1,0 +1,1296 @@
+# content/s2b-eval/quality-budgets.toml: each target's quality budget (docs/s2b-eval.md, "Quality: marks, budgets and cost").
+# Written once per set version by `cargo xtask gr3-run --s2b-budgets` (lane EVB) from the baseline's flash records;
+# after that an input, the same for both arms of every A/B. Never edit a row: a new set version writes a new table.
+schema = "enth.s2b-quality-budgets/1"
+set_version = 1
+written = "2026-12-05"
+rule = "Q_t = min(128000, floor(B / c_t)) renders; c_t = the target's CPU seconds over its renders in the baseline's 4,000-render run with seed 1; B = 4000 CPU-seconds for an A/B (q_ab, the 10-minute reading) and 6000 for a gate (q_gate, 15 minutes)"
+source = "base0's flash tier, seed 1 (lane BAS, 2026-12-05): kit build fb2ce13, objective logmel-pool85-robust/1, arm B with v0-b's proposals, the v1 bank 66d5f380; runs base0-flash-{pairs,gr3dev,bass,gen}-s1"
+machine = "AMD Ryzen 5 5600X 6-Core Processor, 6 workers"
+
+[[target]]
+id = "bass-sub-tri-soft-wet"
+c_t = 0.009854745805159028
+renders = 3993
+cpu_s = 39.35
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-sub-tri-soft-dry"
+c_t = 0.009324629676123524
+renders = 3983
+cpu_s = 37.14
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-sub-octave-pump-wet"
+c_t = 0.00813063063063063
+renders = 3996
+cpu_s = 32.49
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-sub-octave-pump-dry"
+c_t = 0.007836959239809952
+renders = 3999
+cpu_s = 31.34
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-wobble-triplet-square-wet"
+c_t = 0.010647103085026336
+renders = 3987
+cpu_s = 42.45
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-wobble-triplet-square-dry"
+c_t = 0.014330748061045784
+renders = 3997
+cpu_s = 57.28
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-reese-pulse-notch-wet"
+c_t = 0.01246996996996997
+renders = 3996
+cpu_s = 49.83
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-reese-pulse-notch-dry"
+c_t = 0.010875875875875875
+renders = 3996
+cpu_s = 43.46
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-reese-unison-seven-wet"
+c_t = 0.02280310621242485
+renders = 3992
+cpu_s = 91.03
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-reese-unison-seven-dry"
+c_t = 0.021786786786786787
+renders = 3996
+cpu_s = 87.06
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-growl-saw-bandpass-wet"
+c_t = 0.009729458917835672
+renders = 3992
+cpu_s = 38.84
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-growl-saw-bandpass-dry"
+c_t = 0.009130761523046094
+renders = 3992
+cpu_s = 36.45
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-metal-ratio-clang-wet"
+c_t = 0.010307884856070088
+renders = 3995
+cpu_s = 41.18
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-metal-ratio-clang-dry"
+c_t = 0.009734668335419274
+renders = 3995
+cpu_s = 38.89
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-metal-table-saw-wet"
+c_t = 0.010167583791895947
+renders = 3998
+cpu_s = 40.65
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-metal-table-saw-dry"
+c_t = 0.012143394334419653
+renders = 3989
+cpu_s = 48.44
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-riddim-bark-flanger-wet"
+c_t = 0.009284099472494348
+renders = 3981
+cpu_s = 36.96
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-riddim-bark-flanger-dry"
+c_t = 0.023296620775969962
+renders = 3995
+cpu_s = 93.07
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-vowel-yoy-downsample-wet"
+c_t = 0.018536707592082185
+renders = 3991
+cpu_s = 73.98
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-vowel-yoy-downsample-dry"
+c_t = 0.009382219989954796
+renders = 3982
+cpu_s = 37.36
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-vowel-a-to-o-wet"
+c_t = 0.02214929859719439
+renders = 3992
+cpu_s = 88.42
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-vowel-a-to-o-dry"
+c_t = 0.02299449173760641
+renders = 3994
+cpu_s = 91.84
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-screech-wt-sync-vibrato-wet"
+c_t = 0.025246681692962684
+renders = 3993
+cpu_s = 100.81
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-screech-wt-sync-vibrato-dry"
+c_t = 0.010142892955627977
+renders = 3989
+cpu_s = 40.46
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-foghorn-saw-swell-wet"
+c_t = 0.013611528822055139
+renders = 3990
+cpu_s = 54.31
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-foghorn-saw-swell-dry"
+c_t = 0.04469203805708563
+renders = 3994
+cpu_s = 178.5
+q_ab = 89501
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-foghorn-fm-twelfth-wet"
+c_t = 0.012215
+renders = 4000
+cpu_s = 48.86
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-foghorn-fm-twelfth-dry"
+c_t = 0.02511657056906493
+renders = 3989
+cpu_s = 100.19
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-neuro-notch-phaser-wet"
+c_t = 0.01730778863010268
+renders = 3993
+cpu_s = 69.11
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "bass-neuro-notch-phaser-dry"
+c_t = 0.009676610679368263
+renders = 3989
+cpu_s = 38.6
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-bass-s1"
+
+[[target]]
+id = "sg-d-l2-01"
+c_t = 0.008591443582687016
+renders = 3997
+cpu_s = 34.34
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l2-02"
+c_t = 0.007853744052091159
+renders = 3993
+cpu_s = 31.36
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l2-03"
+c_t = 0.009262788365095285
+renders = 3988
+cpu_s = 36.94
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l2-04"
+c_t = 0.00922826359308444
+renders = 3991
+cpu_s = 36.83
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l2-05"
+c_t = 0.008192288432648973
+renders = 3994
+cpu_s = 32.72
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l2-06"
+c_t = 0.008628385155466399
+renders = 3988
+cpu_s = 34.41
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-01"
+c_t = 0.008979744936234057
+renders = 3999
+cpu_s = 35.91
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-02"
+c_t = 0.008630653266331658
+renders = 3980
+cpu_s = 34.35
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-03"
+c_t = 0.01086129193790686
+renders = 3994
+cpu_s = 43.38
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-04"
+c_t = 0.008534201954397394
+renders = 3991
+cpu_s = 34.06
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-05"
+c_t = 0.010422922922922923
+renders = 3996
+cpu_s = 41.65
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-06"
+c_t = 0.008361270953214912
+renders = 3997
+cpu_s = 33.42
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-07"
+c_t = 0.009584792396198099
+renders = 3998
+cpu_s = 38.32
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-08"
+c_t = 0.007017280240420736
+renders = 3993
+cpu_s = 28.02
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-09"
+c_t = 0.009349023535302954
+renders = 3994
+cpu_s = 37.34
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-10"
+c_t = 0.008103015075376885
+renders = 3980
+cpu_s = 32.25
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-11"
+c_t = 0.008879115355616989
+renders = 3979
+cpu_s = 35.33
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l3-12"
+c_t = 0.00901
+renders = 4000
+cpu_s = 36.04
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-01"
+c_t = 0.008524179403658232
+renders = 3991
+cpu_s = 34.02
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-02"
+c_t = 0.007632765531062124
+renders = 3992
+cpu_s = 30.47
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-03"
+c_t = 0.009127281820455115
+renders = 3999
+cpu_s = 36.5
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-04"
+c_t = 0.0077388454751701535
+renders = 3967
+cpu_s = 30.7
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-05"
+c_t = 0.007812812812812812
+renders = 3996
+cpu_s = 31.22
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-06"
+c_t = 0.008786286286286285
+renders = 3996
+cpu_s = 35.11
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-07"
+c_t = 0.01813580556251566
+renders = 3991
+cpu_s = 72.38
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-08"
+c_t = 0.00825118839129347
+renders = 3997
+cpu_s = 32.98
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-09"
+c_t = 0.007117026619789051
+renders = 3982
+cpu_s = 28.34
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-10"
+c_t = 0.020200400801603208
+renders = 3992
+cpu_s = 80.64
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-11"
+c_t = 0.007459364841210302
+renders = 3999
+cpu_s = 29.83
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-12"
+c_t = 0.0073388512666165044
+renders = 3987
+cpu_s = 29.26
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-13"
+c_t = 0.0078925
+renders = 4000
+cpu_s = 31.57
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-14"
+c_t = 0.007407407407407408
+renders = 3996
+cpu_s = 29.6
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-15"
+c_t = 0.008234852278417627
+renders = 3994
+cpu_s = 32.89
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-16"
+c_t = 0.006485607008760951
+renders = 3995
+cpu_s = 25.91
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-17"
+c_t = 0.008637956935403104
+renders = 3994
+cpu_s = 34.5
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l4-18"
+c_t = 0.010155038759689922
+renders = 3999
+cpu_s = 40.61
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-01"
+c_t = 0.035175
+renders = 4000
+cpu_s = 140.7
+q_ab = 113717
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-02"
+c_t = 0.018059664076209576
+renders = 3989
+cpu_s = 72.04
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-03"
+c_t = 0.008775
+renders = 4000
+cpu_s = 35.1
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-04"
+c_t = 0.024013009757317988
+renders = 3997
+cpu_s = 95.98
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-05"
+c_t = 0.031864364364364364
+renders = 3996
+cpu_s = 127.33
+q_ab = 125532
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-06"
+c_t = 0.03931630353117957
+renders = 3993
+cpu_s = 156.99
+q_ab = 101738
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-07"
+c_t = 0.023807615230460922
+renders = 3992
+cpu_s = 95.04
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-08"
+c_t = 0.030470117529382345
+renders = 3999
+cpu_s = 121.85
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-09"
+c_t = 0.02633066533266633
+renders = 3998
+cpu_s = 105.27
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-10"
+c_t = 0.03865216304076019
+renders = 3999
+cpu_s = 154.57
+q_ab = 103487
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-11"
+c_t = 0.025246434826119588
+renders = 3997
+cpu_s = 100.91
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-12"
+c_t = 0.0405825
+renders = 4000
+cpu_s = 162.33
+q_ab = 98564
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-13"
+c_t = 0.04049774887443722
+renders = 3998
+cpu_s = 161.91
+q_ab = 98770
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-14"
+c_t = 0.038921151439299126
+renders = 3995
+cpu_s = 155.49
+q_ab = 102771
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-15"
+c_t = 0.04075363044566851
+renders = 3994
+cpu_s = 162.77
+q_ab = 98150
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-16"
+c_t = 0.039303432723628164
+renders = 3991
+cpu_s = 156.86
+q_ab = 101772
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-17"
+c_t = 0.01936968484242121
+renders = 3998
+cpu_s = 77.44
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-18"
+c_t = 0.04094939879759519
+renders = 3992
+cpu_s = 163.47
+q_ab = 97681
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-19"
+c_t = 0.04391130042595841
+renders = 3991
+cpu_s = 175.25
+q_ab = 91092
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-20"
+c_t = 0.038291155098972685
+renders = 3991
+cpu_s = 152.82
+q_ab = 104462
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-21"
+c_t = 0.03392624184646262
+renders = 3986
+cpu_s = 135.23
+q_ab = 117902
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-22"
+c_t = 0.007618450739533718
+renders = 3989
+cpu_s = 30.39
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-23"
+c_t = 0.03672513154597845
+renders = 3991
+cpu_s = 146.57
+q_ab = 108917
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "sg-d-l5-24"
+c_t = 0.029156234351527293
+renders = 3994
+cpu_s = 116.45
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gen-s1"
+
+[[target]]
+id = "gen-d-l1-01"
+c_t = 0.008504134302179904
+renders = 3991
+cpu_s = 33.94
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l1-02"
+c_t = 0.009653440482169763
+renders = 3982
+cpu_s = 38.44
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l2-01"
+c_t = 0.009464824120603016
+renders = 3980
+cpu_s = 37.67
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l2-02"
+c_t = 0.00822851415685292
+renders = 3991
+cpu_s = 32.84
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l2-03"
+c_t = 0.009447375031399146
+renders = 3981
+cpu_s = 37.61
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l2-04"
+c_t = 0.010208020050125312
+renders = 3990
+cpu_s = 40.73
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l3-01"
+c_t = 0.0201675
+renders = 4000
+cpu_s = 80.67
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l3-02"
+c_t = 0.010295147573786892
+renders = 3998
+cpu_s = 41.16
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l3-03"
+c_t = 0.01066499372647428
+renders = 3985
+cpu_s = 42.5
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l3-04"
+c_t = 0.00948634427461789
+renders = 3991
+cpu_s = 37.86
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l3-05"
+c_t = 0.008073348404923386
+renders = 3981
+cpu_s = 32.14
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l4-01"
+c_t = 0.010352852852852852
+renders = 3996
+cpu_s = 41.37
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l4-02"
+c_t = 0.01218436873747495
+renders = 3992
+cpu_s = 48.64
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l4-03"
+c_t = 0.012248935637365389
+renders = 3993
+cpu_s = 48.91
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l4-04"
+c_t = 0.010852557673019058
+renders = 3988
+cpu_s = 43.28
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l5-01"
+c_t = 0.011993987975951904
+renders = 3992
+cpu_s = 47.88
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l5-02"
+c_t = 0.06137792305758109
+renders = 3977
+cpu_s = 244.1
+q_ab = 65170
+q_gate = 97755
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l5-03"
+c_t = 0.03759208218491606
+renders = 3991
+cpu_s = 150.03
+q_ab = 106405
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l5-04"
+c_t = 0.03579132179583647
+renders = 3987
+cpu_s = 142.7
+q_ab = 111758
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "gen-d-l5-05"
+c_t = 0.02543358395989975
+renders = 3990
+cpu_s = 101.48
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-wobble-machine-a"
+c_t = 0.011394999999999999
+renders = 4000
+cpu_s = 45.58
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-wobble-machine-b"
+c_t = 0.026323566240921612
+renders = 3993
+cpu_s = 105.11
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-noise-riser-a"
+c_t = 0.0477025
+renders = 4000
+cpu_s = 190.81
+q_ab = 83853
+q_gate = 125779
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-noise-riser-b"
+c_t = 0.0525725
+renders = 4000
+cpu_s = 210.29
+q_ab = 76085
+q_gate = 114128
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-solar-lead-a"
+c_t = 0.01591831621147582
+renders = 3991
+cpu_s = 63.53
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-solar-lead-b"
+c_t = 0.014087152516904584
+renders = 3993
+cpu_s = 56.25
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-velvet-pad-a"
+c_t = 0.03263711495116454
+renders = 3993
+cpu_s = 130.32
+q_ab = 122559
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-velvet-pad-b"
+c_t = 0.03230556949322629
+renders = 3986
+cpu_s = 128.77
+q_ab = 123817
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-thump-kick-a"
+c_t = 0.0029687108886107634
+renders = 3995
+cpu_s = 11.86
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "hand-d-thump-kick-b"
+c_t = 0.007921882824236354
+renders = 3994
+cpu_s = 31.64
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-gr3dev-s1"
+
+[[target]]
+id = "s01-clean-sub"
+c_t = 0.007240430322742057
+renders = 3997
+cpu_s = 28.94
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s02-wobble-eighth"
+c_t = 0.017247935951963972
+renders = 3997
+cpu_s = 68.94
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s03-reese"
+c_t = 0.013881793137991484
+renders = 3993
+cpu_s = 55.43
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s04-fm-growl"
+c_t = 0.0335725
+renders = 4000
+cpu_s = 134.29
+q_ab = 119145
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s05-riddim"
+c_t = 0.008704585316963168
+renders = 3991
+cpu_s = 34.74
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s06-yoi"
+c_t = 0.017585170340681362
+renders = 3992
+cpu_s = 70.2
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s07-screech"
+c_t = 0.03977988994497248
+renders = 3998
+cpu_s = 159.04
+q_ab = 100553
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s07b-laser"
+c_t = 0.002523809523809524
+renders = 3990
+cpu_s = 10.07
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s08-neuro"
+c_t = 0.009253507014028056
+renders = 3992
+cpu_s = 36.94
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s09-foghorn"
+c_t = 0.053876938469234616
+renders = 3998
+cpu_s = 215.4
+q_ab = 74243
+q_gate = 111364
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s10-sub-drop"
+c_t = 0.045317500000000004
+renders = 4000
+cpu_s = 181.27
+q_ab = 88266
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "s10b-riser"
+c_t = 0.045155077538769385
+renders = 3998
+cpu_s = 180.53
+q_ab = 88583
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "wobble-machine-a"
+c_t = 0.013495
+renders = 4000
+cpu_s = 53.98
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "wobble-machine-b"
+c_t = 0.027032306536438767
+renders = 3993
+cpu_s = 107.94
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "warm-reese-a"
+c_t = 0.010825825825825825
+renders = 3996
+cpu_s = 43.26
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "h-growl-1"
+c_t = 0.020904535204209474
+renders = 3991
+cpu_s = 83.43
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "h-growl-2"
+c_t = 0.009220941883767536
+renders = 3992
+cpu_s = 36.81
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "h-reese-1"
+c_t = 0.009334001001502253
+renders = 3994
+cpu_s = 37.28
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "h-reese-2"
+c_t = 0.010505252626313157
+renders = 3998
+cpu_s = 42
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "h-wobble-1"
+c_t = 0.009531797696544816
+renders = 3994
+cpu_s = 38.07
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "h-wobble-2"
+c_t = 0.016734234234234237
+renders = 3996
+cpu_s = 66.87
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "h-fm-1"
+c_t = 0.009514149762083647
+renders = 3993
+cpu_s = 37.99
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"
+
+[[target]]
+id = "h-fm-2"
+c_t = 0.01379889669007021
+renders = 3988
+cpu_s = 55.03
+q_ab = 128000
+q_gate = 128000
+run = "base0-flash-pairs-s1"

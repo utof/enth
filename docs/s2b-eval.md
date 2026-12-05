@@ -385,3 +385,111 @@ Three things to know:
 - The render rate of create on the 2080 Ti machine. The kit prints it with the first run there; the machine-hours above are the laptop's.
 - Whether `modspec/1` earns a place in a verdict. It needs wobble, growl and riddim targets that it separates and `sound/1` does not; the bass set has them.
 - The bass set by ear. Nobody has listened to it.
+
+## As built (lane EVB, 2026-12-05)
+
+The kit is GR3's (`tools/datagen/src/gr3/`, `xtask/src/gr3/`): `xtask/src/gr3/s2b.rs` turns this page's tiers into runs, `xtask/src/gr3/eval.rs` is the report, and the tool measures the families at every checkpoint. GR3's own sets, hashes, decision rule and report are unchanged ([gr3.md](gr3.md#as-built-for-s2b-lane-evb-2026-12-05)).
+
+### Commands
+
+```sh
+# A tier of one arm: render runs, one per set and seed, into --out-dir (default $CARGO_TARGET_DIR/gr3/s2b/NAME)
+cargo xtask gr3-run --s2b flash --name NAME [--seeds ab|gate] [--model enth-model-propose-v0-b.bin] [--bank PATH|none] \
+    [--objective ID] [--templates ...] [--sets bass,synth-gen] [--ids ...] [--workers 8] [--tool FROZEN_BINARY]
+cargo xtask gr3-run --s2b q24 --name NAME [--reading ab|gate] ...     # each target's Q_t and grid from quality-budgets.toml
+cargo xtask gr3-run --resume OUT_DIR                                   # finish a batch target by target, on its own build
+cargo xtask gr3-run --s2b test --name NAME --sealed-read ...           # T3 only: clean tree, appends to runs.jsonl
+
+# The budget table, once per set version, from the baseline's seed-1 flash records
+cargo xtask gr3-run --s2b-budgets --from BASELINE_RUNS_DIR [--source TEXT]
+
+# The families of a run recorded without them (lane BAS's base0), from its patches sidecar
+enth-datagen gr3 rescore --job JOB.json --runs RUNS.jsonl --patches RUNS.patches.jsonl [--out FAMILIES.jsonl] [--workers N]
+
+# The report: one arm, or an A/B (B is the change)
+cargo xtask gr3-report --s2b --a base0=DIR[,FAMILIES.jsonl] [--b NAME=DIR] [--reading ab|gate] [--tie-band 0] \
+    [--pick sot/1,rms-env/1,modspec/1] [--json]
+```
+
+### The tiers as built
+
+| Tier | Runs | Seeds | Budget and marks |
+| --- | --- | --- | --- |
+| `flash` | `pairs` 23, GR3 dev 30, `bass` dev 30, `synth-gen` dev 60; `synth-ds2` dev once the amendment fills it | `[seeds]`: `ab` 143 runs, `gate` 219 | 4,000; 250, 500, 1,000, 2,000, 4,000 |
+| `look` | `pairs`, `bass` dev, `look_interim`'s 40 generator ids (`look` once the ds2 half exists): 93 | as `flash` | as `flash` |
+| `q24`, `q48` | `q24_interim`, `q48_interim` until the ds2 half exists | 1 | each target's `Q_t` at the reading (`ab`, 10 minutes, the default; `gate`, 15); flash's marks, 8,000 to 128,000 below it, and both `Q_t`, so a gate run also holds the A/B reading |
+| `test`, `tq24` | the test half in flash; the test core at the gate reading | `gate`; 1 | as `flash`; as `q24` |
+
+- **Every run is in render mode,** so a batch can be split over machines and resumed: `--resume` skips each target the run already recorded (a `run_resume` line marks the seam) and refuses another build.
+- **Both arms run create's product configuration:** the default objective is `logmel-pool85-robust-guard/1` (what `enth create` minimises since lane CRO), create's templates and settings, the bank, and with `--model` arm B (create plus the model's proposals, written before the run: in render mode they do not depend on time, so a sealed read may use them too, unlike GR3's clause 1). Each run line names the objective, the selection rule, the sets' and the budgets' hashes and the model's.
+- **GR3 dev's ten presets** read their frozen bytes from git ([gr3.md](gr3.md#as-built-for-s2b-lane-evb-2026-12-05)); the pairs that are also GR3 dev targets (`wobble-machine` a and b) run in both sets and count once in the pooled rows.
+- **The sealed read** needs `--sealed-read` and a clean tree, appends to `content/s2b-eval/runs.jsonl`, and is refused while the ds2 half is pending: the test core names `sd-t-*` ids, and a test run never includes an unfilled item.
+
+### What a checkpoint records
+
+`sound/1` as before, and its **families**: `logmel-jnd` (A, the objective's kin), `pitch-jnd` and `odd-jnd` (the rest of `sound/1`'s JND; the three add up to it), `mfcc-dtw/1` (B), `sot/1` and `rms-env/1` (C), `modspec/1` (experimental), all on the two renders `sound/1` hears: the target, and the candidate after the register shift with its modules paired onto the target's ids and the target's nuisance values, both loudness-matched by lane HOM's `prepare`. `mfcc-mse` keeps October's render.
+
+### The budget table
+
+`content/s2b-eval/quality-budgets.toml` was written once from lane BAS's `base0` (seed-1 flash runs, kit build `fb2ce13`). **`c_t` was measured on the desktop** (Ryzen 5 5600X, 6 workers), where BAS ran `base0`, not on the laptop the design's cost tables assumed: its median is 10.8 ms (the design's dev mean was 37 ms), so 116 of 143 targets reach the 128,000-render cap at the 10-minute reading and 139 at the 15-minute one. A quality run therefore costs `128,000 × c_t` for most targets, about 23 CPU-minutes at the median on that machine. Every budget equals the one BAS's own script computed. `hashes.txt` does not pin the table (its list is EVD's); each run line records its SHA-256.
+
+### The report
+
+| Part | As built |
+| --- | --- |
+| Arm | Every record in the files given (a directory's `*.jsonl`, sidecars left out; `FILE#NAME` keeps one arm's runs of a shared file), with any rescored `families` lines merged in by run, target, mark and patch hash. A record capped at 4,000 is flash, a longer one quality; flash prefers the flash record and a quality record holds flash's marks |
+| Unit | A target; its seeds averaged (JND and raw distances), passing when more than half pass. A paired reading uses only the seeds both arms ran |
+| Checkpoint curve | Every mark of each mode, and `Q_t` at the reading: passes with Wilson's interval; medians of `sound/1` JND, A, B, C (`sot/1` and `rms-env/1`) with a 10,000-resample percentile bootstrap over targets (fixed seed; a bass base's wet and dry resampled together); medians of `modspec/1`, `mfcc-mse`, `structure/1`. Then every set and stratum (bass family, treatment, generator level, ds2 register, pairs group) at 250 and 4,000 and at `Q_t` |
+| Pick rate | Before lane SEL, the kit emulates the held-out pick over its own checkpoints (they are the archive's marks): rank-sum (`rank-sum/1`, lane HOM's rule, ties to the earlier mark) over `--pick` (default `sot/1`, `rms-env/1`, `modspec/1`; `mfcc-dtw/1` is the reserve, decision E5) against the target's render; a run counts when the pick is another patch than the objective's latest best. The report also prints the passes and median JND read by that pick |
+| Step rate | Neighbouring marks where the objective fell by more than `--tie-band` (0 until SEL's record carries its band), and the pick's members rank the later checkpoint worse |
+| Lapse rate | `sound/1` at the verdict mark 10 points or more below the run's best mark |
+| Rates | Counted over runs (a target and a seed), as lane CRO counted its lapses, with Wilson's interval |
+| Paired table | Per mode at every mark and per stratum at the verdict mark: passes, discordant counts, McNemar both ways, Wilcoxon and Hodges–Lehmann on `JND_A − JND_B`, and for B and C the median `ln(d_B / d_A)` as percent closer with its bootstrap interval, the Wilcoxon p and the share closer (a zero distance reads as the limit) |
+| Verdicts | The rule of [The decision rule](#the-decision-rule-fixed-in-advance): wins, loses (flash also at 250), adopted for quality (the carry rule included), on in flash (no more renders; CPU per render within 5 % when both arms ran on the same machines, otherwise "not compared"), and the gain table's row. When the CPU ratio leaves 0.95–1.05 on the same machines, the verdict mark is read again at equal CPU |
+| Quality against flash | Per unit, the candidate at `Q_t` against the same run's at 4,000, by `sound/1`, B and C, with Wilson's intervals |
+
+### Decisions taken building it
+
+| # | Decision | Why |
+| --- | --- | --- |
+| B1 | Records stay `enth.gr3-run/1`, with additive fields and two new record kinds | Every reader is lenient (a test pins that), and lane CRO added `objective` the same way; GR3's file keeps one schema |
+| B2 | The pick is emulated over the kit's checkpoints until SEL lands | The pick rate needs a pick, and the checkpoints are the archive's marks. SEL's record will carry its own; the report then prints both |
+| B3 | Rates over runs, not units | A pick or a lapse happens in a run; CRO's "24 of 69" counted runs |
+| B4 | `c_t` from the desktop | `base0` ran there (the laptop was loaded by four lanes); the table names the machine. The 10- and 15-minute readings are therefore the desktop's minutes |
+| B5 | The S2b default objective is the product's guard | "Both arms run create's product configuration"; a run that wants another names it, and every line records it |
+| B6 | A sealed read may use a model's proposals file | In render mode a proposal does not depend on time, so it is the same as proposing inside a clock; GR3's clause 1 keeps its refusal |
+| B7 | `select_ds2.py` is not written | Lane DS2's `ds2 show` does not exist yet, so its output format is unknown; the driver comes with the amendment |
+| B8 | **Every arm is read with one scorer:** a rescore writes the score its build gives each checkpoint, and the report uses it in place of the recorded one (which it keeps) | `sound/1` depends on the mask rules: its JND scale (the jitter set), the nuisance parameters and the module pairing all read `observable()`. Lane MSK's rules for the S2a kinds (F1b) moved it on targets with S2a modules between `base0`'s build and main; see below |
+
+### `sound/1` moved on S2a targets between `base0` and main
+
+Rescoring `base0`'s own patches with today's build (patch hashes equal) gave another `sound/1` on 23 of the 30 bass dev targets and 15–16 of the 23 pairs per seed, by up to 10 points (`bass-metal-ratio-clang-wet` 91.8 → 83.5 % at 250 renders, `bass-neuro-notch-phaser-dry` 73.8 → 80.2 %). The only scorer-side change between `fb2ce13` and `1d2c4b9` is `crates/enth-challenge/src/random/mask.rs` (lane MSK): `sound/1`'s jitter set, its nuisance list and the round's pairing read the mask, and the mask now has rules for `wt`, `dist`, `comb`, `formant`, `ott`, `chorus` and `mseg`. Generator-v1 targets have none of those modules. So **a target's `sound/1` is the build's, not the target's,** on S2a sounds: an A/B compares arms only through one scorer, and `base0`'s records are read through the rescore. GS2b's "nothing moved: `sound/1` unchanged" holds for generator v1 and not for the S2a targets.
+
+### The dev run
+
+Two arms, read on 2026-12-05 by `gr3-report --s2b --a base0=… --b evb-dev-guard=…` (the report, its JSON and the run records are in lane EVB's scratch folder, `~/code/enth-scratch/s2/evb/dev/`):
+
+- **`base0`:** lane BAS's records (build `fb2ce13`, `logmel-pool85-robust/1`, arm B with v0-b, the desktop), read through `gr3 rescore` at this branch: the flash tier with the gate's seeds (219 runs) and the first five Q48 jobs at the 15-minute budget (20 targets; BAS's quality tier was still running). The rescore merged families into 1,311 checkpoints and replaced `sound/1` on 534 of them (the mask finding above; generator and GR3 dev targets did not move).
+- **`evb-dev-guard`:** create's product configuration at this branch (main `1d2c4b9` plus the kit: the guard objective, v0-b, the v1 bank, create's templates), on the laptop: the flash tier with one seed (143 runs) and two Q24 targets at their 10-minute `Q_t` (128,000 renders). **It differs from `base0` in two changes,** lane CRO's guard and lane MSK's masks (which also shrink create's free sets), so it is a run of the kit, not an A/B of one change.
+
+| | `base0` flash | `evb-dev-guard` flash | `base0` quality (20) |
+| --- | --- | --- | --- |
+| Passes at 250 | 57 of 141 (40.4 %, 32.7–48.7) | 59 of 141 (41.8 %, 34.0–50.1) | 5 of 20 |
+| Passes at 4,000 | 67 of 141 (47.5 %, 39.5–55.7) | 78 of 141 (55.3 %, 47.1–63.3) | 7 of 20 |
+| Passes at `Q_t` (10 / 15 minutes) | | | 5 / 6 of 20 |
+| Median `sound/1` JND at 4,000 (95 % CI) | 1.15 (0.87–1.47) | 0.86 (0.64–1.17) | 1.47 (0.78–2.02); at `Q_t` 2.12 |
+| Median A / B / C (`sot/1`) at 4,000 | 0.47 / 2.79 / 0.253 | 0.54 / 2.86 / 0.231 | 0.38 / 3.66 / 0.424 |
+| Lapse rate (runs) | 45 of 219 (20.5 %) | 12 of 143 (8.4 %) | 10 of 20 (50 %) at `Q_t` |
+| Pick rate (emulated pick ≠ objective's best) | 140 of 219 (64 %) | 91 of 143 (64 %) | 16 of 20 (80 %) |
+| Read by the emulated pick at the verdict mark | 96 of 219 pass, median 1.21 JND (objective's best: 102, 1.22) | 70 of 143, 1.01 (78, 0.88) | 6 of 20, 1.44 (5, 2.12) |
+
+- **Paired, flash at 4,000 (141 units, seed 1 shared):** passes 71 against 78 (7 and 14 discordant, McNemar p 0.095); Wilcoxon on JND p = 0.0001, Hodges–Lehmann 0.10 JND (0.02–0.26) in `evb-dev-guard`'s favour; on the bass set 1.37 JND (0.10–10.76), p = 0.003. B (`mfcc-dtw/1`) and C (`sot/1`): closer on 48 and 53 of 141, farther on 67 and 62 (Wilcoxon p toward the baseline 0.089 and 0.41), so no guard fires at 5 %, though B leans against the change. **Verdict in flash: wins.** In quality the two shared targets decide nothing (one passes in each arm).
+- **Quality is not yet worth its minutes for `base0`:** from 4,000 renders to `Q_t` its passes fall from 7 to 5 of 20 and its median JND rises from 1.47 to 2.12; half its quality runs lapse. That is the overshoot F-obj is for, and lane SEL's archive is the remedy the emulated pick hints at (6 passes, median 1.44 JND).
+- **CPU per render is not compared:** `base0` ran on the desktop and this arm on the laptop (the report says so instead of a ratio).
+- **A full report of both arms takes about a minute** (xtask's debug build: the bootstrap is most of it).
+
+### What the other lanes need
+
+- **SEL:** put the archive's held-out pick, its member list and the tie band in the record; the report then reads them instead of its emulation, and prints where the two agree.
+- **RCH, CRE:** an A/B is two `gr3-run --s2b` batches (yours, and `base0`'s records), read with `gr3-report --s2b --a base0=... --b NAME=...`. A step that acts only past 4,000 renders reads Q48. Append the printed gain-table row above when you adopt a change.
+- **BAS, the coordinator:** `base0`'s quality records need the same `enth-datagen gr3 rescore` as its flash tier once they are complete (the patches sidecars are on the desktop). Any later change to the mask rules or to `sound/1` means rescoring every baseline the A/Bs read.
