@@ -95,6 +95,7 @@ use crate::eval::note_timing;
 use crate::nearest::{self, Bank, Embedding};
 use crate::propose::decode::Hearing;
 use crate::propose::features::Cue;
+pub use crate::propose::joint::JointCfg;
 use crate::search::{FreeSet, MetricTarget, Objective, SearchError};
 
 pub use archive::{Checkpoint, TieBand};
@@ -473,6 +474,11 @@ pub struct CreateCfg {
     /// **Which candidate create returns** (lane SEL): the objective's best, or the held-out pick once the result is
     /// judged ([`CreateResult::returned`]).
     pub select: Select,
+    /// **The joint decode** (lane JNT; off): how a model's hypotheses become starts. The shell passes it to
+    /// [`Model::propose_with`]; [`JointCfg::OFF`] is today's decode bit for bit. `replace` swaps the weakest repeats
+    /// for the most probable joint choices no hypothesis chose and costs no render; `extra` appends more and costs one
+    /// screening render each (the quality mode's; rule 15). Recorded in `settings.joint` when it is on.
+    pub joint: JointCfg,
 }
 
 impl Default for CreateCfg {
@@ -493,6 +499,7 @@ impl Default for CreateCfg {
             tie_band: TieBand::Off,
             pick: PickCfg::default(),
             select: Select::Objective,
+            joint: JointCfg::OFF,
         }
     }
 }

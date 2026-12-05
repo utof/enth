@@ -93,6 +93,7 @@ use super::{Analysis, CreateCfg, CreateError, Target, TargetPerf, free_set};
 use crate::heuristic::Heuristic;
 use crate::propose::decode::{Hearing, OutputLayout};
 use crate::propose::features::{Cue, ModelInput};
+use crate::propose::joint::{self, JointCfg, JointReport};
 use crate::propose::net::Net;
 use crate::propose::pack::{ModelPack, PackError};
 use crate::search::{FAILED, FreeSet, Point, Search, SearchCfg, SearchError};
@@ -953,11 +954,26 @@ impl Model {
     /// under `target.perf` (the performance the job plays, the override included). See the [module docs](self).
     #[must_use]
     pub fn propose(&self, intake: &Intake, target: &Target) -> ModelProposals {
-        self.propose_clip(
+        self.propose_with(intake, target, JointCfg::OFF)
+    }
+
+    /// [`propose`](Self::propose) through the joint decode `joint` (lane JNT, [`CreateCfg::joint`]: the shell passes
+    /// the job's setting): today's starts with the weakest repeats replaced by, and `extra` more, new starts, the most
+    /// probable joint discrete choices no hypothesis chose ([`joint`](crate::propose::joint)). [`JointCfg::OFF`] is
+    /// `propose`, bit for bit.
+    #[must_use]
+    pub fn propose_with(
+        &self,
+        intake: &Intake,
+        target: &Target,
+        joint: JointCfg,
+    ) -> ModelProposals {
+        self.clip_with(
             &intake.audio,
             intake.report.sample_rate,
             &Cue::from_intake(intake),
             &target.perf,
+            joint,
         )
     }
 
@@ -972,8 +988,19 @@ impl Model {
         cue: &Cue,
         perf: &TargetPerf,
     ) -> ModelProposals {
+        self.clip_with(clip, sample_rate, cue, perf, JointCfg::OFF)
+    }
+
+    fn clip_with(
+        &self,
+        clip: &[f32],
+        sample_rate: u32,
+        cue: &Cue,
+        perf: &TargetPerf,
+        joint: JointCfg,
+    ) -> ModelProposals {
         match ModelInput::compute(clip, sample_rate, cue) {
-            Ok(input) => self.propose_input(&input, cue, perf),
+            Ok(input) => self.propose_input_with(&input, cue, perf, joint),
             Err(e) => self.nothing(
                 None,
                 None,
@@ -993,6 +1020,18 @@ impl Model {
         input: &ModelInput,
         cue: &Cue,
         perf: &TargetPerf,
+    ) -> ModelProposals {
+        self.propose_input_with(input, cue, perf, JointCfg::OFF)
+    }
+
+    /// [`propose_input`](Self::propose_input) through the joint decode `joint` (see [`propose_with`](Self::propose_with)).
+    #[must_use]
+    pub fn propose_input_with(
+        &self,
+        input: &ModelInput,
+        cue: &Cue,
+        perf: &TargetPerf,
+        joint: JointCfg,
     ) -> ModelProposals {
         let input_sha256 = Some(input.sha256());
         let outputs = match self.net.run(input) {
@@ -1049,7 +1088,20 @@ impl Model {
         // Descending confidence, ties to the lower hypothesis (a stable sort over hypothesis order; `-0` and `+0`
         // tie, as every finite pair compares).
         decoded.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(core::cmp::Ordering::Equal));
-        let starts = decoded
+        // Lane JNT: the joint decode keeps today's starts but the weakest repeats and appends new choices after them
+        // (no hypothesis's confidence: the record's notes name each one's probability and row). Off, nothing moves.
+        let joint::Starts {
+            kept,
+            added,
+            report: joint,
+        } = joint::starts(
+            &self.layout,
+            decoded,
+            |h| outputs.hypothesis(h),
+            &hearing,
+            joint,
+        );
+        let starts = kept
             .into_iter()
             .map(|(hypothesis, c, patch)| Start {
                 patch,
@@ -1059,6 +1111,14 @@ impl Model {
                     confidence: Some(f64::from(c)),
                 },
             })
+            .chain(added.into_iter().map(|a| Start {
+                patch: a.patch,
+                provenance: Provenance::Model {
+                    model: self.id.clone(),
+                    hypothesis: a.hypothesis,
+                    confidence: None,
+                },
+            }))
             .collect();
         let notes = dropped
             .iter()
@@ -1068,6 +1128,7 @@ impl Model {
                     self.id, d.hypothesis, d.code, d.message
                 )
             })
+            .chain(joint.iter().flat_map(|j| j.notes(&self.id)))
             .collect();
         ModelProposals {
             starts,
@@ -1078,6 +1139,7 @@ impl Model {
             hypotheses: self.hypotheses,
             input_sha256,
             outputs_sha256,
+            joint,
         }
     }
 
@@ -1096,6 +1158,7 @@ impl Model {
             hypotheses: self.hypotheses,
             input_sha256,
             outputs_sha256,
+            joint: None,
         }
     }
 }
@@ -1115,9 +1178,16 @@ pub struct ModelProposals {
     hypotheses: usize,
     input_sha256: Option<[u8; 32]>,
     outputs_sha256: Option<[u8; 32]>,
+    joint: Option<JointReport>,
 }
 
 impl ModelProposals {
+    /// What the joint decode did (lane JNT): `None` when it was off or the model proposed nothing.
+    #[must_use]
+    pub fn joint(&self) -> Option<&JointReport> {
+        self.joint.as_ref()
+    }
+
     /// The model input's hash (`ModelInput::sha256`), when the input was computed.
     #[must_use]
     pub fn input_sha256(&self) -> Option<[u8; 32]> {
