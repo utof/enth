@@ -88,6 +88,10 @@ pub const PHRASE_TRIES: u64 = 64;
 /// `ds2`'s cap on `mseg1.length` (ms): the model's window (see the module docs).
 pub const MSEG_LENGTH_CAP_MS: f32 = 2_000.0;
 
+/// The slowest rate of a one-shot LFO (Hz, rule `lfo-phase`): one cycle ends 1.67 s in, inside the model's 2 s window,
+/// so the one-shot is heard (at 0.5 Hz the cycle fills the window and a one-shot renders as a free LFO).
+pub const ONE_SHOT_MIN_HZ: f32 = 0.6;
+
 /// The uniform source's chance for each route cell and audio cell (`ds1`'s 12 %).
 pub const UNIFORM_CELL_PERCENT: u64 = 12;
 
@@ -1248,7 +1252,7 @@ fn normalise_mseg(p: &mut Patch, template: &Patch) -> Result<(), DrawError> {
 }
 
 /// The rules a drawn patch obeys whatever its source: `ott-balance`, `formant-order`, `warp-amount`, `lfo-phase`
-/// (quarter turns, a one-shot at 0.5 Hz or faster), `am-balance`, `key-caps`, and the routes' 5 % steps
+/// (quarter turns, a one-shot at [`ONE_SHOT_MIN_HZ`] or faster), `am-balance`, `key-caps`, and the routes' 5 % steps
 /// (`rounding`).
 fn apply_rules(p: &mut Patch, ctx: &Ctx) -> Result<(), DrawError> {
     // ott-balance: the amount the stream names is 100.
@@ -1310,12 +1314,13 @@ fn apply_rules(p: &mut Patch, ctx: &Ctx) -> Result<(), DrawError> {
                 set_at(p, &format!("{id}.phase"), q)?;
             }
         }
-        // A one-shot cycle the 2 s clip sees whole.
+        // A one-shot cycle that ends inside the 2 s clip (the F3m judge's M5): at 0.5 Hz one cycle fills the window,
+        // so the one-shot is not heard.
         if value(p, &format!("{id}.one_shot")) == Some(1.0)
             && let Some(rate) = value(p, &format!("{id}.rate"))
-            && rate < 0.5
+            && rate < ONE_SHOT_MIN_HZ
         {
-            set_at(p, &format!("{id}.rate"), 0.5)?;
+            set_at(p, &format!("{id}.rate"), ONE_SHOT_MIN_HZ)?;
         }
     }
     // am-balance (the F3m judge's M4): wt1's output is level * (am/100 + the AM inputs' depths/100 * input), so the

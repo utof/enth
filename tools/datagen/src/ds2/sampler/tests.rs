@@ -482,7 +482,9 @@ fn rule_lfo_phase_and_one_shot() {
                 sym += 1;
             }
             if v(p, &format!("{id}.one_shot")) == 1.0 {
-                assert!(v(p, &format!("{id}.rate")) >= 0.5, "{}", d.index);
+                // M5: the cycle ends inside the 2 s window (at 0.5 Hz it fills it and the one-shot is not heard).
+                let rate = v(p, &format!("{id}.rate"));
+                assert!(rate >= ONE_SHOT_MIN_HZ, "{}: {rate}", d.index);
                 shots += 1;
             }
         }

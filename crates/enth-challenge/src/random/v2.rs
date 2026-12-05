@@ -416,9 +416,8 @@ const PITCH_ITEMS: &[(f32, u32)] = &[
 const COMB_ITEMS: &[(f32, u32)] = &[
     (0.0, 40),
     (12.0, 20),
-    (-12.0, 10),
+    (19.0, 18),
     (7.0, 10),
-    (19.0, 8),
     (24.0, 7),
     (5.0, 5),
 ];
@@ -756,7 +755,7 @@ pub const PARAMS: [Param; 75] = [
         Range::Whole(-24, 24),
         Prior::Pick(COMB_ITEMS),
         Gate::On,
-        "whole semitones from the played key (keytrack is fixed at 100 %): the teeth sit on harmonics at 0, 12, 19 and 24, which is where the search research puts a comb's basins",
+        "whole semitones from the played key (keytrack is fixed at 100 %): the teeth sit on harmonics at 0, 12, 19 and 24, which is where the search research puts a comb's basins. -12 is not a spike: with positive feedback its teeth fall on every harmonic, as 0's do, and it sounds like 0 (model input 0.006 nepers apart; the F3m judge's M5), so its weight went to 19",
     ),
     param(
         "comb1.feedback",
@@ -1451,8 +1450,8 @@ pub const RULES: [Rule; 15] = [
     },
     Rule {
         name: "lfo-phase",
-        rule: "lfo phase is drawn in quarter turns; a sine, triangle or square draws 0 or 90 only (in the uniform source too), the saws any of the four. A one-shot LFO's rate is at least 0.5 Hz",
-        reason: "for a symmetric shape a half turn is the negated depth, which the signed depth already labels; a one-shot cycle longer than the 2 s clip is not seen whole",
+        rule: "lfo phase is drawn in quarter turns; a sine, triangle or square draws 0 or 90 only (in the uniform source too), the saws any of the four. A one-shot LFO's rate is at least 0.6 Hz",
+        reason: "for a symmetric shape a half turn is the negated depth, which the signed depth already labels; a one-shot is heard only when its cycle ends inside the 2 s clip (at 0.5 Hz one cycle fills it and the one-shot renders as a free LFO: the F3m judge's M5)",
     },
     Rule {
         name: "am-balance",
