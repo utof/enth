@@ -12,6 +12,7 @@
 //! | intake, features, hearing, label | `intake_*`, `features_*`, `hearing_*`, `off_layout`, `rekey` | `ds1`'s product path, labelled under layout 2 |
 //! | audibility | (none: a flag) | each of the six new switches that is on: the render with that module switched off; under 0.125 nepers of pooled log-mel (one just-noticeable step) the switch's label keeps its value and **loses its loss** |
 //! | near | `near_target` | the label within one just-noticeable step (ds2's loss scale) of a reference: GR3's generator targets and test presets, EVD's generator targets, and every patch target of `content/s2b-eval/sets.toml` (the pairs with report 04's sketches, the bass set), each projected onto layout 2 and read by the same intake |
+//! | hold-out | `near_holdout` | with `ds2 gen --holdout DIR`, the label within one step of a label of a finished run of another stream (a train run against the dev run: anchors' small perturbations otherwise land within a step of each other across streams) |
 //!
 //! Dedup by the masked label's hash runs within a shard (`ds2::ShardBuilder`), as in `ds1`.
 #![allow(
@@ -383,6 +384,30 @@ pub struct Pipeline {
     pub stream: String,
     /// The run seed.
     pub run_seed: u64,
+    /// The finished runs this one holds out (`ds2 gen --holdout`), if any.
+    pub holdout: Option<Holdout>,
+}
+
+/// A finished run that another run holds out: a train run against the dev run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldRun {
+    /// Its stream key.
+    pub stream: String,
+    /// Its run seed.
+    pub run_seed: u64,
+    /// Its kept samples.
+    pub kept: u64,
+    /// Its manifest's SHA-256.
+    pub manifest_sha256: String,
+}
+
+/// The labels of the runs held out of this one: a candidate within one step of one is skipped (`near_holdout`).
+#[derive(Clone, Debug)]
+pub struct Holdout {
+    /// Their labels, under ds2's loss scale and the near radius.
+    pub near: NearIndex,
+    /// The runs.
+    pub runs: Vec<HeldRun>,
 }
 
 impl Pipeline {
@@ -400,6 +425,7 @@ impl Pipeline {
             refs,
             stream: stream.to_owned(),
             run_seed,
+            holdout: None,
         }
     }
 
@@ -532,13 +558,20 @@ impl Pipeline {
             .collect()
     }
 
-    /// The near-duplicate test on a labelled sample.
+    /// The near-duplicate tests on a labelled sample: the references, then the held-out runs.
     ///
     /// # Errors
-    /// `near_target` when a reference is within the radius.
+    /// `near_target` when a reference is within the radius, `near_holdout` when a held-out run's label is.
     pub fn near(&self, l: &Labelled) -> Result<(), Skip> {
-        match self.refs.near.near(&l.label, &l.mask) {
-            Some((id, d)) => Err(skip("near_target", format!("{id} within {d:.2} steps"))),
+        if let Some((id, d)) = self.refs.near.near(&l.label, &l.mask) {
+            return Err(skip("near_target", format!("{id} within {d:.2} steps")));
+        }
+        match self
+            .holdout
+            .as_ref()
+            .and_then(|h| h.near.near(&l.label, &l.mask))
+        {
+            Some((id, d)) => Err(skip("near_holdout", format!("{id} within {d:.2} steps"))),
             None => Ok(()),
         }
     }

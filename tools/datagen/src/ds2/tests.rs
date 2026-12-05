@@ -230,6 +230,59 @@ fn a_near_duplicate_of_a_reference_never_gets_past_the_pipeline() {
 }
 
 #[test]
+fn a_train_run_holds_out_a_dev_runs_labels() {
+    // The mechanism: a candidate whose label a held-out run has is skipped.
+    let p = bare(lists(""), STREAM_TRAIN, 9);
+    let (i, s) = (0..40)
+        .find_map(|i| p.sample(i).result.ok().map(|s| (i, s)))
+        .unwrap();
+    let mut q = bare(lists(""), STREAM_TRAIN, 9);
+    let layout = q.sampler.layout();
+    let mut near = NearIndex::with_scale(layout, NEAR_RADIUS, jnd::build(layout).0);
+    near.add("s2/dev:0", &s.labelled.label, &s.labelled.mask);
+    q.holdout = Some(Holdout {
+        near,
+        runs: Vec::new(),
+    });
+    let skip = q.sample(i).result.unwrap_err();
+    assert_eq!(skip.code, "near_holdout", "{}", skip.detail);
+    // The command's loader: a dev run held out of a train run is in the manifest and the run key.
+    let dev = tmp("holdout-dev");
+    let d = bare(lists(""), STREAM_DEV, 5);
+    let run = run_key(&d, 4);
+    let stats: Vec<ShardStats> = (0..2u32)
+        .map(|k| compute_shard(&d, &dev, &run, k, 4, 8).unwrap().0)
+        .collect();
+    write_manifest(&d, &dev, 8, 4, stats).unwrap();
+    let m = shard::verify(&dev).unwrap();
+    let mut t = bare(lists(""), STREAM_TRAIN, 5);
+    let before = run_key(&t, 4);
+    assert_eq!(describe(&t)["sampler"]["holdout"], json!([]));
+    t.holdout = holdout(&t, std::slice::from_ref(&dev)).unwrap();
+    let h = t.holdout.as_ref().unwrap();
+    assert_eq!(h.near.len() as u64, m.kept);
+    assert_eq!(
+        h.runs,
+        vec![HeldRun {
+            stream: STREAM_DEV.to_owned(),
+            run_seed: 5,
+            kept: m.kept,
+            manifest_sha256: shards::sha256_hex(&fs::read(dev.join("manifest.json")).unwrap()),
+        }]
+    );
+    assert_eq!(describe(&t)["sampler"]["holdout"][0]["stream"], STREAM_DEV);
+    assert_ne!(run_key(&t, 4), before);
+    // A run of the same stream is refused (that is dedup, not a hold-out), and so is a directory without a run.
+    assert!(
+        holdout(&d, std::slice::from_ref(&dev))
+            .unwrap_err()
+            .contains("another stream")
+    );
+    assert!(holdout(&t, &[dev.join("nothing")]).is_err());
+    fs::remove_dir_all(dev).unwrap();
+}
+
+#[test]
 fn the_audibility_flag_drops_the_loss_of_an_inaudible_switch_only() {
     let p = bare(lists(""), STREAM_TRAIN, 13);
     let l = p.sampler.layout();

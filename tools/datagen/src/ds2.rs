@@ -14,7 +14,7 @@
 //! | `shard.rs` | shard format 2 (format 1 plus the stratum) and the `enth.ds2-shards/1` manifest |
 //!
 //! ```text
-//! enth-datagen ds2 gen     --count N --seed S --out DIR [--stream K] [--workers W] [--shard-size M] [--sources A,B,C] [--bass P] [--force]
+//! enth-datagen ds2 gen     --count N --seed S --out DIR [--stream K] [--workers W] [--shard-size M] [--sources A,B,C] [--bass P] [--holdout DIR]... [--force]
 //! enth-datagen ds2 bench   --count N [--seed S] [--workers W] [--stream K] [--start I] [--sources ..] [--bass P]
 //! enth-datagen ds2 show    --index I [--count N] [--seed S] [--stream K] [--json]  # samples in words; s2/eval/* allowed here only
 //! enth-datagen ds2 anchors [--draws N]                                          # projection and perturbation, measured
@@ -52,7 +52,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use self::pipeline::{INAUDIBLE_NEPERS, Outcome, Pipeline, Refs, Sample, Timing};
+use self::pipeline::{HeldRun, Holdout, INAUDIBLE_NEPERS, Outcome, Pipeline, Refs, Sample, Timing};
 use self::sampler::{
     DS2_VERSION, MSEG_LENGTH_CAP_MS, Register, STREAM_DEV, STREAM_EVAL_DEV, STREAM_EVAL_TEST,
     STREAM_PREFIX, STREAM_TRAIN, Sampler, Source, Weights, stratum_name,
@@ -252,6 +252,7 @@ pub(crate) fn describe(p: &Pipeline) -> Value {
             "mseg_length_cap_ms": MSEG_LENGTH_CAP_MS,
             "priors_v2_sha256": shards::sha256_hex(v2::table_text().as_bytes()),
             "anchors": anchors,
+            "holdout": p.holdout.as_ref().map_or_else(Vec::new, |h| h.runs.iter().map(|r| json!({"stream": r.stream, "run_seed": r.run_seed, "kept": r.kept, "manifest_sha256": r.manifest_sha256})).collect::<Vec<_>>()),
         },
         "exclusions": exclusions,
     })
@@ -281,7 +282,96 @@ fn run_key(p: &Pipeline, shard_size: u32) -> String {
         enth_patch::file::ENGINE_VERSION,
         enth_analysis::intake::INTAKE_VERSION,
     );
+    // The held-out runs move the bytes too; a run without one keeps the key it had.
+    let text = match &p.holdout {
+        Some(h) => format!(
+            "{text}|holdout:{}",
+            h.runs
+                .iter()
+                .map(|r| r.manifest_sha256.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        None => text,
+    };
     shards::sha256_hex(text.as_bytes())
+}
+
+/// A run's labels: `stream:index`, the label and its mask.
+type NamedLabels = Vec<(String, Vec<f32>, Vec<f32>)>;
+
+/// Every label of a finished `ds2` run, named `stream:index`.
+fn run_labels(dir: &Path) -> Result<(Manifest, NamedLabels), String> {
+    if !is_ds2_run(dir) {
+        return Err(format!(
+            "{}: not a ds2 run (a ds1 run's labels are layout 1's)",
+            dir.display()
+        ));
+    }
+    let m = shard::verify(dir)?;
+    let mut labels = Vec::new();
+    for s in &m.shards {
+        let (_, r) =
+            shard::decode(&fs::read(dir.join(&s.file)).map_err(|e| format!("{}: {e}", s.file))?)?;
+        for i in 0..r.len() {
+            let (a, b) = r.row(i);
+            labels.push((
+                format!("{}:{}", m.stream, r.index[i]),
+                a.to_vec(),
+                b.to_vec(),
+            ));
+        }
+    }
+    Ok((m, labels))
+}
+
+/// The finished runs a run holds out (`ds2 gen --holdout DIR`, a train run against the dev run): verified, of
+/// another stream and the same layout; their labels go into a near index under ds2's loss scale.
+fn holdout(p: &Pipeline, dirs: &[PathBuf]) -> Result<Option<Holdout>, String> {
+    if dirs.is_empty() {
+        return Ok(None);
+    }
+    let layout = p.sampler.layout();
+    let block: Value =
+        serde_json::from_str(&layout.manifest_json()).expect("LAY's block is JSON (tested)");
+    let mut near = NearIndex::with_scale(layout, NEAR_RADIUS, jnd::build(layout).0);
+    let mut runs = Vec::new();
+    for dir in dirs {
+        let (m, labels) = run_labels(dir)?;
+        if m.stream == p.stream {
+            return Err(format!(
+                "{}: --holdout takes a run of another stream ({} is this run's)",
+                dir.display(),
+                m.stream
+            ));
+        }
+        if m.layout["sha256"] != block["sha256"] {
+            return Err(format!(
+                "{}: made on another layout ({})",
+                dir.display(),
+                m.layout["sha256"]
+            ));
+        }
+        for (id, l, mk) in &labels {
+            near.add(id.clone(), l, mk);
+        }
+        let bytes = fs::read(dir.join("manifest.json")).map_err(|e| e.to_string())?;
+        runs.push(HeldRun {
+            stream: m.stream.clone(),
+            run_seed: m.run_seed,
+            kept: m.kept,
+            manifest_sha256: shards::sha256_hex(&bytes),
+        });
+    }
+    Ok(Some(Holdout { near, runs }))
+}
+
+/// Every value of a repeated option.
+fn repeated(args: &[String], name: &str) -> Vec<PathBuf> {
+    args.windows(2)
+        .filter(|w| w[0] == name)
+        .map(|w| PathBuf::from(&w[1]))
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -486,6 +576,7 @@ fn generate(args: &[String]) -> Result<(), String> {
             "--s2b",
             "--sources",
             "--bass",
+            "--holdout",
         ],
         &["--force"],
     )?;
@@ -501,7 +592,7 @@ fn generate(args: &[String]) -> Result<(), String> {
     let (gr3, s2b) = dirs(&f);
     let started = Instant::now();
     let pool = pool(workers)?;
-    let p = pipeline_for(
+    let mut p = pipeline_for(
         &pool,
         &stream,
         seed,
@@ -510,6 +601,7 @@ fn generate(args: &[String]) -> Result<(), String> {
         true,
         false,
     )?;
+    p.holdout = holdout(&p, &repeated(args, "--holdout"))?;
     fs::create_dir_all(&out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     if f.has("--force") {
         for k in 0..count.div_ceil(u64::from(size)) {
@@ -525,6 +617,17 @@ fn generate(args: &[String]) -> Result<(), String> {
         started.elapsed().as_secs_f64(),
         p.refs.near.len()
     );
+    if let Some(h) = &p.holdout {
+        for r in &h.runs {
+            eprintln!(
+                "holding out {} run seed {}: {} labels (manifest {})",
+                r.stream,
+                r.run_seed,
+                r.kept,
+                &r.manifest_sha256[..12]
+            );
+        }
+    }
     let t0 = Instant::now();
     let done: Vec<Result<(ShardStats, Timing, bool), String>> = pool.install(|| {
         (0..n)
@@ -1376,30 +1479,9 @@ pub(crate) fn check_run(
     )?;
     let (checked, duplicates, rows) = check_rows(&p, &m, dir)?;
     for other in against {
-        let ds2 = is_ds2_run(other);
-        let (stream, seed, labels) = if ds2 {
-            let o = shard::verify(other)?;
-            let mut l = Vec::new();
-            for s in &o.shards {
-                let (_, r) =
-                    shard::decode(&fs::read(other.join(&s.file)).map_err(|e| e.to_string())?)?;
-                for i in 0..r.len() {
-                    let (a, b) = r.row(i);
-                    l.push((
-                        format!("{}:{}", o.stream, r.index[i]),
-                        a.to_vec(),
-                        b.to_vec(),
-                    ));
-                }
-            }
-            (o.stream, o.run_seed, l)
-        } else {
-            return Err(format!(
-                "{}: --against takes another ds2 run (a ds1 run's labels are layout 1's)",
-                other.display()
-            ));
-        };
-        if stream == m.stream && seed == m.run_seed {
+        let (o, labels) =
+            run_labels(other).map_err(|e| format!("--against takes another ds2 run: {e}"))?;
+        if o.stream == m.stream && o.run_seed == m.run_seed {
             return Err(format!(
                 "{} is the same stream and seed as {}",
                 other.display(),
@@ -1424,10 +1506,11 @@ pub(crate) fn check_run(
             .collect();
         if !hits.is_empty() {
             return Err(format!(
-                "{} has labels within {NEAR_RADIUS} step of {}: {}",
+                "{} has labels within {NEAR_RADIUS} step of {}: {} (`ds2 gen --holdout {}` makes a run that holds it out)",
                 dir.display(),
                 other.display(),
-                hits.join(", ")
+                hits.join(", "),
+                other.display()
             ));
         }
     }
