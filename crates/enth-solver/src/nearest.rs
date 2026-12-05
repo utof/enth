@@ -36,6 +36,13 @@
 //! builder asserted, and the SHA-256 of the entries. [`Bank::parse`] checks all of it; the builder is
 //! `tools/datagen/src/bank.rs` (`cargo xtask bank`), which writes through [`Bank::to_bytes`] so the format lives here.
 //!
+//! # Format 2 ([`v2`])
+//!
+//! The S2a bank (lane BNK, S2b): `ds2`'s draws on template 1, each entry holding **its patch** (as its difference from
+//! template 1), the note it was rendered at, and a **structure signature**, so the neighbours of a query can be chosen
+//! to cover several structures ([`v2::Bank::stratified`]). It lives beside format 1, which is unchanged: a format-1
+//! file still reads with [`Bank::parse`], and [`format_of`] tells the two apart.
+//!
 //! Pure like the rest of the solver: no I/O (the shell passes the file's bytes), no threads, no clock; a query over
 //! 50,000 entries is a few million integer operations.
 
@@ -47,6 +54,8 @@ use enth_challenge::random::{self, GenError};
 use enth_challenge::spec::{Category, RandomSpec};
 use enth_patch::{ModuleKind, Op, ParamAddr, Patch, apply};
 use sha2::{Digest, Sha256};
+
+pub mod v2;
 
 /// The embedding's id. A change to its definition gets a new id (and a new [`EMBEDDING_VERSION`]).
 pub const EMBEDDING_ID: &str = "knn-logmel-rel/1";
@@ -268,8 +277,26 @@ pub fn embed(
 /// The file's magic bytes.
 pub const BANK_MAGIC: [u8; 8] = *b"ENTHBANK";
 
-/// The file format this build reads and writes. A newer one is refused ([`BankError::TooNew`]).
+/// The file format [`Bank`] reads and writes (format 1). Format 2 is [`v2::Bank`]'s ([`v2::FORMAT`]).
 pub const BANK_FORMAT: u16 = 1;
+
+/// The newest format this build reads. A newer one is refused ([`BankError::TooNew`]).
+pub const NEWEST_FORMAT: u16 = 2;
+
+/// A bank file's format, from its header: 1 for [`Bank`], 2 for [`v2::Bank`].
+///
+/// # Errors
+/// [`BankError::NotABank`] without the magic, [`BankError::TooNew`] for a format this build does not read.
+pub fn format_of(bytes: &[u8]) -> Result<u16, BankError> {
+    if bytes.len() < 10 || bytes[..8] != BANK_MAGIC {
+        return Err(BankError::NotABank);
+    }
+    let format = u16::from_le_bytes(get(bytes, 8));
+    if format == 0 || format > NEWEST_FORMAT {
+        return Err(BankError::TooNew { format });
+    }
+    Ok(format)
+}
 
 /// Header bytes before the entries.
 const HEADER_LEN: usize = 120;
@@ -337,6 +364,14 @@ pub enum BankError {
         /// The file's format.
         format: u16,
     },
+    /// Another format this build reads, through another type: a format-2 file given to [`Bank::parse`], or a
+    /// format-1 file given to [`v2::Bank::parse`].
+    WrongFormat {
+        /// The file's format.
+        format: u16,
+        /// The format the reader expected.
+        expected: u16,
+    },
     /// The embedding is another version or size than this build computes.
     Embedding {
         /// The file's embedding version.
@@ -360,6 +395,15 @@ pub enum BankError {
         /// The entry.
         index: usize,
     },
+    /// A format-2 bank's template is not this build's template 1 (its SHA-256 differs).
+    Template,
+    /// A format-2 entry's patch does not rebuild on the template (a slot, source or op this build refuses).
+    Patch {
+        /// The entry.
+        index: usize,
+        /// Why.
+        why: String,
+    },
 }
 
 impl BankError {
@@ -369,11 +413,14 @@ impl BankError {
         match self {
             BankError::NotABank => "not_a_bank",
             BankError::TooNew { .. } => "bank_too_new",
+            BankError::WrongFormat { .. } => "bank_format",
             BankError::Embedding { .. } => "bank_embedding",
             BankError::Length { .. } => "bank_length",
             BankError::Hash => "bank_hash",
             BankError::Generate(_) => "bank_generate",
             BankError::Fingerprint { .. } => "bank_fingerprint",
+            BankError::Template => "bank_template",
+            BankError::Patch { .. } => "bank_patch",
         }
     }
 }
@@ -384,7 +431,11 @@ impl fmt::Display for BankError {
             BankError::NotABank => f.write_str("not an enth k-NN bank (bad magic or cut short)"),
             BankError::TooNew { format } => write!(
                 f,
-                "bank format {format} is newer than this build reads ({BANK_FORMAT})"
+                "bank format {format} is newer than this build reads (1 to {NEWEST_FORMAT})"
+            ),
+            BankError::WrongFormat { format, expected } => write!(
+                f,
+                "a format-{format} bank where format {expected} was expected (read it with the format-{format} reader)"
             ),
             BankError::Embedding { version, dims } => write!(
                 f,
@@ -399,6 +450,12 @@ impl fmt::Display for BankError {
                 f,
                 "bank entry {index} regenerates a different target: the generator drifted"
             ),
+            BankError::Template => f.write_str(
+                "the bank was built on another template 1 than this build's (its SHA-256 differs)",
+            ),
+            BankError::Patch { index, why } => {
+                write!(f, "bank entry {index}'s patch does not rebuild: {why}")
+            }
         }
     }
 }
@@ -528,8 +585,14 @@ impl Bank {
         let u16_at = |at| u16::from_le_bytes(get(bytes, at));
         let u32_at = |at| u32::from_le_bytes(get(bytes, at));
         let format = u16_at(8);
-        if format > BANK_FORMAT || format == 0 {
+        if format > NEWEST_FORMAT || format == 0 {
             return Err(BankError::TooNew { format });
+        }
+        if format != BANK_FORMAT {
+            return Err(BankError::WrongFormat {
+                format,
+                expected: BANK_FORMAT,
+            });
         }
         let (embedding, dims) = (u16_at(14), u16_at(16));
         if embedding != EMBEDDING_VERSION || usize::from(dims) != DIMS {
@@ -781,8 +844,20 @@ mod tests {
             })
         );
         let mut newer = bytes.clone();
-        newer[8] = 2;
-        assert_eq!(Bank::parse(&newer), Err(BankError::TooNew { format: 2 }));
+        newer[8] = 3;
+        assert_eq!(Bank::parse(&newer), Err(BankError::TooNew { format: 3 }));
+        let mut two = bytes.clone();
+        two[8] = 2;
+        assert_eq!(
+            Bank::parse(&two),
+            Err(BankError::WrongFormat {
+                format: 2,
+                expected: 1
+            })
+        );
+        assert_eq!(format_of(&bytes), Ok(1));
+        assert_eq!(format_of(&two), Ok(2));
+        assert_eq!(format_of(&newer), Err(BankError::TooNew { format: 3 }));
         assert_eq!(Bank::parse(b"not a bank at all"), Err(BankError::NotABank));
     }
 

@@ -367,6 +367,7 @@ fn run(id: u64, file: &str, seconds: f64, budget: Option<usize>, k: usize) -> Cr
             seconds,
             budget,
             seed: 1,
+            ..CreateSettings::default()
         },
     })
 }
@@ -610,6 +611,138 @@ fn the_wall_clock_cap_is_enforced() {
     // The cap plus one render per worker (debug build).
     assert!(progress.seconds < cap + 1.5, "{}", progress.seconds);
     assert!(took < cap + 2.5, "{took}");
+}
+
+/// Lane CRE (S2b): a quality job runs the same job to quality's cap under its own 15-minute clock, says its mode, and a
+/// stop (here the clock, cut short) keeps the best candidates so far.
+#[test]
+fn a_quality_job_has_its_own_cap_and_a_stop_keeps_the_best_so_far() {
+    let _serial = SERIAL.lock();
+    let c = quiet();
+    let cap = 3.0;
+    c.act(vec![CreateRequest::Run(CreateRun {
+        id: CreateJobId(7),
+        source: CreateSource::file(fixture("tone.flac")),
+        settings: CreateSettings {
+            seconds: cap,
+            candidates: 4,
+            ..CreateSettings::quality()
+        },
+    })]);
+    let posts = collect(&c, Duration::from_secs(60), ended);
+    let intake = posts
+        .iter()
+        .find_map(|(_, p)| match p {
+            CreatePost::Intake(i) => Some(i.clone()),
+            _ => None,
+        })
+        .expect("an intake post");
+    assert!(
+        intake
+            .notes
+            .iter()
+            .any(|n| n.starts_with("mode: quality (at most 128000 renders")),
+        "{:?}",
+        intake.notes
+    );
+    assert!(
+        intake.notes.iter().any(|n| n.contains("no S2a bank")),
+        "{:?}",
+        intake.notes
+    );
+    let Some((
+        _,
+        CreatePost::Done {
+            stop,
+            progress,
+            notes,
+            candidates,
+        },
+    )) = posts.last()
+    else {
+        panic!("{posts:?}");
+    };
+    assert_eq!(*stop, CreateStop::Cancelled);
+    assert_eq!(progress.budget, 128_000, "quality's cap");
+    assert!(
+        notes.iter().any(|n| n.contains("the best so far")),
+        "{notes:?}"
+    );
+    assert_ne!(candidates.len(), 0);
+    // A quality clock past flash's 5 minutes is accepted by the session, one past 15 minutes is not.
+    assert!(
+        CreateSettings {
+            seconds: 900.0,
+            ..CreateSettings::quality()
+        }
+        .check()
+        .is_ok()
+    );
+    assert!(
+        CreateSettings {
+            seconds: 900.5,
+            ..CreateSettings::quality()
+        }
+        .check()
+        .is_err()
+    );
+}
+
+#[test]
+fn the_s2a_bank_is_looked_for_beside_the_first_and_read_by_its_format() {
+    use enth_solver::nearest::v2;
+    let dir = scratch("s2a-bank");
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths = create::s2a_bank_paths(&[
+        dir.join(create::BANK_FILE),
+        dir.join("other").join(create::BANK_FILE),
+    ]);
+    assert_eq!(
+        paths,
+        [
+            dir.join(create::S2A_BANK_FILE),
+            dir.join("other").join(create::S2A_BANK_FILE)
+        ]
+    );
+    // Missing: a note, no bank.
+    let (bank, notes) = create::load_s2a_bank(&paths);
+    assert!(bank.is_none());
+    assert!(notes[0].contains("no S2a bank"), "{notes:?}");
+    // Not a bank: refused with a note naming it.
+    let file = dir.join(create::S2A_BANK_FILE);
+    std::fs::write(&file, b"ENTHBANK but not really").unwrap();
+    let (bank, notes) = create::load_s2a_bank(&paths);
+    assert!(bank.is_none());
+    assert!(
+        notes[0].contains("refused") && notes[0].contains(create::S2A_BANK_FILE),
+        "{notes:?}"
+    );
+    // A format-2 bank (no entries: its header alone) loads.
+    let header = v2::Header {
+        ds2: 1,
+        template: 1,
+        layout: 2,
+        embedding: enth_solver::nearest::EMBEDDING_VERSION,
+        velocity: 0.8,
+        hold_s: 1.0,
+        duration_s: 2.0,
+        sample_rate: 48_000,
+        render_seed: 7,
+        stream: "s2/bank".to_owned(),
+        run_seed: 1,
+        weights: [60, 25, 15, 40],
+        holdout: Vec::new(),
+        template_sha256: v2::Template::v2().sha256(),
+        layout_sha256: [5; 32],
+        exclusions_sha256: [3; 32],
+    };
+    let written = v2::Bank::new(header, Vec::new());
+    std::fs::write(&file, written.to_bytes()).unwrap();
+    let (bank, notes) = create::load_s2a_bank(&paths);
+    let (bank, at) = bank.expect("the format-2 bank loads");
+    assert_eq!((bank.sha256(), at), (written.sha256(), file.clone()));
+    assert!(notes.is_empty(), "{notes:?}");
+    let _ = std::fs::remove_file(file);
 }
 
 #[test]

@@ -101,9 +101,11 @@ fn flash_is_todays_create_cfg_and_quality_only_raises_the_cap() {
         quality,
         CreateCfg {
             budget: QUALITY_BUDGET,
+            mode: CreateMode::Quality,
             ..flash.clone()
         }
     );
+    assert_eq!(flash.mode, CreateMode::Flash);
     assert_eq!(QUALITY_BUDGET, 128_000);
     assert_eq!(
         flash.marks_upto(flash.budget).collect::<Vec<_>>(),

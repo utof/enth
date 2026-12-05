@@ -211,6 +211,8 @@ fn the_hypotheses_join_in_descending_confidence_decoded_under_the_job() {
             outputs_sha256: Some(hex(&outputs.sha256())),
             hypotheses: 8,
             dropped: Vec::new(),
+            layout: None,
+            decode: None,
         }
     );
     // A refused file is the shell's to report: create then runs on R3a's starts.
@@ -459,6 +461,8 @@ fn the_model_records_wire_names_are_pinned() {
             hypothesis: 3,
             code: "hypothesis_rekey".to_owned(),
         }],
+        layout: None,
+        decode: None,
     };
     insta::assert_json_snapshot!("model_record", record);
 }

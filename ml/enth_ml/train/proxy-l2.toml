@@ -1,0 +1,17 @@
+# propose v0 on layout 2, tier T1 (lane MLW step 2, S2b; ml/README.md, "MLW step 2"): proxy-v0's network, loss,
+# optimiser and 12,500-step schedule on ds1 and ds2 parts mixed by a recorded share. The layout is the data's (346 wide
+# with a ds2 part among the training or dev directories); ds1 parts are padded as they are read. Pass the machine's
+# paths: the ds1 parts (r3/train, f16 caches are fine), the ds2 parts (s2/train) and both dev sets, old-dev (r3/dev
+# seed 1) and new-dev (s2/dev):
+#   python -m enth_ml.train run --config enth_ml/train/proxy-l2.toml --no-resume \
+#     --set 'train_dirs=["D1_101",...,"D1_107","D2_PART",...]' --set 'dev_dirs=["DEV_R3","DEV_S2"]' \
+#     --set seed=1 --set 'out="RUNS/l2-warm-s1"' --init-from b-best.pt        # arm 1's warm arm; drop --init-from for scratch
+# Arm 4 (the ds1 share): --set ds1_share=0.3 against this file's 0.5. Arm 6: --set loss.w_new_structure=...,
+# loss.w_new_presence=..., loss.new_pos_weight=... . Read old-dev against v0-b with
+#   python -m enth_ml.train compare V0B_OLD_DEV.npz RUNS/l2-warm-s1 --set old --metric prefix
+base = "proxy-v0.toml"
+ds1_share = 0.5            # the share of each epoch's samples drawn from ds1 parts (data.mix_shards); arm 4: 0.3
+dev_select = ""            # best.pt by the pooled dev best-of-K (old-dev and new-dev, every sample once)
+
+[loss]
+w_classes = 3.0            # the interval classes beside their scalar twins (lane MHP's snap arm, the T1 winner)

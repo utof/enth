@@ -15,7 +15,7 @@
 //! | [`cmaes`] | CMA-ES ported from `spike-metric`: ask-tell, seeded, bounded, IPOP restarts | MT |
 //! | [`search`] | `enth match`: free parameters, a distance, a render budget; probe, CMA-ES runs and restarts (`docs/dsp/match.md`) | MT |
 //! | [`heuristic`] | the search's start: envelope, pitch, cutoff and detune from a target's descriptors | MT |
-//! | [`nearest`] | k-NN retrieval over a pre-rendered bank of generator patches (`knn-logmel-rel/1`), one of a create job's starts; the stub MT left became R3a's (R2's "how close am I" is [`closest`]) | TP (R3a) |
+//! | [`nearest`] | k-NN retrieval over a pre-rendered bank of generator patches (`knn-logmel-rel/1`), one of a create job's starts; the stub MT left became R3a's (R2's "how close am I" is [`closest`]); [`nearest::v2`] is `ENTHBANK` format 2, the S2a bank (`ds2`'s patches with structure signatures, a stratified pick) | TP (R3a), BNK (S2b) |
 //!
 //! R2 file, pre-declared empty by lane S0l (`hint/` and `search.rs` stay untouched):
 //!

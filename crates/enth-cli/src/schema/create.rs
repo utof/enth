@@ -247,8 +247,16 @@ pub struct CreateSettingsOut {
     pub objective: String,
     /// The k-NN embedding's id: `knn-logmel-rel/1`.
     pub embedding: String,
-    /// The bank, when `--bank` gave one.
+    /// The first bank, when `--bank` gave one (`ENTHBANK` format 1, `enth-bank-v1.bin`).
     pub bank: Option<CreateBankOut>,
+    /// The S2a bank, when a `--bank` gave one (`ENTHBANK` format 2, `enth-bank-v2.bin`; lane CRE, S2b, additive within
+    /// `/1`): absent otherwise, so earlier outputs are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank_s2a: Option<CreateS2aBankOut>,
+    /// The mode (`--mode`; lane CRE, S2b, additive within `/1`): `quality`; absent for `flash`, the mode every output
+    /// before S2b ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
     /// The templates proposed as starts, by name.
     pub templates: Vec<String>,
     /// The model whose hypotheses joined the starts (`--model`; R3b, additive within `/1`): absent when no
@@ -294,6 +302,31 @@ pub struct CreateModelOut {
     /// The hypotheses dropped, in hypothesis order, with why (a non-finite value or confidence, a decode error).
     #[serde(default)]
     pub dropped: Vec<CreateDroppedOut>,
+    /// The model's output layout (lane CRE, S2b, additive within `/1`): `2` for an S2b model (its hypotheses are
+    /// template-1 patches); absent for layout 1 (propose v0-b), so earlier outputs are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<u16>,
+    /// How its hypotheses were decoded (lane CRE, additive within `/1`): `scalar`, written with `layout`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decode: Option<String>,
+}
+
+/// The S2a bank a job retrieved from (`settings.bank_s2a`, lane CRE).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateS2aBankOut {
+    /// SHA-256 of the bank file.
+    pub sha256: String,
+    /// Its entries.
+    pub entries: usize,
+    /// The `ds2` sampler's version its patches were drawn with.
+    pub ds2: u16,
+    /// The template its patches are differences from (1).
+    pub template: u8,
+    /// The output layout its label screen used (2).
+    pub layout: u16,
+    /// The neighbours the job asked of it (16).
+    pub neighbours: usize,
 }
 
 /// A model hypothesis that did not become a start.
@@ -342,6 +375,22 @@ pub enum CreateProvenanceOut {
         difficulty: u8,
         /// ...and `musical`.
         musical: u8,
+        /// Its embedding distance to the upload, in nepers.
+        embedding_distance: f64,
+    },
+    /// A neighbour from the S2a bank (a second `--bank`, `ENTHBANK` format 2; lane CRE, S2b): a `ds2` patch on template
+    /// 1 transposed to the upload's note, picked to cover several structures; after the first bank's neighbours.
+    KnnS2a {
+        /// Its rank among the S2a bank's neighbours proposed (0 is the nearest).
+        rank: usize,
+        /// Its index in the bank.
+        bank_index: usize,
+        /// Its `ds2` key (the index in the bank's stream).
+        key: u64,
+        /// Its `ds2` stratum.
+        stratum: u8,
+        /// Its structure as the bank reads it (`osc1+wt1+dist1 pm lfo`).
+        structure: String,
         /// Its embedding distance to the upload, in nepers.
         embedding_distance: f64,
     },

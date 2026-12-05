@@ -13,13 +13,14 @@
 //!
 //! What the state keeps between frames, besides the session's read model: the chosen file (a drop or the browser
 //! **starts a job at once** when none runs), the selected branch (the compare area's; the best one until a tile is
-//! clicked), whether the folder browser shows and its last listing, the typed path, the settings and the last
-//! refusal.
+//! clicked), whether the folder browser shows and its last listing, the typed path, the settings (the mode among them:
+//! flash or quality, lane CRE) and the last refusal.
 
 use std::path::{Path, PathBuf};
 
 use enth_session::create::{
-    CreateEdit, CreateError, CreatePhase, CreateSettings, CreateSource, CreateView, Which,
+    CreateEdit, CreateError, CreateMode, CreatePhase, CreateSettings, CreateSource, CreateView,
+    Which,
 };
 
 use super::HeaderCreate;
@@ -58,6 +59,9 @@ pub enum CreateIntent {
     Browse(BrowseAt),
     /// Hide the folder browser (lane PUI).
     CloseBrowser,
+    /// Choose the mode the next Start runs in (lane CRE, S2b): flash (under 5 minutes) or quality (up to 15, stopped at
+    /// any time with the best so far). A running job keeps its own.
+    Mode(CreateMode),
 }
 
 /// The editor's Create state (see the [module docs](self)).
@@ -131,6 +135,11 @@ impl Create {
         &self.settings
     }
 
+    /// The mode the next Start runs in (lane CRE).
+    pub fn mode(&self) -> CreateMode {
+        self.settings.mode
+    }
+
     /// The last refusal.
     pub fn said(&self) -> Option<&str> {
         self.said.as_deref()
@@ -196,6 +205,7 @@ impl Create {
                 self.browse = Some(at.clone());
             }
             CreateIntent::CloseBrowser => self.browsing = false,
+            CreateIntent::Mode(mode) => self.settings = self.settings.in_mode(*mode),
             _ => {}
         }
         self.queued.push(intent);
@@ -229,7 +239,8 @@ impl Create {
                 | CreateIntent::Choose(_)
                 | CreateIntent::Select(_)
                 | CreateIntent::Browse(_)
-                | CreateIntent::CloseBrowser => continue,
+                | CreateIntent::CloseBrowser
+                | CreateIntent::Mode(_) => continue,
                 CreateIntent::Start => match &self.file {
                     Some(file) => {
                         let settings = CreateSettings {
@@ -333,6 +344,30 @@ mod tests {
             })
             .collect();
         assert_eq!(runs, [(2, "pad.wav".to_owned())]);
+    }
+
+    /// Lane CRE: the mode switch takes effect at once for the next Start, which asks for quality's settings (its
+    /// 15-minute clock); switching back restores flash's.
+    #[test]
+    fn the_mode_switch_sets_the_next_starts_settings() {
+        let mut s = Session::new(Patch::init());
+        let mut c = Create::default();
+        c.set_create(None);
+        assert_eq!(c.mode(), CreateMode::Flash);
+        c.push(CreateIntent::Mode(CreateMode::Quality));
+        assert_eq!(c.mode(), CreateMode::Quality);
+        c.push(CreateIntent::Choose("/sounds/kick.wav".into()));
+        c.apply(&mut s);
+        let asked: Vec<CreateSettings> = s
+            .drain_create_requests()
+            .filter_map(|r| match r {
+                CreateRequest::Run(run) => Some(run.settings),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked, [CreateSettings::quality()]);
+        c.push(CreateIntent::Mode(CreateMode::Flash));
+        assert_eq!(*c.settings(), CreateSettings::default());
     }
 
     #[test]

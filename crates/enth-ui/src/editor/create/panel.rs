@@ -7,7 +7,9 @@
 //!
 //! - the title, **Create from sound**, and **×** (Close);
 //! - **the drop zone** ([`super::drop_zone`]): what to drop, or the chosen file and its length and note;
-//! - **Browse…** (the folder browser) and **Start** (a run again; a drop or a pick starts by itself), and the last
+//! - **Browse…** (the folder browser) and **Start** (a run again; a drop or a pick starts by itself), with **the mode
+//!   switch** at the row's right (lane CRE, S2b): **Flash** (a result in under 5 minutes, today's create) or
+//!   **Quality** (up to 15 minutes, stopped at any time with the best so far), for the next Start; then the last
 //!   refusal in the bad-score ink;
 //! - either **the folder browser** ([`super::browser`]), or the job: **what the intake found**
 //!   ([`super::drop_zone::findings`]), **the progress** with Cancel and the rungs ([`super::progress`]), **the K
@@ -22,6 +24,8 @@ use egui::{
     Align, Button, FontId, Galley, Label, Layout, Rect, Response, RichText, Role, ScrollArea, Ui,
     UiBuilder, WidgetInfo, vec2,
 };
+
+use enth_session::create::CreateMode;
 
 use super::state::{Create, CreateIntent};
 use crate::Theme;
@@ -121,6 +125,31 @@ pub(crate) fn show(
     vec2(over.x.max(0.0), over.y.max(0.0))
 }
 
+/// The mode switch (lane CRE): **Flash** and **Quality** as two selectable buttons, the current one selected; drawn
+/// right to left, so Quality comes first. A click sets the next Start's mode at once (a running job keeps its own).
+fn mode_switch(mode: CreateMode, ui: &mut Ui, t: &Theme, out: &mut Intents) {
+    ui.spacing_mut().item_spacing.x = t.space.tight;
+    for (m, text, hover) in [
+        (
+            CreateMode::Quality,
+            "Quality",
+            "Quality: up to 15 minutes for a closer match; Stop at any time keeps the best so far",
+        ),
+        (
+            CreateMode::Flash,
+            "Flash",
+            "Flash: a result in under 5 minutes (60 s by default)",
+        ),
+    ] {
+        let response =
+            ui.add(Button::new(RichText::new(text).font(t.text.label.clone())).selected(mode == m));
+        named(&response, &format!("{text} mode"));
+        if response.on_hover_text(hover).clicked() && mode != m {
+            out.push(Intent::Create(CreateIntent::Mode(m)));
+        }
+    }
+}
+
 fn body(create: &mut Create, ui: &mut Ui, t: &Theme, hovering: bool, out: &mut Intents) {
     ui.horizontal(|ui| {
         ui.label(
@@ -171,6 +200,9 @@ fn body(create: &mut Create, ui: &mut Ui, t: &Theme, hovering: bool, out: &mut I
             "A job runs: cancel it first, or wait for it"
         } else {
             "Drop or choose a sound file first"
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            mode_switch(create.mode(), ui, t, out);
         });
     });
     if let Some(said) = create.said() {
