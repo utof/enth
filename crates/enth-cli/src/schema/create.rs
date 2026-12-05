@@ -69,6 +69,113 @@ pub struct CreateOut {
     pub wrote: Vec<String>,
     /// What to do next.
     pub hint: String,
+    /// The checkpoint archive (S2b lane SEL, additive within `/1`): every branch's incumbent at 250, 500, 1,000 …
+    /// renders of the job (each the state a run capped there ends in). Absent when the job reached no mark.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archive: Vec<CreateCheckpointOut>,
+    /// The held-out pick (lane SEL, additive within `/1`): the candidates and checkpoints scored through the whole
+    /// clip by measures the search never optimised, ranked, and how far the ranking disagrees with the objective.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<CreatePickOut>,
+    /// What create returned (`--out`) and by which rule (lane SEL, additive within `/1`; written with `pick`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<CreateReturnedOut>,
+}
+
+/// One branch's incumbent at one mark of the archive.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateCheckpointOut {
+    /// The mark, in the job's renders (250, 500, 1,000, …).
+    pub mark: usize,
+    /// The job's renders in the state archived (at most the mark).
+    pub renders: usize,
+    /// The branch.
+    pub branch: usize,
+    /// The index in `starts` of its start.
+    pub start: usize,
+    /// The incumbent as a patch file; null when it is the same patch as at this branch's previous mark.
+    pub patch: Option<PatchDoc>,
+    /// Its distance to the upload (the objective's); null when it never rendered.
+    pub distance: Option<f64>,
+    /// The branch's renders at the mark.
+    pub branch_renders: usize,
+    /// Whether successive halving had pruned the branch by the mark.
+    pub pruned: bool,
+}
+
+/// One candidate of the held-out pick's pool.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreatePickEntryOut {
+    /// The branch it is an incumbent of.
+    pub branch: usize,
+    /// The marks it was archived at (its patch is the archive's at the branch and any of them).
+    pub marks: Vec<usize>,
+    /// Whether it is a final candidate (its patch is `candidates[branch]`'s).
+    pub last: bool,
+    /// Its distance to the upload (the objective's).
+    pub distance: Option<f64>,
+    /// Its held-out scores: `mfcc-dtw/1`, `sot/1`, `rms-env/1`, `modspec/1` (null where it did not render).
+    pub scores: [Option<f64>; 4],
+    /// Its rank sum over the pick's members.
+    pub rank_sum: usize,
+}
+
+/// The held-out pick.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreatePickOut {
+    /// The aggregate's rule: `rank-sum/1`.
+    pub rule: String,
+    /// The member measures' ids.
+    pub members: Vec<String>,
+    /// The pool: `trajectory` (the objective's best at each mark and at the end) or `all`.
+    pub pool: String,
+    /// The window the candidates were heard through (s): the whole clip.
+    pub window_s: f64,
+    /// The pool, entry 0 the objective's best.
+    pub entries: Vec<CreatePickEntryOut>,
+    /// The entries from the lowest rank sum up.
+    pub order: Vec<usize>,
+    /// The entry the pick chose.
+    pub chosen: usize,
+    /// The pick is not the objective's best.
+    pub disagrees: bool,
+    /// The pick is an earlier checkpoint, none of the final candidates.
+    pub earlier: bool,
+    /// Neighbouring marks where the objective's best fell by more than `band`.
+    pub steps: usize,
+    /// Those where the held-out rank got worse.
+    pub steps_worse: usize,
+    /// The tie band the steps were counted above.
+    pub band: f64,
+    /// Renders the pick spent, beside the budget.
+    pub renders: usize,
+}
+
+/// What create returned.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateReturnedOut {
+    /// The rule that chose it: `objective` or `held-out`.
+    pub by: String,
+    /// The branch.
+    pub branch: usize,
+    /// For an earlier checkpoint, the latest mark it was archived at; null for a final candidate.
+    pub mark: Option<usize>,
+    /// Its distance to the upload.
+    pub distance: Option<f64>,
+}
+
+/// What the held-out pick ranks and by what (`settings.pick`, when not the default).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreatePickSettingsOut {
+    /// The member measures' ids.
+    pub members: Vec<String>,
+    /// The pool's id.
+    pub pool: String,
 }
 
 /// What the job was given.
@@ -153,6 +260,18 @@ pub struct CreateSettingsOut {
     /// job (absent otherwise, so earlier outputs are unchanged); a record with model starts and no key ran uncapped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_cap: Option<bool>,
+    /// The archive's first mark (lane SEL, additive within `/1`): present only when it is not 250.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_from: Option<usize>,
+    /// The tie band's width in the objective's units (lane SEL, additive within `/1`): absent when the band is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_band: Option<f64>,
+    /// Which candidate create returns (lane SEL, additive within `/1`): `held-out`; absent for `objective`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub select: Option<String>,
+    /// What the held-out pick ranks (lane SEL, additive within `/1`): absent when it is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<CreatePickSettingsOut>,
 }
 
 /// The model a job drew starts from (`settings.model`). Its starts are recorded as patches with `provenance.kind`
