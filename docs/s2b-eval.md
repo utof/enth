@@ -1,6 +1,7 @@
 # S2b evaluation: the sets and the protocol
 
 - **Status: a design, with the sets that can exist today written and hashed (lane EVD, 2026-11-30).** Lane EVB builds the kit from this page and adds an "as built" section at its end. Nothing here has been run through create.
+- **The ds2 half is filled (lane EVS, 2026-12-05):** where this page says "pending", "143" or "interim", read [As amended](#as-amended-lane-evs-2026-12-05) at its end. The design's text is left as it was written.
 - **What it is for:** every sound-to-patch change of S2b ([phase-s2b.md](phase-s2b.md)) takes one A/B on these sets, read in both create modes (rule 14). The sets, their hashes and the exclusion entries are in [`content/s2b-eval/`](../content/s2b-eval/README.md).
 - **In one line:** 203 dev target runs read flash in 1.7 machine-hours an arm and resolve a 6–8 point pass-rate lift; a 24-target core reads quality in under 4 machine-hours; a sealed 110-target test half is read once, at T3. A step's whole A/B costs about 5.4 machine-hours, against the 60 that [risk 17](phase-s2b.md#rules-for-every-lane) feared.
 
@@ -494,3 +495,49 @@ Two arms, read on 2026-12-05 by `gr3-report --s2b --a base0=… --b evb-dev-guar
 - **SEL:** put the archive's held-out pick, its member list and the tie band in the record; the report then reads them instead of its emulation, and prints where the two agree.
 - **RCH, CRE:** an A/B is two `gr3-run --s2b` batches (yours, and `base0`'s records), read with `gr3-report --s2b --a base0=... --b NAME=...`. A step that acts only past 4,000 renders reads Q48. Append the printed gain-table row above when you adopt a change.
 - **BAS, the coordinator:** `base0`'s quality records need the same `enth-datagen gr3 rescore` as its flash tier once they are complete (the patches sidecars are on the desktop). Any later change to the mask rules or to `sound/1` means rescoring every baseline the A/Bs read.
+
+## As amended (lane EVS, 2026-12-05)
+
+Amendment 1 filled the ds2 half ([the README's record](../content/s2b-eval/README.md#amendments)). Nothing was run through create, scored or listened to.
+
+| What | Before | Now |
+| --- | --- | --- |
+| `synth-ds2` | pending | 60 dev targets (`sd-d-001` … `sd-d-060`) and 40 test targets (`sd-t-001` … `sd-t-040`), each a patch file under `content/s2b-eval/ds2/` with its performance |
+| The flash tier, `ab` seeds | 143 runs | **203 runs** (pairs 23, GR3 dev 30, bass dev 30, `synth-gen` dev 60, `synth-ds2` dev 60) |
+| The flash tier, `gate` seeds | 219 | 279 |
+| The quick look | `look_interim`: 40 generator ids | `look`: 20 generator ids and 20 ds2 ids; still 93 runs |
+| Q24, Q48 | `q24_interim`, `q48_interim` | `q24` (6 bass, 8 ds2, 6 generator, 4 pairs) and `q48` (12, 16, 12, 8) |
+| The sealed read | refused: an unfilled item | plannable: 140 runs in flash (bass 30 × 2 seeds, `synth-gen` 40, `synth-ds2` 40). It still needs `--sealed-read` and a clean tree, and nothing has read it |
+| `sets.toml` | SHA-256 `e76a35db…` | `3698b9b49a890a1725450d92d81b5dbfa3f07812e3bdaa66731f6040866728b9` |
+
+The lists `q24`, `q48`, `tq24` and `look` already named their `sd-*` ids (the rank rule needs only the ids), so the amendment edited none of them; the kit switches lists when `[ds2] status` is no longer `pending`. The interim lists stay in the file as the record of what the first runs used.
+
+### The tool and the rule as run
+
+`content/s2b-eval/select_ds2.py` (commit `c23e517`; the amendment is commit `6608479`) applies `[ds2] selection` to the candidates of `s2/eval/dev` and then `s2/eval/test` in index order:
+
+| Rule | How it is read | Dev: skipped | Test: skipped |
+| --- | --- | --- | --- |
+| 1. `ds2` skips the sample | `skip` of `enth-datagen ds2 show --json` (any code; `near_target` is the test against every other target of the file) | 8 (`rekey` 7, `quiet` 1) | 3 (`rekey` 2, `quiet` 1) |
+| 2. Two notes | `notes` | 9 | 6 |
+| 3. No S2a kind on and audible | `kinds_audible`: on in the canonical patch and not flagged inaudible. `mseg1` has no audibility flag: it counts when a route leaves it | 29 | 18 |
+| 4. Its register class is full | The note's key: 24–48 is bass | 18 | 20 |
+| 5. Within one step of an accepted target, in either split | `enth-datagen ds2 near` (new: the near test itself over the candidates' labels) | 0 | 0 |
+| Accepted | | 60, up to index 123 | 40, up to index 86 |
+
+- **What a target is:** the sample's canonical patch as `ds2 show` prints it, under a name of its own (`S2b eval ds2 <id>`), and its one note as the performance: the drawn key, velocity (30–127), hold and length (3.0–4.0 s). Five targets hold their note past the end of the clip, as `ds2` drew them.
+- **The strata as drawn:** dev 35 `v2`, 20 `uniform`, 5 `preset` (anchors `fm_bass` 2, `reese` 2, `growl` 1); test 27, 10, 3 (`wobble`, `fm_bass`, `reese`). Kinds heard, dev: `dist1` 27, `wt1` 27, `mseg1` 23, `formant1` 20, `ott1` 14, `chorus1` 8, `comb1` 4; test: `dist1` 23, `ott1` 18, `mseg1` 15, `wt1` 12, `chorus1` 7, `comb1` 5, `formant1` 5. Each entry holds its source, its kinds, its stream index and its sample seed. Loudness runs from −59.3 to −7.8 LUFS: `ds2`'s own quiet threshold is the only loudness filter.
+- **It reproduces.** `select_ds2.py --check` (or `check.py --datagen`) selects again and compares the entries and the 100 files byte for byte; the result does not depend on the batch size (96 and 37 candidates a call gave the same output). It judges the draws against `sets.toml` without its `synth-ds2` tail: with the targets in the file, each is its own near duplicate.
+- **The files round-trip.** With the amended file, `ds2 show` skips 89 of the 100 chosen indices as `near_target` of their own id at 0.00 steps. The other 11 carry a told-key cue: their sample's label is written against the told key, while a reference is always labelled against the key it plays, so the two labels differ by the cue's interval. That is how every reference of the near test is labelled (the pairs and the bass set too), not a property of these files.
+
+### What the amendment did not move
+
+- **GR3:** `python3 content/gr3/check.py` exits 0 and nothing under `content/gr3/` changed.
+- **The exclusion lists:** `exclude-s2b.txt` keeps its bytes (the README's point 5), so the hash of the four lists, which every `ds2` run's key holds, is what the render night used. `check.py` now asserts that the ds2 targets add no line to it; its older draft required their stems and file hashes there, against that point. The targets are held out by the stream entry, the path entry and the near test.
+- **The seal:** no dev tier plans a test target (a test pins it for `flash`, `look`, `q24` and `q48`), the test tiers are refused without `--sealed-read`, and a sealed read is refused on a dirty tree. The 40 test files were written and never rendered through create.
+
+### Open after the amendment
+
+1. **The budgets of the ds2 core targets.** `quality-budgets.toml` has no row for the 16 `sd-d-*` ids of Q48 (8 of them in Q24), so `gr3-run --s2b q24` and `q48` are refused by name until a baseline's seed-1 flash run of `synth-ds2` dev exists and `--s2b-budgets` is run again over all of the baseline's records. `--ids` with the other core ids still runs. The same baseline run is what any A/B on the 203 needs as its `base0` arm for the 60 new targets.
+2. **The near-duplicate screen of the training data.** The render night's `ds2` parts were made before these targets were in the file, so the near test did not hold them out of training. `enth-datagen exclude check` on each `ds2` part and `exclude screen` on each `ds1` part, with the amended folder, lists the hits; a dev target with a hit gets a `near` field and a test target `status = "dropped"` (decision E10). The eight `preset` draws are the likely hits: an anchor moved in a few entries has near twins in a million samples ([r3.md](r3.md), "Train against dev"). The kit does not yet skip a dropped target; that comes with the screen's result.
+3. **The S2a bank's header pins `sets.toml`.** It was rebuilt for this amendment ([r3.md](r3.md), "The S2a bank"); any later change to the file (the screen's result, a filled slot) means another rebuild.
