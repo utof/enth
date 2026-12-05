@@ -197,6 +197,7 @@ mod tests {
             proposals,
             templates: None,
             objective: None,
+            resume: false,
             split: "dev".into(),
             header: Value::Null,
             // `gen-d-l1-01` of content/gr3/synth.toml (dev), as in the kit's own tests.
@@ -215,6 +216,7 @@ mod tests {
                 sha256: None,
                 perf: None,
                 budget: None,
+                marks: None,
             }],
         }
     }

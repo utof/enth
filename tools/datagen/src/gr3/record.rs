@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::arm::Proposer;
 use super::job::{Arm, CfgJob, Job, Mode, TargetJob};
 use super::machine::{Conditions, MachineInfo, now_utc};
-use super::target::ScoreOut;
+use super::target::{Families, ScoreOut, family_ids};
 
 /// Every line's schema id.
 pub const SCHEMA: &str = "enth.gr3-run/1";
@@ -27,6 +27,13 @@ pub struct RunHeader<'a> {
     split: &'a str,
     targets: usize,
     cfg: CfgJob,
+    /// The metric id the search minimised (rule 11: a create number names its objective).
+    objective: String,
+    /// What a checkpoint reports: the best candidate by the objective (`objective-best`). Lane SEL's held-out pick
+    /// adds its own rule.
+    selection: &'static str,
+    /// The ids of each checkpoint's `families`, in record order.
+    families: Vec<&'static str>,
     bank: Option<BankOut>,
     proposer: Option<String>,
     engine: &'static str,
@@ -42,12 +49,20 @@ struct BankOut {
     sha256: String,
 }
 
+/// What a checkpoint reports before lane SEL: the best candidate by the run's own objective.
+pub const SELECTION: &str = "objective-best";
+
 impl<'a> RunHeader<'a> {
-    /// The header of `job`.
-    pub fn new(job: &'a Job, bank: Option<&Bank>, proposer: Option<&dyn Proposer>) -> Self {
+    /// The header of `job`: its first line, or (`resumed`) the line a resumed run appends before its next target.
+    pub fn new(
+        job: &'a Job,
+        bank: Option<&Bank>,
+        proposer: Option<&dyn Proposer>,
+        resumed: bool,
+    ) -> Self {
         RunHeader {
             schema: SCHEMA,
-            record: "run",
+            record: if resumed { "run_resume" } else { "run" },
             run_id: &job.run_id,
             date: now_utc(),
             arm: job.arm.name(),
@@ -58,6 +73,9 @@ impl<'a> RunHeader<'a> {
             split: &job.split,
             targets: job.targets.len(),
             cfg: job.cfg,
+            objective: job.objective_id().to_owned(),
+            selection: SELECTION,
+            families: family_ids(),
             bank: bank.map(|b| BankOut {
                 path: job
                     .bank
@@ -120,6 +138,11 @@ pub struct Checkpoint {
     pub score: Option<ScoreOut>,
     /// The scores of the patch as it stands, when the register shift is not 0 (otherwise the same as `score`).
     pub raw_score: Option<ScoreOut>,
+    /// The families of `score`'s patch, by id (lane EVB, S2b; absent from older records): `sound/1`'s JND split into
+    /// `logmel-jnd`, `pitch-jnd` and `odd-jnd`, and lane HOM's `mfcc-dtw/1`, `sot/1`, `rms-env/1` and `modspec/1`
+    /// on the two renders `sound/1` hears (docs/s2b-eval.md, "The measures"). `null`: not finite.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub families: Option<Families>,
 }
 
 /// The job's end.

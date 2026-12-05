@@ -323,6 +323,83 @@ pub fn wilson(k: usize, n: usize) -> (f64, f64) {
     ((centre - half).max(0.0), (centre + half).min(1.0))
 }
 
+/// `SplitMix64` (Steele, Lea and Flood, 2014): a small generator with a fixed seed, so a bootstrap gives the same
+/// interval on every run of the report. Not a statistical choice: any decent 64-bit mixer would do.
+#[derive(Clone, Debug)]
+pub struct SplitMix(u64);
+
+impl SplitMix {
+    /// A generator seeded with `seed`.
+    pub fn new(seed: u64) -> SplitMix {
+        SplitMix(seed)
+    }
+
+    /// The next 64 bits.
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// A uniform index below `n` (`n` > 0), by Lemire's multiply-shift (its bias is below 2⁻⁵⁰ for the sizes here).
+    pub fn below(&mut self, n: usize) -> usize {
+        ((u128::from(self.next_u64()) * n as u128) >> 64) as usize
+    }
+}
+
+/// The bootstrap's resamples (docs/s2b-eval.md, "The intervals": 10,000, a fixed seed).
+pub const BOOTSTRAP_RESAMPLES: usize = 10_000;
+/// The bootstrap's seed.
+pub const BOOTSTRAP_SEED: u64 = 0x052b_e7a1;
+
+/// The median of `v` in place (NaN left out; +∞ counts), by selection rather than a full sort.
+fn median_in_place(v: &mut Vec<f64>) -> f64 {
+    v.retain(|x| !x.is_nan());
+    let n = v.len();
+    if n == 0 {
+        return f64::NAN;
+    }
+    let (_, hi, _) = v.select_nth_unstable_by(n / 2, f64::total_cmp);
+    let hi = *hi;
+    if n % 2 == 1 {
+        return hi;
+    }
+    let lo = v[..n / 2].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    f64::midpoint(lo, hi)
+}
+
+/// The percentile bootstrap interval (95 %) of the median over **clusters**: each resample draws as many clusters as
+/// there are, with replacement, and takes the median of every value they hold (a bass base's wet and dry renders
+/// travel together). The interval is the 2.5th and 97.5th percentiles of the resampled medians: order statistics
+/// `⌊0.025 (R − 1)⌋` and `⌈0.975 (R − 1)⌉` (0-based) of `R` sorted medians. `None` without a value.
+pub fn bootstrap_median(clusters: &[Vec<f64>], resamples: usize, seed: u64) -> Option<(f64, f64)> {
+    let clusters: Vec<&Vec<f64>> = clusters.iter().filter(|c| !c.is_empty()).collect();
+    if clusters.is_empty() || resamples == 0 {
+        return None;
+    }
+    let mut rng = SplitMix::new(seed);
+    let mut meds = Vec::with_capacity(resamples);
+    let mut buf = Vec::new();
+    for _ in 0..resamples {
+        buf.clear();
+        for _ in 0..clusters.len() {
+            buf.extend_from_slice(clusters[rng.below(clusters.len())]);
+        }
+        meds.push(median_in_place(&mut buf));
+    }
+    meds.retain(|x| !x.is_nan());
+    if meds.is_empty() {
+        return None;
+    }
+    meds.sort_by(f64::total_cmp);
+    let r = (meds.len() - 1) as f64;
+    let lo = meds[(0.025 * r).floor() as usize];
+    let hi = meds[((0.975 * r).ceil() as usize).min(meds.len() - 1)];
+    Some((lo, hi))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -444,6 +521,38 @@ mod tests {
         let (lo, hi) = wilson(5, 10);
         assert!((lo - 0.236_592).abs() < 1e-5, "{lo}");
         assert!((hi - 0.763_408).abs() < 1e-5, "{hi}");
+    }
+
+    #[test]
+    fn the_bootstrap_by_hand() {
+        // One cluster: every resample is that cluster, so the interval is its median, both ends.
+        assert_eq!(
+            bootstrap_median(&[vec![1.0, 2.0, 9.0]], 100, 7),
+            Some((2.0, 2.0))
+        );
+        // Two single-value clusters, 0 and 1: a resample's median is 0, ½ or 1 with probabilities ¼, ½, ¼, so the
+        // 2.5th percentile is 0 and the 97.5th is 1.
+        assert_eq!(
+            bootstrap_median(&[vec![0.0], vec![1.0]], 10_000, 3),
+            Some((0.0, 1.0))
+        );
+        // Twenty identical clusters: no spread.
+        let same: Vec<Vec<f64>> = (0..20).map(|_| vec![4.0]).collect();
+        assert_eq!(bootstrap_median(&same, 1000, 1), Some((4.0, 4.0)));
+        // The interval holds the sample median, and the same seed gives the same interval.
+        let v: Vec<Vec<f64>> = (0..30).map(|i| vec![f64::from(i)]).collect();
+        let a = bootstrap_median(&v, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED).unwrap();
+        assert!(a.0 <= 14.5 && 14.5 <= a.1, "{a:?}");
+        assert!(a.0 > 5.0 && a.1 < 24.0, "{a:?}");
+        assert_eq!(
+            a,
+            bootstrap_median(&v, BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED).unwrap()
+        );
+        assert_eq!(bootstrap_median(&[], 10, 1), None);
+        // SplitMix64's first output for seed 0 (the reference implementation's).
+        assert_eq!(SplitMix::new(0).next_u64(), 0xe220_a839_7b1d_cdaf);
+        let mut m = vec![3.0, f64::NAN, 1.0, 2.0, 10.0];
+        assert_eq!(median_in_place(&mut m), 2.5);
     }
 
     #[test]
