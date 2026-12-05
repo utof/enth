@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 3
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_answer",
+  "exit": 3,
+  "hint": "give a smaller --first (`enth ear find` prints one)",
+  "message": "--first 254: a parameter game's items are numbered 0 to 255, not 256",
+  "schema": "enth.error/1"
+}
+--- stderr

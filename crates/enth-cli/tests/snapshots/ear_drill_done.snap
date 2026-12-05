@@ -1,0 +1,155 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "answered": [
+    {
+      "answer": {
+        "index": 1,
+        "label": "Mode"
+      },
+      "item": 0,
+      "key": {
+        "index": 1,
+        "label": "Mode"
+      },
+      "level": 1,
+      "right": true,
+      "skill": "svf.mode"
+    },
+    {
+      "answer": {
+        "index": 1,
+        "label": "Mode"
+      },
+      "item": 1,
+      "key": {
+        "index": 1,
+        "label": "Mode"
+      },
+      "level": 1,
+      "right": true,
+      "skill": "svf.mode"
+    },
+    {
+      "answer": {
+        "index": 0,
+        "label": "Wave"
+      },
+      "item": 2,
+      "key": {
+        "index": 0,
+        "label": "Wave"
+      },
+      "level": 1,
+      "right": true,
+      "skill": "osc.wave"
+    },
+    {
+      "answer": {
+        "index": 2,
+        "label": "Wave"
+      },
+      "item": 3,
+      "key": {
+        "index": 2,
+        "label": "Wave"
+      },
+      "level": 2,
+      "right": true,
+      "skill": "osc.wave"
+    },
+    {
+      "answer": {
+        "index": 2,
+        "label": "Cutoff"
+      },
+      "item": 4,
+      "key": {
+        "index": 2,
+        "label": "Cutoff"
+      },
+      "level": 2,
+      "right": true,
+      "skill": "svf.cutoff"
+    },
+    {
+      "answer": {
+        "index": 0,
+        "label": "Mode"
+      },
+      "item": 5,
+      "key": {
+        "index": 0,
+        "label": "Mode"
+      },
+      "level": 2,
+      "right": true,
+      "skill": "svf.mode"
+    },
+    {
+      "answer": {
+        "index": 3,
+        "label": "Semitones"
+      },
+      "item": 6,
+      "key": {
+        "index": 3,
+        "label": "Semitones"
+      },
+      "level": 3,
+      "right": true,
+      "skill": "osc.semi"
+    },
+    {
+      "answer": {
+        "index": 3,
+        "label": "Sustain"
+      },
+      "item": 7,
+      "key": {
+        "index": 3,
+        "label": "Sustain"
+      },
+      "level": 3,
+      "right": true,
+      "skill": "adsr.sustain"
+    },
+    {
+      "answer": {
+        "index": 2,
+        "label": "Semitones"
+      },
+      "item": 8,
+      "key": {
+        "index": 2,
+        "label": "Semitones"
+      },
+      "level": 3,
+      "right": true,
+      "skill": "osc.semi"
+    }
+  ],
+  "done": true,
+  "game": 1,
+  "generator": 1,
+  "items": 9,
+  "level": 4,
+  "levels": 7,
+  "next": "the drill is done; the next one starts at level 4: `enth ear drill --game spot --seed 6 --items 9 --start-level 4`",
+  "right": 9,
+  "schema": "enth.ear-drill/1",
+  "seed": 5,
+  "start_level": 1,
+  "summary": {
+    "end_level": 4,
+    "peak_level": 4,
+    "percent": 100,
+    "reversals": 0
+  },
+  "title": "Spot the change"
+}
+--- stderr

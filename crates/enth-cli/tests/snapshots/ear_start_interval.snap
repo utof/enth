@@ -6,7 +6,7 @@ exit: 0
 --- stdout
 {
   "code": "F321-810G-0000-000W-1G7",
-  "next": "listen with `enth describe <clip.wav>`; then `enth ear check --game interval --level 4 --seed 7 --count 3 --answers ...`: one option index (from 0) per question, `-` for none",
+  "next": "listen with `enth describe <clip.wav>`; then `enth ear check --game interval --level 4 --seed 7 --count 3 --answers ...`: one option index (from 0) or label per question, `-` for none",
   "questions": [
     {
       "clips": [

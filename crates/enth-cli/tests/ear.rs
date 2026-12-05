@@ -1,6 +1,7 @@
 //! `enth ear list|start|check` (lane SKE, F2e): each output is deserialized back into its published type (the typed
 //! round trip), and the snapshots pin the two skeleton games' questions, which depend on the frozen generators and the
 //! seed only. `list` is checked by its fields, not by a snapshot: the ladder lanes still add levels to the other games.
+//! Lane EV4's tests follow: `--first`, label answers, `find`, `drill`, and the command's help lines.
 #![allow(clippy::disallowed_methods, reason = "tests read scratch files")]
 
 mod common;
@@ -10,7 +11,7 @@ use enth_challenge::Challenge;
 use enth_challenge::ear::question;
 use enth_challenge::ear::scorers::EarKey;
 use enth_challenge::model::EarSpec;
-use enth_cli::schema::{EarCheckOut, EarListOut, EarStartOut, ErrorOut};
+use enth_cli::schema::{EarCheckOut, EarDrillOut, EarFindOut, EarListOut, EarStartOut, ErrorOut};
 use insta::assert_snapshot;
 
 /// The keys of a set, straight from the generators (what `check` must agree with).
@@ -320,6 +321,410 @@ fn ear_is_listed_in_help_and_its_schemas_in_enth_schema() {
     let help = run(&["--help"]).stdout;
     assert!(help.contains("  ear "), "{help}");
     for name in ["ear-list", "ear", "ear-check"] {
+        let o = run(&["schema", name]);
+        assert_eq!(o.code, 0, "{name}: {}", o.stdout);
+        assert!(o.stdout.contains(&format!("enth.{name}/1")), "{}", o.stdout);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lane EV4: `--first`, label answers, `find`, `drill`, the help
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A set's flags, as arguments.
+fn set_args<'a>(
+    sub: &'a str,
+    game: &'a str,
+    level: &'a str,
+    seed: &'a str,
+    count: &'a str,
+) -> Vec<&'a str> {
+    vec![
+        "ear", sub, "--game", game, "--level", level, "--seed", seed, "--count", count,
+    ]
+}
+
+#[test]
+fn answers_are_indices_or_labels_and_may_start_with_a_dash() {
+    let s = Scratch::new("ear_labels");
+    let start = run(&set_args("start", "spot", "3", "7", "4"));
+    let set: EarStartOut = round_trip(&start);
+    // The last option of every question, once by index and once by its label in another case.
+    let last: Vec<usize> = set.questions.iter().map(|q| q.options.len() - 1).collect();
+    let by_index: Vec<String> = last.iter().map(usize::to_string).collect();
+    let by_label: Vec<String> = set
+        .questions
+        .iter()
+        .zip(&last)
+        .map(|(q, i)| q.options[*i].to_ascii_uppercase())
+        .collect();
+    let mut a = set_args("check", "spot", "3", "7", "4");
+    let joined = by_index.join(",");
+    a.extend(["--answers", &joined]);
+    let indexed = run(&a);
+    assert_eq!(indexed.code, 0, "{}", indexed.stdout);
+    let mut a = set_args("check", "spot", "3", "7", "4");
+    let joined = format!(" {}", by_label.join(" , "));
+    a.extend(["--answers", &joined]);
+    let labelled = run(&a);
+    assert_eq!(labelled.stdout, indexed.stdout);
+    // Mixed, and a first answer of `-` (an argument that starts with a dash).
+    let mut a = set_args("check", "spot", "3", "7", "4");
+    let joined = format!("-,{},-,{}", by_label[1], by_index[3]);
+    a.extend(["--answers", &joined]);
+    let mixed = run(&a);
+    assert_eq!(mixed.code, 0, "{}", mixed.stdout);
+    let out: EarCheckOut = round_trip(&mixed);
+    let full: EarCheckOut = round_trip(&indexed);
+    assert!(out.items[0].answer.is_none() && out.items[2].answer.is_none());
+    assert_eq!(out.items[1].answer, full.items[1].answer);
+    assert_eq!(out.items[3].answer, full.items[3].answer);
+    s.settings()
+        .bind(|| assert_snapshot!("ear_check_labels", record(&s, &mixed, false)));
+    // Ear check's options are labelled 1 to 3: a number is an index, so `1` is the second clip.
+    let o = run(&[
+        "ear",
+        "check",
+        "--game",
+        "check",
+        "--count",
+        "1",
+        "--answers",
+        "1",
+    ]);
+    let out: EarCheckOut = round_trip(&o);
+    let answer = out.items[0].answer.as_ref().unwrap();
+    assert_eq!((answer.index, answer.label.as_str()), (1, "2"));
+}
+
+#[test]
+fn find_gives_a_bursts_first_item_and_first_plays_from_it() {
+    let s = Scratch::new("ear_burst");
+    // The skills of a long set, from `check`: the burst on the fourth item's skill starts at or before item 3.
+    let mut a = set_args("check", "band", "2", "7", "12");
+    a.extend(["--answers", "-,-,-,-,-,-,-,-,-,-,-,-"]);
+    let whole: EarCheckOut = round_trip(&run(&a));
+    let skill = whole.items[3].skill.clone().expect("a skill");
+    let want = whole
+        .items
+        .iter()
+        .position(|i| i.skill.as_deref() == Some(&skill))
+        .unwrap();
+    let o = run(&[
+        "ear", "find", "--game", "band", "--level", "2", "--seed", "7", "--skill", &skill,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let found: EarFindOut = round_trip(&o);
+    assert_eq!(found.schema, "enth.ear-find/1");
+    assert_eq!(
+        (found.first as usize, found.from, found.spec.count),
+        (want, 0, 5)
+    );
+    s.settings()
+        .bind(|| assert_snapshot!("ear_find", record(&s, &o, false)));
+    // From the item after it, the next one.
+    let from = (want + 1).to_string();
+    let o = run(&[
+        "ear", "find", "--game", "band", "--level", "2", "--seed", "7", "--skill", &skill,
+        "--from", &from,
+    ]);
+    let next: EarFindOut = round_trip(&o);
+    assert!(next.first as usize > want);
+    // `--first` plays the set from that item: the same questions as the long set's, renumbered from 0.
+    let first = found.first.to_string();
+    let mut a = set_args("start", "band", "2", "7", "5");
+    a.extend(["--first", &first]);
+    let o = run(&a);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let burst: EarStartOut = round_trip(&o);
+    assert_eq!(burst.first, found.first);
+    let long: EarStartOut = round_trip(&run(&set_args("start", "band", "2", "7", "12")));
+    assert_eq!(long.first, 0);
+    for (k, q) in burst.questions.iter().enumerate() {
+        assert_eq!(usize::from(q.item), k);
+        assert_eq!(q.options, long.questions[want + k].options);
+    }
+    assert!(!o.stdout.contains("\"key\"") && !o.stdout.contains("skill"));
+    s.settings()
+        .bind(|| assert_snapshot!("ear_start_first", record(&s, &o, false)));
+    let mut a = set_args("check", "band", "2", "7", "5");
+    a.extend(["--first", &first, "--answers", "0,0,0,0,0"]);
+    let o = run(&a);
+    let judged: EarCheckOut = round_trip(&o);
+    assert_eq!(judged.first, found.first);
+    assert_eq!(judged.items[0].skill.as_deref(), Some(skill.as_str()));
+    for (k, item) in judged.items.iter().enumerate() {
+        assert_eq!(item.key, whole.items[want + k].key);
+    }
+    s.settings()
+        .bind(|| assert_snapshot!("ear_check_first", record(&s, &o, false)));
+    // A set from item 0 prints no `first`: what it printed before the flag existed.
+    assert!(
+        !run(&set_args("start", "band", "2", "7", "5"))
+            .stdout
+            .contains("\"first\"")
+    );
+}
+
+/// Play a drill with `answer(question number, key index, options)` and return its last output.
+fn play_drill(
+    game: &str,
+    seed: &str,
+    items: u8,
+    mut answer: impl FnMut(usize, u8, usize) -> String,
+) -> (EarDrillOut, enth_cli::Output) {
+    let n = items.to_string();
+    let base = [
+        "ear", "drill", "--game", game, "--seed", seed, "--items", &n,
+    ];
+    let mut given: Vec<String> = Vec::new();
+    loop {
+        // The open question's key: answer it with `-` and read what the drill says the key was.
+        let mut probe = given.clone();
+        probe.push("-".to_owned());
+        let joined = probe.join(",");
+        let mut a = base.to_vec();
+        a.extend(["--answers", &joined]);
+        let o = run(&a);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        let out: EarDrillOut = round_trip(&o);
+        let k = given.len();
+        let key = out.answered[k].key.index;
+        // How many options the question had, from the call that asked it.
+        let joined = given.join(",");
+        let mut a = base.to_vec();
+        if !given.is_empty() {
+            a.extend(["--answers", &joined]);
+        }
+        let asked: EarDrillOut = round_trip(&run(&a));
+        let q = asked.question.expect("an open question");
+        assert_eq!((q.item as usize, q.level), (k, out.answered[k].level));
+        given.push(answer(k, key, q.options.len()));
+        if given.len() == usize::from(items) {
+            let joined = given.join(",");
+            let mut a = base.to_vec();
+            a.extend(["--answers", &joined]);
+            let o = run(&a);
+            assert_eq!(o.code, 0, "{}", o.stdout);
+            return (round_trip(&o), o);
+        }
+    }
+}
+
+#[test]
+fn a_drill_is_a_staircase_over_its_answer_log() {
+    let s = Scratch::new("ear_drill");
+    // No answers: the first question at the start level, no key, no skill.
+    let o = run(&[
+        "ear", "drill", "--game", "spot", "--seed", "5", "--items", "9",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let open: EarDrillOut = round_trip(&o);
+    assert_eq!(open.schema, "enth.ear-drill/1");
+    assert_eq!((open.done, open.level, open.answered.len()), (false, 1, 0));
+    assert!(open.question.is_some() && open.summary.is_none());
+    assert!(!o.stdout.contains("\"key\"") && !o.stdout.contains("skill"));
+    s.settings()
+        .bind(|| assert_snapshot!("ear_drill_open", record(&s, &o, false)));
+    // Every answer right: 3-down/1-up climbs one level every three answers.
+    let (ideal, o) = play_drill("spot", "5", 9, |_, key, _| key.to_string());
+    assert!(ideal.done && ideal.question.is_none());
+    assert_eq!((ideal.right, ideal.level), (9, 4));
+    let levels: Vec<u8> = ideal.answered.iter().map(|a| a.level).collect();
+    assert_eq!(levels, [1, 1, 1, 2, 2, 2, 3, 3, 3]);
+    let sum = ideal.summary.as_ref().unwrap();
+    assert_eq!((sum.end_level, sum.peak_level, sum.percent), (4, 4, 100));
+    s.settings()
+        .bind(|| assert_snapshot!("ear_drill_done", record(&s, &o, false)));
+    // Every answer wrong (the option after the key): the drill stays at level 1.
+    let (floor, _) = play_drill("spot", "5", 6, |_, key, n| {
+        ((usize::from(key) + 1) % n).to_string()
+    });
+    assert_eq!((floor.right, floor.level), (0, 1));
+    assert!(floor.answered.iter().all(|a| a.level == 1 && !a.right));
+    // Right, right, wrong, then right: a wrong answer at level 1 stays, and the run starts again.
+    let (mixed, _) = play_drill("interval", "3", 6, |k, key, n| {
+        if k == 2 {
+            ((usize::from(key) + 1) % n).to_string()
+        } else {
+            key.to_string()
+        }
+    });
+    assert_eq!(mixed.right, 5);
+    assert_eq!(
+        mixed.answered.iter().map(|a| a.level).collect::<Vec<_>>(),
+        [1, 1, 1, 1, 1, 1]
+    );
+    assert_eq!(mixed.level, 2);
+    // With --out the open question's clips are WAVs; a finished drill writes none.
+    let dir = s.path("clips");
+    let o = run(&[
+        "ear", "drill", "--game", "spot", "--seed", "5", "--items", "9", "--out", &dir,
+    ]);
+    let out: EarDrillOut = round_trip(&o);
+    let clips = out.question.unwrap().clips;
+    assert_eq!(clips.len(), 2);
+    for (clip, name) in clips.iter().zip(["d01-a.wav", "d01-b.wav"]) {
+        let file = clip.file.as_ref().unwrap();
+        assert!(file.ends_with(name), "{file}");
+        assert_eq!(&std::fs::read(file).unwrap()[..4], b"RIFF");
+    }
+    assert_eq!(out.sample_rate, Some(48_000));
+}
+
+#[test]
+fn ear_find_and_drill_errors_have_codes_and_hints() {
+    let s = Scratch::new("ear_errors_ev4");
+    let cases: Vec<(&str, Vec<&str>, i32, &str)> = vec![
+        (
+            "err_ear_find_skill",
+            vec!["ear", "find", "--game", "spot", "--skill", "ear.band.4k"],
+            3,
+            "no_such_item",
+        ),
+        (
+            "err_ear_find_dial",
+            vec!["ear", "find", "--game", "dial", "--skill", "svf.cutoff"],
+            3,
+            "not_playable_here",
+        ),
+        (
+            "err_ear_first",
+            vec![
+                "ear", "start", "--game", "spot", "--count", "5", "--first", "254",
+            ],
+            3,
+            "bad_answer",
+        ),
+        (
+            "err_ear_drill_start",
+            vec!["ear", "drill", "--game", "spot", "--start-level", "40"],
+            2,
+            "bad_drill",
+        ),
+        (
+            "err_ear_drill_answers",
+            vec![
+                "ear",
+                "drill",
+                "--game",
+                "spot",
+                "--items",
+                "2",
+                "--answers",
+                "0,0,0",
+            ],
+            2,
+            "bad_answers",
+        ),
+        (
+            "err_ear_drill_label",
+            vec!["ear", "drill", "--game", "spot", "--answers", "Whistle"],
+            2,
+            "bad_answers",
+        ),
+    ];
+    for (name, args, exit, error) in cases {
+        let o = run(&args);
+        let e: ErrorOut = round_trip(&o);
+        assert_eq!(
+            (o.code, e.error.as_str()),
+            (exit, error),
+            "{name}: {}",
+            o.stdout
+        );
+        assert_ne!(e.hint, "", "{name}");
+        s.settings()
+            .bind(|| assert_snapshot!(name, record(&s, &o, false)));
+    }
+}
+
+/// The lines of `enth --help` for `ear` and `duel`, and `enth ear --help`'s subcommands (lane EV4D's finding 4: the
+/// top-level `duel` line names all four of its subcommands).
+#[test]
+fn the_help_names_every_ear_and_duel_subcommand() {
+    let top = run(&["--help"]).stdout;
+    let lines: Vec<&str> = top
+        .lines()
+        .filter(|l| l.starts_with("  ear ") || l.starts_with("  duel "))
+        .collect();
+    assert_eq!(lines.len(), 2, "{top}");
+    for sub in ["`list`", "`start`", "`check`", "`find`", "`drill`"] {
+        assert!(lines[0].contains(sub), "{sub}: {}", lines[0]);
+    }
+    for sub in ["`start`", "`result`", "`verify`", "`open`"] {
+        assert!(lines[1].contains(sub), "{sub}: {}", lines[1]);
+    }
+    assert_snapshot!("help_ear_and_duel", lines.join("\n"));
+    let help = run(&["ear", "--help"]).stdout;
+    let subs: Vec<&str> = help
+        .lines()
+        .skip_while(|l| !l.starts_with("Commands:"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .filter(|l| !l.trim_start().starts_with("help "))
+        .collect();
+    assert_snapshot!("help_ear", subs.join("\n"));
+}
+
+/// Every subcommand and flag is in its `--help` and on `enth guide --topic ear`, which the main page names (what the
+/// agent ear track's `needs` are checked against).
+#[test]
+fn every_ear_subcommand_and_flag_is_in_help_and_the_guide() {
+    assert!(run(&["guide"]).stdout.contains("duel, ear"));
+    let page = common::json(&run(&["guide", "--topic", "ear"]))["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let help = run(&["ear", "--help"]).stdout;
+    for (sub, flags) in [
+        ("list", vec![]),
+        (
+            "start",
+            vec![
+                "--game", "--level", "--seed", "--count", "--code", "--first", "--out", "--rate",
+            ],
+        ),
+        (
+            "check",
+            vec![
+                "--game",
+                "--level",
+                "--seed",
+                "--count",
+                "--code",
+                "--first",
+                "--answers",
+            ],
+        ),
+        (
+            "find",
+            vec![
+                "--game", "--level", "--seed", "--skill", "--from", "--count",
+            ],
+        ),
+        (
+            "drill",
+            vec![
+                "--game",
+                "--seed",
+                "--items",
+                "--start-level",
+                "--answers",
+                "--out",
+                "--rate",
+            ],
+        ),
+    ] {
+        assert!(help.contains(&format!("  {sub} ")), "{sub}: {help}");
+        assert!(page.contains(&format!("enth ear {sub}")), "{sub}");
+        let sub_help = run(&["ear", sub, "--help"]).stdout;
+        for flag in flags {
+            assert!(sub_help.contains(flag), "{sub} {flag}: {sub_help}");
+            assert!(page.contains(flag), "the guide lacks {sub} {flag}");
+        }
+    }
+    for name in ["ear-find", "ear-drill"] {
         let o = run(&["schema", name]);
         assert_eq!(o.code, 0, "{name}: {}", o.stdout);
         assert!(o.stdout.contains(&format!("enth.{name}/1")), "{}", o.stdout);

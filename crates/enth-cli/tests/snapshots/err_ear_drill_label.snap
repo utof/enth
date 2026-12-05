@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_answers",
+  "exit": 2,
+  "hint": "an answer is the index of an option, from 0, or its label, as `enth ear start` lists them; `-` for none",
+  "message": "--answers: `Whistle` is not an option of question 0 (it has options 0 to 1: Wave, Cutoff)",
+  "schema": "enth.error/1"
+}
+--- stderr

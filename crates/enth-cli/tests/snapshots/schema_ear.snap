@@ -52,7 +52,7 @@ expression: v
           "type": "integer"
         },
         "options": {
-          "description": "The options: an answer is the index of one, from 0.",
+          "description": "The options: an answer is the index of one, from 0, or its label.",
           "items": {
             "type": "string"
           },
@@ -126,6 +126,12 @@ expression: v
         "string",
         "null"
       ]
+    },
+    "first": {
+      "description": "The item of the set's keyed streams its first question is (`--first`, a burst's start); absent at 0.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
     },
     "next": {
       "description": "What to do next.",

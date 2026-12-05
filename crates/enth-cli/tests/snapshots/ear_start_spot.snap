@@ -6,7 +6,7 @@ exit: 0
 --- stdout
 {
   "code": "F320-810C-0000-000W-20F",
-  "next": "add --out DIR to get the clips as WAVs; then `enth ear check --game spot --level 3 --seed 7 --count 4 --answers ...`: one option index (from 0) per question, `-` for none",
+  "next": "add --out DIR to get the clips as WAVs; then `enth ear check --game spot --level 3 --seed 7 --count 4 --answers ...`: one option index (from 0) or label per question, `-` for none",
   "questions": [
     {
       "clips": [

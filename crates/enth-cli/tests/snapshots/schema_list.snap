@@ -199,6 +199,16 @@ exit: 0
       "name": "ear-check"
     },
     {
+      "describes": "the output of enth ear find (R4: where the next burst on a skill starts)",
+      "id": "enth.ear-find/1",
+      "name": "ear-find"
+    },
+    {
+      "describes": "the output of enth ear drill (R4: a drill on a staircase after the answers so far)",
+      "id": "enth.ear-drill/1",
+      "name": "ear-drill"
+    },
+    {
       "describes": "the output of enth duel start (R5a: a duel's round from its challenge code)",
       "id": "enth.duel-start/1",
       "name": "duel-start"

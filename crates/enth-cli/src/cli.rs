@@ -239,7 +239,8 @@ pub enum Cmd {
     /// Create patches from a sound file: the intake, a start portfolio and K searched candidates (lanes SK3, then CLC).
     Create(crate::cmd::create::Args),
     // R4 and R5 commands, pre-declared by lane S0e (lane SKE built `ear` at F2e, lane SKD `duel` at F2d; then EV4).
-    /// Ear-training games: `list` the games, `start` a set's questions (and its clips as WAVs), `check` your answers.
+    /// Ear-training games: `list` the games, `start` a set's questions (and its clips as WAVs), `check` your answers,
+    /// `find` a burst on one skill, `drill` a game on a staircase.
     Ear(crate::cmd::ear::Args),
     /// Duels: `start` gives a round's start patch, `result` makes a played patch's scorecard and answer code, `verify`
     /// checks a friend's on this computer, `open` scores a friend's answer beside yours.

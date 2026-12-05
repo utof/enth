@@ -1,0 +1,22 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "first": 3,
+  "from": 0,
+  "next": "play the burst: `enth ear start --game band --level 2 --seed 7 --count 5 --first 3`, then `enth ear check --game band --level 2 --seed 7 --count 5 --first 3 --answers ...`; the next burst on this skill: --from 8",
+  "schema": "enth.ear-find/1",
+  "skill": "ear.band.250",
+  "spec": {
+    "count": 5,
+    "game": 4,
+    "generator": 1,
+    "level": 2,
+    "seed": 7
+  },
+  "title": "Frequency finder"
+}
+--- stderr

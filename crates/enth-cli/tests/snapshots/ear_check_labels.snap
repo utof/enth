@@ -1,0 +1,74 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &mixed, false)"
+---
+exit: 0
+--- stdout
+{
+  "items": [
+    {
+      "item": 0,
+      "key": {
+        "index": 2,
+        "label": "Wave"
+      },
+      "right": false,
+      "skill": "osc.wave",
+      "steps": 1
+    },
+    {
+      "answer": {
+        "index": 3,
+        "label": "Semitones"
+      },
+      "item": 1,
+      "key": {
+        "index": 0,
+        "label": "Attack"
+      },
+      "right": false,
+      "skill": "adsr.attack",
+      "steps": 8.004
+    },
+    {
+      "item": 2,
+      "key": {
+        "index": 3,
+        "label": "Cutoff"
+      },
+      "right": false,
+      "skill": "svf.cutoff",
+      "steps": 5.496
+    },
+    {
+      "answer": {
+        "index": 3,
+        "label": "Cutoff"
+      },
+      "item": 3,
+      "key": {
+        "index": 2,
+        "label": "Wave"
+      },
+      "right": false,
+      "skill": "osc.wave",
+      "steps": 1
+    }
+  ],
+  "next": "another set: `enth ear start --game spot --level 3 --seed 8` (a new seed gives new questions)",
+  "pass_mark": 80,
+  "passed": false,
+  "percent": 0,
+  "right": 0,
+  "schema": "enth.ear-check/1",
+  "scorer": "ear/1",
+  "spec": {
+    "count": 4,
+    "game": 1,
+    "generator": 1,
+    "level": 3,
+    "seed": 7
+  },
+  "title": "Spot the change"
+}
+--- stderr

@@ -95,6 +95,10 @@ pub mod ids {
     pub const EAR: &str = "enth.ear/1";
     /// `enth ear check` (R4, lane SKE).
     pub const EAR_CHECK: &str = "enth.ear-check/1";
+    /// `enth ear find` (R4, lane EV4).
+    pub const EAR_FIND: &str = "enth.ear-find/1";
+    /// `enth ear drill` (R4, lane EV4).
+    pub const EAR_DRILL: &str = "enth.ear-drill/1";
     /// `enth duel start` (R5a, lane EV4).
     pub const DUEL_START: &str = "enth.duel-start/1";
     /// `enth duel open` (R5a, lane EV4).
@@ -359,6 +363,18 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::EAR_CHECK,
         describes: "the output of enth ear check (R4: a set's answers judged, with the keys)",
         generate: gen_schema::<EarCheckOut>,
+    },
+    Entry {
+        name: "ear-find",
+        id: ids::EAR_FIND,
+        describes: "the output of enth ear find (R4: where the next burst on a skill starts)",
+        generate: gen_schema::<EarFindOut>,
+    },
+    Entry {
+        name: "ear-drill",
+        id: ids::EAR_DRILL,
+        describes: "the output of enth ear drill (R4: a drill on a staircase after the answers so far)",
+        generate: gen_schema::<EarDrillOut>,
     },
     Entry {
         name: "duel-start",

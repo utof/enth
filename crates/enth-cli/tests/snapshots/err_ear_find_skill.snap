@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 3
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "no_such_item",
+  "exit": 3,
+  "hint": "a skill is spelled as `enth ear check` prints it (`svf.cutoff`, `ear.interval.P5`); another level may have it",
+  "message": "no question of Spot the change at level 1 from item 0 on trains `ear.band.4k`",
+  "schema": "enth.error/1"
+}
+--- stderr

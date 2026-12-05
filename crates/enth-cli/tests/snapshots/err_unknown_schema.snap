@@ -50,6 +50,8 @@ exit: 3
     "ear-list",
     "ear",
     "ear-check",
+    "ear-find",
+    "ear-drill",
     "duel-start",
     "duel-open"
   ],

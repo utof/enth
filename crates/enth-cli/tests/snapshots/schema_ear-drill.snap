@@ -1,0 +1,331 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "EarClipOut": {
+      "additionalProperties": false,
+      "description": "One clip of a question.",
+      "properties": {
+        "file": {
+          "description": "The WAV written for it (`--out`), level-matched as the plugin plays it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "What it is called: `A` and `B` (Spot the change), `1` to `3` (Ear check), `Play`.",
+          "type": "string"
+        },
+        "seconds": {
+          "description": "Its length in seconds, when it was rendered (`--out`).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "EarDrillItemOut": {
+      "additionalProperties": false,
+      "description": "One answered question of a drill.",
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EarPickOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The option answered; absent when none was given."
+        },
+        "item": {
+          "description": "Its number in the drill, from 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "key": {
+          "$ref": "#/$defs/EarPickOut",
+          "description": "The right option."
+        },
+        "level": {
+          "description": "The level it was asked at.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "right": {
+          "description": "Whether the answer is the key.",
+          "type": "boolean"
+        },
+        "skill": {
+          "description": "The Review skill the question trains.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "item",
+        "level",
+        "key",
+        "right"
+      ],
+      "type": "object"
+    },
+    "EarDrillQuestionOut": {
+      "additionalProperties": false,
+      "description": "A drill's open question.",
+      "properties": {
+        "clips": {
+          "description": "The clips, in the order they are played.",
+          "items": {
+            "$ref": "#/$defs/EarClipOut"
+          },
+          "type": "array"
+        },
+        "item": {
+          "description": "Its number in the drill, from 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "The level it is asked at.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "options": {
+          "description": "The options: an answer is the index of one, from 0, or its label.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "item",
+        "level",
+        "clips",
+        "options"
+      ],
+      "type": "object"
+    },
+    "EarDrillSummaryOut": {
+      "additionalProperties": false,
+      "description": "A finished drill in numbers (`enth-learn`'s drill summary).",
+      "properties": {
+        "end_level": {
+          "description": "The level the staircase ended at: where the game's next drill starts.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "peak_level": {
+          "description": "The hardest level it reached.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "percent": {
+          "description": "The share of right answers, 0 to 100 (a staircase holds it near 79).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reversals": {
+          "description": "How many times the track turned.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "threshold": {
+          "description": "The threshold in levels (the mean of the last reversals), when the track turned often enough; else absent.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "end_level",
+        "peak_level",
+        "reversals",
+        "percent"
+      ],
+      "type": "object"
+    },
+    "EarPickOut": {
+      "additionalProperties": false,
+      "description": "An option of a question.",
+      "properties": {
+        "index": {
+          "description": "Its index, from 0.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "label": {
+          "description": "Its label.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "label"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.ear-drill/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.ear-drill/1`: a drill (one game on a 3-down/1-up staircase) after the answers given so far.",
+  "properties": {
+    "answered": {
+      "description": "The questions answered so far, judged, with their keys.",
+      "items": {
+        "$ref": "#/$defs/EarDrillItemOut"
+      },
+      "type": "array"
+    },
+    "done": {
+      "description": "Whether every question is answered.",
+      "type": "boolean"
+    },
+    "game": {
+      "description": "The game's id.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "generator": {
+      "description": "The generator version.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "items": {
+      "description": "How many questions the drill asks.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "level": {
+      "description": "The staircase's level now: the open question's, or where the drill ended.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "levels": {
+      "description": "How many levels the game's ladder has.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "next": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "question": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EarDrillQuestionOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The open question, without its key; absent when the drill is done."
+    },
+    "right": {
+      "description": "How many of them are right.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sample_rate": {
+      "description": "The sample rate of the clips written (`--out`), else absent.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "schema": {
+      "const": "enth.ear-drill/1",
+      "description": "`enth.ear-drill/1`.",
+      "type": "string"
+    },
+    "seed": {
+      "description": "The drill's seed.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "start_level": {
+      "description": "The level the staircase started at.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EarDrillSummaryOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The drill in numbers; present when it is done."
+    },
+    "title": {
+      "description": "The game's title.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "title",
+    "game",
+    "generator",
+    "seed",
+    "items",
+    "levels",
+    "start_level",
+    "answered",
+    "right",
+    "level",
+    "done",
+    "next"
+  ],
+  "title": "EarDrillOut",
+  "type": "object"
+}

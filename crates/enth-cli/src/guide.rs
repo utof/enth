@@ -6,13 +6,15 @@ use std::fmt::Write as _;
 use enth_analysis::Feature;
 
 /// The topics `--topic` takes.
-pub const TOPICS: &[&str] = &["main", "expect", "ops", "descriptors", "duel"];
+pub const TOPICS: &[&str] = &["main", "expect", "ops", "descriptors", "duel", "ear"];
 
 const MAIN: &str = include_str!("guide/main.md");
 const EXPECT: &str = include_str!("guide/expect.md");
 const OPS: &str = include_str!("guide/ops.md");
 /// Duels on the command line (lane EV4): the flow the agent duel track asks for.
 const DUEL: &str = include_str!("guide/duel.md");
+/// Ear games on the command line (lane EV4): the calls the agent ear track asks for.
+const EAR: &str = include_str!("guide/ear.md");
 
 /// The page for a topic, or `None` for an unknown topic.
 pub fn page(topic: &str) -> Option<String> {
@@ -22,6 +24,7 @@ pub fn page(topic: &str) -> Option<String> {
         "ops" => Some(OPS.to_owned()),
         "descriptors" => Some(descriptors()),
         "duel" => Some(DUEL.to_owned()),
+        "ear" => Some(EAR.to_owned()),
         _ => None,
     }
 }
