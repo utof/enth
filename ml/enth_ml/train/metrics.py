@@ -60,7 +60,7 @@ class DevMetrics:
         # Appended entries (layout 2): the extra readings, and layout 1's loss on the prefix (``prefix``).
         self.extra = bool(self.layout.appended)
         self.prefix_loss = None
-        if self.extra and self.layout.old_width == L.WIDTH and self.layout.entries[: L.WIDTH] == L.LAYOUT_1.entries:
+        if self.extra and self.layout.old_width == L.WIDTH and self.layout.entries[: L.WIDTH] == L.LAYOUT_1.entries and hasattr(loss, "jnd_scale"):
             n_cont = sum(1 for i in self.layout.indices("continuous") if i < L.WIDTH)
             self.prefix_loss = ProposeLoss(loss.table[:n_cont].cpu(), loss.jnd_scale[: L.WIDTH], loss.cfg, layout=L.LAYOUT_1).to(loss.table.device)
         self.reset()

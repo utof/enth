@@ -140,9 +140,12 @@ class LayoutMismatch(ValueError):
 
 # -- a layout as data ----------------------------------------------------------------------------------------------------
 
-#: The kinds of entry this code has a loss for, and how an entry of each is named in ``entries``. ``classes``: the
-#: interval-class groups of layout 2 (logits, one group per segment, entries ``<twin> classes=<item>``).
-KINDS = ("continuous", "categorical", "structure", "presence", "depth", "classes")
+#: The kinds of entry every layout has, and how an entry of each is named in ``entries``.
+KINDS = ("continuous", "categorical", "structure", "presence", "depth")
+#: The reserved kinds a later layout may add (layout 2): ``classes``, the interval-class groups (logits, one group per
+#: segment, entries ``<twin> classes=<item>``). This code has a loss for each kind in ``KINDS + RESERVED_KINDS``.
+RESERVED_KINDS = ("classes",)
+ALL_KINDS = KINDS + RESERVED_KINDS
 #: Layout 2 (lane LAY, re-pinned by lane F3J at F3m): the SHA-256 of ``crates/enth-solver/src/propose/layout-v2.txt``.
 LAYOUT_2_ID = 2
 LAYOUT_2_SHA256 = "fd05885e608e4736d84472c5381ac9b3d93c4061f96ec524611e25fa469e1e35"
@@ -349,7 +352,7 @@ class Layout:
             d |= {
                 "name": self.name,
                 "pinned": self.pinned,
-                "counts": {k: self.count(k) for k in KINDS},
+                "counts": {k: self.count(k) for k in KINDS} | {k: self.count(k) for k in RESERVED_KINDS if self.count(k)},
                 "groups": len(self.groups),
                 "swaps": [{"name": n, "pairs": len(pairs)} for n, pairs in self.swaps],
             }
@@ -383,11 +386,11 @@ class Layout:
             raise LayoutMismatch(f"layout {lid}: entry names must be distinct non-empty strings")
         if not isinstance(sha, str) or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
             raise LayoutMismatch(f"layout {lid}: SHA-256 {sha!r}")
-        if lid in PINNED_SHA256 and sha != PINNED_SHA256[lid]:
-            raise LayoutMismatch(f"layout SHA-256 {sha} is not layout {lid}'s pinned {PINNED_SHA256[lid]}")
         missing = [k for k in ("segments", "groups", "swaps") if not isinstance(block.get(k), list)]
         if missing:
             raise LayoutMismatch(f"layout {lid} ({width}): the block has no {', '.join(missing)}; only layout 1's offsets are pinned in this reader")
+        if lid in PINNED_SHA256 and sha != PINNED_SHA256[lid]:
+            raise LayoutMismatch(f"layout SHA-256 {sha} is not layout {lid}'s pinned {PINNED_SHA256[lid]}")
         try:
             segments = tuple((str(s["kind"]), int(s["start"]), int(s["end"])) for s in block["segments"])
             groups = tuple((str(g["name"]), int(g["start"]), int(g["end"])) for g in block["groups"])
@@ -429,8 +432,8 @@ class Layout:
         at = 0
         kind_of: list[str] = []
         for kind, a, b in self.segments:
-            if kind not in KINDS:
-                raise LayoutMismatch(f"{me}: segment kind {kind!r}; this reader has a loss for {', '.join(KINDS)}")
+            if kind not in ALL_KINDS:
+                raise LayoutMismatch(f"{me}: segment kind {kind!r}; this reader has a loss for {', '.join(ALL_KINDS)}")
             if a != at or b <= a:
                 raise LayoutMismatch(f"{me}: segment {kind} [{a}, {b}) does not continue the row at {at}")
             kind_of += [kind] * (b - a)

@@ -136,7 +136,7 @@ def build_writer(
     k, h1, width = cfg.hypotheses, cfg.hyp_hidden, cfg.width
     lay = m.layout
     if width != lay.width or lay.id not in E.LAYOUT_TEXTS or (lay.id == L.LAYOUT_ID and width != L.WIDTH):
-        raise ValueError(f"the exporter writes layouts {sorted(E.LAYOUT_TEXTS)}; the model is layout {lay.id}, {width} wide")
+        raise ValueError(f"the exporter writes layout 1 only, and layout 2 (lane MLW step 2); the model is layout {lay.id}, {width} wide")
     layout_sha = E.layout_sha256_of(lay.id)
     if layout_sha.hex() != lay.sha256:
         raise ValueError(f"layout {lay.id}'s canonical text in this checkout hashes to {layout_sha.hex()}, the model's layout to {lay.sha256}")

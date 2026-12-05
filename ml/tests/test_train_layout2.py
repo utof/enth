@@ -27,7 +27,8 @@ class Block(unittest.TestCase):
         lay = v2_layout()
         self.assertEqual((lay.id, lay.width, lay.sha256, lay.pinned), (2, 346, L.LAYOUT_2_SHA256, True))
         self.assertEqual((lay.old_width, lay.appended, lay.generator, lay.template), (102, True, 2, 1))
-        self.assertEqual({k: lay.count(k) for k in L.KINDS}, {"continuous": 92, "categorical": 84, "structure": 10, "presence": 48, "depth": 48, "classes": 64})
+        self.assertEqual({k: lay.count(k) for k in L.ALL_KINDS}, {"continuous": 92, "categorical": 84, "structure": 10, "presence": 48, "depth": 48, "classes": 64})
+        self.assertEqual(lay.summary()["counts"]["classes"], 64)
         self.assertEqual([(n, a, b, t) for n, a, b, t in lay.classes], [
             ("osc1.semi classes", 282, 298, 1), ("osc2.semi classes", 298, 314, 4), ("wt1.semi classes", 314, 330, 104), ("comb1.semi classes", 330, 346, 112),
         ])  # fmt: skip
