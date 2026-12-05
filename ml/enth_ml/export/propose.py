@@ -19,6 +19,14 @@ frequency axis, ``Reshape``, ``Linear`` + ``Silu``, ``Concat`` of the context, t
 and ``Slice`` + ``Sigmoid`` on the continuous values and the route depths, ``Concat``. The graph outputs exactly what
 decoding reads (``hypotheses`` ``[K, 102]`` and ``confidence`` ``[K]``).
 
+**Layout 2 (lane MLW step 2).** The same graph with the layout's own slices: a ``Sigmoid`` on each of its 0-1 ranges
+(``Layout.sigmoid_ranges``: 0-33, 86-161, 246-274, 278-282), the logits between them as they are, one ``Concat`` of the
+eight pieces, ``hypotheses`` ``[K, 346]``; the header names layout 2, generator 2, template 1, width 346 and the SHA-256
+of ``layout-v2.txt``. One ``MatMul`` over all 346 columns (PyTorch computes the prefix's columns as their own product:
+the two agree to rounding, which parity's tolerance covers). **This build's Rust reader refuses the file**
+(``pack.rs``: ``LATEST_LAYOUT`` is 1, lane LAY's note), so ``enth-model-check`` and ``smoke --model-check`` cannot read
+a layout-2 model until lane CRE raises it; the export reads its own file back exactly.
+
 Commands (``python -m enth_ml.export.propose``)::
 
     export     --ckpt C --run RUN.json --id ID --out FILE [--weights f16|f32]   # the model file
@@ -126,10 +134,16 @@ def build_writer(
     """The ``ModelWriter`` holding ``m``'s graph; ``m`` is an :func:`as_stored` model (``BatchNorm`` folded)."""
     cfg = m.cfg
     k, h1, width = cfg.hypotheses, cfg.hyp_hidden, cfg.width
-    if m.layout.id != L.LAYOUT_ID or width != L.WIDTH:
-        # The header, the layout hash and the graph's slices below are layout 1's (S2b step 2 exports layout 2).
-        raise ValueError(f"the exporter writes layout 1 only; the model is layout {m.layout.id}, {width} wide")
-    w = E.ModelWriter(model_id, k, engine=engine, flops=count_flops(m), ds1=ds1, manifest_sha256=manifest_sha256)
+    lay = m.layout
+    if width != lay.width or lay.id not in E.LAYOUT_TEXTS or (lay.id == L.LAYOUT_ID and width != L.WIDTH):
+        raise ValueError(f"the exporter writes layout 1 only, and layout 2 (lane MLW step 2); the model is layout {lay.id}, {width} wide")
+    layout_sha = E.layout_sha256_of(lay.id)
+    if layout_sha.hex() != lay.sha256:
+        raise ValueError(f"layout {lay.id}'s canonical text in this checkout hashes to {layout_sha.hex()}, the model's layout to {lay.sha256}")
+    w = E.ModelWriter(
+        model_id, k, engine=engine, flops=count_flops(m), ds1=ds1, manifest_sha256=manifest_sha256,
+        layout_sha256=layout_sha, layout=lay.id, generator=lay.generator, template=lay.template, width=width,
+    )  # fmt: skip
     for key, value in info:
         w.add_info(key, value)
 
@@ -183,12 +197,17 @@ def build_writer(
     raw = w.node("MatMul", [h, stored("hyp_w", m.hyp_w)])
     raw = w.node("Add", [raw, stored("hyp_b", m.hyp_b, (k, 1, width))])
     raw = w.node("Reshape", [raw], [k, width])
-    c0, c1 = L.CONTINUOUS
-    d0, d1 = L.DEPTH
-    cont = w.node("Sigmoid", [w.node("Slice", [raw], [1, c0, c1, 1])])
-    logits = w.node("Slice", [raw], [1, c1, d0, 1])
-    depth = w.node("Sigmoid", [w.node("Slice", [raw], [1, d0, d1, 1])])
-    hyp = w.node("Concat", [cont, logits, depth], [1])
+    # Sigmoid on the layout's 0-1 ranges, logits between them (layout 1: Sigmoid 0-33, 33-86 as is, Sigmoid 86-102,
+    # the nodes in the order they always had).
+    pieces, at = [], 0
+    for a, b in lay.sigmoid_ranges:
+        if a > at:
+            pieces.append(w.node("Slice", [raw], [1, at, a, 1]))
+        pieces.append(w.node("Sigmoid", [w.node("Slice", [raw], [1, a, b, 1])]))
+        at = b
+    if at < width:
+        pieces.append(w.node("Slice", [raw], [1, at, width, 1]))
+    hyp = w.node("Concat", pieces, [1])
     conf = linear(silu(linear(e, "conf_in", m.conf_in)), "conf_out", m.conf_out)
     w.output("hypotheses", hyp, [k, width])
     w.output("confidence", conf, [k])
@@ -235,8 +254,11 @@ def provenance(state: dict, run_json: bytes, weights: str = "f16") -> tuple[int,
     run = json.loads(run_json)
     if run.get("schema") != "enth.train-run/1":
         raise ValueError(f"run manifest schema {run.get('schema')}")
-    if run["layout"]["sha256"] != E.layout_v1_sha256().hex() or run["layout"]["width"] != L.WIDTH:
-        raise ValueError("the run was trained on another layout than this checkout's layout 1")
+    lid = run["layout"]["id"]
+    if lid not in E.LAYOUT_TEXTS or run["layout"]["sha256"] != E.layout_sha256_of(lid).hex() or (lid == L.LAYOUT_ID and run["layout"]["width"] != L.WIDTH):
+        raise ValueError(f"the run was trained on layout {lid}, which is not this checkout's layout {lid}")
+    if lid != L.LAYOUT_ID:
+        return _provenance_wide(state, run, run_json, weights)
     train, dev = run["data"]["train"], run["data"]["dev"]
     tr, dv = train["runs"][0], dev["runs"][0]
     cfg = run["config"]
@@ -270,6 +292,53 @@ def provenance(state: dict, run_json: bytes, weights: str = "f16") -> tuple[int,
     return int(train["ds1"]), str(tr["engine"]), hashlib.sha256(run_json).digest(), info
 
 
+def _provenance_wide(state: dict, run: dict, run_json: bytes, weights: str) -> tuple[int, str, bytes, list[tuple[str, str]]]:
+    """``provenance`` for a layout after 1 (layout 2): the header's data version is the ``ds2`` sampler's (``ds1``'s
+    when no ``ds2`` part was trained on), and the info table names every training run, the share and both dev sets."""
+    train, dev = run["data"]["train"], run["data"]["dev"]
+    cfg = run["config"]
+    mc = cfg["model"]
+    env = run["environment"]
+    runs = lambda d: "; ".join(f"{r['stream']} seed {r['run_seed']} ({r['kept']}, manifest sha256 {r['manifest_sha256'][:16]})" for r in d["runs"])  # noqa: E731
+    mix = run["data"].get("mix")
+    sources: dict = {}
+    for r in train["runs"]:
+        for k, v in (r.get("sources") or {}).items():
+            sources[k] = sources.get(k, 0) + int(v)
+    info = [
+        ("model.name", f"propose v0, layout {run['layout']['id']}"),
+        (
+            "model.arch",
+            f"cnn stem{mc['stem']} widths{','.join(map(str, mc['widths']))} blocks{','.join(map(str, mc['blocks']))} "
+            f"embed{mc['embed']} hyp{mc['hyp_hidden']} conf{mc['conf_hidden']} K{mc['hypotheses']}",
+        ),
+        ("model.layout", f"{run['layout'].get('name', '')} width {run['layout']['width']} sha256 {run['layout']['sha256']}"),
+        ("train.run", pathlib.PurePosixPath(str(cfg["out"]).replace("\\", "/")).name),
+        ("train.checkpoint", f"best, after {int(state['epoch'])} epochs, step {int(state['step'])}"),
+        ("train.dev_best_of_k", f"{float(state['best_dev']):.6f}"),
+        ("train.seed", cfg["seed"]),
+        ("train.commit", env["commit"] + (" (dirty)" if env.get("dirty") else "")),
+        ("train.torch", f"{env['torch']} cuda {env.get('cuda')}"),
+        ("train.uv_lock_sha256", env.get("uv_lock_sha256")),
+        ("train.init_from", (run.get("init_from") or {}).get("sha256")),
+        ("data.ds1", train.get("ds1")),
+        ("data.ds2", train.get("ds2")),
+        ("data.ds1_share", None if not mix else f"{mix['ds1_share']} of each epoch's samples"),
+        ("data.train", f"{train['samples']} samples: {runs(train)}"),
+        ("data.dev", f"{dev['samples']} samples: {runs(dev)}"),
+        ("data.sources", ", ".join(f"{k} {v}" for k, v in sorted(sources.items()))),
+        ("data.augmentation", run["augmentation"]),
+        ("data.licence", "ds1 and ds2 clean renders by enth's own engine from generated, perturbed factory-preset and uniform patches; no recorded or third-party audio"),
+        ("export.weights", "f16: convolution, linear and hypothesis matrices; f32: biases and input standardisation" if weights == "f16" else "f32: every tensor"),
+        ("export.fold", "BatchNorm folded in float64, rounded once to the stored dtype"),
+        ("export.tool", "enth_ml.export.propose (lanes EXP, MLW)"),
+    ]
+    info = [(k, _ascii(v)) for k, v in info if v is not None]
+    version = train.get("ds2") if train.get("ds2") is not None else train.get("ds1")
+    engine = next((r.get("engine") for r in train["runs"] if r.get("engine")), "")
+    return int(version or 0), str(engine), hashlib.sha256(run_json).digest(), info
+
+
 def export_checkpoint(ckpt: str | pathlib.Path, run_json: str | pathlib.Path, model_id: str, weights: str = "f16") -> tuple[bytes, ProposeV0, dict]:
     """The model file for a checkpoint and its run manifest; also the :func:`as_stored` model and the checkpoint."""
     model, state = load_checkpoint(ckpt)
@@ -287,7 +356,7 @@ def export_checkpoint(ckpt: str | pathlib.Path, run_json: str | pathlib.Path, mo
 
 @torch.no_grad()
 def run_reference(m: ProposeV0, mel: np.ndarray, context: np.ndarray, batch: int = 64, device: str = "cpu") -> tuple[np.ndarray, np.ndarray]:
-    """``(hypotheses [N, K, 102], confidence [N, K])`` of an eval-mode model on ``float32`` inputs."""
+    """``(hypotheses [N, K, W], confidence [N, K])`` of an eval-mode model on ``float32`` inputs (W: the layout's)."""
     dev = torch.device(device)
     m = m.to(dev).eval()
     hyp, conf = [], []
@@ -458,9 +527,11 @@ def main(argv: list[str] | None = None) -> int:
         cfg = TrainConfig.from_dict(state["config"])
         device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
         dev_ds = open_dataset(args.dev or cfg.dev_dirs, "dev")
+        if dev_ds.layout != model.layout and state.get("jnd"):
+            dev_ds = dev_ds.widened(model.layout, state["jnd"])  # old-dev alone under a layout-2 checkpoint
         m = model if args.weights == "none" else as_stored(model, args.weights)
         loss_fn = seam.build_loss(cfg, dev_ds.jnd_table, dev_ds.jnd_scale, model.layout).to(device)
-        res = evaluate(m.to(device), loss_fn, DevSet(dev_ds.shards, cfg.dev_limit), device, cfg, per_entry=False)
+        res = evaluate(m.to(device), loss_fn, DevSet.of(dev_ds, cfg.dev_limit), device, cfg, per_entry=False)
         print(json.dumps(res, indent=1))
         return 0
     if args.cmd == "diff":
