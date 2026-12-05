@@ -34,6 +34,7 @@ pub mod expect;
 pub mod features;
 pub mod fft;
 pub mod harmonics;
+pub mod heldout;
 pub mod intake;
 mod linalg;
 pub mod loudness;

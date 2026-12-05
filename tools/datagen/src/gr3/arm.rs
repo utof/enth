@@ -21,7 +21,7 @@ use serde::Deserialize;
 use super::job::{Arm, Job, Mode, ObjectiveKind, TargetJob};
 use super::machine::{QuietLock, Window, now_utc};
 use super::record::{Checkpoint, FinalOut, IntakeOut, MachineOut, PatchesLine, TargetRecord};
-use super::target::{Gr3Target, ScoreOut, patch_sha256, transpose};
+use super::target::{Families, Gr3Scorer, Gr3Target, ScoreOut, patch_sha256, transpose};
 
 /// What every target of a run shares.
 pub struct Ctx<'a> {
@@ -276,6 +276,43 @@ fn warning_kinds(intake: &Intake) -> Vec<String> {
         .collect()
 }
 
+/// A checkpoint's scores: judged as played at the note create inferred (with its families), and as it stands when
+/// the register shift is not 0.
+type Scored = (Option<ScoreOut>, Option<ScoreOut>, Option<Families>);
+
+/// Score one checkpoint's patch: moved by the register `shift` first (the endpoint, with the families), and, when
+/// the shift is not 0, also as it stands (`raw_score`). A failure is a note, never an error: the record keeps the rest.
+pub fn score_checkpoint(
+    scorer: Option<&Gr3Scorer>,
+    patch: &Patch,
+    shift: i32,
+    mark: f64,
+    notes: &mut Vec<String>,
+) -> Scored {
+    let Some(sc) = scorer else {
+        return (None, None, None);
+    };
+    let (score, families) = match sc.score_with_families(&transpose(patch, shift)) {
+        Ok((s, f)) => (Some(s), Some(f)),
+        Err(e) => {
+            notes.push(format!("checkpoint {mark}: not scored: {e}"));
+            (None, None)
+        }
+    };
+    let raw = if shift == 0 {
+        None
+    } else {
+        match sc.score(patch) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                notes.push(format!("checkpoint {mark}: not scored: {e}"));
+                None
+            }
+        }
+    };
+    (score, raw, families)
+}
+
 /// Run one target of `job` and build its record (and its checkpoint patches).
 pub fn run_target(
     job: &Job,
@@ -387,16 +424,7 @@ pub fn run_target(
         }
     };
     let shift = i32::from(ct.perf.key) - i32::from(target.true_key());
-    let mut cache: BTreeMap<String, (Option<ScoreOut>, Option<ScoreOut>)> = BTreeMap::new();
-    let score_one = |p: &Patch, notes: &mut Vec<String>, mark: f64| -> Option<ScoreOut> {
-        scorer.as_ref().and_then(|sc| match sc.score(p) {
-            Ok(x) => Some(x),
-            Err(e) => {
-                notes.push(format!("checkpoint {mark}: not scored: {e}"));
-                None
-            }
-        })
-    };
+    let mut cache: BTreeMap<String, Scored> = BTreeMap::new();
     let mut checkpoints = Vec::new();
     let mut patches = Vec::new();
     for (mark, s) in taken {
@@ -412,21 +440,17 @@ pub fn run_target(
                 patch_sha256: String::new(),
                 score: None,
                 raw_score: None,
+                families: None,
             });
             continue;
         };
         let sha = patch_sha256(&s.patch);
-        let (score, raw_score) = if let Some(sc) = cache.get(&sha) {
-            *sc
+        let scored = if let Some(sc) = cache.get(&sha) {
+            sc.clone()
         } else {
-            let aligned = score_one(&transpose(&s.patch, shift), &mut notes, mark);
-            let raw = if shift == 0 {
-                None
-            } else {
-                score_one(&s.patch, &mut notes, mark)
-            };
-            cache.insert(sha.clone(), (aligned, raw));
-            (aligned, raw)
+            let sc = score_checkpoint(scorer.as_ref(), &s.patch, shift, mark, &mut notes);
+            cache.insert(sha.clone(), sc.clone());
+            sc
         };
         patches.push((
             mark,
@@ -441,8 +465,9 @@ pub fn run_target(
             branch: s.branch,
             provenance: s.provenance,
             patch_sha256: sha,
-            score,
-            raw_score,
+            score: scored.0,
+            raw_score: scored.1,
+            families: scored.2,
         });
     }
     let rep = &intake.report;

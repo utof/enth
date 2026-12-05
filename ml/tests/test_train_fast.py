@@ -212,7 +212,7 @@ class Fast(unittest.TestCase):
         tr_parent, _ = records(self.dir / "wsd-parent")
         self.assertEqual(tr_parent[28]["lr"], parent.lr, "the parent is still in its stable phase at step 28")
         # The branch: from the stable phase at step 20, 8 steps of decay.
-        bs = branch.cooldown(self.dir / "wsd-parent", 20, 8, self.dir / "wsd-branch")
+        bs = branch.cooldown(self.dir / "wsd-parent", 20, 8, self.dir / "wsd-branch", device="cpu")
         self.assertEqual((bs["state"], bs["steps"], bs["reason"]), ("finished", 28, "end (cooldown)"))
         b = json.loads((self.dir / "wsd-branch" / "branch.json").read_text())
         self.assertEqual((b["schema"], b["parent"], b["from_step"], b["end_step"]), ("enth.train-branch/1", "wsd-parent", 20, 28))

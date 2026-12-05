@@ -1,0 +1,65 @@
+---
+source: crates/enth-solver/src/create/record.rs
+expression: "(checkpoint, pick, returned, settings)"
+---
+[
+  {
+    "mark": 500,
+    "renders": 498,
+    "branch": 1,
+    "start": 3,
+    "patch": null,
+    "distance": 0.25,
+    "branch_renders": 120,
+    "pruned": true
+  },
+  {
+    "rule": "rank-sum/1",
+    "members": [
+      "sot/1",
+      "rms-env/1"
+    ],
+    "pool": "trajectory",
+    "window_s": 4.5,
+    "entries": [
+      {
+        "branch": 1,
+        "marks": [
+          250,
+          500
+        ],
+        "last": false,
+        "distance": 0.25,
+        "scores": [
+          1.5,
+          0.5,
+          null,
+          2.0
+        ],
+        "rank_sum": 3
+      }
+    ],
+    "order": [
+      0
+    ],
+    "chosen": 0,
+    "disagrees": true,
+    "earlier": true,
+    "steps": 2,
+    "steps_worse": 1,
+    "band": 0.0,
+    "renders": 1
+  },
+  {
+    "by": "held-out",
+    "branch": 1,
+    "mark": 500,
+    "distance": 0.25
+  },
+  {
+    "members": [
+      "sot/1"
+    ],
+    "pool": "all"
+  }
+]

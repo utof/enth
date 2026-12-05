@@ -57,7 +57,7 @@ Lanes should read these before the tables. The note and the report have the evid
 
 - **Python pins layout 1.** `ml/enth_ml/model/layout.py` holds `WIDTH = 102` and the offsets as constants, and there is no `--init-from`.
 - **The 2080 Ti machine's training environment is gone** (lane TRE is rebuilding it), and v0-b's training checkpoint now exists in two places.
-- **The T1 calibration never ran,** so seed-to-seed noise is still unknown and every T1 verdict is provisional until it does.
+- **The T1 calibration ran on 2026-12-05** (48 GPU-minutes): seed SD 0.0012, and T1 reproduces the full runs' A-against-B ordering, discrete and best-of-K ([ml/README.md](../ml/README.md)).
 - **A warm start should cost nothing here.** The published warm-start penalty comes from small fixed data memorised to 99.9 %. v0-b saw 2.07 M fresh augmented samples for a few passes, so expect warm ≈ scratch in quality with a compute saving. v0-b's loss on its training parts against dev tests that reading for free.
 
 **The loop around the model (the report, 2026-11-30)**
@@ -253,7 +253,7 @@ The note's six T1 knobs stand ([§7](../_local/research/2026-11-30-00-s2b-resear
 | 10 | The reserved bins against the scalar entries, if MHP's layout-1 result favours bins | The report; decision 12 |
 
 - **Read at every tier:** old-dev and new-dev best-of-8 apart; the discrete metrics per segment; the weight norms of old against new head columns; the mean pairwise similarity of the heads on discrete choices; the oracle gap.
-- **The seed-noise calibration still gates every T1 verdict.** It is TRE's last step.
+- **The seed-noise calibration is done** (seed SD 0.0012 at T1, 2026-12-05); T1 verdicts use it.
 - **Create readings at T2 and T3 wait for F-obj** (rule 11), and read the candidate the held-out rule returns at 250, 500 and 4,000 renders.
 
 ## Waves
@@ -461,7 +461,7 @@ Not settled by the note or the report; each is owned by a lane or by you.
 | Check | Owner | When |
 | --- | --- | --- |
 | Does today's `enth-datagen` reproduce a stored `ds1` shard's bytes at engine 0.4.0? If not, the frozen `3a573e1` binary renders `ds1` | TRE | F0b |
-| The seed SD at T1, and whether T1 agrees with T2 | TRE, then TRN | F0b; T2 |
+| The seed SD at T1, and whether T1 agrees with T2 | **T1's seed SD: 0.0012** (TRE's calibration, 2026-12-05); T1 against T2 stays TRN's | F0b; T2 |
 | v0-b's loss on its training parts against dev: had it memorised? | TRE if it is still running, else TRN at T0 | F0b or T0 |
 | What CRO ships of the report's five objective changes, and so what SEL and RCH part 1 still owe (CRO is also trying pinned pitch axes and a held-out checkpoint) | SEL, from CRO's report | CRO merged |
 | The tie band's width: the render-to-render floor, or half the jitter scale | SEL, on dev pairs only | F-obj |

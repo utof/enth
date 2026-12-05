@@ -24,6 +24,8 @@
 //! | [`portfolio`] | the start set: the heuristic start (always kept), the templates, k-NN retrieval over the bank (R3a runs without it), later the model's hypotheses | TP |
 //! | [`schedule`] | [`CreateJob`]: the screening round, K branches, merged ask/tell batches, deterministic successive halving; MS adds the model's proposals here | TP; MS |
 //! | [`guard`] | the objective's pitch guard ([`guard::ClipGuard`]): `sound/1`'s pitch reading on the upload and on each candidate's render, a penalty a shell adds to its log-mel distance (`logmel-pool85-robust-guard/1`) | CRO (S2) |
+//! | [`archive`] | the checkpoint archive (every branch's incumbent at 250, 500, 1,000 … renders) and the tie band | SEL (S2b) |
+//! | [`pick`] | the held-out pick: the pool of candidates and checkpoints, the [`pick::Judge`] that scores them through the scorer's window, the rank aggregate and the disagreement with the objective | SEL (S2b) |
 //! | [`record`] | `enth.create/1`: everything a run needs to replay, the K starts recorded as patches | TP |
 //!
 //! # The determinism contract (docs/r3.md, points 2–4)
@@ -40,6 +42,17 @@
 //! - Every result records its starts as patches, the settings it ran under, the decoded audio's hash and the input
 //!   features' hash ([`record`]), so a run replays from its starts even where a lossy decoder differs in its last
 //!   bits.
+//! - **The archive, the tie band and the held-out pick are passive** (lane SEL): they decide what a job keeps and
+//!   returns, never what it evaluates, so they keep both properties above. The archive's marks sit at fixed renders
+//!   of the job (not of the budget), and the pick is a pure function of the run so far: a run capped at a mark
+//!   returns what a longer run returns from the same marks.
+//!
+//! # The two modes (the owner's ruling, 2026-11-30)
+//!
+//! [`CreateMode::Flash`] is [`CreateCfg::default`], today's settings bit for bit. [`CreateMode::Quality`] is the same
+//! job with a longer cap ([`QUALITY_BUDGET`]), so the archive's marks continue in doublings past flash's 4,000, and
+//! **a quality run's first renders are the flash run's**: everything that changes what the search evaluates is
+//! equal in both. The shell's clock (10–15 minutes) and the mode switch are the shells' (lane CRE).
 //!
 //! # The seam with the intake (lane FE)
 //!
@@ -57,8 +70,10 @@
 //! [`Objective`]: crate::search::Objective
 //! [`Intake`]: enth_analysis::intake::Intake
 
+pub mod archive;
 pub mod candidate;
 pub mod guard;
+pub mod pick;
 pub mod portfolio;
 pub mod record;
 pub mod s2a;
@@ -82,10 +97,12 @@ use crate::propose::decode::Hearing;
 use crate::propose::features::Cue;
 use crate::search::{FreeSet, MetricTarget, Objective, SearchError};
 
+pub use archive::{Checkpoint, TieBand};
 pub use candidate::{
-    BranchStep, Candidate, CandidateState, CreateResult, CreateStop, Provenance, RoundInfo,
-    StartOutcome,
+    BranchStep, Candidate, CandidateState, CreateResult, CreateStop, Provenance, Returned,
+    RoundInfo, StartOutcome,
 };
+pub use pick::{Judge, JudgeTarget, Pick, PickCfg, PoolKind, Select};
 pub use portfolio::{Portfolio, Start, Template};
 pub use record::{CreateRecord, ModelRecord, SCHEMA};
 pub use schedule::{BranchView, CreateJob, Dropped, Model, ModelProposals, Progress};
@@ -441,6 +458,21 @@ pub struct CreateCfg {
     /// at most 4 model branches after screening, 2 of the 4 survivors of the first rung, 1 of the 2 finalists.
     /// `false` is R3b's first behaviour (MS), which an `enth.create/1` record without `settings.model_cap` replays.
     pub model_cap: bool,
+    /// **The archive's first mark** (lane SEL; 250): the job keeps every branch's incumbent after the batches that
+    /// ended at or before `archive_from · 2^i` of its renders (250, 500, 1,000, 2,000, 4,000, then 8,000 … in
+    /// quality), the state a run capped there ends in ([`archive`]). Passive: no render, no change to the search. `0`
+    /// keeps no archive.
+    pub archive_from: usize,
+    /// **The tie band** (lane SEL; off): a gain below its width does not replace a branch's incumbent unless the new
+    /// candidate is also closer to the branch's start. Passive: it changes what a branch reports, never what is
+    /// evaluated or pruned ([`archive`]).
+    pub tie_band: TieBand,
+    /// **What the held-out pick ranks and by what** (lane SEL): the pool and the measures, read when a shell judges
+    /// the result ([`CreateResult::judge`]).
+    pub pick: PickCfg,
+    /// **Which candidate create returns** (lane SEL): the objective's best, or the held-out pick once the result is
+    /// judged ([`CreateResult::returned`]).
+    pub select: Select,
 }
 
 impl Default for CreateCfg {
@@ -457,11 +489,80 @@ impl Default for CreateCfg {
             eta: 2,
             finalists: 2,
             model_cap: true,
+            archive_from: 250,
+            tie_band: TieBand::Off,
+            pick: PickCfg::default(),
+            select: Select::Objective,
+        }
+    }
+}
+
+/// The render cap of [`CreateMode::Quality`]: 128,000 renders, about 11.5 minutes at 186 renders a second
+/// (`docs/s2b-eval.md`, decision E7). The 15-minute clock is the shell's; a run it stops is a prefix of this one.
+pub const QUALITY_BUDGET: usize = 128_000;
+
+/// The two named settings of create (the owner's ruling, 2026-11-30; [module docs](self)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CreateMode {
+    /// Today's create: [`CreateCfg::default`], a 4,000-render cap, under 5 minutes.
+    #[default]
+    Flash,
+    /// Flash continued: the same job to [`QUALITY_BUDGET`] renders, for 10–15 minutes.
+    Quality,
+}
+
+impl CreateMode {
+    /// Both modes.
+    pub const ALL: [CreateMode; 2] = [CreateMode::Flash, CreateMode::Quality];
+
+    /// The id a record or a shell carries: `flash` or `quality`.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            CreateMode::Flash => "flash",
+            CreateMode::Quality => "quality",
+        }
+    }
+
+    /// The mode with this id.
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<CreateMode> {
+        CreateMode::ALL.into_iter().find(|m| m.id() == id)
+    }
+
+    /// The mode's settings: [`CreateCfg::flash`] or [`CreateCfg::quality`].
+    #[must_use]
+    pub fn cfg(self) -> CreateCfg {
+        match self {
+            CreateMode::Flash => CreateCfg::flash(),
+            CreateMode::Quality => CreateCfg::quality(),
         }
     }
 }
 
 impl CreateCfg {
+    /// **Flash**: today's create, [`CreateCfg::default`] bit for bit.
+    #[must_use]
+    pub fn flash() -> CreateCfg {
+        CreateCfg::default()
+    }
+
+    /// **Quality**: flash with the cap at [`QUALITY_BUDGET`]. Nothing that changes what the search evaluates differs
+    /// from flash, so a quality run's first renders are the flash run's and its archive continues flash's marks in
+    /// doublings.
+    #[must_use]
+    pub fn quality() -> CreateCfg {
+        CreateCfg {
+            budget: QUALITY_BUDGET,
+            ..CreateCfg::flash()
+        }
+    }
+
+    /// The archive's marks up to `renders`, ascending.
+    pub fn marks_upto(&self, renders: usize) -> impl Iterator<Item = usize> {
+        archive::marks(self.archive_from).take_while(move |&m| m <= renders)
+    }
+
     /// The most of `n` chosen branches a model's starts may hold: `⌈n / 2⌉` with the
     /// [`model_cap`](Self::model_cap), else `n`.
     #[must_use]
@@ -500,6 +601,16 @@ impl CreateCfg {
         if !(self.min_spread.is_finite() && self.min_spread >= 0.0) {
             return Err(CreateError::BadCfg(
                 "min_spread must be a finite distance, at least 0",
+            ));
+        }
+        if !self.tie_band.valid() {
+            return Err(CreateError::BadCfg(
+                "the tie band's width must be finite and at least 0",
+            ));
+        }
+        if self.pick.members.is_empty() {
+            return Err(CreateError::BadCfg(
+                "the held-out pick needs at least one member measure",
             ));
         }
         Ok(())
@@ -601,6 +712,25 @@ pub fn create(
     let mut job = CreateJob::new(target, &analysis, portfolio, cfg)?;
     run(&mut job, objective, progress)?;
     Ok(job.result())
+}
+
+/// [`create`], then judge the result ([`CreateResult::judge`]): the pick's pool scored by `judge` through the window
+/// `window_s` names ([`JudgeTarget::window_s`]; the intake's whole clip in a shell: [`JudgeTarget::from_intake`]).
+///
+/// # Errors
+/// As [`create`].
+pub fn create_judged(
+    target: &Target,
+    inputs: &Inputs<'_>,
+    objective: &mut dyn Objective,
+    judge: &mut dyn Judge,
+    window_s: f64,
+    cfg: &CreateCfg,
+    progress: &mut dyn FnMut(&CreateJob) -> bool,
+) -> Result<CreateResult, CreateError> {
+    let mut result = create(target, inputs, objective, cfg, progress)?;
+    result.judge(judge, window_s);
+    Ok(result)
 }
 
 /// Drive `job` to its end with `objective`, calling `progress` after every round.

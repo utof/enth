@@ -71,6 +71,7 @@ pub mod create;
 pub mod eval;
 pub mod heuristic;
 pub mod hint;
+pub mod mixed;
 pub mod nearest;
 pub mod propose;
 pub mod robust;

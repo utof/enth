@@ -42,6 +42,8 @@
 pub(crate) mod anchors;
 pub(crate) mod clips;
 pub(crate) mod jnd;
+#[cfg(test)]
+mod lay_pad;
 pub(crate) mod pipeline;
 pub(crate) mod sampler;
 

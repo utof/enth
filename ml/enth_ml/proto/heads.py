@@ -381,7 +381,9 @@ class ProtoMetrics(DevMetrics):
             self.p_err[name]["any1"].append((e.min(1).values <= 1.0)[m].cpu().numpy())
 
         # The best head's per-field terms under its own labelling.
-        sw = swapped[ar, winner]
+        # The base loss returns which labelling won as an index (0 as labelled, 1 the LFO swap, the one `perm` is);
+        # ProtoLoss.arm_losses returns a flag. Either way: was the winner's labelling the swapped one?
+        sw = swapped[ar, winner] > 0
         lab_w = torch.where(sw.unsqueeze(1), label[:, perm], label)
         msk_w = torch.where(sw.unsqueeze(1), mask[:, perm], mask)
         tw = self.loss.terms(hyp[ar, winner][:, None, : L.WIDTH], lab_w, msk_w)
