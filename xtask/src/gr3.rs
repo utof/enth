@@ -20,8 +20,10 @@
 //! guide.
 
 mod arms;
+mod eval;
 mod report;
 mod runs;
+mod s2b;
 mod stats;
 
 /// `cargo xtask gr3-run`: the arms over a set; see [`arms`].
@@ -29,7 +31,11 @@ pub fn gr3_run(args: &[String]) -> Result<(), String> {
     arms::gr3_run(args)
 }
 
-/// `cargo xtask gr3-report`: the endpoints from the runs; see [`report`].
+/// `cargo xtask gr3-report`: the endpoints from the runs; see [`report`]. With `--s2b`, the S2b report of lane EVD's
+/// sets; see [`eval`].
 pub fn gr3_report(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|a| a == "--s2b") {
+        return eval::report(args);
+    }
     report::gr3_report(args)
 }

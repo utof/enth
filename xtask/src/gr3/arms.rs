@@ -22,6 +22,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use super::runs::{self, Set};
+use super::s2b::{self, Planned, Reading, SeedRule, Tier};
 
 const USAGE: &str = "usage: cargo xtask gr3-run --arm A|B|C|D [--split test|dev] [--set core|rest|available|full]
        [--ids ID,ID...] [--mode wall|renders] [--seconds 60] [--budget N] [--twin-of RUN_ID [--at MARK]]
@@ -160,9 +161,22 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
         .args(args)
         .output()
         .ok()?;
+    // Trim the end only: `status --porcelain` lines start with a status column that may be a space.
     out.status
         .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
+}
+
+/// The refusal a test run meets on a dirty tree (both GR3's test split and S2b's sealed read): its build must be a
+/// commit. A dry run only prints the selection.
+fn refuse_dirty(test: bool, dirty: bool, dry_run: bool) -> Result<(), String> {
+    if test && dirty && !dry_run {
+        return Err(
+            "a test run needs a clean tree (its build must be a commit): commit or stash first"
+                .to_owned(),
+        );
+    }
+    Ok(())
 }
 
 /// The build a run records: the commit, whether the tree differs from it (the runs file itself aside), the
@@ -172,7 +186,9 @@ fn build_info(root: &Path) -> (Value, bool) {
     let status = git(root, &["status", "--porcelain"]).unwrap_or_default();
     let dirty: Vec<&str> = status
         .lines()
-        .filter(|l| !l.ends_with("content/gr3/runs.jsonl"))
+        .filter(|l| {
+            !l.ends_with("content/gr3/runs.jsonl") && !l.ends_with("content/s2b-eval/runs.jsonl")
+        })
         .collect();
     let rustc = Command::new("rustc")
         .arg("-V")
@@ -243,6 +259,12 @@ fn twin_budgets(
 
 /// `cargo xtask gr3-run`.
 pub fn gr3_run(args: &[String]) -> Result<(), String> {
+    if args
+        .iter()
+        .any(|a| a == "--s2b" || a == "--s2b-budgets" || a == "--resume")
+    {
+        return s2b_run(args);
+    }
     let mut o = Opts::parse(args)?;
     if o.flag("--rate-probe") {
         // The idle-rate probe (docs/gr3.md): arm A, wall-clock 60 s under the exclusive lock, 8 workers, on
@@ -359,12 +381,7 @@ pub fn gr3_run(args: &[String]) -> Result<(), String> {
     };
     let picked = runs::select(&manifest, &split, set, ids.as_deref())?;
     let (build, dirty) = build_info(&root);
-    if test && dirty && !o.flag("--dry-run") {
-        return Err(
-            "a test run needs a clean tree (its build must be a commit): commit or stash first"
-                .to_owned(),
-        );
-    }
+    refuse_dirty(test, dirty, o.flag("--dry-run"))?;
 
     // ---- settings ----
     let base_cfg = from_base("cfg").unwrap_or(Value::Null);
@@ -503,42 +520,27 @@ pub fn gr3_run(args: &[String]) -> Result<(), String> {
         .map(|(_, (b, _))| b.into_iter().collect())
         .unwrap_or_default();
 
-    let targets: Vec<Value> = picked
-        .iter()
-        .map(|t| {
-            let mut v = json!({
-                "id": t.id,
-                "split": t.split,
-                "kind": if t.kind == "generator" { "generator" } else { "preset" },
-                "core": t.core.unwrap_or(false),
-            });
-            if let Some(l) = t.level {
-                v["level"] = json!(l);
-            }
-            if let Some(p) = t.phrase {
-                v["phrase"] = json!(p);
-            }
-            if let Some(c) = &t.code {
-                v["code"] = json!(c);
-            }
-            if let Some(f) = &t.fingerprint {
-                v["fingerprint"] = json!(f);
-            }
-            if let Some(f) = &t.file {
-                v["file"] = json!(root.join(f));
-            }
-            if let Some(s) = &t.sha256 {
-                v["sha256"] = json!(s);
-            }
-            if let Some(p) = &t.perf {
-                v["perf"] = json!(p);
-            }
-            if let Some(b) = budgets.get(&t.id) {
-                v["budget"] = json!(b);
-            }
-            v
-        })
-        .collect();
+    let mut targets: Vec<Value> = Vec::new();
+    for t in &picked {
+        // A dev preset reads the bytes it was frozen with (content/gr3/check.py's rule); a test preset's copy is
+        // checked by the tool, which refuses a moved one.
+        let file = match (&t.file, &t.sha256) {
+            (Some(f), Some(sha)) if !test && sha != "pending" => Some(s2b::frozen_dev_file(
+                &root,
+                &tdir,
+                f,
+                sha,
+                manifest.frozen_at_commit.as_deref(),
+            )?),
+            (Some(f), _) => Some(root.join(f)),
+            _ => None,
+        };
+        let mut v = s2b::gr3_job_target(t, file.as_deref(), &t.split);
+        if let Some(b) = budgets.get(&t.id) {
+            v["budget"] = json!(b);
+        }
+        targets.push(v);
+    }
     let header = json!({
         "build": build,
         "set": {
@@ -671,6 +673,543 @@ fn run_tool(bin: &Path, job_path: &Path, out: &Path) -> Result<(), String> {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// S2b (lane EVB): lane EVD's sets as selections
+// ---------------------------------------------------------------------------------------------------------------
+
+const S2B_USAGE: &str = "usage: cargo xtask gr3-run --s2b flash|look|q24|q48|test|tq24 --name ARM_NAME
+       [--seeds ab|gate] [--reading ab|gate] [--sets SET,SET...] [--ids ID,ID...]
+       [--arm A|B] [--model FILE] [--objective METRIC_ID] [--templates NAME,NAME...] [--bank PATH|none] [--bank-entries N]
+       [--workers 8] [--k 8] [--first-rung 50] [--eta 2] [--finalists 2] [--neighbours 16] [--min-spread 0.25]
+       [--lambda 0] [--score-seconds 3] [--out-dir DIR (dev)] [--sealed-read (test tiers)] [--note TEXT] [--dry-run] [--tool PATH]
+       cargo xtask gr3-run --s2b-budgets --from PATH[,PATH...] [--machine TEXT] [--source TEXT] [--out FILE] [--force]
+       cargo xtask gr3-run --resume DIR [--tool PATH]
+Every run is in render mode, one per set and seed (docs/s2b-eval.md). Sets: pairs, gr3-dev, bass, synth-gen, synth-ds2.
+Dev runs go to --out-dir (default $CARGO_TARGET_DIR/gr3/s2b/ARM_NAME), one file per run; a test tier appends to
+content/s2b-eval/runs.jsonl and needs --sealed-read and a clean tree. Arm B (with --model) is create with the
+model's proposals; the objective defaults to the product's (logmel-pool85-robust-guard/1).";
+
+/// The options of an S2b command.
+fn s2b_opts(args: &[String]) -> Result<Opts, String> {
+    const KNOWN: [&str; 30] = [
+        "--s2b",
+        "--name",
+        "--seeds",
+        "--reading",
+        "--sets",
+        "--ids",
+        "--arm",
+        "--model",
+        "--objective",
+        "--templates",
+        "--bank",
+        "--bank-entries",
+        "--workers",
+        "--k",
+        "--first-rung",
+        "--eta",
+        "--finalists",
+        "--neighbours",
+        "--min-spread",
+        "--lambda",
+        "--score-seconds",
+        "--out-dir",
+        "--note",
+        "--tool",
+        "--from",
+        "--machine",
+        "--source",
+        "--out",
+        "--resume",
+        "--budgets",
+    ];
+    const FLAGS2: [&str; 6] = [
+        "--sealed-read",
+        "--dry-run",
+        "--force",
+        "--help",
+        "--s2b-budgets",
+        "--no-lock",
+    ];
+    let mut o = Opts::default();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if FLAGS2.contains(&a.as_str()) {
+            o.flags.push(a.clone());
+            i += 1;
+        } else if a.starts_with("--") {
+            let v = args
+                .get(i + 1)
+                .ok_or_else(|| format!("{a} needs a value\n{S2B_USAGE}"))?;
+            o.pairs.push((a.clone(), v.clone()));
+            i += 2;
+        } else {
+            return Err(format!("unexpected argument {a}\n{S2B_USAGE}"));
+        }
+    }
+    for (k, _) in &o.pairs {
+        if !KNOWN.contains(&k.as_str()) {
+            return Err(format!("unknown option {k}\n{S2B_USAGE}"));
+        }
+    }
+    Ok(o)
+}
+
+/// The tool binary: `--tool`, or `enth-datagen` built under the shared lock (as `gr3-run` builds it).
+fn s2b_tool(o: &Opts, tdir: &Path) -> Result<PathBuf, String> {
+    if let Some(t) = o.get("--tool") {
+        return Ok(PathBuf::from(t));
+    }
+    let status = Command::new("flock")
+        .args(["-s", "/tmp/enth-quiet.lock"])
+        .arg(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .args([
+            "build",
+            "--quiet",
+            "--release",
+            "--package",
+            "enth-datagen",
+            "--bin",
+            "enth-datagen",
+        ])
+        .status()
+        .map_err(|e| format!("cannot run flock and cargo build: {e}"))?;
+    if !status.success() {
+        return Err("building enth-datagen failed (report above)".to_owned());
+    }
+    Ok(tdir.join("release/enth-datagen"))
+}
+
+/// The runs of a file that ended (a `run_end` line).
+fn ended_runs(out: &Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_to_string(out)
+        .map(|t| {
+            t.lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter(|v| v.get("record").and_then(Value::as_str) == Some("run_end"))
+                .filter_map(|v| v.get("run_id").and_then(Value::as_str).map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn s2b_run(args: &[String]) -> Result<(), String> {
+    let o = s2b_opts(args)?;
+    if o.flag("--help") {
+        println!("{S2B_USAGE}");
+        return Ok(());
+    }
+    let root = root();
+    let tdir = target_dir(&root);
+    let dir = s2b::s2b_dir(&root);
+    if o.flag("--s2b-budgets") {
+        return s2b_budgets(&o, &root, &dir);
+    }
+    if let Some(d) = o.get("--resume") {
+        return s2b_resume(&o, &root, &tdir, Path::new(d));
+    }
+    let tier = Tier::parse(o.get("--s2b").ok_or(S2B_USAGE)?)?;
+    let name = o
+        .get("--name")
+        .ok_or_else(|| {
+            format!("--name ARM_NAME is required (the arm the report reads)\n{S2B_USAGE}")
+        })?
+        .to_owned();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    {
+        return Err(format!(
+            "--name {name}: letters, digits, '-', '_' and '.' only"
+        ));
+    }
+    let test = tier.is_test();
+    // ---- the hygiene of a sealed read ----
+    let (build, dirty) = build_info(&root);
+    if test {
+        if !o.flag("--sealed-read") {
+            return Err(format!(
+                "tier {} reads the sealed test half: it is read once, at T3 (docs/s2b-eval.md, \"The seal\"); pass \
+                 --sealed-read to mean it",
+                tier.name()
+            ));
+        }
+        if o.get("--out-dir").is_some() {
+            return Err("a test run always appends to content/s2b-eval/runs.jsonl: --out-dir is for dev runs".to_owned());
+        }
+        refuse_dirty(test, dirty, o.flag("--dry-run"))?;
+    }
+    let sets_sha = s2b::check_freeze(&dir)?;
+    let gr3_sha = runs::check_freeze(&runs::gr3_dir(&root))?;
+    let sets = s2b::read_sets(&dir.join("sets.toml"))?;
+    let gr3 = runs::read_manifest(&runs::gr3_dir(&root).join("synth.toml"))?;
+    let reading = Reading::parse(o.get("--reading").unwrap_or("ab"))?;
+    let seeds = match o.get("--seeds").unwrap_or("ab") {
+        "ab" => SeedRule::Ab,
+        "gate" => SeedRule::Gate,
+        x => return Err(format!("--seeds {x}: ab or gate")),
+    };
+    let budgets_path = dir.join("quality-budgets.toml");
+    let budgets = if tier.is_quality() {
+        Some(s2b::read_budgets(
+            &o.get("--budgets")
+                .map_or(budgets_path.clone(), PathBuf::from),
+        )?)
+    } else {
+        None
+    };
+    let list = |k: &str| -> Option<Vec<String>> {
+        o.get(k)
+            .map(|s| s.split(',').map(|x| x.trim().to_owned()).collect())
+    };
+    let (only_sets, only_ids) = (list("--sets"), list("--ids"));
+    let planned: Vec<Planned> = s2b::plan(
+        &sets,
+        tier,
+        &s2b::PlanIn {
+            root: &root,
+            tdir: &tdir,
+            gr3: &gr3,
+            gr3_commit: gr3.frozen_at_commit.as_deref(),
+            budgets: budgets.as_ref(),
+            reading,
+            seeds,
+            only_sets: only_sets.as_deref(),
+            only_ids: only_ids.as_deref(),
+        },
+    )?;
+    // ---- the arm ----
+    let model = o.get("--model").map(PathBuf::from);
+    if let Some(m) = &model
+        && !m.is_file()
+    {
+        return Err(format!("no model file at {}", m.display()));
+    }
+    let arm = o.get("--arm").map_or_else(
+        || if model.is_some() { "B" } else { "A" }.to_owned(),
+        str::to_owned,
+    );
+    match (arm.as_str(), &model) {
+        ("A", None) | ("B", Some(_)) => {}
+        ("A", Some(_)) => return Err("--model is for arm B".to_owned()),
+        ("B", None) => {
+            return Err(
+                "arm B needs --model (the model whose proposals join create's starts)".to_owned(),
+            );
+        }
+        (x, _) => {
+            return Err(format!(
+                "--arm {x}: an S2b arm is A (create) or B (create with a model)"
+            ));
+        }
+    }
+    let objective = o
+        .get("--objective")
+        .unwrap_or(s2b::PRODUCT_OBJECTIVE)
+        .to_owned();
+    let bank: Option<PathBuf> = match o.get("--bank") {
+        Some("none") => None,
+        Some(p) => Some(PathBuf::from(p)),
+        None => Some(tdir.join("bank/enth-bank-v1.bin")),
+    };
+    if let Some(b) = &bank
+        && !b.is_file()
+    {
+        return Err(format!(
+            "no bank at {}: build it with `cargo xtask bank`, pass --bank PATH, or --bank none",
+            b.display()
+        ));
+    }
+    let num = |k: &str, d: f64| -> Result<f64, String> {
+        o.get(k).map_or(Ok(d), |v| {
+            v.parse().map_err(|_| format!("{k}: not a number: {v}"))
+        })
+    };
+    let cfg = |seed: u64| -> Result<Value, String> {
+        Ok(json!({
+            "k": num("--k", 8.0)? as usize,
+            "first_rung": num("--first-rung", 50.0)? as usize,
+            "eta": num("--eta", 2.0)? as usize,
+            "finalists": num("--finalists", 2.0)? as usize,
+            "neighbours": num("--neighbours", 16.0)? as usize,
+            "min_spread": num("--min-spread", 0.25)?,
+            "lambda": num("--lambda", 0.0)? as usize,
+            "seed": seed,
+            "score_s": num("--score-seconds", 3.0)?,
+        }))
+    };
+    let workers = num("--workers", 8.0)? as usize;
+    let templates: Option<Vec<String>> = list("--templates");
+    let batch = format!("{}-{name}-{}", now_id(), tier.name());
+    let (out_dir, jobs_dir) = if test {
+        let d = tdir.join(format!("gr3/s2b-test/{batch}"));
+        (d.clone(), d.join("jobs"))
+    } else {
+        let d = o
+            .get("--out-dir")
+            .map_or_else(|| tdir.join(format!("gr3/s2b/{name}")), PathBuf::from);
+        (d.clone(), d.join("jobs"))
+    };
+    std::fs::create_dir_all(&jobs_dir)
+        .map_err(|e| format!("cannot create {}: {e}", jobs_dir.display()))?;
+    let mut jobs = Vec::new();
+    for p in &planned {
+        let run_id = format!("{batch}-{}-s{}", p.set, p.seed);
+        let out = if test {
+            dir.join("runs.jsonl")
+        } else {
+            out_dir.join(format!("{run_id}.jsonl"))
+        };
+        let proposals = model
+            .as_ref()
+            .map(|_| out_dir.join(format!("proposals/{run_id}.json")));
+        let header = json!({
+            "build": build,
+            "arm_name": name,
+            "tier": tier.name(),
+            "set": p.set,
+            "seed": p.seed,
+            "reading": tier.is_quality().then(|| reading.name()),
+            "sets": {"sets.toml": sets_sha, "synth.toml": gr3_sha, "set_version": sets.set_version},
+            "budgets": budgets.as_ref().map(|b| json!({"file": "content/s2b-eval/quality-budgets.toml", "sha256": b.sha256})),
+            "objective": objective,
+            "model": model.as_ref().map(|m| json!({"file": m, "sha256": runs::sha256_file(m).ok()})),
+            "batch": batch,
+            "sealed_read": test,
+            "command": std::iter::once("cargo xtask gr3-run".to_owned()).chain(args.iter().cloned()).collect::<Vec<_>>().join(" "),
+            "note": o.get("--note"),
+            "load1_at_start": load1(),
+        });
+        let job = json!({
+            "schema": "enth.gr3-job/1",
+            "run_id": run_id,
+            "out": out,
+            "patches_out": out_dir.join(format!("{run_id}.patches.jsonl")),
+            "arm": arm,
+            "mode": "renders",
+            "budget": (!tier.is_quality()).then_some(s2b::FLASH_CAP as usize),
+            "marks": if tier.is_quality() { Vec::new() } else { s2b::FLASH_MARKS.to_vec() },
+            "workers": workers,
+            "cfg": cfg(p.seed)?,
+            "bank": bank,
+            "bank_entries": o.get("--bank-entries").map(str::parse::<usize>).transpose().map_err(|_| "--bank-entries: not a number")?,
+            "proposals": proposals,
+            "templates": templates,
+            "objective": objective,
+            "split": p.split,
+            "header": header,
+            "targets": p.targets,
+        });
+        let path = jobs_dir.join(format!("{run_id}.json"));
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&job).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        println!(
+            "gr3-run --s2b: {run_id}: {} targets of {} ({}), seed {}, arm {arm}, objective {objective}",
+            p.ids.len(),
+            p.set,
+            p.split,
+            p.seed
+        );
+        jobs.push((path, out, proposals));
+    }
+    println!(
+        "gr3-run --s2b: batch {batch}: {} runs, {} target runs; jobs in {}",
+        jobs.len(),
+        planned.iter().map(|p| p.ids.len()).sum::<usize>(),
+        jobs_dir.display()
+    );
+    if o.flag("--dry-run") {
+        return Ok(());
+    }
+    let bin = s2b_tool(&o, &tdir)?;
+    let mut failed = Vec::new();
+    for (job, out, proposals) in &jobs {
+        if let (Some(m), Some(p)) = (&model, proposals) {
+            if let Some(d) = p.parent() {
+                std::fs::create_dir_all(d)
+                    .map_err(|e| format!("cannot create {}: {e}", d.display()))?;
+            }
+            run_proposals(&bin, job, m, p)?;
+        }
+        if let Err(e) = run_tool(&bin, job, out) {
+            eprintln!("gr3-run --s2b: {e}");
+            failed.push(job.display().to_string());
+        }
+    }
+    println!(
+        "gr3-run --s2b: batch {batch} done; read it with: cargo xtask gr3-report --s2b --a {name}={}",
+        if test {
+            dir.join("runs.jsonl").display().to_string() + "#" + &name
+        } else {
+            out_dir.display().to_string()
+        }
+    );
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} run(s) recorded failed targets: {} (resume with --resume {})",
+            failed.len(),
+            failed.join(", "),
+            out_dir.display()
+        ))
+    }
+}
+
+/// `--resume DIR`: every job under `DIR/jobs` whose run has no `run_end` line yet runs again, skipping the targets it
+/// recorded. Only on the build that started it.
+fn s2b_resume(o: &Opts, root: &Path, tdir: &Path, dir: &Path) -> Result<(), String> {
+    let jobs_dir = if dir.join("jobs").is_dir() {
+        dir.join("jobs")
+    } else {
+        dir.to_path_buf()
+    };
+    let mut jobs: Vec<PathBuf> = std::fs::read_dir(&jobs_dir)
+        .map_err(|e| format!("cannot list {}: {e}", jobs_dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    jobs.sort();
+    let (build, dirty) = build_info(root);
+    let commit = build
+        .get("commit")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let mut todo = Vec::new();
+    for path in jobs {
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let mut job: Value =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let run_id = job["run_id"].as_str().unwrap_or_default().to_owned();
+        let out = PathBuf::from(job["out"].as_str().unwrap_or_default());
+        if ended_runs(&out).contains(&run_id) {
+            continue;
+        }
+        let was = job
+            .pointer("/header/build/commit")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if was != commit {
+            return Err(format!(
+                "{run_id} was started at {was}, and HEAD is {commit}: a run resumes only on its own build"
+            ));
+        }
+        if job["header"]["sealed_read"] == json!(true) && dirty {
+            return Err("a test run resumes only on a clean tree".to_owned());
+        }
+        job["resume"] = json!(true);
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&job).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        todo.push((path, out, run_id));
+    }
+    if todo.is_empty() {
+        println!(
+            "gr3-run --resume: every run under {} has ended",
+            jobs_dir.display()
+        );
+        return Ok(());
+    }
+    let bin = s2b_tool(o, tdir)?;
+    let mut failed = 0;
+    for (job, out, run_id) in &todo {
+        println!("gr3-run --resume: {run_id}");
+        if let Err(e) = run_tool(&bin, job, out) {
+            eprintln!("gr3-run --resume: {e}");
+            failed += 1;
+        }
+    }
+    if failed > 0 {
+        return Err(format!("{failed} resumed run(s) recorded failed targets"));
+    }
+    Ok(())
+}
+
+/// `--s2b-budgets`: `quality-budgets.toml` from the baseline's seed-1 flash records, once per set version.
+fn s2b_budgets(o: &Opts, root: &Path, dir: &Path) -> Result<(), String> {
+    let from = o
+        .get("--from")
+        .ok_or_else(|| format!("--s2b-budgets needs --from PATH[,PATH...]\n{S2B_USAGE}"))?;
+    let mut files = Vec::new();
+    for p in from.split(',') {
+        files.extend(runs::runs_files(Path::new(p))?);
+    }
+    let (r, _) = runs::read_runs_files(&files)?;
+    let mut lines = Vec::new();
+    for h in &r.headers {
+        for t in r.targets.get(&h.run_id).map_or(&[][..], Vec::as_slice) {
+            lines.push((t, h.run_id.as_str()));
+        }
+    }
+    let machines: std::collections::BTreeSet<String> = r
+        .headers
+        .iter()
+        .map(|h| {
+            format!(
+                "{}, {} workers",
+                h.raw
+                    .pointer("/machine/cpu")
+                    .and_then(Value::as_str)
+                    .unwrap_or("?"),
+                h.workers
+            )
+        })
+        .collect();
+    let machine = o.get("--machine").map_or_else(
+        || machines.into_iter().collect::<Vec<_>>().join("; "),
+        str::to_owned,
+    );
+    let source = o.get("--source").map_or_else(
+        || {
+            format!(
+                "the baseline's seed-1 flash runs: {}",
+                r.headers
+                    .iter()
+                    .map(|h| h.run_id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        },
+        str::to_owned,
+    );
+    let sets = s2b::read_sets(&dir.join("sets.toml"))?;
+    // The project's dates are local (MSK).
+    let date = Command::new("date")
+        .args(["+%Y-%m-%d"])
+        .output()
+        .ok()
+        .map(|x| String::from_utf8_lossy(&x.stdout).trim().to_owned())
+        .unwrap_or_default();
+    let text = s2b::budgets_toml(&lines, &machine, &source, &date, sets.set_version)?;
+    let out = o
+        .get("--out")
+        .map_or_else(|| dir.join("quality-budgets.toml"), PathBuf::from);
+    if out.exists() && !o.flag("--force") {
+        return Err(format!(
+            "{} exists: the table is written once per set version and is an input after that (--force to replace a draft)",
+            out.display()
+        ));
+    }
+    std::fs::write(&out, &text).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+    let b = s2b::read_budgets(&out)?;
+    println!(
+        "gr3-run --s2b-budgets: {} targets written to {} (SHA-256 {}); machine: {machine}",
+        b.targets.len(),
+        out.strip_prefix(root).unwrap_or(&out).display(),
+        b.sha256
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     //! `--model` (lane FTL): refused where a proposals file is (a test run), with `--proposals`, for arms without
@@ -713,5 +1252,36 @@ mod tests {
             .contains("no model file")
         );
         assert!(run(&["--arm", "B", "--modle", "m.bin"]).contains("unknown option --modle"));
+    }
+
+    #[test]
+    fn a_test_run_is_refused_on_a_dirty_tree_and_a_sealed_read_needs_its_flag() {
+        use super::refuse_dirty;
+        assert!(
+            refuse_dirty(true, true, false)
+                .unwrap_err()
+                .contains("clean tree")
+        );
+        assert!(refuse_dirty(true, false, false).is_ok());
+        assert!(refuse_dirty(false, true, false).is_ok());
+        assert!(refuse_dirty(true, true, true).is_ok());
+        // S2b: the test tiers need --sealed-read; a dev run's output is never content/s2b-eval/runs.jsonl.
+        assert!(run(&["--s2b", "test", "--name", "x"]).contains("--sealed-read"));
+        assert!(run(&["--s2b", "tq24", "--name", "x"]).contains("--sealed-read"));
+        assert!(
+            run(&[
+                "--s2b",
+                "test",
+                "--name",
+                "x",
+                "--sealed-read",
+                "--out-dir",
+                "/tmp/x"
+            ])
+            .contains("--out-dir is for dev runs")
+        );
+        assert!(run(&["--s2b", "flash"]).contains("--name"));
+        assert!(run(&["--s2b", "flush", "--name", "x"]).contains("one of flash"));
+        assert!(run(&["--s2b", "flash", "--name", "x", "--modle", "m"]).contains("unknown option"));
     }
 }
