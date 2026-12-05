@@ -175,7 +175,9 @@ const USAGE: &str = "usage: cargo xtask <command>
   gr3-run --arm A|B|C|D [options]   GR3's four arms over a held-out set of content/gr3/ (wall-clock or render
                                     budget); test runs append to content/gr3/runs.jsonl (R3 lane EVK, docs/gr3.md)
   gr3-report [--run R | --a R --b R] GR3's clause-1 endpoints and decision from content/gr3/runs.jsonl (lane EVK)
-  bank [options]                    (not built yet: R3 lane TP) build the k-NN retrieval bank (drives `enth-datagen bank`)
+  bank [options]                    the k-NN retrieval bank (drives `enth-datagen bank`): format 1 (generator v1, lane
+                                    TP) by default, `--format 2` the S2a bank drawn from ds2 (lane BNK); `bank check`
+                                    and `bank probe` read either format (docs/r3.md)
   ear-check [options]               GR4's mechanical half (docs/ear.md): the ear games deterministic (golden digests),
                                     audible, solvable, without leaks (bias bots at chance), staircases simulated;
                                     --strict hardens the ladder checks, --help lists the options (R4 lane ECK)
