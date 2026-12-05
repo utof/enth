@@ -9,8 +9,8 @@
 | Question | Answer | Status |
 | --- | --- | --- |
 | Which decode does lane JNT build? | **`decode_keep`: today's eight starts, with the lowest-ranked repeats replaced by the most probable joint choices that no head chose** ([the specification](#the-decode-lane-jnt-builds)). Not "the K most probable distinct choices with re-paired rows", which the plan named: it finds the right structure more often and gives it a worse row ([why](#what-it-says)) | Measured on v0-b's dev outputs. Create at 250 and 500 renders decides `replace` (lane JNT's A/B) |
-| Are the reserved bins used? | **Not as planned.** Sixteen equal bins cannot replace a semi's scalar: a bin is 6 semitones and a just-noticeable step is a quarter of one. What v0-b gets wrong is exactness on integer intervals, so the group worth its columns is an **interval class** beside the scalar ([the semis](#what-v0-b-gets-wrong-on-the-semis)) | From analysis and CPU tests. Three T1 arms are ready and pending |
-| Is the loss field-averaged? | Undecided. v0-b's rare fields are its worst (a route depth kept in 2 % of samples: 7.5 against a mean of 2.3), which is what the arm is for | One T1 arm, ready and pending |
+| Are the reserved bins used? | **Not as planned.** Sixteen equal bins cannot replace a semi's scalar: a bin is 6 semitones and a just-noticeable step is a quarter of one. What v0-b gets wrong is exactness on integer intervals, so the group worth its columns is an **interval class** beside the scalar ([the semis](#what-v0-b-gets-wrong-on-the-semis)) | **Measured at T1 (2026-12-05): the interval classes win.** `snap` beats `base` on best-of-8 (+0.015, beyond 3 paired SE) and lifts the top head's share within one JND step on both semis in both seeds (`osc1.semi` 41 → 47 %, `osc2.semi` 23–24 → 34 %); `bins` and `bins-wide` lose by 0.49 and 0.53 ([the results](#t1-results-2026-12-05)) |
+| Is the loss field-averaged? | **No.** v0-b's rare fields are its worst (a route depth kept in 2 % of samples: 7.5 against a mean of 2.3), which is what the arm was for, but `field` lost on both measures at T1: best-of-8 by 0.134 and the field-averaged measure by 0.209 | Measured at T1, 2026-12-05 ([the results](#t1-results-2026-12-05)) |
 | The two logged numbers | Head similarity on discrete choices and the oracle gap, in every evaluation's record under `proto` ([definitions](#the-two-logged-numbers)). v0-b: 0.918 and 0.587 | Built, tested |
 
 ## The joint decode
@@ -209,7 +209,21 @@ ssh isaac-wsl '~/utof/enth-train/bin/et paused && ~/utof/enth-train/bin/et-job -
 | `snap` | `compare` on best-of-8 does not say "A better", and the top-ranked head's share within one JND step rises on both semis in both seeds | The same share when the label is an exact interval; octave-off shares |
 | `bins`, `bins-wide` | The same two conditions | Expected to lose on the within-one-step share; if one does not, the read-out argument above is wrong |
 
-A T1 verdict is provisional until the calibration's seed SD exists.
+The calibration's seed SD exists since 2026-12-05 (0.0012 for A against B; each arm's own replicates give theirs below).
+
+### T1 results (2026-12-05)
+
+Ten runs on the 2080 Ti machine (seeds 1 and 2, parts 101–107, 12,500 steps, about 11–17 minutes each), code at `4792f6a` (main, with lane FUP's fix to `proto/heads.py`'s dev metrics). A = `base`.
+
+| Arm | Best-of-8, Delta (A − B) | Threshold | Seed SD | Verdict | `osc1.semi` / `osc2.semi` within one JND, top head (seeds 1, 2) | Reading |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| `base` | — | — | — | — | 41.0, 41.1 % / 23.0, 24.1 % | — |
+| `snap` | **+0.0149** | 0.0067 (3 paired SE) | 0.0020 | **B better** | **46.8, 46.8 % / 34.2, 34.0 %** | **Wins** by its rule: best-of-8 not worse, the share rises on both semis in both seeds. Field-averaged: no decision |
+| `field` | −0.1340 | 0.0085 (2 seed SD) | 0.0042 | A better | 38.2, 37.8 % / 22.6, 22.4 % | Loses; its own measure also says A better (−0.209) |
+| `bins` | −0.4918 | 0.0244 | 0.0024 | A better | 18.8, 19.2 % / 1.6, 1.6 % | Loses, as expected: the read-out cannot land on a semitone |
+| `bins-wide` | −0.5296 | 0.0241 | 0.0031 | A better | 8.8, 8.7 % / 1.4, 1.3 % | Loses, as expected |
+
+**For TRN and layout 2:** train the interval-class groups (layout 2's rows for `wt1.semi` and `comb1.semi`, lane LAY's "classes" reading) beside the scalars, and leave the equal-bin groups masked; T2 confirms on layout 2 (the arm ran on layout 1's `osc` semis). **For JNT:** decode reads the class unless it is "other", else the scalar. The tables per arm are `compare-<arm>.md` and `arms.md` in `~/code/enth-scratch/s2/mhp/t1/mhp-compare/` (and `exp-mhp/runs/mhp-compare/` on the machine).
 
 ## The two logged numbers
 
