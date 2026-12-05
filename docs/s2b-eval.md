@@ -463,11 +463,30 @@ cargo xtask gr3-report --s2b --a base0=DIR[,FAMILIES.jsonl] [--b NAME=DIR] [--re
 
 ### `sound/1` moved on S2a targets between `base0` and main
 
-Rescoring `base0`'s own patches with today's build (patch hashes equal) gave another `sound/1` on 23 of the 30 bass dev targets, by up to 8 points (`bass-metal-ratio-clang-wet` 91.8 → 83.5 % at 250 renders, `bass-neuro-notch-phaser-dry` 73.8 → 80.2 %). The only scorer-side change between `fb2ce13` and `1d2c4b9` is `crates/enth-challenge/src/random/mask.rs` (lane MSK): `sound/1`'s jitter set, its nuisance list and the round's pairing read the mask, and the mask now has rules for `wt`, `dist`, `comb`, `formant`, `ott`, `chorus` and `mseg`. Generator-v1 targets have none of those modules. So **a target's `sound/1` is the build's, not the target's,** on S2a sounds: an A/B compares arms only through one scorer, and `base0`'s records are read through the rescore. GS2b's "nothing moved: `sound/1` unchanged" holds for generator v1 and not for the S2a targets.
+Rescoring `base0`'s own patches with today's build (patch hashes equal) gave another `sound/1` on 23 of the 30 bass dev targets and 15–16 of the 23 pairs per seed, by up to 10 points (`bass-metal-ratio-clang-wet` 91.8 → 83.5 % at 250 renders, `bass-neuro-notch-phaser-dry` 73.8 → 80.2 %). The only scorer-side change between `fb2ce13` and `1d2c4b9` is `crates/enth-challenge/src/random/mask.rs` (lane MSK): `sound/1`'s jitter set, its nuisance list and the round's pairing read the mask, and the mask now has rules for `wt`, `dist`, `comb`, `formant`, `ott`, `chorus` and `mseg`. Generator-v1 targets have none of those modules. So **a target's `sound/1` is the build's, not the target's,** on S2a sounds: an A/B compares arms only through one scorer, and `base0`'s records are read through the rescore. GS2b's "nothing moved: `sound/1` unchanged" holds for generator v1 and not for the S2a targets.
 
 ### The dev run
 
-Running: arm `evb-dev-guard` (create's product configuration at this branch: the guard objective, v0-b, the v1 bank) on the flash tier and two Q24 targets, read against `base0`. The numbers follow when it ends.
+Two arms, read on 2026-12-05 by `gr3-report --s2b --a base0=… --b evb-dev-guard=…` (the report, its JSON and the run records are in lane EVB's scratch folder, `~/code/enth-scratch/s2/evb/dev/`):
+
+- **`base0`:** lane BAS's records (build `fb2ce13`, `logmel-pool85-robust/1`, arm B with v0-b, the desktop), read through `gr3 rescore` at this branch: the flash tier with the gate's seeds (219 runs) and the first five Q48 jobs at the 15-minute budget (20 targets; BAS's quality tier was still running). The rescore merged families into 1,311 checkpoints and replaced `sound/1` on 534 of them (the mask finding above; generator and GR3 dev targets did not move).
+- **`evb-dev-guard`:** create's product configuration at this branch (main `1d2c4b9` plus the kit: the guard objective, v0-b, the v1 bank, create's templates), on the laptop: the flash tier with one seed (143 runs) and two Q24 targets at their 10-minute `Q_t` (128,000 renders). **It differs from `base0` in two changes,** lane CRO's guard and lane MSK's masks (which also shrink create's free sets), so it is a run of the kit, not an A/B of one change.
+
+| | `base0` flash | `evb-dev-guard` flash | `base0` quality (20) |
+| --- | --- | --- | --- |
+| Passes at 250 | 57 of 141 (40.4 %, 32.7–48.7) | 59 of 141 (41.8 %, 34.0–50.1) | 5 of 20 |
+| Passes at 4,000 | 67 of 141 (47.5 %, 39.5–55.7) | 78 of 141 (55.3 %, 47.1–63.3) | 7 of 20 |
+| Passes at `Q_t` (10 / 15 minutes) | | | 5 / 6 of 20 |
+| Median `sound/1` JND at 4,000 (95 % CI) | 1.15 (0.87–1.47) | 0.86 (0.64–1.17) | 1.47 (0.78–2.02); at `Q_t` 2.12 |
+| Median A / B / C (`sot/1`) at 4,000 | 0.47 / 2.79 / 0.253 | 0.54 / 2.86 / 0.231 | 0.38 / 3.66 / 0.424 |
+| Lapse rate (runs) | 45 of 219 (20.5 %) | 12 of 143 (8.4 %) | 10 of 20 (50 %) at `Q_t` |
+| Pick rate (emulated pick ≠ objective's best) | 140 of 219 (64 %) | 91 of 143 (64 %) | 16 of 20 (80 %) |
+| Read by the emulated pick at the verdict mark | 96 of 219 pass, median 1.21 JND (objective's best: 102, 1.22) | 70 of 143, 1.01 (78, 0.88) | 6 of 20, 1.44 (5, 2.12) |
+
+- **Paired, flash at 4,000 (141 units, seed 1 shared):** passes 71 against 78 (7 and 14 discordant, McNemar p 0.095); Wilcoxon on JND p = 0.0001, Hodges–Lehmann 0.10 JND (0.02–0.26) in `evb-dev-guard`'s favour; on the bass set 1.37 JND (0.10–10.76), p = 0.003. B (`mfcc-dtw/1`) and C (`sot/1`): closer on 48 and 53 of 141, farther on 67 and 62 (Wilcoxon p toward the baseline 0.089 and 0.41), so no guard fires at 5 %, though B leans against the change. **Verdict in flash: wins.** In quality the two shared targets decide nothing (one passes in each arm).
+- **Quality is not yet worth its minutes for `base0`:** from 4,000 renders to `Q_t` its passes fall from 7 to 5 of 20 and its median JND rises from 1.47 to 2.12; half its quality runs lapse. That is the overshoot F-obj is for, and lane SEL's archive is the remedy the emulated pick hints at (6 passes, median 1.44 JND).
+- **CPU per render is not compared:** `base0` ran on the desktop and this arm on the laptop (the report says so instead of a ratio).
+- **A full report of both arms takes about a minute** (xtask's debug build: the bootstrap is most of it).
 
 ### What the other lanes need
 
