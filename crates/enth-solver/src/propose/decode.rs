@@ -562,6 +562,29 @@ struct Fold {
     bipolar: f32,
 }
 
+/// An MSEG whose inversion folds (the F3m judge's M3): a unipolar shape `u` at depth −d around a base `b` is the
+/// mirrored shape `1 − u` (levels 100 − L; the curve formula reflects exactly) at +d around `b − d`, the same sound.
+/// It also holds what the mode's fold reads (the F3m judge's S2).
+#[derive(Clone, Debug, PartialEq)]
+struct Mirror {
+    id: ModuleId,
+    polarity: ParamAddr,
+    /// The template's polarity (unipolar): the fold holds only there.
+    unipolar: f32,
+    points: ParamAddr,
+    /// `level1` to `level8`.
+    levels: Vec<ParamAddr>,
+    mode: ParamAddr,
+    /// The template's mode (`loop`) and the mode that folds onto it (`one_shot`).
+    modes: (f32, f32),
+    length: ParamAddr,
+    sync: ParamAddr,
+    phase: ParamAddr,
+}
+
+/// The MSEG's mode the window cannot tell from `loop` (`one_shot`), and `loop` (item indices of `mseg.mode`).
+const MSEG_ONE_SHOT: f32 = 1.0;
+
 /// A layout built against this build's catalogue and template (see the [module docs](self)).
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutputLayout {
@@ -595,6 +618,8 @@ pub struct OutputLayout {
     read_categorical: Vec<Read>,
     /// The LFOs whose half turn folds.
     folds: Vec<Fold>,
+    /// The MSEGs whose inversion and mode fold.
+    mirrors: Vec<Mirror>,
     /// The MSEGs: per module, its `points` group's index in `categorical` and, per labelled point, (the curve's
     /// address, the time's and the level's row indices where they are entries).
     shapes: Vec<Shape>,
@@ -1282,6 +1307,7 @@ impl OutputLayout {
             bins: Vec::new(),
             swaps: Vec::new(),
             folds: Vec::new(),
+            mirrors: Vec::new(),
             shapes: Vec::new(),
             gauges: Vec::new(),
             pad: None,
@@ -1507,6 +1533,38 @@ impl OutputLayout {
                     id: m.id.clone(),
                     points,
                     slopes,
+                });
+            }
+        }
+        // The MSEGs that route (their inversion and their mode fold).
+        for (_, m) in template.modules() {
+            let src = ModSource::Module(m.id.clone());
+            let of = |key: &str| {
+                ParamAddr::module(m.id.clone(), key)
+                    .map_err(|_| missing(&format!("{}.{key}", m.id)))
+            };
+            if m.kind == ModuleKind::Mseg && self.routes.iter().any(|c| c.src == src) {
+                let polarity = of("polarity")?;
+                let mode = of("mode")?;
+                let unipolar = template
+                    .value(&polarity)
+                    .ok_or_else(|| missing(&polarity.to_string()))?;
+                let loop_mode = template
+                    .value(&mode)
+                    .ok_or_else(|| missing(&mode.to_string()))?;
+                self.mirrors.push(Mirror {
+                    id: m.id.clone(),
+                    polarity,
+                    unipolar,
+                    points: of("points")?,
+                    levels: (1..=enth_patch::catalogue::MSEG_POINTS)
+                        .map(|n| of(&format!("level{n}")))
+                        .collect::<Result<_, _>>()?,
+                    mode,
+                    modes: (loop_mode, MSEG_ONE_SHOT),
+                    length: of("length")?,
+                    sync: of("sync")?,
+                    phase: of("phase")?,
                 });
             }
         }
@@ -1790,6 +1848,18 @@ impl OutputLayout {
                 ids(&mut self.folds.iter().map(|f| &f.id)),
                 floats(&HALF_TURN_SHAPES)
             );
+            for m in &self.mirrors {
+                let _ = writeln!(
+                    t,
+                    "mirror {}: with {}={:?}, when its first route in cell order has a negative depth and every destination's base is a continuous entry other than {} that stays within 0..1 normalised when moved by that route's depth, each live level becomes 100 - level, every depth of the modulator is negated and each destination's base moves by the old depth",
+                    m.id, m.polarity, m.unipolar, self.fine.0
+                );
+                let _ = writeln!(
+                    t,
+                    "mode {}: {}={:?} becomes {:?} when {}=0.0, {}=0.0, neither {} nor {} is routed, and the first note's start plus {} is at or after the window",
+                    m.id, m.mode, m.modes.1, m.modes.0, m.sync, m.phase, m.length, m.mode, m.length
+                );
+            }
             let _ = writeln!(
                 t,
                 "cells: an appended cell's presence has a loss only when both its modules are on and, for a control cell, its destination is not waiting for an audio input; an absent cell's depth and a fixed depth have none"
@@ -2584,7 +2654,121 @@ impl OutputLayout {
             }
             changed = true;
         }
+        for m in &self.mirrors {
+            changed |= self.mirror(patch, m)?;
+            changed |= Self::mode_fold(patch, m, phrase, shape_ms)?;
+        }
         Ok(changed)
+    }
+
+    /// The MSEG's inversion fold (the F3m judge's M3): when the first of its routes in cell order has a negative
+    /// depth, the shape is unipolar, and every destination's base is a continuous entry (not the context entry) that
+    /// stays in range when moved by that route's depth, the live levels become 100 − L, every depth of the MSEG is
+    /// negated, and each destination's base moves by the old depth. The modulation law (`n = base + depth · u`, then
+    /// clamped) is unchanged in every segment, so it is the same sound and now has one label.
+    fn mirror(&self, patch: &mut Patch, m: &Mirror) -> Result<bool, enth_patch::OpError> {
+        let src = ModSource::Module(m.id.clone());
+        if patch.value(&m.polarity) != Some(m.unipolar) {
+            return Ok(false);
+        }
+        let mut mine: Vec<(usize, &Route)> = Vec::new();
+        for r in patch.routes.iter().filter(|r| r.src == src) {
+            let Some(at) = self
+                .routes
+                .iter()
+                .position(|c| c.src == r.src && c.dst == r.dst)
+            else {
+                return Ok(false); // off the grid: `encode` refuses it, and there is no twin to fold onto
+            };
+            mine.push((at, r));
+        }
+        mine.sort_by_key(|(at, _)| *at);
+        if !mine.first().is_some_and(|(_, r)| r.depth < 0.0) {
+            return Ok(false);
+        }
+        let mut moves = Vec::new();
+        for (_, r) in &mine {
+            if r.dst == self.fine.0 {
+                return Ok(false);
+            }
+            let Some(e) = self.continuous.iter().find(|e| e.addr == r.dst) else {
+                return Ok(false);
+            };
+            let Some(base) = patch.value(&r.dst) else {
+                return Ok(false);
+            };
+            let n = e.spec.to_norm(base) + r.depth / 100.0;
+            if !(0.0..=1.0).contains(&n) {
+                return Ok(false);
+            }
+            let route = RouteAddr {
+                src: src.clone(),
+                dst: r.dst.clone(),
+            };
+            moves.push((r.dst.clone(), e.spec.from_norm(n), route, -r.depth));
+        }
+        let points = patch
+            .value(&m.points)
+            .map_or(2, |p| p as usize)
+            .clamp(2, m.levels.len());
+        for a in &m.levels[..points] {
+            let level = patch.value(a).unwrap_or(0.0);
+            apply(
+                &mut *patch,
+                Op::SetParam {
+                    addr: a.clone(),
+                    value: 100.0 - level,
+                },
+            )?;
+        }
+        for (dst, base, route, depth) in moves {
+            apply(
+                &mut *patch,
+                Op::SetParam {
+                    addr: dst,
+                    value: base,
+                },
+            )?;
+            apply(&mut *patch, Op::SetDepth { route, depth })?;
+        }
+        Ok(true)
+    }
+
+    /// The MSEG's mode fold (the F3m judge's S2): a `one_shot` and a `loop` differ only once the shape has run its
+    /// whole length; when that restart falls at or after the window (the first note's start plus an unsynced length
+    /// from phase 0), they are the same sound, and the label says `loop` (the template's). The mode keeps its loss,
+    /// so a sustain loop is still told from both.
+    fn mode_fold(
+        patch: &mut Patch,
+        m: &Mirror,
+        phrase: PhraseView<'_>,
+        shape_ms: u32,
+    ) -> Result<bool, enth_patch::OpError> {
+        let (loop_mode, one_shot) = m.modes;
+        if patch.value(&m.mode) != Some(one_shot)
+            || patch.value(&m.sync) != Some(0.0)
+            || patch.value(&m.phase) != Some(0.0)
+            || patch
+                .routes
+                .iter()
+                .any(|r| r.dst == m.length || r.dst == m.mode)
+        {
+            return Ok(false);
+        }
+        let (Some(length), Some(first)) = (patch.value(&m.length), phrase.notes.first()) else {
+            return Ok(false);
+        };
+        if f64::from(first.start_ms) + f64::from(length) < f64::from(shape_ms) {
+            return Ok(false);
+        }
+        apply(
+            &mut *patch,
+            Op::SetParam {
+                addr: m.mode.clone(),
+                value: loop_mode,
+            },
+        )?;
+        Ok(true)
     }
 
     /// The training label of `patch` heard as `hearing` says ([`Hearing::sample`]): canonicalised under the sample's
@@ -3442,7 +3626,7 @@ mod tests {
 
     /// The pinned SHA-256 of layout 2's canonical text (`layout-v2.txt`), as docs/r3.md quotes it.
     const LAYOUT_V2_SHA256: &str =
-        "05c10ef228fbda2bdd235e2214417c777e77b7c00f844c3be871ac7a1b17fc85";
+        "9f192891c2e7c761d659759e8a1c6ef629b45426990a669fb5f05d67326c4fba";
 
     #[test]
     fn the_v2_layout_is_pinned() {

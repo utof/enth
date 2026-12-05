@@ -1408,7 +1408,7 @@ pub struct Rule {
 }
 
 /// The cross-parameter rules, for lane DS2's sampler and the F3m judge.
-pub const RULES: [Rule; 13] = [
+pub const RULES: [Rule; 14] = [
     Rule {
         name: "old-draws",
         rule: "the 40 parameters, 4 switches and 16 route cells of layout 1 are drawn by generator v1's table on template 1's old modules, unchanged, except the five rows marked old here; the new rows are then drawn on top, each from its own keyed stream",
@@ -1453,6 +1453,11 @@ pub const RULES: [Rule; 13] = [
         name: "lfo-phase",
         rule: "lfo phase is drawn in quarter turns; a sine, triangle or square draws 0 or 90 only (in the uniform source too), the saws any of the four. A one-shot LFO's rate is at least 0.5 Hz",
         reason: "for a symmetric shape a half turn is the negated depth, which the signed depth already labels; a one-shot cycle longer than the 2 s clip is not seen whole",
+    },
+    Rule {
+        name: "mseg-sign",
+        rule: "layout 2's canonicalise, before every render in every source: when mseg1's first route in cell order is negative and every destination's base is an entry (not osc1.fine) that stays in range moved by its depth, the live levels become 100 - level, every mseg1 depth is negated and each base moves by the old depth; a one_shot whose length ends at or after the 2 s window becomes a loop",
+        reason: "a unipolar shape at depth -d from base b is the mirrored shape at +d from b - d (the same sound, the F3m judge's M3), and a one-shot and a loop differ only after the restart (S2): each now has one label",
     },
     Rule {
         name: "first-route",

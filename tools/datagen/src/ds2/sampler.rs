@@ -34,7 +34,7 @@
 //!
 //! # The rules
 //!
-//! The thirteen `RULES` of the priors v2 table, each pinned by a test in this module, and two of `ds2`'s own:
+//! The fourteen `RULES` of the priors v2 table, each pinned by a test in this module, and two of `ds2`'s own:
 //!
 //! - **`mseg1.length` is capped at 2,000 ms** ([`MSEG_LENGTH_CAP_MS`]), in every source: the table's range runs to
 //!   4 s, but the model hears 2 s and layout 2 labels the MSEG under that window, so a longer shape loses the loss
