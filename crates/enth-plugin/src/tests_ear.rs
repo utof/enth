@@ -145,10 +145,11 @@ fn fade() -> usize {
 }
 
 #[test]
-fn the_panel_lists_the_choice_games_from_their_crates() {
+fn the_panel_lists_the_games_from_their_crates() {
     let games = games();
     let titles: Vec<&str> = games.iter().map(|g| g.title.as_str()).collect();
-    // Lane EUI: every game answered by a choice, the two skeleton games first (the REAPER scenario's click points).
+    // Lane EUI: the two skeleton games first (the REAPER scenario's click points). Lane EUF: Dial it in (Match it) and
+    // the opt-in note naming after the choice games.
     assert_eq!(
         titles,
         [
@@ -158,26 +159,401 @@ fn the_panel_lists_the_choice_games_from_their_crates() {
             "Frequency finder",
             "Chord quality",
             "Rhythm pattern",
-            "Progressions"
+            "Progressions",
+            "Dial it in",
+            "Note naming"
         ]
     );
-    assert!(games.iter().all(|g| !g.matches && g.skills.is_empty()));
+    assert!(games.iter().all(|g| g.skills.is_empty()));
     assert_eq!(games[0].id, SPOT_THE_CHANGE);
     assert_eq!(games[1].id, enth_music::ear::Game::IntervalStacks.id());
+    let matching: Vec<u8> = games.iter().filter(|g| g.matches).map(|g| g.id).collect();
+    assert_eq!(matching, [enth_challenge::ear::params::DIAL_IT_IN]);
+    // Item 5: note naming is opt-in, with the honest copy of docs/ear.md.
+    let opt_in: Vec<&enth_ui::editor::ear::EarGame> = games.iter().filter(|g| g.opt_in).collect();
+    assert_eq!(opt_in.len(), 1);
+    assert_eq!(opt_in[0].id, enth_learn::drill::game::NOTE_NAMING);
+    assert_eq!(
+        opt_in[0].note,
+        "Most adults who train for about 20 hours learn to name a handful of notes; a few learn all twelve; most \
+         stop sooner"
+    );
     for g in &games {
         assert!(g.levels >= 1 && g.items >= 1);
-        // Every listed level prepares.
+        // Every listed level prepares, the way the shell prepares it.
         for level in 1..=g.levels {
-            enth_challenge::ear::validate(&EarSpec {
+            let spec = EarSpec {
                 game: g.id,
                 generator: g.generator,
                 level,
                 seed: 1,
-                count: g.items,
-            })
-            .unwrap();
+                count: 1,
+            };
+            if g.matches {
+                enth_challenge::ear::question::dial_round(&spec, 0).unwrap();
+            } else {
+                enth_challenge::ear::question::drill_questions_at(&spec, 0).unwrap();
+            }
         }
     }
+}
+
+/// Item 3: the physical ladders come from the ladders' own definitions, one rung per level, and a game with no one
+/// physical axis has none.
+#[test]
+fn the_games_carry_their_ladders_in_physical_units() {
+    use enth_learn::drill::{Ladder, Unit};
+    let games = games();
+    let of = |id: u8| games.iter().find(|g| g.id == id).unwrap();
+    let music = |g: enth_music::ear::Game| of(g.id());
+    let check = of(enth_challenge::ear::params::EAR_CHECK);
+    let stairs = enth_challenge::ear::ladder::check_staircase();
+    let ladder = check
+        .ladder
+        .as_ref()
+        .expect("Ear check measures in semitones");
+    assert_eq!(ladder.unit, Unit::Semitones);
+    assert_eq!(
+        check.levels,
+        stairs.rungs(),
+        "the drill plays the staircase"
+    );
+    let sizes: Vec<u32> = stairs
+        .sizes
+        .iter()
+        .map(|s| (s * 1000.0).round() as u32)
+        .collect();
+    assert_eq!(
+        ladder.milli, sizes,
+        "the staircase's own sizes, no second table"
+    );
+    assert!(
+        ladder.milli.windows(2).all(|w| w[0] > w[1]),
+        "harder is smaller"
+    );
+    let stacks = music(enth_music::ear::Game::IntervalStacks);
+    assert_eq!(stacks.ladder.as_ref().unwrap().unit, Unit::Semitones);
+    let naming = music(enth_music::ear::Game::NoteNaming);
+    assert_eq!(naming.ladder.as_ref().unwrap().unit, Unit::Semitones);
+    let finder = music(enth_music::ear::Game::FrequencyFinder);
+    assert_eq!(finder.ladder.as_ref().unwrap().unit, Unit::Octaves);
+    for g in &games {
+        match &g.ladder {
+            Some(l) => {
+                assert_eq!(l.milli.len(), usize::from(g.levels), "{}", g.title);
+                let values = l.milli.iter().map(|m| f64::from(*m) / 1000.0).collect();
+                assert!(Ladder::new(l.unit, values).is_some(), "{}", g.title);
+            }
+            None => assert!(
+                [
+                    SPOT_THE_CHANGE,
+                    enth_challenge::ear::params::DIAL_IT_IN,
+                    enth_music::ear::Game::ChordQuality.id(),
+                    enth_music::ear::Game::RhythmPattern.id(),
+                    enth_music::ear::Game::Progressions.id(),
+                ]
+                .contains(&g.id),
+                "{} has no physical axis",
+                g.title
+            ),
+        }
+    }
+}
+
+/// Item 3: an Ear check drill climbs the cutoff's staircase, every question on one skill, each rung smaller than the
+/// last in semitones; a rung past the staircase is refused with the generator's code.
+#[test]
+fn an_ear_check_drill_plays_the_staircase_on_one_skill() {
+    let check = enth_challenge::ear::params::EAR_CHECK;
+    let rungs = enth_challenge::ear::ladder::check_staircase().rungs();
+    let mut sh = Shell::new();
+    for level in [1, rungs] {
+        let view = sh.start(spec(check, level, 1));
+        assert_eq!(view.phase, EarPhase::Asking, "rung {level}");
+        let q = view.question.unwrap();
+        assert_eq!(q.options.len(), 3, "an odd one out of three");
+    }
+    let skills: std::collections::BTreeSet<String> = (1..=rungs)
+        .flat_map(|level| {
+            enth_challenge::ear::question::drill_questions_at(&spec(check, level, 8), 0).unwrap()
+        })
+        .filter_map(|q| q.skill)
+        .collect();
+    assert_eq!(skills.len(), 1, "{skills:?}");
+    let past = sh.start(spec(check, rungs + 1, 1));
+    assert_eq!(past.phase, EarPhase::Failed);
+    assert_eq!(past.error.unwrap().code, "code_too_new");
+}
+
+/// Item 1: a generator asks a value question. Frequency finder's slider level reaches the session as a slider in Hz
+/// with a value key; an estimate inside the window is right, one an octave off is wrong.
+#[test]
+fn frequency_finders_slider_level_is_asked_on_a_slider() {
+    let finder = enth_music::ear::Game::FrequencyFinder;
+    let level = *enth_music::ladder::bands::SLIDER_LEVELS.start();
+    assert_eq!(finder.max_level(), level);
+    for (factor, right) in [(1.2f32, true), (2.2, false)] {
+        let mut sh = Shell::new();
+        let view = sh.start(spec(finder.id(), level, 1));
+        assert_eq!(view.phase, EarPhase::Asking);
+        let q = view.question.unwrap();
+        let slider = q.slider.expect("a slider");
+        assert_eq!((slider.unit.as_str(), slider.log), ("Hz", true));
+        assert!(q.options.is_empty() && q.key.is_none());
+        assert_eq!(q.examples.len(), 1, "one clip, no counterfactual");
+        sh.play(0);
+        let made = enth_challenge::ear::question::questions_at(&spec(finder.id(), level, 1), 0)
+            .unwrap()
+            .remove(0);
+        let enth_challenge::ear::scorers::EarKey::Value(key) = made.key else {
+            panic!("a value key")
+        };
+        assert!(slider.min() < key.target() && key.target() < slider.max());
+        let judged = sh
+            .session
+            .ear_answer(0, EarAnswer::value(key.target() * factor), sh.now)
+            .unwrap();
+        assert_eq!(judged.correct, right, "x {factor}");
+        assert!(judged.skill.starts_with("ear.band."));
+        let answered = sh.view().question.unwrap();
+        assert!(matches!(answered.key, Some(EarKey::Value(k)) if k == key));
+        assert_eq!(answered.about, made.about);
+        assert!(answered.about.contains("Hz"), "{}", answered.about);
+    }
+}
+
+/// Item 4: the words about the sound are the generators', in physical units, for a parameter game and for the music
+/// games; the shell adds none of its own.
+#[test]
+fn the_words_about_the_sound_are_in_physical_units() {
+    let mut sh = Shell::new();
+    // Spot the change at level 1 moves the filter or an envelope: semitones, or a ratio of a time.
+    for seed in 1..=6 {
+        let mut s = spec(SPOT_THE_CHANGE, 1, 1);
+        s.seed = seed;
+        let view = sh.start(s);
+        let q = view.question.unwrap();
+        assert!(q.about.is_empty(), "hidden while the question is open");
+        sh.session
+            .ear_answer(0, EarAnswer::Choice(0), sh.now)
+            .unwrap();
+        let about = sh.view().question.unwrap().about;
+        assert!(!about.contains("of its steps"), "{about}");
+        assert!(
+            about.contains(" from ") && about.contains(" to "),
+            "{about}"
+        );
+        assert!(
+            about.contains("semitone") || about.contains('×') || about.contains("changed"),
+            "{about}"
+        );
+    }
+    for game in [
+        enth_music::ear::Game::IntervalStacks,
+        enth_music::ear::Game::FrequencyFinder,
+        enth_music::ear::Game::ChordQuality,
+        enth_music::ear::Game::RhythmPattern,
+        enth_music::ear::Game::Progressions,
+        enth_music::ear::Game::NoteNaming,
+    ] {
+        sh.start(spec(game.id(), 1, 1));
+        sh.session
+            .ear_answer(0, EarAnswer::Choice(0), sh.now)
+            .unwrap();
+        let about = sh.view().question.unwrap().about;
+        assert!(!about.is_empty(), "{} says what it was", game.title());
+    }
+    sh.start(spec(enth_music::ear::Game::IntervalStacks.id(), 1, 1));
+    sh.session
+        .ear_answer(0, EarAnswer::Choice(0), sh.now)
+        .unwrap();
+    let about = sh.view().question.unwrap().about;
+    assert!(about.contains("semitone"), "{about}");
+}
+
+/// Item 6: the confusable pairs come from the crates that own the skills, and over the shell's own catalogue the
+/// composer meets m3 and M3 alone before it mixes them.
+#[test]
+fn confusable_pairs_are_filled_and_the_composer_keeps_them_apart() {
+    use enth_learn::review::Skill;
+    use enth_learn::workout::{Catalog, GameInfo, compose};
+    let pairs = crate::ear::confusable();
+    let has = |a: &str, b: &str| pairs.iter().any(|(x, y)| x == a && y == b);
+    assert!(has("ear.interval.m3", "ear.interval.M3"));
+    assert!(has("ear.interval.m2", "ear.interval.M2"));
+    assert!(has("adsr.attack", "adsr.decay"), "{pairs:?}");
+    for (a, b) in &pairs {
+        assert!(Skill::parse(a).is_some() && Skill::parse(b).is_some());
+    }
+    let catalog = |confusing: bool| {
+        let s = |t: &str| Skill::parse(t).unwrap();
+        let c = Catalog::new(vec![GameInfo::new(
+            enth_music::ear::Game::IntervalStacks.id(),
+            "Interval stacks",
+            10,
+            20,
+            vec![s("ear.interval.m3"), s("ear.interval.M3")],
+        )]);
+        if confusing {
+            pairs.iter().fold(c, |c, (a, b)| c.confusing(s(a), s(b)))
+        } else {
+            c
+        }
+    };
+    let fresh = enth_learn::Progress::new();
+    assert_eq!(
+        compose(&fresh, &catalog(false), 20_000).segments[0]
+            .focus
+            .len(),
+        2
+    );
+    assert_eq!(
+        compose(&fresh, &catalog(true), 20_000).segments[0]
+            .focus
+            .len(),
+        1
+    );
+}
+
+/// Item 2: Dial it in is a Recreate round the shell starts for the view. Start lists what to turn; the round is the
+/// session's own (origin `ear`, the one knob editable, the player's patch stashed); a scored submit is reported with
+/// where the target's knob was; Next starts the next round; Close ends it and brings the player's patch back.
+#[test]
+fn dial_it_in_runs_as_a_recreate_round_and_ends_with_the_players_patch() {
+    use enth_session::game::{GameEdit, GameRequest, RoundOrigin};
+    use enth_ui::editor::cards::Intent;
+    use enth_ui::editor::ear::EarIntent;
+    let dial = enth_challenge::ear::params::DIAL_IT_IN;
+    let dir = std::env::temp_dir().join(format!("enth-euf-dial-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut sh = Shell::new();
+    sh.game
+        .set_lessons(std::sync::Arc::new(crate::learn::Lessons::new(
+            None,
+            Some(dir.join("progress.json")),
+        )));
+    sh.game.set_log_path(Some(dir.join("rounds.jsonl")));
+    let own = sh.session.patch().clone();
+    let mut editor = enth_ui::editor::Editor::new(&enth_ui::Theme::dark());
+    let mut frame = |sh: &mut Shell, intents: Vec<EarIntent>| {
+        sh.settle();
+        for (id, result) in sh.game.take_results() {
+            let _ = sh.session.game_job_done(id, result);
+        }
+        crate::ear::before_frame(&mut editor, &mut sh.session, &sh.game);
+        let shell = editor.ear().shell().clone();
+        let intents = intents.into_iter().map(Intent::Ear).collect();
+        editor.apply(&mut sh.session, intents, false);
+        crate::ear::after_frame(&mut editor, &mut sh.session, &sh.game);
+        sh.drain();
+        let requests: Vec<GameRequest> = sh.session.drain_game_requests().collect();
+        sh.game.act(requests);
+        shell
+    };
+    let listed = frame(&mut sh, vec![]);
+    let game = listed.games.iter().find(|g| g.id == dial).unwrap();
+    assert!(game.matches && !game.skills.is_empty(), "{game:?}");
+    assert!(listed.matched.is_none());
+    frame(&mut sh, vec![EarIntent::Start(dial)]);
+    assert!(
+        sh.session.ear().is_none(),
+        "no question run: the round is the game"
+    );
+    assert!(sh.session.ear_match_live());
+    let record = sh.session.game_record().unwrap();
+    assert_eq!(record.origin, RoundOrigin::Ear);
+    let first = record.id;
+    // The worker prepares the challenge; then the round is live and the view is told what to turn.
+    let mut shell = frame(&mut sh, vec![]);
+    for _ in 0..200 {
+        if sh.session.round().is_some_and(|r| r.phase.is_live()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        shell = frame(&mut sh, vec![]);
+    }
+    let round = sh.session.round().expect("the round");
+    assert!(round.phase.is_live(), "{:?}", round.phase);
+    let m = shell.matched.expect("the shell reports the round");
+    assert!(!m.control.is_empty() && m.result.is_none() && m.about.is_empty());
+    assert!(game.skills.contains(&m.skill) || !m.skill.is_empty());
+    // Next does nothing before a submit.
+    frame(&mut sh, vec![EarIntent::Next]);
+    assert_eq!(sh.session.game_record().unwrap().id, first);
+    // Submit the start as it is: scored by the Recreate scorers, not matched, and the words say where the knob was.
+    sh.session.game_submit().unwrap();
+    let mut shell = frame(&mut sh, vec![]);
+    for _ in 0..400 {
+        if shell.matched.as_ref().is_some_and(|m| m.result.is_some()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        shell = frame(&mut sh, vec![]);
+    }
+    let m = shell.matched.expect("still the round");
+    assert_eq!(
+        m.result,
+        Some(false),
+        "the untouched start is not the target"
+    );
+    assert!(m.about.starts_with("The target's "), "{}", m.about);
+    assert!(
+        m.about.contains(&m.control),
+        "{} names {}",
+        m.about,
+        m.control
+    );
+    // Next: the drill takes the result and the next round starts in its place.
+    frame(&mut sh, vec![EarIntent::Next]);
+    let second = sh.session.game_record().expect("the next round");
+    assert_ne!(second.id, first);
+    assert_eq!(second.origin, RoundOrigin::Ear);
+    // Close: the round ends, the player's patch is back, and the answered round reached the progress file.
+    frame(&mut sh, vec![EarIntent::Close]);
+    frame(&mut sh, vec![]);
+    assert!(sh.session.game_record().is_none());
+    assert!(!sh.session.ear_match_live());
+    // The stash round trip stamps the engine version; everything that sounds is the player's own again.
+    let mut back = sh.session.patch().clone();
+    back.engine.clone_from(&own.engine);
+    assert_eq!(back, own, "Restore brings the player's patch back");
+    let saved = crate::learn::ProgressFile::new(Some(dir.join("progress.json"))).load();
+    assert_eq!(saved.drills.game(dial).items, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Item 2: a Match-it round never takes over a round of the player's own: the start is refused and said.
+#[test]
+fn dial_it_in_does_not_start_over_the_players_own_round() {
+    use enth_session::game::{GameEdit, RoundOrigin, RoundSource};
+    use enth_ui::editor::cards::Intent;
+    use enth_ui::editor::ear::EarIntent;
+    let mut sh = Shell::new();
+    let spec = enth_challenge::SpecPreset::by_id(1)
+        .unwrap()
+        .spec(enth_challenge::spec::LATEST_GENERATOR, 7);
+    sh.session.game_start(RoundSource::Settings(spec)).unwrap();
+    let mut editor = enth_ui::editor::Editor::new(&enth_ui::Theme::dark());
+    for intents in [
+        vec![],
+        vec![EarIntent::Start(enth_challenge::ear::params::DIAL_IT_IN)],
+        vec![],
+    ] {
+        sh.settle();
+        crate::ear::before_frame(&mut editor, &mut sh.session, &sh.game);
+        let intents = intents.into_iter().map(Intent::Ear).collect();
+        editor.apply(&mut sh.session, intents, false);
+        crate::ear::after_frame(&mut editor, &mut sh.session, &sh.game);
+        sh.drain();
+    }
+    assert_eq!(sh.session.game_record().unwrap().origin, RoundOrigin::Game);
+    let said = editor
+        .ear()
+        .shell()
+        .said
+        .clone()
+        .expect("the refusal is said");
+    assert!(said.starts_with("Dial it in could not start"), "{said}");
 }
 
 /// A whole run of `game`, answering with the key every other time: every question is asked with its clips, judged at

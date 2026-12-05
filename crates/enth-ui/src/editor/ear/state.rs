@@ -110,6 +110,11 @@ pub struct EarGame {
     /// Its rounds are Match-it rounds (Dial it in): a constrained Recreate round the shell starts on
     /// [`EarRecord::Match`] and reports through [`ShellEar::matched`], with the Recreate UI unchanged.
     pub matches: bool,
+    /// The game is opt-in (note naming; lane EUF): listed apart, with [`note`](Self::note) under it, and never in a
+    /// workout.
+    pub opt_in: bool,
+    /// What the listing says under the game (an opt-in game's honest copy); empty for none.
+    pub note: String,
 }
 
 /// A Match-it round as the shell reports it ([`ShellEar::matched`]).
@@ -138,6 +143,9 @@ pub struct ShellEar {
     pub today: Day,
     /// The Match-it round the shell runs for the view, if any.
     pub matched: Option<EarMatch>,
+    /// The pairs of skills that are easily confused (`ear.interval.m3` and `ear.interval.M3`, attack and decay;
+    /// lane EUF): the workout composer mixes two of a pair only once each was met alone (`Catalog::confusing`).
+    pub confusable: Vec<(String, String)>,
 }
 
 impl Default for ShellEar {
@@ -148,6 +156,7 @@ impl Default for ShellEar {
             progress: Arc::new(Progress::new()),
             today: 0,
             matched: None,
+            confusable: Vec::new(),
         }
     }
 }
@@ -258,14 +267,28 @@ pub struct Ear {
     said: Option<String>,
 }
 
-/// A line of the end page for one drill.
-fn summary_line(title: &str, s: &Summary) -> String {
+/// A line of the end page for one drill. When the track turned often enough for a threshold and the game's levels
+/// mean something physical (`ladder`; lane EUF), the line says it in that unit: "threshold about 2.0 semitones".
+fn summary_line(title: &str, s: &Summary, ladder: Option<&Ladder>) -> String {
     let levels = if s.start_level == s.end_level {
         format!("level {}", s.end_level)
     } else {
         format!("level {} to {}", s.start_level, s.end_level)
     };
-    format!("{title}: {} of {} right, {levels}", s.right, s.items)
+    let threshold = s
+        .threshold
+        .zip(ladder)
+        .map(|(level, l)| {
+            format!(
+                ", threshold about {}",
+                super::rounds::value_text(l.value_at(level), l.unit().label())
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "{title}: {} of {} right, {levels}{threshold}",
+        s.right, s.items
+    )
 }
 
 impl Ear {
@@ -280,7 +303,8 @@ impl Ear {
         let stale = self.home.is_none()
             || !Arc::ptr_eq(&self.shell.progress, &shell.progress)
             || self.shell.today != shell.today
-            || self.shell.games != shell.games;
+            || self.shell.games != shell.games
+            || self.shell.confusable != shell.confusable;
         self.shell = shell;
         if stale {
             let catalog = self.catalog();
@@ -294,7 +318,7 @@ impl Ear {
 
     /// The workout composer's catalogue, from the games the shell lists (a Match-it game joins it too).
     fn catalog(&self) -> Catalog {
-        Catalog::new(
+        let catalog = Catalog::new(
             self.shell
                 .games
                 .iter()
@@ -303,7 +327,13 @@ impl Ear {
                     GameInfo::new(g.id, &g.title, g.levels, g.items, skills)
                 })
                 .collect(),
-        )
+        );
+        // The shell's confusable pairs (lane EUF): two of a pair mix only once each was met alone.
+        self.shell
+            .confusable
+            .iter()
+            .filter_map(|(a, b)| Skill::parse(a).zip(Skill::parse(b)))
+            .fold(catalog, |c, (a, b)| c.confusing(a, b))
     }
 
     /// What the header's Ear hook shows.
@@ -625,26 +655,25 @@ impl Ear {
         if summary.items == 0 {
             return;
         }
+        // The game's levels in its physical unit, when the shell gave one (the ladders' own definitions).
+        let physical = play.game.ladder.as_ref().and_then(|l| {
+            let per_unit = f64::from(MILLI);
+            Ladder::new(
+                l.unit,
+                l.milli.iter().map(|m| f64::from(*m) / per_unit).collect(),
+            )
+        });
         if summary.skills.len() == 1
             && let Some(skill) = summary.skills.keys().next().cloned()
         {
-            let ladder = play
-                .game
-                .ladder
-                .as_ref()
-                .and_then(|l| {
-                    let per_unit = f64::from(MILLI);
-                    Ladder::new(
-                        l.unit,
-                        l.milli.iter().map(|m| f64::from(*m) / per_unit).collect(),
-                    )
-                })
+            let ladder = physical
+                .clone()
                 .unwrap_or_else(|| Ladder::levels(play.game.levels));
             summary = summary.measuring(skill, &ladder);
         }
         play.done
             .lines
-            .push(summary_line(&play.game.title, &summary));
+            .push(summary_line(&play.game.title, &summary, physical.as_ref()));
         play.done.right += summary.right;
         play.done.items += summary.items;
         self.records.push(EarRecord::Drill(Box::new(summary)));

@@ -58,7 +58,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use enth_challenge::ear::question::{Clip, EarQuestion as Question, level_match, questions_at};
+use enth_challenge::ear::question::{
+    Clip, EarQuestion as Question, dial_round, drill_questions_at, level_match,
+};
 use enth_challenge::ear::scorers::EarKey as Key;
 use enth_challenge::model::SCORING_SAMPLE_RATE;
 use enth_render::RenderOutput;
@@ -68,7 +70,7 @@ use enth_session::ear::{
     EarResult, EarRunId, EarView,
 };
 use enth_ui::editor::Editor;
-use enth_ui::editor::ear::{EarGame, EarRecord, ShellEar};
+use enth_ui::editor::ear::{EarGame, EarLadder, EarMatch, EarRecord, ShellEar};
 use parking_lot::Mutex;
 
 use crate::game::{Game, TargetLoop, WorkerTask};
@@ -81,10 +83,11 @@ pub const SLOT_TAKEN: &str =
     "End your round or lesson step first: its sound plays where an ear clip would";
 
 /// The games the Ear view lists, read from the crates that make them: the id, the family's generator, the title, the
-/// ladder's height in this build and a session's length (docs/ear.md, "The games"). Spot the change and Interval stacks
-/// come first (the REAPER `ear` scenario clicks them by position). Every game here is answered by a choice; Dial it in
-/// (a Recreate round), Tap back (lane TAP) and the opt-in note naming are not listed. No skills: [`games_for`] adds
-/// them for a learner.
+/// ladder's height in this build, a session's length (docs/ear.md, "The games") and **what a level means in a physical
+/// unit** where the game has one (lane EUF: [`ladder_of`], from the ladders' own definitions). Spot the change and
+/// Interval stacks come first (the REAPER `ear` scenario clicks them by position). Dial it in is a Match-it game (a
+/// constrained Recreate round, [`Ear::start_match`]); note naming is listed opt-in with its honest copy and is never in
+/// a workout; Tap back (lane TAP) is not listed. No skills: [`games_for`] adds them for a learner.
 pub fn games() -> Vec<EarGame> {
     use enth_challenge::ear::params;
     use enth_music::ear::Game as Music;
@@ -92,8 +95,9 @@ pub fn games() -> Vec<EarGame> {
         id,
         generator: params::PARAMS_GENERATOR,
         title: title.to_owned(),
-        levels: params::top_level(id),
+        levels: enth_challenge::ear::drill_levels(id),
         items,
+        ladder: ladder_of(id),
         ..EarGame::default()
     };
     let music = |game: Music, items: u8| EarGame {
@@ -102,6 +106,7 @@ pub fn games() -> Vec<EarGame> {
         title: game.title().to_owned(),
         levels: game.max_level(),
         items,
+        ladder: ladder_of(game.id()),
         ..EarGame::default()
     };
     vec![
@@ -112,7 +117,62 @@ pub fn games() -> Vec<EarGame> {
         music(Music::ChordQuality, 15),
         music(Music::RhythmPattern, 10),
         music(Music::Progressions, 10),
+        EarGame {
+            matches: true,
+            ..param(params::DIAL_IT_IN, "Dial it in", 8)
+        },
+        EarGame {
+            opt_in: true,
+            note: enth_music::ladder::facts::NOTE_NAMING_COPY.to_owned(),
+            ..music(Music::NoteNaming, 20)
+        },
     ]
+}
+
+/// What the levels of game `id` mean in a physical unit, from the ladders' own definitions (one source of truth: no
+/// table here). Ear check: the cutoff staircase its drill plays, in semitones
+/// (`enth_challenge::ear::ladder::check_staircase`). Interval stacks and note naming: semitones between the closest
+/// options; Frequency finder: octaves (`enth_music::ladder::facts::physical`). `None` for a game with no one physical
+/// axis (Spot the change and Dial it in mix controls; chords, rhythm and progressions have none): its thresholds stay
+/// in levels.
+pub fn ladder_of(id: u8) -> Option<EarLadder> {
+    use enth_learn::drill::Unit;
+    use enth_music::ladder::facts::{Axis, physical};
+    if id == enth_challenge::ear::params::EAR_CHECK {
+        let stairs = enth_challenge::ear::ladder::check_staircase();
+        let unit = match stairs.unit {
+            "st" => Unit::Semitones,
+            "ct" => Unit::Cents,
+            "%" => Unit::Percent,
+            "x" => Unit::Ratio,
+            _ => return None,
+        };
+        return Some(EarLadder {
+            unit,
+            milli: stairs
+                .sizes
+                .iter()
+                .map(|s| (f64::from(*s) * 1000.0).round() as u32)
+                .collect(),
+        });
+    }
+    let (axis, milli) = physical(enth_music::ear::Game::from_id(id)?)?;
+    Some(EarLadder {
+        unit: match axis {
+            Axis::Semitones => Unit::Semitones,
+            Axis::Octaves => Unit::Octaves,
+        },
+        milli,
+    })
+}
+
+/// The pairs of skills that are easily confused (docs/ear.md, "The drill player"), from the crates that own them:
+/// minor against major intervals (`enth-music`), attack against decay and room against decay (`enth-challenge`). The
+/// view hands them to the workout composer, which mixes two of a pair only once each was met alone.
+pub fn confusable() -> Vec<(String, String)> {
+    let mut pairs = enth_music::ladder::facts::confusable_skills();
+    pairs.extend(enth_challenge::ear::ladder::confusable_skills());
+    pairs
 }
 
 /// How many items of a level are read for their skills ([`games_for`]).
@@ -138,7 +198,13 @@ pub fn games_for(progress: &enth_learn::Progress) -> Vec<EarGame> {
                 seed: 1,
                 count: SKILL_SAMPLE,
             };
-            if let Ok(questions) = questions_at(&spec, 0) {
+            if game.matches {
+                // A Match-it game has no questions: its rounds' own knobs name its skills.
+                skills.extend(
+                    (0..SKILL_SAMPLE)
+                        .filter_map(|i| dial_round(&spec, i).ok().and_then(|r| r.skill)),
+                );
+            } else if let Ok(questions) = drill_questions_at(&spec, 0) {
                 skills.extend(questions.into_iter().filter_map(|q| q.skill));
             }
         }
@@ -212,6 +278,14 @@ struct Inner {
     failed: Mutex<Option<String>>,
 }
 
+/// A Match-it round (Dial it in) the shell started for the view: the round's words, from the challenge's own draw.
+#[derive(Clone, Debug)]
+struct Matching {
+    control: String,
+    skill: String,
+    about: String,
+}
+
 /// The ear shell, in [`crate::game::Game`]: the run's questions and clips, the worker's posts, the ear log. Shared by
 /// the threads that drain the session (interior mutability, short `parking_lot` locks, never the session's).
 pub struct Ear {
@@ -228,6 +302,8 @@ pub struct Ear {
     progress: Mutex<Option<(u64, Arc<enth_learn::Progress>, Vec<EarGame>)>>,
     /// What the Ear view left for the progress file, until [`Ear::act`] writes it after unlocking.
     records: Mutex<Vec<EarRecord>>,
+    /// The Match-it round the session runs for the view (lane EUF): what to turn and what to say once submitted.
+    matching: Mutex<Option<Matching>>,
     /// The shell could not play a clip: the next frame stops it in the session.
     stop_play: AtomicBool,
     log: Mutex<Option<PathBuf>>,
@@ -249,6 +325,7 @@ impl Default for Ear {
             said: Mutex::new(None),
             progress: Mutex::new(None),
             records: Mutex::new(Vec::new()),
+            matching: Mutex::new(None),
             stop_play: AtomicBool::new(false),
             log: Mutex::new(
                 std::env::var_os("ENTH_EAR_LOG")
@@ -331,7 +408,7 @@ impl Ear {
                     );
                     file.finish_workout(today)
                 }
-                // A Match-it round (Dial it in) is not wired: no listed game asks for one.
+                // A Match-it round is started and ended under the session lock ([`after_frame`]): nothing to write.
                 _ => Ok(()),
             };
             if let Err(e) = written {
@@ -504,7 +581,7 @@ fn prepare_run(
     plan: &EarPlan,
     rate: u32,
 ) -> Result<(Store, Vec<EarQuestion>), EarPost> {
-    let questions = questions_at(&plan.spec, plan.first).map_err(|e| {
+    let questions = drill_questions_at(&plan.spec, plan.first).map_err(|e| {
         failure(
             e.code(),
             e.to_string(),
@@ -538,16 +615,11 @@ fn prepare_run(
 /// A question as the session asks it: the generator's labels, its key and its skill, and one button per clip. Every
 /// clip plays while the question is open (hearing B is the question); a tap answer is lane TAP's.
 ///
-/// Lane EUI: `replays` are the labels of the replay-only clips ([`replay_clips`]), listed after the question's own, and
-/// a parameter game's question says how far its control moved, for the replay's words about the sound.
+/// Lane EUI: `replays` are the labels of the replay-only clips ([`replay_clips`]), listed after the question's own.
+/// Lane EUF: **a value question** (Frequency finder's slider level) is asked on the generator's own slider and judged
+/// by its own key, and **the words about the sound** are the generator's (`Question::about`: "Cutoff went down 16
+/// semitones, from 2kHz to 794Hz", "A minor third, 3 semitones, rising"): the shell passes them on unchanged.
 fn session_question(game: u8, q: &Question, replays: Vec<String>) -> Result<EarQuestion, EarPost> {
-    let Key::Choice { index, .. } = &q.key else {
-        return Err(failure(
-            "not_built_yet",
-            "this game is answered by tapping, which this build does not have yet",
-            "pick another game",
-        ));
-    };
     let labels: Vec<String> = match q.clips.len() {
         1 => vec!["Play".to_owned()],
         2 if game == enth_challenge::ear::params::SPOT_THE_CHANGE => {
@@ -560,20 +632,33 @@ fn session_question(game: u8, q: &Question, replays: Vec<String>) -> Result<EarQ
         .map(EarExample::open)
         .chain(replays.into_iter().map(EarExample::replay))
         .collect();
-    let about = match (q.steps, q.options.get(usize::from(*index))) {
-        (Some(steps), Some(moved)) if game == enth_challenge::ear::params::SPOT_THE_CHANGE => {
-            format!("{} moved by {steps:.1} of its steps", moved.label)
+    let skill = q.skill.clone().unwrap_or_default();
+    let asked = match (&q.key, &q.slider) {
+        (Key::Choice { index, .. }, _) => EarQuestion::choice(
+            skill,
+            q.options.iter().map(|o| o.label.clone()).collect(),
+            *index,
+        ),
+        (Key::Value(key), Some(slider)) => EarQuestion::value(
+            skill,
+            enth_session::ear::EarSlider::new(
+                slider.name.clone(),
+                slider.unit.clone(),
+                slider.min,
+                slider.max,
+                slider.log,
+            ),
+            *key,
+        ),
+        _ => {
+            return Err(failure(
+                "not_built_yet",
+                "this game is answered by tapping, which this build does not have yet",
+                "pick another game",
+            ));
         }
-        (Some(steps), _) => format!("The odd one was {steps:.1} steps away"),
-        _ => String::new(),
     };
-    Ok(EarQuestion::choice(
-        q.skill.clone().unwrap_or_default(),
-        q.options.iter().map(|o| o.label.clone()).collect(),
-        *index,
-    )
-    .with_examples(examples)
-    .about(about))
+    Ok(asked.with_examples(examples).about(q.about.clone()))
 }
 
 /// The replay-only clips of question `k` of `plan` (lane EUI; docs/ear.md, "Workouts": A, B and the answer): **what
@@ -721,6 +806,7 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
     }
     ear.log_state(view.as_ref());
     let (progress, games) = ear.offer(game);
+    let matched = matched(ear, session);
     editor.set_ear(
         view,
         ShellEar {
@@ -728,9 +814,85 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
             said: ear.said.lock().clone(),
             progress,
             today: crate::learn::today(),
-            matched: None,
+            matched,
+            confusable: confusable(),
         },
     );
+}
+
+/// The Match-it round as the view reads it: the knob to turn, and once the round's first submit is scored, whether it
+/// passed and where the target's knob was. A round the player ended by hand (End round in the challenge bar) is gone
+/// from the session, and so from here: the view then waits, and Close leaves the game.
+fn matched(ear: &Ear, session: &Session) -> Option<EarMatch> {
+    use enth_session::game::GameEdit as _;
+    let mut held = ear.matching.lock();
+    if !session.ear_match_live() {
+        *held = None;
+        return None;
+    }
+    let m = held.as_ref()?;
+    let scored = session.round().and_then(|r| r.first);
+    Some(EarMatch {
+        control: m.control.clone(),
+        skill: m.skill.clone(),
+        result: scored.as_ref().map(|s| s.score.passed),
+        about: if scored.is_some() {
+            m.about.clone()
+        } else {
+            String::new()
+        },
+    })
+}
+
+/// The view's Match-it records, applied under the session lock: [`EarRecord::Match`] starts round `index` of
+/// `params::dial_it_in(&spec, index)` as a Recreate round of the ear games' own origin (the worker prepares it as it
+/// does any challenge), [`EarRecord::MatchEnd`] ends it and brings the player's patch back. A refused start (a lesson
+/// or a round of the player's own is live) is said on the panel. The other records are returned for the progress file.
+fn apply_matches(ear: &Ear, session: &mut Session, records: Vec<EarRecord>) -> Vec<EarRecord> {
+    let mut rest = Vec::with_capacity(records.len());
+    for record in records {
+        match record {
+            EarRecord::Match { spec, index } => {
+                let started = u8::try_from(index)
+                    .map_err(|_| "a Match-it set has at most 256 rounds".to_owned())
+                    .and_then(|i| dial_round(&spec, i).map_err(|e| e.to_string()))
+                    .and_then(|round| {
+                        let held = Matching {
+                            control: round.control,
+                            skill: round.skill.unwrap_or_default(),
+                            about: round.about,
+                        };
+                        session
+                            .ear_match_start(round.challenge)
+                            .map(|()| held)
+                            .map_err(|e| format!("{e}: {}", e.hint()))
+                    });
+                match started {
+                    Ok(held) => {
+                        ear.log_line(&serde_json::json!({
+                            "schema": LOG_SCHEMA,
+                            "event": "match",
+                            "game": spec.game,
+                            "level": spec.level,
+                            "index": index,
+                            "control": held.control,
+                        }));
+                        *ear.matching.lock() = Some(held);
+                    }
+                    Err(why) => {
+                        *ear.matching.lock() = None;
+                        *ear.said.lock() = Some(format!("Dial it in could not start: {why}"));
+                    }
+                }
+            }
+            EarRecord::MatchEnd => {
+                session.ear_match_end();
+                *ear.matching.lock() = None;
+            }
+            other => rest.push(other),
+        }
+    }
+    rest
 }
 
 /// After a frame, under the session lock: the Ear panel's intents applied to the session's ear, with the shell's clock
@@ -738,7 +900,7 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
 pub fn after_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
     editor.apply_ear(session, crate::game::now_ms(), crate::game::fresh_seed());
     // What the view leaves for the progress file (lane EUI): written after unlocking ([`Ear::act`]).
-    let records = editor.take_ear_records();
+    let records = apply_matches(&game.ear, session, editor.take_ear_records());
     if !records.is_empty() {
         game.ear.records.lock().extend(records);
     }

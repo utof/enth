@@ -116,6 +116,8 @@ mod panel {
         progress: Arc<Progress>,
         today: Day,
         matched: Option<EarMatch>,
+        /// The shell's confusable pairs (lane EUF).
+        confusable: Vec<(String, String)>,
         /// What the view left for the shell, in order.
         records: Vec<EarRecord>,
         /// Questions the worker posts instead of the generators' (a round type no generator asks yet).
@@ -175,6 +177,7 @@ mod panel {
             progress: Arc::new(Progress::new()),
             today: TODAY,
             matched: None,
+            confusable: Vec::new(),
             records: Vec::new(),
             post: None,
             plays: Vec::new(),
@@ -190,20 +193,29 @@ mod panel {
             questions: questions
                 .iter()
                 .map(|q| {
-                    let EarKey::Choice { index, .. } = &q.key else {
-                        panic!("a choice game")
-                    };
                     let clips: Vec<String> = match q.clips.len() {
                         1 => vec!["Play".to_owned()],
                         2 => vec!["A".to_owned(), "B".to_owned()],
                         n => (1..=n).map(|i| i.to_string()).collect(),
                     };
-                    EarQuestion::choice(
-                        q.skill.clone().unwrap_or_default(),
-                        q.options.iter().map(|o| o.label.clone()).collect(),
-                        *index,
-                    )
-                    .with_examples(clips.into_iter().map(EarExample::open).collect())
+                    let skill = q.skill.clone().unwrap_or_default();
+                    // As the plugin's `session_question`: a choice, or the generator's own slider and value key.
+                    let asked = match (&q.key, &q.slider) {
+                        (EarKey::Choice { index, .. }, _) => EarQuestion::choice(
+                            skill,
+                            q.options.iter().map(|o| o.label.clone()).collect(),
+                            *index,
+                        ),
+                        (EarKey::Value(key), Some(s)) => EarQuestion::value(
+                            skill,
+                            EarSlider::new(s.name.clone(), s.unit.clone(), s.min, s.max, s.log),
+                            *key,
+                        ),
+                        _ => panic!("a choice or a value game"),
+                    };
+                    asked
+                        .with_examples(clips.into_iter().map(EarExample::open).collect())
+                        .about(q.about.clone())
                 })
                 .collect(),
         }
@@ -237,6 +249,7 @@ mod panel {
                                 progress: Arc::clone(&app.progress),
                                 today: app.today,
                                 matched: app.matched.clone(),
+                                confusable: app.confusable.clone(),
                             },
                         );
                     }
@@ -934,6 +947,192 @@ mod panel {
         let lines = threshold_lines(&h.state().progress.drills);
         assert!(lines[0].ends_with(" cents"), "{lines:?}");
         assert!(shown(&h, &lines[0]));
+    }
+
+    // -----------------------------------------------------------------------------------------------------------
+    // Lane EUF: the six open items, each driven through the view
+    // -----------------------------------------------------------------------------------------------------------
+
+    /// The generators' own slider level: Frequency finder's level 11, whatever level the drill asks.
+    fn the_slider_level(plan: &EarPlan) -> EarPost {
+        let mut spec = plan.spec;
+        spec.level = *enth_music::ladder::bands::SLIDER_LEVELS.start();
+        prepare(&EarPlan::new(spec).starting_at(plan.first))
+    }
+
+    /// **Item 1.** A generator asks a value question: Frequency finder's slider level is a Slider-estimate round, asked
+    /// in Hz on a log slider, judged by the generator's own key, with the generator's words in the replay.
+    #[test]
+    fn frequency_finders_slider_level_is_a_slider_round() {
+        let mut a = app(true);
+        a.games = vec![game(4, "Frequency finder", 11, 1)];
+        a.post = Some(the_slider_level);
+        let mut h = opened(a);
+        click(&mut h, "Start Frequency finder");
+        assert!(shown(&h, "Where is the band?"));
+        let view = h.state().session.ear().unwrap();
+        let q = view.question.clone().unwrap();
+        let slider = q.slider.clone().expect("a slider question");
+        assert!(slider.log && slider.unit == "Hz");
+        assert!(
+            q.options.is_empty() && q.key.is_none(),
+            "no option, key hidden"
+        );
+        // The key, from the generator the shell asked.
+        let mut spec = view.plan.spec;
+        spec.level = *enth_music::ladder::bands::SLIDER_LEVELS.start();
+        let made = questions_at(&spec, view.plan.first).unwrap().remove(0);
+        let EarKey::Value(key) = made.key else {
+            panic!("a value key")
+        };
+        assert!(!made.about.is_empty(), "the generator says what it was");
+        click(&mut h, "Play clip");
+        // A third of an octave above the band: inside the half-octave window.
+        let near = key.target() * 1.26;
+        h.get_by_label("Your estimate of the band")
+            .set_value_accesskit(f64::from(near));
+        h.run_steps(3);
+        click(&mut h, "Submit estimate");
+        let q = h.state().session.ear().unwrap().question.unwrap();
+        assert_eq!(q.correct, Some(true));
+        assert!(shown(&h, &made.about), "{}", made.about);
+        click(&mut h, "Next question");
+        assert_eq!(drills(&h), [(4, 1, 1)]);
+    }
+
+    /// **Item 4.** The words about the sound are the generators', in physical units, for a parameter game and for a
+    /// music game: the replay shows them once the question is answered and never before.
+    #[test]
+    fn the_replay_says_what_the_sound_was_in_physical_units() {
+        for (start, id, title, unit) in [
+            ("Start Spot the change", 1, "Spot the change", None),
+            (
+                "Start Interval stacks",
+                5,
+                "Interval stacks",
+                Some("semitone"),
+            ),
+        ] {
+            let mut a = app(true);
+            a.games = vec![game(id, title, 7, 1)];
+            let mut h = opened(a);
+            click(&mut h, start);
+            let view = h.state().session.ear().unwrap();
+            let made = questions_at(&view.plan.spec, view.plan.first)
+                .unwrap()
+                .remove(0);
+            assert!(!made.about.is_empty(), "{title} has words");
+            assert!(!made.about.contains("of its steps"), "{}", made.about);
+            if let Some(unit) = unit {
+                assert!(made.about.contains(unit), "{}", made.about);
+            }
+            assert!(!shown(&h, &made.about), "hidden while the question is open");
+            let (options, _) = question(&h);
+            click(&mut h, &format!("Answer {}", options[0]));
+            assert!(shown(&h, &made.about), "{}", made.about);
+        }
+    }
+
+    /// **Item 5.** Note naming is listed opt-in, under its own line with the honest copy, and is never in a workout.
+    #[test]
+    fn note_naming_is_listed_opt_in_with_its_copy_and_never_in_a_workout() {
+        use enth_ui::editor::ear::panel::OPT_IN;
+        let copy = enth_music::ladder::facts::NOTE_NAMING_COPY;
+        let mut a = app(true);
+        a.games = skilled();
+        a.games.push(EarGame {
+            opt_in: true,
+            note: copy.to_owned(),
+            skills: vec!["ear.pitch.C".to_owned()],
+            ..game(9, "Note naming", 3, 2)
+        });
+        let mut h = opened(a);
+        assert!(shown(&h, OPT_IN));
+        assert!(shown(&h, copy));
+        let workout = h.state().editor.ear().workout().unwrap().clone();
+        assert!(!workout.segments.is_empty());
+        assert!(workout.segments.iter().all(|s| s.game != 9), "{workout:?}");
+        // The opt-in games come after the others, so the rows above them stay where they were.
+        let y = |label: &str| h.get_by_label(label).rect().min.y;
+        assert!(y("Start Note naming") > y("Start Interval stacks"));
+        assert!(y(OPT_IN) > y("Start Interval stacks"));
+        click(&mut h, "Start Note naming");
+        assert_eq!(h.state().session.ear().unwrap().plan.spec.game, 9);
+    }
+
+    /// **Item 6.** The shell's confusable pairs reach the composer: m3 and M3 are met alone before they mix.
+    #[test]
+    fn confusable_skills_from_the_shell_are_met_alone_first() {
+        let intervals = || {
+            vec![EarGame {
+                skills: vec!["ear.interval.m3".to_owned(), "ear.interval.M3".to_owned()],
+                ..game(5, "Interval stacks", 10, 20)
+            }]
+        };
+        let focus = |confusable: Vec<(String, String)>| {
+            let mut a = app(true);
+            a.games = intervals();
+            a.confusable = confusable;
+            let h = opened(a);
+            h.state().editor.ear().workout().unwrap().segments[0]
+                .focus
+                .len()
+        };
+        assert_eq!(focus(Vec::new()), 2, "with no pair they mix at once");
+        let pair = ("ear.interval.m3".to_owned(), "ear.interval.M3".to_owned());
+        assert_eq!(focus(vec![pair]), 1, "a pair is met alone first");
+    }
+
+    /// **Item 3.** A game whose levels mean something physical says its threshold in that unit on the end page, even
+    /// when its questions span skills (the per-skill measure needs one skill; the line does not).
+    #[test]
+    fn the_end_page_says_the_threshold_in_the_games_unit() {
+        fn two_skills(plan: &EarPlan) -> EarPost {
+            let key = u8::from(plan.spec.seed.is_multiple_of(4));
+            let skill = if plan.spec.seed.is_multiple_of(2) {
+                "ear.interval.m3"
+            } else {
+                "ear.interval.P5"
+            };
+            EarPost::Ready {
+                questions: vec![
+                    EarQuestion::choice(skill, vec!["a".to_owned(), "b".to_owned()], key)
+                        .with_examples(vec![EarExample::open("Play")]),
+                ],
+            }
+        }
+        let mut a = app(true);
+        a.games = vec![EarGame {
+            ladder: Some(EarLadder {
+                unit: Unit::Semitones,
+                milli: vec![7000, 5000, 3000, 2000, 1000],
+            }),
+            ..game(5, "Interval stacks", 5, 40)
+        }];
+        a.post = Some(two_skills);
+        let mut h = opened(a);
+        click(&mut h, "Start Interval stacks");
+        while h.state().session.ear().is_some() {
+            click(&mut h, "Answer a");
+            click(&mut h, "Next question");
+        }
+        let summary = h
+            .state()
+            .records
+            .iter()
+            .find_map(|r| match r {
+                EarRecord::Drill(s) => Some(s.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let level = summary.threshold.expect("40 answers turn the track");
+        let ladder = Ladder::new(Unit::Semitones, vec![7.0, 5.0, 3.0, 2.0, 1.0]).unwrap();
+        let said = format!("threshold about {:.1} semitones", ladder.value_at(level));
+        let line = format!(
+            "Interval stacks: {} of 40 right, level {} to {}, {said}",
+            summary.right, summary.start_level, summary.end_level
+        );
+        assert!(shown(&h, &line), "{line}");
     }
 
     /// The Ear and Create columns are exclusive: the one that opens closes the other.

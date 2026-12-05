@@ -844,6 +844,49 @@ pub fn drill_questions_at(spec: &EarSpec, first: u32) -> Result<Vec<EarQuestion>
         .collect()
 }
 
+/// A Dial it in round (game 2) as a shell starts it ([`dial_round`]; lane EUF): the challenge, and what to say.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DialRound {
+    /// The constrained Recreate round (`params::dial_it_in`).
+    pub challenge: Challenge,
+    /// The one knob the round leaves editable, in the editor's name ("Cutoff").
+    pub control: String,
+    /// The Review skill the round trains (`svf.cutoff`).
+    pub skill: Option<String>,
+    /// Where the target's knob was, for after the submit ("Cutoff went up 4 semitones, from 2kHz to 2.52kHz").
+    pub about: String,
+}
+
+/// Round `index` of a Dial it in set of `spec`, with its words. The knob and its skill are read off the challenge's
+/// own constraint and the words off its own draw, so nothing here can disagree with the round the scorer judges.
+pub fn dial_round(spec: &EarSpec, index: u8) -> Result<DialRound, ChallengeError> {
+    let challenge = params::dial_it_in(spec, index).map_err(params::as_challenge_error)?;
+    let base = params::base();
+    let control = challenge.constraints.editable.iter().find_map(|s| match s {
+        crate::v2::Selector::Param(addr) => Some(addr.clone()),
+        _ => None,
+    });
+    let target = challenge
+        .draw()
+        .and_then(|d| d.draw(&base, params::phrase()).ok())
+        .map(|drawn| drawn.patch);
+    let words = control
+        .as_ref()
+        .zip(target.as_ref())
+        .and_then(|(c, t)| move_words(&base, t, c));
+    Ok(DialRound {
+        control: control
+            .as_ref()
+            .map(|c| knob_options(&base, std::slice::from_ref(c)).remove(0).label)
+            .unwrap_or_default(),
+        skill: control.as_ref().and_then(|c| skill_of(&base, c)),
+        about: words
+            .map(|w| format!("The target's {}", w.sentence()))
+            .unwrap_or_default(),
+        challenge,
+    })
+}
+
 /// How a control moved between two patches, in words.
 struct MoveWords {
     name: &'static str,

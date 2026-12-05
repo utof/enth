@@ -17,7 +17,7 @@
 //! Every answer goes through the real judge (`ear/1`, [`scorers::judge`]); draws come from `enth-dsp`'s pinned `Rng`,
 //! keyed from the run's seed, so a run repeats exactly.
 
-use enth_challenge::ear::scorers::{self, EarAnswer};
+use enth_challenge::ear::scorers::{self, EarAnswer, EarKey, ValueScale};
 use enth_challenge::score::ScorerId;
 use enth_dsp::util::rng::Rng;
 
@@ -224,21 +224,38 @@ pub fn play_item(item: &Item, rng: &mut Rng, tallies: &mut [Tally]) -> Result<()
     Ok(())
 }
 
-/// Tap back's key through the judge: the oracle answers the key's own onsets.
+/// An option-less key through its judge: the oracle answers the key's own onsets (Tap back) or its own value (a
+/// slider question, lane EUF), and for a value also one a whole tolerance and a half away, which must be wrong.
 ///
 /// # Errors
-/// The judge refuses the key's own answer, or does not call it right.
+/// The judge refuses the key's own answer, does not call it right, or calls a value outside the tolerance right.
 pub fn tap_oracle(item: &Item) -> Result<(), String> {
-    let j = scorers::judge(&ScorerId::TAPS_V1, &item.ekey, &item.ekey.right_answer())
-        .map_err(|e| e.to_string())?;
-    if j.right {
-        Ok(())
-    } else {
-        Err(format!(
-            "item {}: the judge does not accept the key's own taps",
+    let id = match &item.ekey {
+        EarKey::Value(_) => ScorerId::EAR_VALUE_V1,
+        _ => ScorerId::TAPS_V1,
+    };
+    let j =
+        scorers::judge(&id, &item.ekey, &item.ekey.right_answer()).map_err(|e| e.to_string())?;
+    if !j.right {
+        return Err(format!(
+            "item {}: the judge does not accept the key's own answer",
             item.index
-        ))
+        ));
     }
+    if let EarKey::Value(v) = &item.ekey
+        && v.scale == ValueScale::Octaves
+    {
+        let off = v.target() * 2f32.powf(1.5 * v.tolerance_milli as f32 / 1000.0);
+        let far =
+            scorers::judge(&id, &item.ekey, &EarAnswer::Value(off)).map_err(|e| e.to_string())?;
+        if far.right {
+            return Err(format!(
+                "item {}: the judge accepts a value one and a half tolerances from the key",
+                item.index
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The ideal observer's answer to a measured item: it picks uniformly among the options it cannot tell from the right

@@ -30,6 +30,9 @@ pub enum Axis {
     Octaves,
 }
 
+/// The honest copy shown with the opt-in note naming game (docs/ear.md, "The games"; Wong 2025's training results).
+pub const NOTE_NAMING_COPY: &str = "Most adults who train for about 20 hours learn to name a handful of notes; a few learn all twelve; most stop sooner";
+
 /// **What each level of `game` asks the listener to resolve**, level 1 first, in thousandths of the axis' unit, or
 /// `None` for a game with no physical axis (see the [module docs](self)).
 ///
