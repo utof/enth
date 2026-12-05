@@ -530,6 +530,8 @@ type Rescored = (f64, String, BTreeMap<String, Option<f64>>, Option<ScoreRec>);
 type PendingFamilies = Vec<(String, String, Vec<Rescored>)>;
 
 fn add_runs(runs: &mut Runs, text: &str, tag: &str, notes: &mut Vec<String>) -> Result<(), String> {
+    // `families` lines whose rescore did not reproduce the recorded scores: one note per file.
+    let mut differs = 0usize;
     for (i, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -592,15 +594,17 @@ fn add_runs(runs: &mut Runs, text: &str, tag: &str, notes: &mut Vec<String>) -> 
                     })
                     .unwrap_or_default();
                 if v.get("checked").and_then(|c| c.as_str()) != Some("same") {
-                    notes.push(format!(
-                        "{tag}line {}: the families of {run_id}/{target} were not checked the same as recorded",
-                        i + 1
-                    ));
+                    differs += 1;
                 }
                 runs.pending.push((run_id, target, cps));
             }
             other => notes.push(format!("{tag}line {}: record {other:?} skipped", i + 1)),
         }
+    }
+    if differs > 0 {
+        notes.push(format!(
+            "{tag}{differs} families line(s) were not checked the same as recorded (the rescoring build scores them otherwise)"
+        ));
     }
     Ok(())
 }

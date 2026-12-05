@@ -459,6 +459,11 @@ cargo xtask gr3-report --s2b --a base0=DIR[,FAMILIES.jsonl] [--b NAME=DIR] [--re
 | B5 | The S2b default objective is the product's guard | "Both arms run create's product configuration"; a run that wants another names it, and every line records it |
 | B6 | A sealed read may use a model's proposals file | In render mode a proposal does not depend on time, so it is the same as proposing inside a clock; GR3's clause 1 keeps its refusal |
 | B7 | `select_ds2.py` is not written | Lane DS2's `ds2 show` does not exist yet, so its output format is unknown; the driver comes with the amendment |
+| B8 | **Every arm is read with one scorer:** a rescore writes the score its build gives each checkpoint, and the report uses it in place of the recorded one (which it keeps) | `sound/1` depends on the mask rules: its JND scale (the jitter set), the nuisance parameters and the module pairing all read `observable()`. Lane MSK's rules for the S2a kinds (F1b) moved it on targets with S2a modules between `base0`'s build and main; see below |
+
+### `sound/1` moved on S2a targets between `base0` and main
+
+Rescoring `base0`'s own patches with today's build (patch hashes equal) gave another `sound/1` on 23 of the 30 bass dev targets, by up to 8 points (`bass-metal-ratio-clang-wet` 91.8 → 83.5 % at 250 renders, `bass-neuro-notch-phaser-dry` 73.8 → 80.2 %). The only scorer-side change between `fb2ce13` and `1d2c4b9` is `crates/enth-challenge/src/random/mask.rs` (lane MSK): `sound/1`'s jitter set, its nuisance list and the round's pairing read the mask, and the mask now has rules for `wt`, `dist`, `comb`, `formant`, `ott`, `chorus` and `mseg`. Generator-v1 targets have none of those modules. So **a target's `sound/1` is the build's, not the target's,** on S2a sounds: an A/B compares arms only through one scorer, and `base0`'s records are read through the rescore. GS2b's "nothing moved: `sound/1` unchanged" holds for generator v1 and not for the S2a targets.
 
 ### The dev run
 
@@ -468,4 +473,4 @@ Running: arm `evb-dev-guard` (create's product configuration at this branch: the
 
 - **SEL:** put the archive's held-out pick, its member list and the tie band in the record; the report then reads them instead of its emulation, and prints where the two agree.
 - **RCH, CRE:** an A/B is two `gr3-run --s2b` batches (yours, and `base0`'s records), read with `gr3-report --s2b --a base0=... --b NAME=...`. A step that acts only past 4,000 renders reads Q48. Append the printed gain-table row above when you adopt a change.
-- **BAS, the coordinator:** `base0`'s quality records need the same `enth-datagen gr3 rescore` as its flash tier once they are complete (the patches sidecars are on the desktop).
+- **BAS, the coordinator:** `base0`'s quality records need the same `enth-datagen gr3 rescore` as its flash tier once they are complete (the patches sidecars are on the desktop). Any later change to the mask rules or to `sound/1` means rescoring every baseline the A/Bs read.

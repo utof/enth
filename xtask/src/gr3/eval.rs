@@ -464,7 +464,12 @@ fn f(x: f64, d: usize) -> String {
     } else if x.is_infinite() {
         if x > 0.0 { "∞" } else { "−∞" }.to_owned()
     } else {
-        format!("{x:.d$}")
+        let s = format!("{x:.d$}");
+        // A value that rounds to zero prints without a sign.
+        match s.strip_prefix('-') {
+            Some(rest) if rest.chars().all(|c| c == '0' || c == '.') => rest.to_owned(),
+            _ => s,
+        }
     }
 }
 
@@ -1952,6 +1957,8 @@ mod tests {
         assert_eq!(rank_sum_best(&refs, &members), Some(1));
         // Log-ratios and percent closer: half the distance is 50 % closer.
         assert!((Ratio::pct(log_ratio(2.0, 1.0)) - 50.0).abs() < 1e-12);
+        assert_eq!(f(-1e-9, 1), "0.0");
+        assert_eq!(f(-0.25, 1), "-0.2");
         assert_eq!(log_ratio(0.0, 0.0), 0.0);
         assert_eq!(log_ratio(1.0, 0.0), f64::NEG_INFINITY);
         // Infinities rank above everything: all five positive, one infinite, p = 1/32.
