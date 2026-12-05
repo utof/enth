@@ -379,6 +379,39 @@ fn a_sustain_loop_that_never_holds_is_a_one_shot() {
     }
 }
 
+/// The re-check's should-fix: where `wt1.level` plus its routes' depths passes 100, the level clamps and a scaled
+/// one would not, so the AM balance leaves the patch as it is (the render is the patch's own); below that it
+/// balances.
+#[test]
+fn the_am_balance_skips_a_level_that_could_clamp() {
+    let l = OutputLayout::v2();
+    for (level, lfo, balanced) in [(80.0, 50.0, false), (60.0, 30.0, true)] {
+        let mut a = base();
+        on(&mut a, "wt1");
+        on(&mut a, "osc2");
+        set(&mut a, "osc2.level", 0.0);
+        set(&mut a, "osc2.semi", 7.0);
+        set(&mut a, "osc2.wave", 0.0);
+        set(&mut a, "wt1.level", level);
+        set(&mut a, "wt1.am", 50.0);
+        route(&mut a, "osc2", "wt1.am", 40.0);
+        route(&mut a, "lfo1", "wt1.level", lfo);
+        let c = canonical(&l, &a);
+        let am = c.value(&"wt1.am".parse().unwrap()).unwrap();
+        if balanced {
+            assert_eq!(am, 100.0, "level {level}, lfo {lfo}");
+            assert!(
+                apart(&heard(&a), &heard(&c)) < 1e-4,
+                "level {level}, lfo {lfo}"
+            );
+        } else {
+            assert_eq!(am, 50.0, "level {level}, lfo {lfo}: left as it is");
+            assert_eq!(c.value(&"wt1.level".parse().unwrap()), Some(level));
+            assert_eq!(heard(&a), heard(&c), "level {level}, lfo {lfo}");
+        }
+    }
+}
+
 /// N1 on the legato pair (0–1,750 ms and 1,500–3,250 ms, overlapping): whether a sustain loop holds depends on
 /// `voice.mode`. In `poly` each note has its own shape and gate; in `legato` the second note neither restarts the
 /// shape nor lets the gate go; in `mono` it restarts the shape. Each case is folded exactly when the render says

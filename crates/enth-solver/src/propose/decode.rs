@@ -1984,8 +1984,8 @@ impl OutputLayout {
             for b in &self.balances {
                 let _ = writeln!(
                     t,
-                    "balance {}: with an audio route into it, the larger of {} and the largest |depth| into it becomes 100: both are divided by it / 100, and {} and every depth into it are multiplied by it / 100",
-                    b.am, b.am, b.level
+                    "balance {}: with an audio route into it, and {} plus every |depth| into it at most 100, the larger of {} and the largest |depth| into it becomes 100: both are divided by it / 100, and {} and every depth into it are multiplied by it / 100",
+                    b.am, b.level, b.am, b.level
                 );
             }
             let _ = writeln!(
@@ -2998,7 +2998,8 @@ impl OutputLayout {
 
     /// The wavetable's AM balance (the F3m judge's M4): with an audio route into `am`, the larger of `am` and the
     /// largest |depth| into it becomes exactly 100; `am` and those depths are divided by it / 100, and `level` and
-    /// every control depth into `level` are multiplied (in ring mode, `am` 0, the largest depth becomes 100).
+    /// every control depth into `level` are multiplied (in ring mode, `am` 0, the largest depth becomes 100). Not
+    /// when `level` plus every |depth| into it passes 100: the level could clamp, and scaled it would not.
     fn balance(patch: &mut Patch, b: &Balance) -> Result<bool, enth_patch::OpError> {
         let inputs: Vec<(RouteAddr, f32)> = patch
             .routes
@@ -3023,6 +3024,17 @@ impl OutputLayout {
             return Ok(false);
         };
         if top <= 0.0 || top == 100.0 || top > 100.0 {
+            return Ok(false);
+        }
+        // A level that its routes could push past the top of its range is clamped there, and a scaled level would
+        // not be: the balance would change the sound, so it holds only where no clamp can happen (the re-check).
+        let reach: f32 = patch
+            .routes
+            .iter()
+            .filter(|r| r.dst == b.level)
+            .map(|r| r.depth.abs())
+            .sum();
+        if level + reach > 100.0 {
             return Ok(false);
         }
         let k = top / 100.0;
@@ -3931,7 +3943,7 @@ mod tests {
 
     /// The pinned SHA-256 of layout 2's canonical text (`layout-v2.txt`), as docs/r3.md quotes it.
     const LAYOUT_V2_SHA256: &str =
-        "d128ebada2a8ffaa8e1334335035b7f7b1626d804394edb78f4ed5ee34329e65";
+        "fd05885e608e4736d84472c5381ac9b3d93c4061f96ec524611e25fa469e1e35";
 
     #[test]
     fn the_v2_layout_is_pinned() {

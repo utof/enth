@@ -1455,7 +1455,7 @@ pub const RULES: [Rule; 15] = [
     },
     Rule {
         name: "am-balance",
-        rule: "with an AM route into wt1.am, the larger of wt1.am and the largest AM depth is set to 100, the other divided by the same factor, and wt1.level and every depth into it multiplied by it (in ring mode, am 0, the largest depth is 100); in every source, and layout 2's canonicalise holds it too",
+        rule: "with an AM route into wt1.am, the larger of wt1.am and the largest AM depth is set to 100, the other divided by the same factor, and wt1.level and every depth into it multiplied by it (in ring mode, am 0, the largest depth is 100), unless wt1.level plus every |depth| into it passes 100 (the level could clamp, and scaled it would not); in every source, and layout 2's canonicalise holds it too",
         reason: "wt1's output is level times (am/100 plus depth/100 times the input), so (80, 50, 40) and (40, 100, 80) are one sound (bit-identical, the F3m judge's M4); with the larger at 100 it has one label, as ott-balance does for the OTT",
     },
     Rule {

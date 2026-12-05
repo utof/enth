@@ -308,7 +308,8 @@ fn rule_am_balance() {
             .map(|r| r.depth.abs())
             .collect::<Vec<f32>>()
     };
-    let (mut balanced, mut ring, mut sources) = (0, 0, std::collections::BTreeSet::new());
+    let (mut balanced, mut ring, mut clamped, mut sources) =
+        (0, 0, 0, std::collections::BTreeSet::new());
     for d in draws(&s, 47, 6_000) {
         let p = &d.patch;
         let depths = am(p);
@@ -316,6 +317,17 @@ fn rule_am_balance() {
             continue;
         }
         let top = depths.iter().copied().fold(v(p, "wt1.am"), f32::max);
+        // A level its routes could push past 100 % is left as drawn (it would clamp, and scaled it would not).
+        let reach: f32 = p
+            .routes
+            .iter()
+            .filter(|r| r.dst.to_string() == "wt1.level")
+            .map(|r| r.depth.abs())
+            .sum();
+        if v(p, "wt1.level") + reach > 100.0 {
+            clamped += 1;
+            continue;
+        }
         assert_eq!(
             top,
             100.0,
@@ -337,7 +349,7 @@ fn rule_am_balance() {
     }
     assert!(
         balanced > 60 && ring > 10,
-        "{balanced} balanced, {ring} in ring mode"
+        "{balanced} balanced, {ring} in ring mode, {clamped} left for a level that could clamp"
     );
     assert!(
         sources.contains("v2") && sources.contains("uniform"),

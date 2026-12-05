@@ -1348,8 +1348,9 @@ fn apply_rules(p: &mut Patch, ctx: &Ctx) -> Result<(), DrawError> {
 }
 
 /// Rule `am-balance`: with an AM route into `wt1.am`, the larger of `wt1.am` and the largest AM depth is set to 100
-/// and the others divided by the same factor, which `wt1.level` and every route depth into it are multiplied by
-/// (layout 2's canonicalise holds the same rule, so a patch from any source is balanced before it is rendered).
+/// and the others divided by the same factor, which `wt1.level` and every route depth into it are multiplied by,
+/// unless `wt1.level` plus every |depth| into it passes 100 (layout 2's canonicalise holds the same rule, so a patch
+/// from any source is balanced before it is rendered).
 fn am_balance(p: &mut Patch) -> Result<(), DrawError> {
     let am_addr = addr("wt1.am")?;
     let level_addr = addr("wt1.level")?;
@@ -1368,6 +1369,17 @@ fn am_balance(p: &mut Patch) -> Result<(), DrawError> {
         return Ok(());
     };
     if top <= 0.0 || top >= 100.0 {
+        return Ok(());
+    }
+    // Where the level's routes could push it past 100 % it clamps, and scaled it would not: no balance (as layout
+    // 2's canonicalise).
+    let reach: f32 = p
+        .routes
+        .iter()
+        .filter(|r| r.dst == level_addr)
+        .map(|r| r.depth.abs())
+        .sum();
+    if level + reach > 100.0 {
         return Ok(());
     }
     let k = top / 100.0;
