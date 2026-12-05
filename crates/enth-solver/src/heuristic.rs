@@ -23,7 +23,8 @@
 //! (a sine at +24 st into `wt1`'s PM input), is heard only through its carrier: the mask leaves its parameters free
 //! since S2b, but it is a modulator, and its `semi` is a frequency ratio, not the pitch. Tuning it to the measured
 //! pitch turned `fm_bass`'s 4:1 ratio into 1:1 while the fundamental stayed put, so neither the pitch guard nor the
-//! probe saw it. A `wt` is never tuned (as before): a patch whose only voice is a `wt` gets no pitch suggestion.
+//! probe saw it. A `wt` is never tuned (as before): a patch whose only voice is a `wt` gets no pitch suggestion. A
+//! patch whose enabled oscillators are all heard gets exactly the suggestions it got before.
 //!
 //! It does **not** guess categorical parameters (a waveform is not in the descriptors; [`search`](crate::search)
 //! probes the neighbours and keeps the best), resonance, drive, key tracking, filter envelopes, LFOs or effects.
