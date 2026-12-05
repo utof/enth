@@ -270,6 +270,13 @@ expression: v
       "additionalProperties": false,
       "description": "The model a job drew starts from (`settings.model`). Its starts are recorded as patches with `provenance.kind`\n`model`, so a replay needs neither the model file nor inference; these say which file and which input made them.",
       "properties": {
+        "decode": {
+          "description": "How its hypotheses were decoded (lane CRE, additive within `/1`): `scalar`, written with `layout`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "dropped": {
           "default": [],
           "description": "The hypotheses dropped, in hypothesis order, with why (a non-finite value or confidence, a decode error).",
@@ -292,6 +299,16 @@ expression: v
           "description": "The model input's hash (feature set 1, computed from the intake before any `--perf`); null when it could not\nbe computed (a silent window), and the model proposed nothing.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "layout": {
+          "description": "The model's output layout (lane CRE, S2b, additive within `/1`): `2` for an S2b model (its hypotheses are\ntemplate-1 patches); absent for layout 1 (propose v0-b), so earlier outputs are unchanged.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -635,6 +652,60 @@ expression: v
         },
         {
           "additionalProperties": false,
+          "description": "A neighbour from the S2a bank (a second `--bank`, `ENTHBANK` format 2; lane CRE, S2b): a `ds2` patch on template\n1 transposed to the upload's note, picked to cover several structures; after the first bank's neighbours.",
+          "properties": {
+            "bank_index": {
+              "description": "Its index in the bank.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "embedding_distance": {
+              "description": "Its embedding distance to the upload, in nepers.",
+              "format": "double",
+              "type": "number"
+            },
+            "key": {
+              "description": "Its `ds2` key (the index in the bank's stream).",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "knn_s2a",
+              "type": "string"
+            },
+            "rank": {
+              "description": "Its rank among the S2a bank's neighbours proposed (0 is the nearest).",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stratum": {
+              "description": "Its `ds2` stratum.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "structure": {
+              "description": "Its structure as the bank reads it (`osc1+wt1+dist1 pm lfo`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "rank",
+            "bank_index",
+            "key",
+            "stratum",
+            "structure",
+            "embedding_distance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "One of a model's hypotheses (R3b, `--model`): decoded under the job's performance, after the k-NN neighbours in\ndescending confidence.",
           "properties": {
             "confidence": {
@@ -754,6 +825,58 @@ expression: v
       ],
       "type": "object"
     },
+    "CreateS2aBankOut": {
+      "additionalProperties": false,
+      "description": "The S2a bank a job retrieved from (`settings.bank_s2a`, lane CRE).",
+      "properties": {
+        "ds2": {
+          "description": "The `ds2` sampler's version its patches were drawn with.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entries": {
+          "description": "Its entries.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layout": {
+          "description": "The output layout its label screen used (2).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "neighbours": {
+          "description": "The neighbours the job asked of it (16).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sha256": {
+          "description": "SHA-256 of the bank file.",
+          "type": "string"
+        },
+        "template": {
+          "description": "The template its patches are differences from (1).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sha256",
+        "entries",
+        "ds2",
+        "template",
+        "layout",
+        "neighbours"
+      ],
+      "type": "object"
+    },
     "CreateSettingsOut": {
       "additionalProperties": false,
       "description": "The settings a job ran under.",
@@ -776,7 +899,18 @@ expression: v
               "type": "null"
             }
           ],
-          "description": "The bank, when `--bank` gave one."
+          "description": "The first bank, when `--bank` gave one (`ENTHBANK` format 1, `enth-bank-v1.bin`)."
+        },
+        "bank_s2a": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CreateS2aBankOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The S2a bank, when a `--bank` gave one (`ENTHBANK` format 2, `enth-bank-v2.bin`; lane CRE, S2b, additive within\n`/1`): absent otherwise, so earlier outputs are unchanged."
         },
         "budget": {
           "description": "The render cap (`--budget`; default 4000): only a cap, the schedule never depends on it.",
@@ -822,6 +956,13 @@ expression: v
           "description": "Neighbours closer than this to one already proposed are skipped (nepers).",
           "format": "double",
           "type": "number"
+        },
+        "mode": {
+          "description": "The mode (`--mode`; lane CRE, S2b, additive within `/1`): `quality`; absent for `flash`, the mode every output\nbefore S2b ran.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "model": {
           "anyOf": [

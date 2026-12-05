@@ -3,9 +3,10 @@
 //! all additive to SK3's output).
 //!
 //! ```text
-//! enth create --target kick.wav [--candidates 8] [--seconds 60] [--budget N] [--stop-at D] [--score-seconds 3]
-//!             [--bank enth-bank-v1.bin] [--model enth-model-<id>.bin] [--perf …|--note A3 --vel 100 --hold 0.4s]
-//!             [--seed 1] [--workers N] [--out best.patch.json] [--record run.json]
+//! enth create --target kick.wav [--mode flash|quality] [--candidates 8] [--seconds 60] [--budget N] [--stop-at D]
+//!             [--score-seconds 3] [--bank enth-bank-v1.bin [--bank enth-bank-v2.bin]] [--model enth-model-<id>.bin]
+//!             [--perf …|--note A3 --vel 100 --hold 0.4s] [--seed 1] [--workers N] [--out best.patch.json]
+//!             [--record run.json]
 //! ```
 //!
 //! "Create from sound" for agents and GR3 (docs/r3.md, "`enth create`"):
@@ -19,17 +20,24 @@
 //!    `--perf`, `--note`, `--vel` and `--hold` override the key, the velocity and the hold the intake inferred (the
 //!    onset and the clip stay the intake's).
 //! 3. **The portfolio**: the heuristic start, the templates (`content/templates/`) and, with `--bank`, the k-NN
-//!    neighbours; without a bank the job says so and runs on the rest. With `--model` (R3b, lane `PUIb`), the model's
+//!    neighbours; without a bank the job says so and runs on the rest. **`--bank` may be given twice** (lane CRE, S2b):
+//!    each file is read by its format, the first bank (`ENTHBANK` format 1, `enth-bank-v1.bin`) and the S2a bank
+//!    (format 2, `enth-bank-v2.bin`), and the S2a bank's neighbours join after the first bank's
+//!    (`Portfolio::build_with`, `settings.bank_s2a`). With `--model` (R3b, lane `PUIb`), the model's
 //!    hypotheses follow, in descending confidence (`create::Model::propose`: its input and cue from the intake before
 //!    any override, each row decoded under the performance played, inside the `--seconds` clock); the model file is
 //!    parsed before the clock starts, as the plugin parses one once for all its jobs. A refused model file is not an
 //!    error: the job runs search alone, and a note gives the code and the hint (docs/r3.md, "Refusals").
-//! 4. **`create`**: K branches refined by successive halving on the CLI's rayon pool, scored by lane OBJ's robust
+//! 4. **The mode** (`--mode`, lane CRE, S2b): `flash` (default: today's create, a 4,000-render cap, `--seconds` at
+//!    most 300) or `quality` (the same job to 128,000 renders, `--seconds` 900 by default and at most 900; a run the
+//!    clock stops returns its best so far, and is a prefix of the full one). Recorded as `settings.mode` (absent for
+//!    flash). `--budget` overrides either cap.
+//! 5. **`create`**: K branches refined by successive halving on the CLI's rayon pool, scored by lane OBJ's robust
 //!    distance plus lane CRO's pitch guard (`logmel-pool85-robust-guard/1`:
 //!    `RobustMetricTarget::from_intake_scored` and `ClipGuard::from_target`, one guarded `RobustWorker` per thread;
 //!    recorded as the record's `settings.objective`), distances by index, so the result is the same for any
 //!    `--workers`. `--budget` caps the renders (the schedule never depends on it); `--stop-at` ends the job once a
-//!    candidate is that close; the wall-clock cap (`--seconds`, at most 300) is checked before every render, and a
+//!    candidate is that close; the wall-clock cap (`--seconds`, at most 300 in flash, 900 in quality) is checked before every render, and a
 //!    batch it interrupts is dropped: the run is then the same job with its renders as the budget (`replay_cfg`), on
 //!    any machine.
 //!
@@ -64,10 +72,10 @@ use enth_solver::create::guard::{ClipGuard, GuardCfg, METRIC_ROBUST_GUARD};
 use enth_solver::create::pick::Scores;
 use enth_solver::create::record::{CandidateRecord, CreateRecord, RecordContext};
 use enth_solver::create::{
-    CreateCfg, CreateJob, CreateStop, Inputs, Judge, JudgeTarget, Model, ModelProposals, Portfolio,
-    Provenance, SCORE_S, Target, Template,
+    CreateJob, CreateMode, CreateStop, Inputs, Judge, JudgeTarget, Model, ModelProposals,
+    Portfolio, Provenance, SCORE_S, Target, Template,
 };
-use enth_solver::nearest::Bank;
+use enth_solver::nearest::{self, Bank, v2};
 use enth_solver::propose::pack::MAX_FILE_BYTES;
 use enth_solver::robust::RobustMetricTarget;
 use rayon::prelude::*;
@@ -79,8 +87,11 @@ use crate::perf::{Perf, PerfArgs, note_name};
 use crate::schema::{NoteRef, PerfFile, PerfNote, ids};
 use crate::{patchio, templates};
 
-/// The longest wall-clock cap (s): every result arrives in under 5 minutes (GR3, clause 3).
-const MAX_SECONDS: f64 = 300.0;
+/// The longest wall-clock cap in flash (s): every result arrives in under 5 minutes (GR3, clause 3). Quality's is
+/// `CreateMode::max_seconds` (900; lane CRE).
+const MAX_SECONDS: f64 = enth_solver::create::FLASH_MAX_SECONDS;
+/// Flash's default cap (s).
+const FLASH_SECONDS: f64 = 60.0;
 /// The most candidates.
 const MAX_CANDIDATES: usize = 16;
 
@@ -121,16 +132,16 @@ pub struct Args {
     /// heuristic and the templates are 4; `--bank` adds up to 16 neighbours).
     #[arg(long, value_name = "K", default_value_t = 8)]
     pub candidates: usize,
-    /// The wall-clock cap in seconds (above 0, at most 300), from decoding to the last candidate. A capped run depends
-    /// on the machine's speed; the record's renders replay it exactly.
-    #[arg(
-        long,
-        value_name = "SECONDS",
-        default_value_t = 60.0,
-        allow_negative_numbers = true
-    )]
-    pub seconds: f64,
-    /// The most renders (default 4000): only a cap, the schedule never depends on it.
+    /// Flash (today's create: a result in under 5 minutes) or quality (the same job continued to 128,000 renders, up to
+    /// 15 minutes; a run the clock stops returns its best so far). Recorded as `settings.mode`.
+    #[arg(long, value_name = "MODE", default_value = "flash", value_parser = ["flash", "quality"])]
+    pub mode: String,
+    /// The wall-clock cap in seconds, from decoding to the last candidate: above 0, at most 300 in flash (default 60)
+    /// and 900 in quality (default 900). A capped run depends on the machine's speed; the record's renders replay it
+    /// exactly.
+    #[arg(long, value_name = "SECONDS", allow_negative_numbers = true)]
+    pub seconds: Option<f64>,
+    /// The most renders (default 4000 in flash, 128000 in quality): only a cap, the schedule never depends on it.
     #[arg(long, value_name = "N")]
     pub budget: Option<usize>,
     /// Stop the job as soon as a candidate's distance is at or below this (`stop` reads `goal`). The distance is the
@@ -149,9 +160,10 @@ pub struct Args {
     )]
     pub score_seconds: f64,
     /// The k-NN bank (`enth-bank-v1.bin`, from `cargo xtask bank`). Without it the job runs on the heuristic and
-    /// the templates.
+    /// the templates. Give it twice for the S2a bank too (`enth-bank-v2.bin`, from `cargo xtask bank --format 2`):
+    /// each file is read by its format, and the S2a bank's neighbours join after the first bank's.
     #[arg(long, value_name = "FILE")]
-    pub bank: Option<PathBuf>,
+    pub bank: Vec<PathBuf>,
     /// A proposal model (`enth-model-<id>.bin`, R3b): its hypotheses join the starts after the k-NN neighbours. A file
     /// the model reader refuses (made for another build, damaged) is not an error: the job runs search alone and a note
     /// says why.
@@ -190,6 +202,19 @@ pub struct Args {
 }
 
 impl Args {
+    /// The mode `--mode` names (flash unless it says quality).
+    fn mode(&self) -> CreateMode {
+        CreateMode::from_id(&self.mode).unwrap_or_default()
+    }
+
+    /// The wall-clock cap: `--seconds`, or the mode's default (60 s in flash, 900 in quality).
+    fn seconds(&self) -> f64 {
+        self.seconds.unwrap_or(match self.mode() {
+            CreateMode::Flash => FLASH_SECONDS,
+            _ => self.mode().max_seconds(),
+        })
+    }
+
     /// The performance flags as the other commands read them (without `--dur`, which `create` refuses).
     fn perf_args(&self) -> PerfArgs {
         PerfArgs {
@@ -232,15 +257,24 @@ fn check(args: &Args) -> Result<(), CliError> {
             "leave it out for 8",
         ));
     }
-    if !(args.seconds.is_finite() && args.seconds > 0.0 && args.seconds <= MAX_SECONDS) {
-        return Err(error::usage(
-            "bad_seconds",
-            format!(
-                "--seconds {}: the cap must be above 0 and at most {MAX_SECONDS}",
-                args.seconds
-            ),
-            "every result arrives in under 5 minutes; leave it out for 60",
-        ));
+    let seconds = args.seconds();
+    let max = args.mode().max_seconds();
+    if !(seconds.is_finite() && seconds > 0.0 && seconds <= max) {
+        return Err(if args.mode() == CreateMode::Flash {
+            error::usage(
+                "bad_seconds",
+                format!("--seconds {seconds}: the cap must be above 0 and at most {MAX_SECONDS}"),
+                "every result arrives in under 5 minutes; leave it out for 60",
+            )
+        } else {
+            error::usage(
+                "bad_seconds",
+                format!(
+                    "--seconds {seconds} --mode quality: the cap must be above 0 and at most {max}"
+                ),
+                format!("a quality run takes up to 15 minutes; leave it out for {max}"),
+            )
+        });
     }
     if args.budget == Some(0) {
         return Err(error::usage(
@@ -361,6 +395,56 @@ fn bank_unreadable(path: &Path, why: &std::io::Error) -> CliError {
     "build it with `cargo xtask bank` (it writes enth-bank-v1.bin), or leave --bank out to run on the heuristic and the templates"
         .clone_into(&mut e.0.hint);
     e
+}
+
+/// The `--bank` files, each read by its format (lane CRE): at most one first bank (`ENTHBANK` format 1) and one S2a
+/// bank (format 2). A file that cannot be read is exit 5; one no reader takes, or a second of one format, exit 3.
+fn load_banks(paths: &[PathBuf]) -> Result<(Option<Bank>, Option<v2::Bank>), CliError> {
+    let refused = |path: &Path, e: &nearest::BankError| {
+        error::invalid(
+            e.code(),
+            format!("{}: {e}", patchio::show(path)),
+            "rebuild it with `cargo xtask bank` (`--format 2` for the S2a bank), or leave --bank out to run without k-NN",
+        )
+        .in_file(patchio::show(path))
+    };
+    let twice = |path: &Path, what: &str| {
+        error::invalid(
+            "bad_bank",
+            format!("{}: a second {what} (--bank takes one of each format)", patchio::show(path)),
+            "give the first bank (enth-bank-v1.bin) and the S2a bank (enth-bank-v2.bin) at most once each",
+        )
+        .in_file(patchio::show(path))
+    };
+    let (mut first, mut s2a) = (None, None);
+    for path in paths {
+        let bytes = std::fs::read(path).map_err(|e| bank_unreadable(path, &e))?;
+        // A file whose format cannot be read goes to the first bank's reader, so its error is the one before S2b.
+        if nearest::format_of(&bytes).ok() == Some(v2::FORMAT) {
+            let b = v2::Bank::parse(&bytes).map_err(|e| refused(path, &e))?;
+            if s2a.replace(b).is_some() {
+                return Err(twice(path, "S2a bank"));
+            }
+        } else {
+            let b = Bank::parse(&bytes).map_err(|e| {
+                if paths.len() == 1 {
+                    // One --bank: the error and hint before S2b, word for word.
+                    error::invalid(
+                        e.code(),
+                        format!("{}: {e}", patchio::show(path)),
+                        "rebuild it with `cargo xtask bank`, or leave --bank out to run without k-NN",
+                    )
+                    .in_file(patchio::show(path))
+                } else {
+                    refused(path, &e)
+                }
+            })?;
+            if first.replace(b).is_some() {
+                return Err(twice(path, "first bank"));
+            }
+        }
+    }
+    Ok((first, s2a))
 }
 
 /// A model file that cannot be read: exit 5 with the model's own hint.
@@ -532,6 +616,7 @@ fn start_label(p: &Provenance) -> String {
     match p {
         Provenance::Template { name } => format!("template {name}"),
         Provenance::Knn { rank, .. } => format!("k-NN {}", rank + 1),
+        Provenance::KnnS2a { rank, .. } => format!("S2a k-NN {}", rank + 1),
         Provenance::Model { hypothesis, .. } => format!("model {}", hypothesis + 1),
         other => other.kind().to_owned(),
     }
@@ -574,7 +659,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         None => (None, None),
     };
     let t0 = Instant::now();
-    let cap = args.seconds;
+    let cap = args.seconds();
     let late = || t0.elapsed().as_secs_f64() >= cap;
 
     // 1. Decode, with the cap.
@@ -605,31 +690,34 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         ));
     }
     notes.extend(override_perf(&mut target, perf.as_ref(), args));
-    // 3. The starts and the bank.
-    let bank = if let Some(path) = &args.bank {
-        let bytes = std::fs::read(path).map_err(|e| bank_unreadable(path, &e))?;
-        let bank = Bank::parse(&bytes).map_err(|e| {
-            error::invalid(
-                e.code(),
-                format!("{}: {e}", patchio::show(path)),
-                "rebuild it with `cargo xtask bank`, or leave --bank out to run without k-NN",
-            )
-            .in_file(patchio::show(path))
-        })?;
-        Some(bank)
-    } else {
+    // 3. The starts and the banks: each `--bank` read by its format (lane CRE), at most one of each.
+    let (bank, s2a) = load_banks(&args.bank)?;
+    if args.bank.is_empty() {
         notes.push(
             "no --bank: running on the heuristic and the templates (k-NN needs enth-bank-v1.bin from `cargo xtask bank`)"
                 .to_owned(),
         );
-        None
-    };
+    } else if bank.is_none() {
+        notes.push(
+            "no first bank: k-NN runs on the S2a bank alone (give enth-bank-v1.bin with a second --bank)".to_owned(),
+        );
+    }
+    let mode = args.mode();
+    let mut ccfg = mode.cfg();
+    ccfg.k = args.candidates;
+    ccfg.seed = args.seed;
+    ccfg.stop_at = args.stop_at;
+    if let Some(b) = args.budget {
+        ccfg.budget = b;
+    }
     let analysis = target
         .analyse()
         .map_err(|e| error::invalid(e.code(), e.to_string(), e.hint()))?;
     // The model's hypotheses, after the override and inside the clock: its input and cue are the intake's, each row is
     // decoded under the performance played.
-    let proposals: Option<ModelProposals> = model.as_ref().map(|m| m.propose(&intake, &target));
+    let proposals: Option<ModelProposals> = model
+        .as_ref()
+        .map(|m| m.propose_with(&intake, &target, ccfg.joint));
     if let Some(mp) = &proposals {
         notes.extend(mp.notes.iter().cloned());
     }
@@ -650,16 +738,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         bank: bank.as_ref(),
         proposals: proposals.as_ref().map_or(&[], |mp| mp.starts.as_slice()),
     };
-    let mut ccfg = CreateCfg {
-        k: args.candidates,
-        seed: args.seed,
-        stop_at: args.stop_at,
-        ..CreateCfg::default()
-    };
-    if let Some(b) = args.budget {
-        ccfg.budget = b;
-    }
-    let portfolio = Portfolio::build(&target, &analysis, &inputs, &ccfg);
+    let portfolio = Portfolio::build_with(&target, &analysis, &inputs, s2a.as_ref(), &ccfg);
     let mut job = CreateJob::new(&target, &analysis, portfolio, &ccfg)
         .map_err(|e| error::invalid(e.code(), e.to_string(), e.hint()))?;
     // 4. The search on the CLI's pool, the cap checked before every render, scored by lane OBJ's robust distance from
@@ -711,7 +790,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             format!(
                 "K is {} but the portfolio held {starts} starts, so {n} candidates (a branch per start){}",
                 ccfg.k,
-                if bank.is_none() {
+                if bank.is_none() && s2a.is_none() {
                     "; --bank adds up to 16 k-NN neighbours"
                 } else {
                     ""
@@ -725,7 +804,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         });
     }
     let names: Vec<String> = tmpl.iter().map(|t| t.name.clone()).collect();
-    let mut record = CreateRecord::new(
+    let mut record = CreateRecord::new_with_s2a(
         &result,
         &RecordContext {
             target: &target,
@@ -735,6 +814,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             bank: bank.as_ref(),
             templates: &names,
         },
+        s2a.as_ref(),
     );
     for (r, s) in record.rounds.iter_mut().zip(&stamps) {
         r.seconds = Some(*s);
@@ -911,11 +991,35 @@ fn table(
             .collect();
         let _ = writeln!(
             s,
-            "model: {} ({} of {} hypotheses as starts, {} of them branches)",
+            "model: {} ({} of {} hypotheses as starts, {} of them branches){}",
             m.id,
             from_model.len(),
             m.hypotheses,
-            from_model.iter().filter(|st| st.branch.is_some()).count()
+            from_model.iter().filter(|st| st.branch.is_some()).count(),
+            m.layout
+                .map(|l| format!(
+                    ", layout {l}, decode {}",
+                    m.decode.as_deref().unwrap_or("scalar")
+                ))
+                .unwrap_or_default()
+        );
+    }
+    // Lane CRE: the mode (quality only: flash reads as before) and the S2a bank.
+    if let Some(mode) = &record.settings.mode {
+        let _ = writeln!(s, "mode: {mode} (cap {} renders)", record.settings.budget);
+    }
+    if let Some(b) = &record.settings.bank_s2a {
+        let from_s2a: Vec<_> = record
+            .starts
+            .iter()
+            .filter(|st| matches!(st.provenance, Provenance::KnnS2a { .. }))
+            .collect();
+        let _ = writeln!(
+            s,
+            "S2a bank: {} entries ({} neighbours as starts, {} of them branches)",
+            b.entries,
+            from_s2a.len(),
+            from_s2a.iter().filter(|st| st.branch.is_some()).count()
         );
     }
     let _ = writeln!(
