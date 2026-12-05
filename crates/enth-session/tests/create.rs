@@ -411,3 +411,41 @@ fn the_upload_plays_once_the_intake_read_the_file() {
         ["candidate", "upload", "candidate", "upload", "stop"]
     );
 }
+
+/// Lane UIP: the shell posts `Cancelled` for its wall-clock cap as for a cancel, so the view's `time_capped` is the
+/// answer to "did anyone ask?": a stop that was asked for (even while the job was still reading the file) is not the
+/// cap, a `Cancelled` nobody asked for is, and no other end is.
+#[test]
+fn a_cancelled_end_nobody_asked_for_is_the_time_cap() {
+    let done = |stop| CreatePost::Done {
+        progress: CreateProgress::new(2, 100, 4000, 60.0, 60.0),
+        stop,
+        candidates: Vec::new(),
+        notes: Vec::new(),
+    };
+    let mut s = Session::new(init_patch());
+
+    // The cap: Searching, then the shell's Done(Cancelled) with no cancel asked.
+    let id = started(&mut s);
+    let v = s.create().unwrap();
+    assert!(!v.stop_asked && !v.time_capped(), "a running job");
+    s.create_post(id, done(CreateStop::Cancelled)).unwrap();
+    let v = s.create().unwrap();
+    assert_eq!(v.phase, CreatePhase::Done(CreateStop::Cancelled));
+    assert!(!v.stop_asked && v.time_capped());
+
+    // A user's stop: asked, then the same post.
+    let id = started(&mut s);
+    s.create_cancel().unwrap();
+    s.drain_create_requests().for_each(drop);
+    assert!(s.create().unwrap().stop_asked);
+    s.create_post(id, done(CreateStop::Cancelled)).unwrap();
+    let v = s.create().unwrap();
+    assert!(v.stop_asked && !v.time_capped());
+
+    // The budget is neither; the next job starts clean.
+    let id = started(&mut s);
+    assert!(!s.create().unwrap().stop_asked, "a new job forgets it");
+    s.create_post(id, done(CreateStop::Budget)).unwrap();
+    assert!(!s.create().unwrap().time_capped());
+}

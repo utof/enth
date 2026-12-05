@@ -359,7 +359,8 @@ pub enum CreatePost {
     Done {
         /// The progress at the end.
         progress: CreateProgress,
-        /// Why it ended (`cancelled` for the shell's cap as for a cancel; `cap` in `notes` says which).
+        /// Why it ended (`cancelled` for the shell's cap as for a cancel; the view tells them apart by whether a cancel
+        /// was asked for, [`CreateView::time_capped`]).
         stop: CreateStop,
         /// The K branches, in branch order.
         candidates: Vec<Candidate>,
@@ -487,9 +488,19 @@ pub struct CreateView {
     pub error: Option<CreateFailure>,
     /// What the shell said at the end (the cap, a cancel, a missing bank).
     pub notes: Vec<String>,
+    /// A cancel (Cancel or Stop) was asked for while the job ran (lane UIP, additive). The shell posts `Cancelled` for
+    /// its wall-clock cap as for a cancel, so this is what tells a user's stop from the cap
+    /// ([`CreateView::time_capped`]).
+    pub stop_asked: bool,
 }
 
 impl CreateView {
+    /// The job ended at the shell's wall-clock cap: it posted `Cancelled` and nobody asked for a cancel (lane UIP).
+    #[must_use]
+    pub fn time_capped(&self) -> bool {
+        self.phase == CreatePhase::Done(CreateStop::Cancelled) && !self.stop_asked
+    }
+
     /// The best candidate's branch.
     #[must_use]
     pub fn best(&self) -> Option<usize> {
@@ -633,6 +644,8 @@ struct JobLive {
     upload: bool,
     error: Option<CreateFailure>,
     notes: Vec<String>,
+    /// A cancel was asked for ([`CreateView::stop_asked`]).
+    stop_asked: bool,
 }
 
 /// The create state the session keeps between calls (never saved).
@@ -778,6 +791,7 @@ impl CreateEdit for Session {
             upload: job.upload,
             error: job.error.clone(),
             notes: job.notes.clone(),
+            stop_asked: job.stop_asked,
         })
     }
 
@@ -821,6 +835,7 @@ impl CreateEdit for Session {
             upload: false,
             error: None,
             notes: Vec::new(),
+            stop_asked: false,
         });
         Ok(id)
     }
@@ -832,6 +847,7 @@ impl CreateEdit for Session {
             .as_mut()
             .filter(|j| j.phase.running())
             .ok_or(CreateError::NoJob)?;
+        job.stop_asked = true;
         if job.phase != CreatePhase::Cancelling {
             job.phase = CreatePhase::Cancelling;
             let id = job.id;
