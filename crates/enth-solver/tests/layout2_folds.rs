@@ -3,8 +3,9 @@
 //! negation, labels that the negation maps onto each other), and that canonicalising, which every `ds2` render goes
 //! through, keeps the sound within float noise.
 
+use enth_challenge::model::PhraseId;
 use enth_challenge::model::SCORING_SEED;
-use enth_challenge::phrases::{self, HELD};
+use enth_challenge::phrases::{self, HELD, LEGATO_PAIR, OCTAVE_PAIR};
 use enth_patch::{ModSource, ModuleId, Op, Patch, Route, apply};
 use enth_render::{RenderSpec, render};
 use enth_solver::propose::decode::{Hearing, Labels, OutputLayout};
@@ -305,6 +306,115 @@ fn a_one_shot_mseg_past_the_window_is_a_loop() {
                 "{length}: heard"
             );
             assert_ne!(a.values, b.values, "{length}");
+        }
+    }
+}
+
+/// The held phrase's or another phrase's first 2 s, mono.
+fn heard_in(p: &Patch, id: PhraseId) -> Vec<f32> {
+    let phrase = phrases::phrase(id).unwrap();
+    let out = render(
+        p,
+        &phrase.performance(),
+        &RenderSpec::new(RATE, SCORING_SEED),
+    )
+    .unwrap();
+    out.mid()[..(2 * RATE) as usize].to_vec()
+}
+
+fn labels_in(l: &OutputLayout, p: &Patch, id: PhraseId) -> Labels {
+    l.encode(p, &Hearing::of_phrase(phrases::phrase(id).unwrap()))
+        .unwrap()
+}
+
+/// The re-check's N1: both loop points sit at point 2, so a sustain loop that never holds (2 points, or point 2
+/// reached only after the note's release or the window) is a one-shot. The judge's pairs (from
+/// `probe_mseg_sustain_loop`) are one sound and now one label; the held 3-point control keeps two.
+#[test]
+fn a_sustain_loop_that_never_holds_is_a_one_shot() {
+    let l = OutputLayout::v2();
+    // (points, length, the two modes, phrase, one sound)
+    for (points, length, (ma, mb), phrase, same) in [
+        (2, 500.0, (2.0, 1.0), HELD, true),
+        (2, 500.0, (2.0, 1.0), OCTAVE_PAIR, true),
+        (2, 1200.0, (2.0, 1.0), HELD, true),
+        (2, 2000.0, (2.0, 0.0), HELD, true),
+        (2, 2000.0, (2.0, 1.0), HELD, true),
+        // point 2 at 90 % of 1,900 ms = 1,710 ms, after the held phrase's release at 1,500 ms
+        (30, 1900.0, (2.0, 1.0), HELD, true),
+        (30, 1900.0, (2.0, 1.0), OCTAVE_PAIR, true),
+        // controls: point 2 reached while the key is held
+        (3, 500.0, (2.0, 1.0), HELD, false),
+        (31, 1400.0, (2.0, 1.0), HELD, false),
+    ] {
+        let mut a = base();
+        set(&mut a, "mseg1.length", length);
+        match points {
+            2 => mseg(&mut a, &[0.0, 100.0], &[100.0], &[0.0]),
+            30 | 31 => mseg(&mut a, &[0.0, 100.0, 30.0], &[90.0, 100.0], &[0.0, 0.0]),
+            _ => mseg(&mut a, &[0.0, 100.0, 30.0], &[40.0, 100.0], &[0.0, 0.0]),
+        }
+        route(&mut a, "mseg1", "filter1.cutoff", 30.0);
+        let mut b = a.clone();
+        set(&mut a, "mseg1.mode", ma);
+        set(&mut b, "mseg1.mode", mb);
+        let what = format!("{points} points, {length} ms, mode {ma} against {mb}, {phrase:?}");
+        let d = apart(&heard_in(&a, phrase), &heard_in(&b, phrase));
+        let (la, lb) = (labels_in(&l, &a, phrase), labels_in(&l, &b, phrase));
+        if same {
+            assert!(d < 1e-6, "{what}: one sound ({d:e})");
+            assert_one_label(&la, &lb, &what);
+            // What is rendered keeps the sound.
+            let mut c = a.clone();
+            l.canonicalise(&mut c, phrases::phrase(phrase).unwrap().view())
+                .unwrap();
+            assert!(
+                apart(&heard_in(&a, phrase), &heard_in(&c, phrase)) < 1e-6,
+                "{what}"
+            );
+        } else {
+            assert!(d > 1e-3, "{what}: heard ({d:e})");
+            assert_ne!(la.values, lb.values, "{what}: two labels");
+        }
+    }
+}
+
+/// N1 on the legato pair (0–1,750 ms and 1,500–3,250 ms, overlapping): whether a sustain loop holds depends on
+/// `voice.mode`. In `poly` each note has its own shape and gate; in `legato` the second note neither restarts the
+/// shape nor lets the gate go; in `mono` it restarts the shape. Each case is folded exactly when the render says
+/// the two modes are one sound.
+#[test]
+fn the_sustain_fold_follows_the_voice_mode() {
+    let l = OutputLayout::v2();
+    // (voice.mode, length, time2 %, one sound): point 2 is reached time2 % of the length after a shape starts.
+    for (voice, length, time2, same) in [
+        (0.0, 2000.0, 90.0, true), // poly: 1,800 ms is after note 1's release; note 2's is past the window
+        (2.0, 2000.0, 90.0, false), // legato: at 1,800 ms note 2 still holds the gate
+        (2.0, 2500.0, 90.0, true), // legato: 2,250 ms is past the window
+        (1.0, 1000.0, 90.0, false), // mono: 900 ms, held by note 1
+        (1.0, 2000.0, 80.0, true), // mono: 1,600 ms is after the retrigger at 1,500; the restart reaches it at 3,100
+    ] {
+        let mut a = base();
+        set(&mut a, "voice.mode", voice);
+        set(&mut a, "mseg1.length", length);
+        mseg(&mut a, &[0.0, 100.0, 30.0], &[time2, 100.0], &[0.0, 0.0]);
+        route(&mut a, "mseg1", "filter1.cutoff", 30.0);
+        let mut b = a.clone();
+        set(&mut a, "mseg1.mode", 2.0);
+        set(&mut b, "mseg1.mode", 1.0);
+        let what = format!("voice.mode {voice}, {length} ms, time2 {time2} %");
+        let d = apart(&heard_in(&a, LEGATO_PAIR), &heard_in(&b, LEGATO_PAIR));
+        let (la, lb) = (
+            labels_in(&l, &a, LEGATO_PAIR),
+            labels_in(&l, &b, LEGATO_PAIR),
+        );
+        println!("{what}: renders apart {d:e}, labels equal {}", la == lb);
+        if same {
+            assert!(d < 1e-6, "{what}: one sound ({d:e})");
+            assert_one_label(&la, &lb, &what);
+        } else {
+            assert!(d > 1e-3, "{what}: heard ({d:e})");
+            assert_ne!(la.values, lb.values, "{what}: two labels");
         }
     }
 }

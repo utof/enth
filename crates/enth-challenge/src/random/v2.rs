@@ -1460,8 +1460,8 @@ pub const RULES: [Rule; 15] = [
     },
     Rule {
         name: "mseg-sign",
-        rule: "layout 2's canonicalise, before every render in every source: when mseg1's first route in cell order is negative and every destination's base is an entry (not osc1.fine) that stays in range moved by its depth, the live levels become 100 - level, every mseg1 depth is negated and each base moves by the old depth; a one_shot whose length ends at or after the 2 s window becomes a loop",
-        reason: "a unipolar shape at depth -d from base b is the mirrored shape at +d from b - d (the same sound, the F3m judge's M3), and a one-shot and a loop differ only after the restart (S2): each now has one label",
+        rule: "layout 2's canonicalise, before every render in every source: when mseg1's first route in cell order is negative and every destination's base is an entry (not osc1.fine) that stays in range moved by its depth, the live levels become 100 - level, every mseg1 depth is negated and each base moves by the old depth; a sustain_loop that never holds (2 points, or no shape reaches point 2 inside the window while its gate is held, by voice.mode) becomes a one_shot, and a one_shot whose length ends at or after the 2 s window becomes a loop",
+        reason: "a unipolar shape at depth -d from base b is the mirrored shape at +d from b - d (the same sound, the F3m judge's M3), a one-shot and a loop differ only after the restart (S2), and a sustain loop that never holds is a one-shot (the re-check's N1): each now has one label",
     },
     Rule {
         name: "first-route",

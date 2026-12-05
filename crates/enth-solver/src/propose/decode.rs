@@ -592,11 +592,16 @@ struct Mirror {
     /// `level1` to `level8`.
     levels: Vec<ParamAddr>,
     mode: ParamAddr,
-    /// The template's mode (`loop`) and the mode that folds onto it (`one_shot`).
-    modes: (f32, f32),
+    /// The template's mode (`loop`), the mode that folds onto it past the window (`one_shot`), and the mode that
+    /// folds onto that when it never holds (`sustain_loop`).
+    modes: (f32, f32, f32),
     length: ParamAddr,
     sync: ParamAddr,
     phase: ParamAddr,
+    /// `time2`: where the sustain loop holds (both loop points are gauges at point 2).
+    time2: ParamAddr,
+    /// `voice.mode`: which note-ons restart a voice's shape and hold its gate.
+    voice_mode: ParamAddr,
 }
 
 /// A wavetable whose AM scale folds (the F3m judge's M4): its output is `level · (am/100 + Σ depth/100 · input)`, so
@@ -608,8 +613,15 @@ struct Balance {
     level: ParamAddr,
 }
 
-/// The MSEG's mode the window cannot tell from `loop` (`one_shot`), and `loop` (item indices of `mseg.mode`).
+/// The MSEG's mode the window cannot tell from `loop` past its restart (`one_shot`, an item index of `mseg.mode`).
 const MSEG_ONE_SHOT: f32 = 1.0;
+
+/// The MSEG's mode that is a `one_shot` when it never holds (`sustain_loop`, an item index of `mseg.mode`).
+const MSEG_SUSTAIN_LOOP: f32 = 2.0;
+
+/// `voice.mode`'s `poly` and `legato` (item indices): which note-ons restart an MSEG and hold its gate.
+const VOICE_POLY: f32 = 0.0;
+const VOICE_LEGATO: f32 = 2.0;
 
 /// A layout built against this build's catalogue and template (see the [module docs](self)).
 #[derive(Clone, Debug, PartialEq)]
@@ -1594,10 +1606,12 @@ impl OutputLayout {
                         .map(|n| of(&format!("level{n}")))
                         .collect::<Result<_, _>>()?,
                     mode,
-                    modes: (loop_mode, MSEG_ONE_SHOT),
+                    modes: (loop_mode, MSEG_ONE_SHOT, MSEG_SUSTAIN_LOOP),
                     length: of("length")?,
                     sync: of("sync")?,
                     phase: of("phase")?,
+                    time2: of("time2")?,
+                    voice_mode: "voice.mode".parse().map_err(|_| missing("voice.mode"))?,
                 });
             }
             let am = ParamAddr::module(m.id.clone(), "am").ok();
@@ -1946,8 +1960,25 @@ impl OutputLayout {
                 );
                 let _ = writeln!(
                     t,
-                    "mode {}: {}={:?} becomes {:?} when {}=0.0, {}=0.0, neither {} nor {} is routed, and the first note's start plus {} is at or after the window",
-                    m.id, m.mode, m.modes.1, m.modes.0, m.sync, m.phase, m.length, m.mode, m.length
+                    "mode {}: with {}=0.0, {}=0.0 and neither {} nor {} routed, {}={:?} becomes {:?} when {} is 2, or when {} is not routed and no shape start (a note-on with {}=0.0; every note-on with 1.0; a note-on while no key is held with 2.0) plus {} % of {} falls before the next start and the window while its gate is held (its own note with {}=0.0, any key otherwise); then {}={:?} becomes {:?} when the first note's start plus {} is at or after the window",
+                    m.id,
+                    m.sync,
+                    m.phase,
+                    m.length,
+                    m.mode,
+                    m.mode,
+                    m.modes.2,
+                    m.modes.1,
+                    m.points,
+                    m.time2,
+                    m.voice_mode,
+                    m.time2,
+                    m.length,
+                    m.voice_mode,
+                    m.mode,
+                    m.modes.1,
+                    m.modes.0,
+                    m.length
                 );
             }
             for b in &self.balances {
@@ -2863,19 +2894,25 @@ impl OutputLayout {
         Ok(true)
     }
 
-    /// The MSEG's mode fold (the F3m judge's S2): a `one_shot` and a `loop` differ only once the shape has run its
-    /// whole length; when that restart falls at or after the window (the first note's start plus an unsynced length
-    /// from phase 0), they are the same sound, and the label says `loop` (the template's). The mode keeps its loss,
-    /// so a sustain loop is still told from both.
+    /// The MSEG's mode folds (the F3m judge's S2 and the re-check's N1), with the shape unsynced from phase 0 and
+    /// neither its length nor its mode routed:
+    ///
+    /// - A `sustain_loop` holds point 2 (both loop points are gauges there) while its gate is held, and otherwise
+    ///   plays as a `one_shot`. With 2 points, point 2 is the end, where a `one_shot` stays too; and when no shape
+    ///   reaches point 2 inside the window while its gate is held ([`holds`](Self::holds), by `voice.mode`), it never
+    ///   holds. Either way it is the same sound, and the label says `one_shot`.
+    /// - A `one_shot` and a `loop` differ only once the shape has run its whole length; when that restart falls at or
+    ///   after the window (the first note's start plus the length), the label says `loop` (the template's).
+    ///
+    /// The mode keeps its loss, so a sustain loop that holds is still told from both.
     fn mode_fold(
         patch: &mut Patch,
         m: &Mirror,
         phrase: PhraseView<'_>,
         shape_ms: u32,
     ) -> Result<bool, enth_patch::OpError> {
-        let (loop_mode, one_shot) = m.modes;
-        if patch.value(&m.mode) != Some(one_shot)
-            || patch.value(&m.sync) != Some(0.0)
+        let (loop_mode, one_shot, sustain) = m.modes;
+        if patch.value(&m.sync) != Some(0.0)
             || patch.value(&m.phase) != Some(0.0)
             || patch
                 .routes
@@ -2887,17 +2924,76 @@ impl OutputLayout {
         let (Some(length), Some(first)) = (patch.value(&m.length), phrase.notes.first()) else {
             return Ok(false);
         };
-        if f64::from(first.start_ms) + f64::from(length) < f64::from(shape_ms) {
-            return Ok(false);
+        let mut changed = false;
+        if patch.value(&m.mode) == Some(sustain) {
+            let points = patch.value(&m.points).map_or(2, |p| p as usize);
+            let time2 = f64::from(patch.value(&m.time2).unwrap_or(0.0));
+            let routed = patch.routes.iter().any(|r| r.dst == m.time2);
+            let never_held = !routed
+                && !Self::holds(
+                    phrase,
+                    patch.value(&m.voice_mode),
+                    time2 / 100.0 * f64::from(length),
+                    f64::from(shape_ms),
+                );
+            if points <= 2 || never_held {
+                apply(
+                    &mut *patch,
+                    Op::SetParam {
+                        addr: m.mode.clone(),
+                        value: one_shot,
+                    },
+                )?;
+                changed = true;
+            }
         }
-        apply(
-            &mut *patch,
-            Op::SetParam {
-                addr: m.mode.clone(),
-                value: loop_mode,
-            },
-        )?;
-        Ok(true)
+        if patch.value(&m.mode) == Some(one_shot)
+            && f64::from(first.start_ms) + f64::from(length) >= f64::from(shape_ms)
+        {
+            apply(
+                &mut *patch,
+                Op::SetParam {
+                    addr: m.mode.clone(),
+                    value: loop_mode,
+                },
+            )?;
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// Whether a shape that reaches its hold point `reach_ms` after it starts holds there within the window: some
+    /// shape start `t` (a voice's note-on in `poly`; in `mono` every note-on, which restarts the shape; in `legato`
+    /// a note-on while no key is held) has `t + reach_ms` before the next start of that shape and before the window
+    /// ends, with its gate held then (its own note in `poly`, any key otherwise).
+    fn holds(
+        phrase: PhraseView<'_>,
+        voice_mode: Option<f32>,
+        reach_ms: f64,
+        window_ms: f64,
+    ) -> bool {
+        let notes = phrase.notes;
+        let on = |n: &PhraseNote| f64::from(n.start_ms);
+        let off = |n: &PhraseNote| f64::from(n.start_ms.saturating_add(n.hold_ms));
+        if voice_mode == Some(VOICE_POLY) {
+            return notes
+                .iter()
+                .any(|n| on(n) + reach_ms < off(n).min(window_ms));
+        }
+        let legato = voice_mode == Some(VOICE_LEGATO);
+        let starts: Vec<f64> = notes
+            .iter()
+            .enumerate()
+            .filter(|(i, n)| {
+                !legato || !notes[..*i].iter().any(|m| on(m) <= on(n) && on(n) < off(m))
+            })
+            .map(|(_, n)| on(n))
+            .collect();
+        starts.iter().enumerate().any(|(j, t)| {
+            let at = t + reach_ms;
+            let next = starts.get(j + 1).copied().unwrap_or(f64::INFINITY);
+            at < next.min(window_ms) && notes.iter().any(|n| on(n) <= at && at < off(n))
+        })
     }
 
     /// The wavetable's AM balance (the F3m judge's M4): with an audio route into `am`, the larger of `am` and the
@@ -3835,7 +3931,7 @@ mod tests {
 
     /// The pinned SHA-256 of layout 2's canonical text (`layout-v2.txt`), as docs/r3.md quotes it.
     const LAYOUT_V2_SHA256: &str =
-        "117d7744f0c81c0ed00490b500b3d4eaef18e58566fd3d97f6bea3d7ad4c4a9b";
+        "d128ebada2a8ffaa8e1334335035b7f7b1626d804394edb78f4ed5ee34329e65";
 
     #[test]
     fn the_v2_layout_is_pinned() {
