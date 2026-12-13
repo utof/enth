@@ -1,0 +1,41 @@
+# enth guide: listening (for agents that can hear audio)
+
+If your client takes audio, listen as well as measure. The ear catches what no descriptor names: a vowel, an
+"organ-like" tone, harshness, breath, space, a missing layer. The numbers stay better for pitch and tuning,
+onset and attack times, levels and clipping, and beating rates. So: hear the difference, say it in words, turn
+it into parameters (`enth explain <addr> --patch P` says what a small step of a knob does), then confirm the
+change with `check` or `compare`. Trust the ear for character and the numbers for those four.
+
+## A clip the model can hear
+`enth render` writes a stereo 32-bit float WAV at 48 kHz (`--bits 16` or `24` for PCM). GPT-6.3-Astra in Codex
+(December 2026) heard mono 16-bit PCM WAV at 24 kHz (32 kHz too), 4 to 27 s per clip, passed as
+`data:audio/wav;base64,...`; a 44.1 kHz stereo clip was dropped. Convert with ffmpeg:
+
+```sh
+enth render p.patch.json --perf '<perf>' --out p.wav
+ffmpeg -loglevel error -i p.wav -ac 1 -ar 24000 -c:a pcm_s16le -f wav - | base64 -w0
+```
+
+## A fair A/B
+- Same performance: pass the same `--perf` to every render (after `enth create`, its `played`).
+- Same window: cut the reference and the render to the same length from their onsets.
+- Same loudness: louder sounds brighter and better. Match levels (`describe` gives `loudness.lufs_i`; ffmpeg's
+  `volume=-3.5dB` applies a gain) unless level is the question, and note the gain you applied.
+- Both clips in one turn, labelled; two or three candidates at a time, not ten.
+- Zoom in: the same high-pass on both clips (`-af highpass=f=1500:p=2,highpass=f=1500:p=2`, then a gain)
+  isolates shimmer and air; the side channel (`-af pan=mono|c0=0.5*c0-0.5*c1`) isolates width and reverb.
+
+## After `enth create`
+```sh
+enth create --target t.wav --record run.json --out best.patch.json
+PERF=$(jq -c .played run.json)
+jq '.candidates[2].patch' run.json > c2.patch.json      # any of the K candidates
+enth render c2.patch.json --perf "$PERF" --out c2.wav
+```
+Listen to the target and two or three candidates. The objective's closest (`best`) is not always the one that
+sounds closest: `pick.disagrees` says when the held-out scores ranked another first.
+
+## Check your ears first
+`enth ear start --game G --out DIR` writes level-matched clips without the answers (`enth ear list` names the
+games). Answer them, then score with `enth ear check` (the same set's flags plus `--answers`). It shows which
+differences you hear reliably before you trust your ear on them.
