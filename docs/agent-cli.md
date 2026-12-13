@@ -4,15 +4,18 @@
 
 ## The division of labour
 
-LLMs are good at intent and structure ("a pluck needs a fast attack and a filter envelope") and bad at hearing fine detail or tuning numbers by ear. Current audio-input models perform near chance on basic attributes like pitch and brightness ([SonicBench, 2026](https://arxiv.org/html/2601.11039)). So the work is split three ways:
+LLMs are good at intent and structure ("a pluck needs a fast attack and a filter envelope") and bad at tuning numbers by ear. Audio-input models tested in early 2026 performed near chance on basic attributes like pitch and brightness ([SonicBench, 2026](https://arxiv.org/html/2601.11039)). So the work is split three ways, plus a fourth role for a model that can hear:
 
 | Who | Does what |
 | --- | --- |
 | **The LLM** | Picks modules and routing, sets rough values in real units, writes expectations for text goals, explains choices |
 | **The engine** | Renders deterministically and measures: descriptors, pass/fail checks, distances, and *measured* parameter sensitivities |
 | **The optimiser** | Fine-tunes the parameters the LLM chose to free, when there is a reference sound |
+| **A listening LLM** (when its client takes audio) | Hears the reference and two or three candidates, names differences in character, picks among candidates, and turns what it hears into parameter changes; leaves pitch, timing, level and clipping to the engine's measurements |
 
 ![The agent loop: the LLM decides, the engine measures, the optimiser fine-tunes](media/agent-loop.svg)
+
+**Models that hear (2026-12-14).** On 2026-12-13 GPT-6.3-Astra in Codex listened to a reference and its renders in a real session. It named differences no descriptor measures: "organ-like", a chord that stays bright too long, where a breath opens into a vowel. It heard clips passed as `data:audio/wav;base64,...` in mono 16-bit PCM WAV at 24 kHz (32 kHz too), 4 to 27 s long. A 44.1 kHz stereo clip was dropped, and enth's default stereo 32-bit float render has not been tried. It compared clips cut to the same window, zoomed in with a high-pass or the side channel, and read a small band-by-time table beside each listen. This adds a role and keeps the split: the engine still measures pitch, timing, level and clipping better than an ear. `enth guide --topic listen` covers making such clips and a fair A/B. A built-in audition command is tracked in [the agent feedback backlog](agent-feedback-backlog.md).
 
 ## Design rules
 
@@ -43,7 +46,7 @@ Every error object has `error`, `message`, `exit`, `hint` and `did_you_mean` (po
 
 | Command | Purpose |
 | --- | --- |
-| `enth guide [--topic expect\|ops\|descriptors\|duel]` | Print the agent workflow guide (one markdown page, at most about 6 KB) |
+| `enth guide [--topic expect\|ops\|descriptors\|duel\|listen]` | Print the agent workflow guide (one markdown page, at most about 6 KB) |
 | `enth schema [patch\|ops\|perf\|describe\|check\|…]` | JSON Schemas for files and outputs (the list without a name) |
 | `enth modules` / `enth params <kind\|voice\|master\|id> [--patch p]` | Catalogue: module kinds; params with units, ranges (shown prominently: agents in the Phase 0 probe were surprised by range limits), defaults, accepted spellings, one-line descriptions, perceptual effect, and `reads_as` where a knob and its descriptor differ (2026-10-20: `envelope.release_ms` reads about half the `release` knob). A module id (`filter1`) resolves to its kind |
 | `enth new --template <name> --out p.patch.json` / `enth new --list` | Start from a template (`init`, `pluck_1osc`, `pad_2osc`, `bass_sub`); the file is written dense and stamped with the engine version |

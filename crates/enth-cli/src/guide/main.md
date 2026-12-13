@@ -1,7 +1,8 @@
 # enth guide (for agents)
 
-enth renders a synth patch and **measures** it. You cannot hear the result, so work from the numbers; descriptors
-approximate hearing. Each call prints one JSON object (`"schema": "enth.<cmd>/<n>"`); errors are JSON with a `hint`.
+enth renders a synth patch and **measures** it. Work from the numbers (descriptors approximate hearing); if you
+can hear, listen too (`--topic listen`). Each call prints one JSON object (`"schema": "enth.<cmd>/<n>"`); errors are JSON
+with a `hint`.
 
 ## Workflow
 1. `enth new --template pluck_1osc --out p.patch.json` (`enth new --list`: init; pluck_1osc, a filter envelope `env2`
@@ -22,7 +23,7 @@ approximate hearing. Each call prints one JSON object (`"schema": "enth.<cmd>/<n
 | `describe P or x.wav` | every descriptor |
 | `check P or x.wav --expect L` | pass/fail, margin, noise; exit 1 on a failure |
 | `step P [--set ... or --ops ...] --expect L` | apply + render + describe + check in one call |
-| `schema [name]`, `guide --topic expect, ops, descriptors, duel` | JSON Schemas; more help |
+| `schema [name]`, `guide --topic expect, ops, descriptors, duel, listen` | JSON Schemas; more help |
 
 ## Edits
 `--set` takes `address=value` pairs: `osc1.fine=7ct`, `osc2.semi=-12st`, `filter1.cutoff=1.2kHz`,
