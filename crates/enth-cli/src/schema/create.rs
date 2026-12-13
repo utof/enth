@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::audition::AuditionOut;
 use super::types::{PatchDoc, PerfFile};
 
 /// `enth.create/1`: a sound file in, K candidate patches out, and everything needed to replay the run.
@@ -80,6 +81,12 @@ pub struct CreateOut {
     /// What create returned (`--out`) and by which rule (lane SEL, additive within `/1`; written with `pick`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub returned: Option<CreateReturnedOut>,
+    /// `--listen DIR` (lane AUD, additive within `/1`): the target's scored window and the candidates worth hearing
+    /// (`best`, the held-out `pick` when it differs, the next two by distance), rendered with `played`, aligned,
+    /// level-matched and written to `DIR` as mono 16-bit 24 kHz WAVs; the `enth.audition/1` object of `DIR/audition.json`.
+    /// Rendered after the job: not in `renders` and not under `--seconds`. Absent without `--listen`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen: Option<AuditionOut>,
 }
 
 /// One branch's incumbent at one mark of the archive.

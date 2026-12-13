@@ -1,0 +1,78 @@
+---
+source: crates/enth-cli/tests/audition.rs
+expression: flags
+---
+ enth audition [OPTIONS] <SOURCE[@START]>...
+
+Arguments:
+  <SOURCE[@START]>...
+          Patches (`*.patch.json`) and sound files (WAV, AIFF, FLAC, Ogg Vorbis, MP3), in the order to hear them. `FILE@START` starts the window there (`@2:42`, `@12.5`, `@800ms`)
+
+Options:
+      --format <FORMAT>
+          Output format (default: json when stdout is not a terminal, table when it is)
+
+          Possible values:
+          - json:  One JSON object (the default when stdout is not a terminal)
+          - table: Tables for people (the default on a terminal)
+
+      --labels <A,B,...>
+          Labels, comma-separated, one per source (default `A: <file name>`, `B: …`)
+
+      --perf <PERF>
+          The performance: a file, inline JSON (`enth schema perf`), `-` for stdin, or `note=A3,vel=100,hold=1.5s,dur=2.5s`
+
+      --note <NOTE>
+          The note played (`C3`, `A#4`, or a MIDI number). Default C3
+
+      --vel <VEL>
+          MIDI velocity 1-127. Default 100
+
+      --hold <TIME>
+          How long the note is held (`1.5s`, `800ms`, or seconds). Default 1.5 s
+
+      --dur <TIME>
+          Length of the clip (`3s`, or seconds); it must cover the release. Default 3 s, or hold + 1.5 s
+
+      --bpm <BPM>
+          The tempo in beats per minute, 20 to 999, for a patch's tempo-synced modules
+          
+          [default: 140]
+
+      --seed <SEED>
+          The render seed of every patch (default: the fixed default seed)
+
+      --rate <HZ>
+          The clips' sample rate, 8000 to 48000 (24000 and 32000 are what an audio model was heard to accept)
+          
+          [default: 24000]
+
+      --no-match
+          Keep the clips' own levels (when level is the question): no match, only `--gain` and a common cut
+
+      --gain <DB>
+          Extra dB on every clip, after the match (`--gain 12` with `--no-match` to hear a quiet band)
+
+      --band <LO-HI>
+          An ear zoom: `1.5k-` (high-pass at 1.5 kHz), `0-300` (low-pass at 300 Hz), `200-2k`; 24 dB/oct edges
+
+      --side
+          Hear only the side, (L - R) / 2: width, reverb, chorus (a mono source is silent there)
+
+      --concat
+          Join the clips into one, a gap of silence between them (`--gap`); the parts' offsets are in `at_s`
+
+      --gap <SECONDS>
+          The silence between joined clips in seconds, 0 to 5 (default 0.6)
+
+      --out <DIR>
+          Write the clips here as WAVs (`01-<label>.wav`, …) with the manifest `audition.json`
+
+      --embed
+          Put each clip in the JSON as a `data:audio/wav;base64,…` URI (`data_uri`), for an exec tool to hand on
+
+      --workers <N>
+          Worker threads for the renders (default: every core). The output is the same for any number
+
+  -h, --help
+          Print help (see a summary with '-h')

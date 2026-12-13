@@ -15,6 +15,7 @@
 //!
 //! - **Bounded:** at most [`MAX_DECODE_S`] seconds are read (the intake looks at 30 s from a second before the first
 //!   sound), and `stop` is polled between chunks, so a cancel or an unload never waits on a long file.
+//!   [`decode_path_up_to`] reads another limit (lane AUD: `enth audition` reads up to the end of its window).
 //! - **192 kHz and above:** the analysis runs at 8,000 to 191,999 Hz (`enth_analysis::intake::SAMPLE_RATES`). A file
 //!   at 192 kHz or more is **decimated exactly 2:1** (again while it is still 192 kHz or more): a fixed 63-tap
 //!   half-band FIR (flat to 40 kHz at 192 kHz, −61 dB at 56 kHz, below −100 dB from 60 kHz), summed in `f64` in a
@@ -79,10 +80,12 @@ pub struct Decoded {
     pub bits: Option<u16>,
     /// The hint for the intake.
     pub codec: CodecHint,
-    /// Only the first [`MAX_DECODE_S`] seconds were read.
+    /// Only the first [`limit_s`](Self::limit_s) seconds were read.
     pub truncated: bool,
     /// The decimation factor (1: none; 2 for 192 kHz; 4 for 384 kHz).
     pub decimation: u32,
+    /// The most seconds read: [`MAX_DECODE_S`] unless [`decode_path_up_to`] said otherwise.
+    pub limit_s: f64,
 }
 
 impl Decoded {
@@ -119,7 +122,8 @@ impl Decoded {
         }
         if self.truncated {
             notes.push(format!(
-                "only the first {MAX_DECODE_S:.0} s of the file were read"
+                "only the first {:.0} s of the file were read",
+                self.limit_s
             ));
         }
         notes
@@ -186,6 +190,20 @@ pub fn rate_hint() -> String {
 /// A file that cannot be opened (`io`), is none of the formats (`unknown_format`), does not decode (`bad_file`),
 /// holds no audio (`no_audio`), has a rate the analysis cannot take even after decimation (`sample_rate`), or a stop.
 pub fn decode_path(path: &Path, stop: &dyn Fn() -> bool) -> Result<Decoded, DecodeError> {
+    decode_path_up_to(path, stop, MAX_DECODE_S)
+}
+
+/// [`decode_path`] reading at most the first `max_s` seconds instead of [`MAX_DECODE_S`] (lane AUD: `enth audition`
+/// reads a window that may start minutes into a file, and only up to its end). `truncated` and the note then speak of
+/// `max_s`.
+///
+/// # Errors
+/// As [`decode_path`].
+pub fn decode_path_up_to(
+    path: &Path,
+    stop: &dyn Fn() -> bool,
+    max_s: f64,
+) -> Result<Decoded, DecodeError> {
     let file = File::open(path).map_err(|e| DecodeError {
         code: "io",
         message: format!("cannot open {}: {e}", path.display()),
@@ -220,13 +238,15 @@ pub fn decode_path(path: &Path, stop: &dyn Fn() -> bool) -> Result<Decoded, Deco
         hint: "check that the file can be read".to_owned(),
     })?;
     let raw = match format {
-        Format::Wav => wav(reader, stop)?,
-        Format::Aiff => aiff(reader, stop)?,
-        Format::Flac => flac(reader, stop)?,
-        Format::Vorbis => vorbis(reader, stop)?,
-        Format::Mp3 => mp3(reader, size, stop)?,
+        Format::Wav => wav(reader, stop, max_s)?,
+        Format::Aiff => aiff(reader, stop, max_s)?,
+        Format::Flac => flac(reader, stop, max_s)?,
+        Format::Vorbis => vorbis(reader, stop, max_s)?,
+        Format::Mp3 => mp3(reader, size, stop, max_s)?,
     };
-    finish(raw, format)
+    let mut d = finish(raw, format)?;
+    d.limit_s = max_s;
+    Ok(d)
 }
 
 /// The format from the first bytes, else from the extension.
@@ -269,15 +289,15 @@ struct Raw {
     truncated: bool,
 }
 
-/// The most interleaved samples read for `channels` at `rate`.
-fn limit(channels: u16, rate: u32) -> usize {
-    (MAX_DECODE_S * f64::from(rate)) as usize * usize::from(channels.max(1))
+/// The most interleaved samples read for `channels` at `rate` in `max_s` seconds.
+fn limit(channels: u16, rate: u32, max_s: f64) -> usize {
+    (max_s * f64::from(rate)) as usize * usize::from(channels.max(1))
 }
 
-fn wav(reader: impl Read, stop: &dyn Fn() -> bool) -> Result<Raw, DecodeError> {
+fn wav(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, DecodeError> {
     let mut r = hound::WavReader::new(reader).map_err(|e| bad(Format::Wav, e))?;
     let spec = r.spec();
-    let max = limit(spec.channels, spec.sample_rate);
+    let max = limit(spec.channels, spec.sample_rate, max_s);
     let mut out = Vec::with_capacity(max.min(r.len() as usize));
     let mut truncated = false;
     match spec.sample_format {
@@ -488,7 +508,11 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 /// floats (`fl32`, `fl64`); any other compression is refused as `unknown_format` with a hint. Other chunks (markers,
 /// instruments, comments, `FVER`) are skipped. A file that ends inside its `SSND` keeps the whole frames it holds,
 /// and an `SSND` size a writer never filled in reads to the end.
-fn aiff(mut reader: impl Read + Seek, stop: &dyn Fn() -> bool) -> Result<Raw, DecodeError> {
+fn aiff(
+    mut reader: impl Read + Seek,
+    stop: &dyn Fn() -> bool,
+    max_s: f64,
+) -> Result<Raw, DecodeError> {
     let io = |e: std::io::Error| bad(Format::Aiff, e);
     let mut form = [0u8; 12];
     reader.read_exact(&mut form).map_err(io)?;
@@ -548,7 +572,7 @@ fn aiff(mut reader: impl Read + Seek, stop: &dyn Fn() -> bool) -> Result<Raw, De
     let total = usize::try_from(frames)
         .unwrap_or(usize::MAX)
         .saturating_mul(channels);
-    let max = limit(comm.channels, comm.rate);
+    let max = limit(comm.channels, comm.rate, max_s);
     let want = total.min(max);
     // Grown as read, never sized from the header alone: a damaged header cannot ask for gigabytes.
     let mut out = Vec::with_capacity(want.min(1 << 20));
@@ -578,11 +602,11 @@ fn aiff(mut reader: impl Read + Seek, stop: &dyn Fn() -> bool) -> Result<Raw, De
     })
 }
 
-fn flac(reader: impl Read, stop: &dyn Fn() -> bool) -> Result<Raw, DecodeError> {
+fn flac(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, DecodeError> {
     let mut r = claxon::FlacReader::new(reader).map_err(|e| bad(Format::Flac, e))?;
     let info = r.streaminfo();
     let channels = u16::try_from(info.channels).unwrap_or(u16::MAX);
-    let max = limit(channels, info.sample_rate);
+    let max = limit(channels, info.sample_rate, max_s);
     let scale = 1.0 / f64::from(1u32 << (info.bits_per_sample.clamp(1, 32) - 1));
     let mut out = Vec::with_capacity(
         max.min(
@@ -612,7 +636,11 @@ fn flac(reader: impl Read, stop: &dyn Fn() -> bool) -> Result<Raw, DecodeError> 
     })
 }
 
-fn vorbis(reader: impl Read + Seek, stop: &dyn Fn() -> bool) -> Result<Raw, DecodeError> {
+fn vorbis(
+    reader: impl Read + Seek,
+    stop: &dyn Fn() -> bool,
+    max_s: f64,
+) -> Result<Raw, DecodeError> {
     use lewton::inside_ogg::OggStreamReader;
     use lewton::samples::InterleavedSamples;
     let mut r = OggStreamReader::new(reader).map_err(|e| DecodeError {
@@ -623,7 +651,7 @@ fn vorbis(reader: impl Read + Seek, stop: &dyn Fn() -> bool) -> Result<Raw, Deco
     let channels = u16::from(r.ident_hdr.audio_channels);
     let rate = r.ident_hdr.audio_sample_rate;
     let nominal = r.ident_hdr.bitrate_nominal;
-    let max = limit(channels, rate);
+    let max = limit(channels, rate, max_s);
     let mut out = Vec::new();
     let mut truncated = false;
     loop {
@@ -655,7 +683,12 @@ fn vorbis(reader: impl Read + Seek, stop: &dyn Fn() -> bool) -> Result<Raw, Deco
     })
 }
 
-fn mp3(reader: impl Read + Seek, size: u64, stop: &dyn Fn() -> bool) -> Result<Raw, DecodeError> {
+fn mp3(
+    reader: impl Read + Seek,
+    size: u64,
+    stop: &dyn Fn() -> bool,
+    max_s: f64,
+) -> Result<Raw, DecodeError> {
     let mut r = nanomp3::Reader::<_, f32>::new(reader).map_err(|e| bad(Format::Mp3, e))?;
     let rate = r.sample_rate();
     let Some(ch) = r.channels() else {
@@ -671,7 +704,7 @@ fn mp3(reader: impl Read + Seek, size: u64, stop: &dyn Fn() -> bool) -> Result<R
         let seconds = n as f64 / f64::from(rate);
         (size as f64 * 8.0 / seconds / 1000.0).round() as u32
     });
-    let max = limit(channels, rate);
+    let max = limit(channels, rate, max_s);
     let mut out = Vec::new();
     let mut buf = vec![0f32; POLL];
     let mut truncated = false;
@@ -737,6 +770,7 @@ fn finish(raw: Raw, format: Format) -> Result<Decoded, DecodeError> {
         codec: raw.codec,
         truncated: raw.truncated,
         decimation,
+        limit_s: MAX_DECODE_S,
     })
 }
 
@@ -890,7 +924,11 @@ mod tests {
     }
 
     fn read(bytes: &[u8]) -> Result<Raw, DecodeError> {
-        aiff(std::io::Cursor::new(bytes.to_vec()), &|| false)
+        aiff(
+            std::io::Cursor::new(bytes.to_vec()),
+            &|| false,
+            MAX_DECODE_S,
+        )
     }
 
     #[test]
@@ -1082,6 +1120,13 @@ mod tests {
         let raw = read(&file).unwrap();
         assert!(raw.truncated);
         assert_eq!(raw.interleaved.len(), 8_000 * 60);
+        // Lane AUD: a caller may read further (`decode_path_up_to`), or less.
+        let all = aiff(std::io::Cursor::new(file.clone()), &|| false, 90.0).unwrap();
+        assert!(!all.truncated);
+        assert_eq!(all.interleaved.len(), 8_000 * 61);
+        let less = aiff(std::io::Cursor::new(file), &|| false, 2.5).unwrap();
+        assert!(less.truncated);
+        assert_eq!(less.interleaved.len(), 20_000);
     }
 
     #[test]
@@ -1145,6 +1190,7 @@ mod tests {
         let e = aiff(
             std::io::Cursor::new(with(comm(None, 1, 8, 16, ext(8_000)), false)),
             &|| true,
+            MAX_DECODE_S,
         )
         .unwrap_err();
         assert_eq!(e.code, "cancelled");

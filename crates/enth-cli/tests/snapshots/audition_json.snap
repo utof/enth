@@ -1,0 +1,172 @@
+---
+source: crates/enth-cli/tests/audition.rs
+expression: "record(&s, &o, true)"
+---
+exit: 0
+--- stdout
+{
+  "clips": [
+    {
+      "fade_in": false,
+      "fade_out": true,
+      "file": "[TMP]/clips/01-a-pluck-patch-json.wav",
+      "gain_db": "<num>",
+      "heard": {
+        "lufs": "<num>",
+        "peak_dbfs": "<num>"
+      },
+      "label": "A: pluck.patch.json",
+      "original": {
+        "lufs": "<num>",
+        "peak_dbfs": "<num>"
+      },
+      "out": {
+        "lufs": "<num>",
+        "peak_dbfs": "<num>"
+      },
+      "source": {
+        "file": "[TMP]/pluck.patch.json",
+        "kind": "patch",
+        "patch_hash": "b7b509a851d3bbfad060ce94cb9a0127435d594d77efd9be8daf0da648183039",
+        "perf": {
+          "dur_s": 3,
+          "notes": [
+            {
+              "note": "A2",
+              "off_s": 1.5,
+              "on_s": 0,
+              "vel": 100
+            }
+          ],
+          "schema": "enth.perf/1"
+        },
+        "render": {
+          "bpm": "<num>",
+          "sample_rate": 48000,
+          "seed": 236412653
+        }
+      },
+      "source_s": "<num>",
+      "start_s": "<num>"
+    },
+    {
+      "fade_in": false,
+      "fade_out": true,
+      "file": "[TMP]/clips/02-b-pad-patch-json.wav",
+      "gain_db": "<num>",
+      "heard": {
+        "lufs": "<num>",
+        "peak_dbfs": "<num>"
+      },
+      "label": "B: pad.patch.json",
+      "original": {
+        "lufs": "<num>",
+        "peak_dbfs": "<num>"
+      },
+      "out": {
+        "lufs": "<num>",
+        "peak_dbfs": "<num>"
+      },
+      "source": {
+        "file": "[TMP]/pad.patch.json",
+        "kind": "patch",
+        "patch_hash": "33f5058bb80023acb97cb437df88d1fede06bbc312df9e1704361d2405cb0367",
+        "perf": {
+          "dur_s": 3,
+          "notes": [
+            {
+              "note": "A2",
+              "off_s": 1.5,
+              "on_s": 0,
+              "vel": 100
+            }
+          ],
+          "schema": "enth.perf/1"
+        },
+        "render": {
+          "bpm": "<num>",
+          "sample_rate": 48000,
+          "seed": 236412653
+        }
+      },
+      "source_s": "<num>",
+      "start_s": "<num>"
+    },
+    {
+      "fade_in": false,
+      "fade_out": false,
+      "file": "[TMP]/clips/03-c-ref-wav.wav",
+      "gain_db": "<num>",
+      "heard": {
+        "lufs": "<num>",
+        "peak_dbfs": "<num>"
+      },
+      "label": "C: ref.wav",
+      "original": {
+        "lufs": "<num>",
+        "peak_dbfs": "<num>"
+      },
+      "out": {
+        "lufs": "<num>",
+        "peak_dbfs": "<num>"
+      },
+      "source": {
+        "decoded": "WAV, 32-bit, 48000 Hz, stereo",
+        "file": "[TMP]/ref.wav",
+        "kind": "audio",
+        "sample_rate": 48000,
+        "wavmeta": {
+          "engine": "0.4.0",
+          "patch_hash": "b7b509a851d3bbfad060ce94cb9a0127435d594d77efd9be8daf0da648183039",
+          "perf": {
+            "dur_s": 2,
+            "notes": [
+              {
+                "note": "A3",
+                "off_s": 0.3,
+                "on_s": 0,
+                "vel": 100
+              }
+            ],
+            "schema": "enth.perf/1"
+          },
+          "sample_rate": 48000,
+          "schema": "enth.wavmeta/1",
+          "seed": 236412653
+        }
+      },
+      "source_s": "<num>",
+      "start_s": "<num>"
+    }
+  ],
+  "fade_ms": "<num>",
+  "format": {
+    "bits": "<num>",
+    "channels": 1,
+    "container": "WAV",
+    "encoding": "PCM",
+    "mime": "audio/wav",
+    "sample_rate": 24000
+  },
+  "hint": "hand each `file` to the listener as audio (an exec tool sends `data:audio/wav;base64,` + the file's base64), its `label` as text beside it (one clip per source); the clips are level-matched (`gain_db`; `original` is each source's own level), so judge timbre, not loudness; --no-match keeps the level differences; --band 1.5k- zooms into the highs, --side hears the width",
+  "level": {
+    "ceiling_dbfs": "<num>",
+    "cut_db": "<num>",
+    "extra_db": "<num>",
+    "matched": true,
+    "max_boost_db": "<num>",
+    "measure": "BS.1770-4 integrated loudness (LUFS: K-weighted, gated) of each clip as heard",
+    "target_lufs": "<num>"
+  },
+  "manifest": "[TMP]/clips/audition.json",
+  "notes": [
+    "C: ref.wav: it ends 2.00 s into the 3.00 s window; silence follows",
+    "every clip was lowered <num> dB more so that none passes -1 dBFS (the match holds)"
+  ],
+  "schema": "enth.audition/1",
+  "view": "mid",
+  "window_s": "<num>"
+}
+--- stderr
+note: C: ref.wav: it ends 2.00 s into the 3.00 s window; silence follows
+note: every clip was lowered <num> dB more so that none passes -1 dBFS (the match holds)

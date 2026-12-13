@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/audition.rs
+expression: "err(&s, &[&p], 2, \"no_output\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "no_output",
+  "exit": 2,
+  "hint": "--out DIR writes the WAVs and audition.json; --embed puts each clip in the JSON as a data:audio/wav;base64 URI",
+  "message": "no clip would be written: give --out DIR, --embed, or both",
+  "schema": "enth.error/1"
+}
+--- stderr

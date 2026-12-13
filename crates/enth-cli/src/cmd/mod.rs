@@ -1,6 +1,7 @@
 //! Parsing, dispatch and printing. Each command returns a [`Reply`] (a typed output, normalised) or a
 //! [`CliError`]; this module turns either into an [`Output`].
 
+pub(crate) mod audition;
 pub(crate) mod challenge;
 mod common;
 pub(crate) mod compare;
@@ -193,6 +194,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
         Cmd::Create(args) => create::run(&args, stdin),
         Cmd::Ear(args) => ear::run(&args),
         Cmd::Duel(args) => duel::run(&args, stdin),
+        Cmd::Audition(args) => audition::run(&args, stdin),
     }
 }
 

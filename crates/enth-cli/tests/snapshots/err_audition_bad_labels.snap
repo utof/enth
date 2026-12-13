@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/audition.rs
+expression: "err(&s, &[&p, &wav, \"--embed\", \"--labels\", \"one\"], 2, \"bad_labels\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_labels",
+  "exit": 2,
+  "hint": "one label per source, comma-separated, none empty: --labels ref,v7",
+  "message": "--labels names 1 of 2 sources",
+  "schema": "enth.error/1"
+}
+--- stderr

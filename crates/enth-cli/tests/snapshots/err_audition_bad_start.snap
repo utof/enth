@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/audition.rs
+expression: "err(&s, &[&format!(\"{wav}@soon\"), \"--embed\"], 2, \"bad_start\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_start",
+  "exit": 2,
+  "hint": "write FILE@START with START in seconds (12.5, 12.5s, 800ms), m:ss (2:42) or h:mm:ss",
+  "message": "[TMP]/tone.wav@soon: `soon` is not a start time",
+  "schema": "enth.error/1"
+}
+--- stderr
