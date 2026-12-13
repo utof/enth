@@ -193,7 +193,7 @@ fn parse_vel(text: &str) -> Result<u8, CliError> {
 }
 
 /// Seconds from `1.5s`, `800ms` or a bare number of seconds.
-fn parse_time(text: &str) -> Result<f64, CliError> {
+pub(crate) fn parse_time(text: &str) -> Result<f64, CliError> {
     let t = text.trim();
     let lower = t.to_ascii_lowercase();
     let (num, scale) = if let Some(n) = lower.strip_suffix("ms") {

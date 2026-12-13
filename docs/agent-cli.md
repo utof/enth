@@ -15,7 +15,7 @@ LLMs are good at intent and structure ("a pluck needs a fast attack and a filter
 
 ![The agent loop: the LLM decides, the engine measures, the optimiser fine-tunes](media/agent-loop.svg)
 
-**Models that hear (2026-12-14).** On 2026-12-13 GPT-6.3-Astra in Codex listened to a reference and its renders in a real session. It named differences no descriptor measures: "organ-like", a chord that stays bright too long, where a breath opens into a vowel. It heard clips passed as `data:audio/wav;base64,...` in mono 16-bit PCM WAV at 24 kHz (32 kHz too), 4 to 27 s long. A 44.1 kHz stereo clip was dropped, and enth's default stereo 32-bit float render has not been tried. It compared clips cut to the same window, zoomed in with a high-pass or the side channel, and read a small band-by-time table beside each listen. This adds a role and keeps the split: the engine still measures pitch, timing, level and clipping better than an ear. `enth guide --topic listen` covers making such clips and a fair A/B. A built-in audition command is tracked in [the agent feedback backlog](agent-feedback-backlog.md).
+**Models that hear (2026-12-14).** On 2026-12-13 GPT-6.3-Astra in Codex listened to a reference and its renders in a real session. It named differences no descriptor measures: "organ-like", a chord that stays bright too long, where a breath opens into a vowel. It heard clips passed as `data:audio/wav;base64,...` in mono 16-bit PCM WAV at 24 kHz (32 kHz too), 4 to 27 s long. A 44.1 kHz stereo clip was dropped, and enth's default stereo 32-bit float render has not been tried. It compared clips cut to the same window, zoomed in with a high-pass or the side channel, and read a small band-by-time table beside each listen. This adds a role and keeps the split: the engine still measures pitch, timing, level and clipping better than an ear. `enth guide --topic listen` covers making such clips and a fair A/B. `enth audition` makes them in one call, and `enth create --listen DIR` makes them for a job's target and candidates ([below](#listening-clips-enth-audition); lane AUD, 2026-12-14, from [the agent feedback backlog](agent-feedback-backlog.md)).
 
 ## Design rules
 
@@ -35,8 +35,8 @@ LLMs are good at intent and structure ("a pluck needs a fast attack and a filter
 | --- | --- | --- |
 | 0 | OK (for `check`: all expectations passed) | |
 | 1 | Ran fine, but `check` had failures | |
-| 2 | Usage error (bad flags) | `usage` (clap, with the usage line in `hint`), `bad_expect`, `bad_perf`, `nothing_to_apply`; R1: `bad_level`, `bad_budget`, `bad_stop_at`, `bad_seconds`, `bad_free`, `bad_workers`, `bad_amount`, `perf_required`, `perf_fixed`, `phrase_fixed`, `unknown_phrase`; R3 `enth create`: `bad_candidates`, `bad_score_seconds`, `bad_out`, `dur_fixed` (and the R1 `bad_budget`, `bad_stop_at`, `bad_seconds`, `bad_workers`, `bad_perf`) |
-| 3 | Validation error (bad patch, unknown param, value out of range) | every `enth-patch` code (`unknown_param`, `unknown_module`, `out_of_range` with `try`, `min`, `max`, `bad_value`, `wrong_unit`, `bad_json`, `unknown_op`, …), `unknown_feature`, `unknown_kind`, `unknown_template`, `unknown_topic`, `unknown_schema`, `not_a_patch`; R1: every `enth-challenge` code a code or file can raise (`bad_check`, `bad_symbol`, `code_too_new`, `target_mismatch`, `silent_target` for a code whose target nobody can hear, …), `unknown_category`, `nothing_to_search`; R3 `enth create`: `unknown_format`, `bad_file`, `sample_rate`, `no_audio` (the file), `intake` (a silent file or one the analysis refuses), `not_a_bank` and the bank's other codes, `bad_bank` (two `--bank` files of one format; S2b) |
+| 2 | Usage error (bad flags) | `usage` (clap, with the usage line in `hint`), `bad_expect`, `bad_perf`, `nothing_to_apply`; R1: `bad_level`, `bad_budget`, `bad_stop_at`, `bad_seconds`, `bad_free`, `bad_workers`, `bad_amount`, `perf_required`, `perf_fixed`, `phrase_fixed`, `unknown_phrase`; R3 `enth create`: `bad_candidates`, `bad_score_seconds`, `bad_out`, `dur_fixed` (and the R1 `bad_budget`, `bad_stop_at`, `bad_seconds`, `bad_workers`, `bad_perf`); `enth audition`: `bad_start`, `bad_dur`, `bad_rate`, `bad_gain`, `bad_band`, `bad_labels`, `bad_gap`, `no_output`, `too_many_sources` |
+| 3 | Validation error (bad patch, unknown param, value out of range) | every `enth-patch` code (`unknown_param`, `unknown_module`, `out_of_range` with `try`, `min`, `max`, `bad_value`, `wrong_unit`, `bad_json`, `unknown_op`, …), `unknown_feature`, `unknown_kind`, `unknown_template`, `unknown_topic`, `unknown_schema`, `not_a_patch`; R1: every `enth-challenge` code a code or file can raise (`bad_check`, `bad_symbol`, `code_too_new`, `target_mismatch`, `silent_target` for a code whose target nobody can hear, …), `unknown_category`, `nothing_to_search`; R3 `enth create`: `unknown_format`, `bad_file`, `sample_rate`, `no_audio` (the file), `intake` (a silent file or one the analysis refuses), `not_a_bank` and the bank's other codes, `bad_bank` (two `--bank` files of one format; S2b); `enth audition`: `past_the_end` and the decoder's codes |
 | 4 | Render or analysis failure | `render_failed`, `analysis_failed`, `unsupported_wav`, `write_failed`; R1: `start_failed`, `pool_failed`, `silent_target` and the solver's own codes; R3 `enth create`: `time_cap`, `no_candidate` |
 | 5 | File not found | `file_not_found` |
 
@@ -66,6 +66,7 @@ Every error object has `error`, `message`, `exit`, `hint` and `did_you_mean` (po
 | `enth create --target <wav\|flac\|ogg\|mp3> [--mode flash\|quality] [--candidates K] [--seconds S] [--budget N] [--stop-at D] [--score-seconds S] [--bank F [--bank F2]] [--model M] [--perf …] [--out P] [--record F]` | Patches that sound like a recording: the intake finds the sound in the file, a portfolio of starts is screened, K branches are refined by the robust distance; K candidates with their provenance and traces, every start as a patch, and what to do next (`enth.create/1`; [below](#creating-patches-from-a-sound-enth-create)) |
 | `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`) |
 | `enth ear list` / `enth ear start --game G [--level N] [--seed S] [--count N] [--out DIR] [--rate HZ]` / `enth ear check … --answers 0,2,-` | Ear games (R4): the games this build has; a set's questions without their keys, the clips as WAVs; the answers judged, with the keys ([below](#ear-games-on-the-command-line-enth-ear); `enth.ear-list/1`, `enth.ear/1`, `enth.ear-check/1`) |
+| `enth audition <SOURCE[@START]>… [--labels A,B] [--perf …\|--note --vel --hold] [--dur T] [--bpm 140] [--seed N] [--rate 24000] [--no-match] [--gain DB] [--band LO-HI] [--side] [--concat [--gap S]] [--out DIR] [--embed] [--workers N]` | Listening clips for a model that hears audio (or a person): patches rendered with one performance and sound files from a start, as labelled mono 16-bit WAVs of one length, level-matched with each clip's gain reported; written to `DIR` with `audition.json` and/or embedded as `data:audio/wav;base64,…` (`enth.audition/1`; [below](#listening-clips-enth-audition)) |
 
 | `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` / `enth duel start <code> [--out p]` / `enth duel open <text>… (--mine p \| --gave-up) [--out p] [--ops-out f]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer; a round's start patch from its code; a friend's answer opened after your own submit, with the ops that load it as one undo step ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`, `enth.duel-start/1`, `enth.duel-open/1`) |
 | `enth validate` / `enth migrate` | Check and upgrade patch files |
@@ -431,6 +432,7 @@ R3 (lane SK3 built the command and its engine at freeze point F2s; lane CLC fini
 | `--perf PERF`, `--note NOTE`, `--vel V`, `--hold T` | the intake's | Override the performance the intake inferred ([below](#the-performance-the-intake-inferred)) |
 | `--out PATCH` | none | Write the closest candidate's patch, named after the file (`kick.wav` gives a patch named `kick`). It must not be the `--target` file or `--record`'s (`bad_out`) |
 | `--record FILE` | none | Write the whole `enth.create/1` record as well: the file is the printed object |
+| `--listen DIR` | none | Lane AUD. After the job, write listening clips to `DIR` (made if missing; a file is `bad_out`), through `enth audition`'s core: the target's scored window (`target`), the objective's closest (`best`), the held-out pick when it is another patch (`pick`) and the next two by distance (`rank 2`, `rank 3`), each rendered again as the job rendered it (`played`, the file's rate, the job's seed), so every clip has the target's onset and window; mono 16-bit 24 kHz, level-matched, with `DIR/audition.json`. The record gains `listen`. These renders come after the clock stops: they are **not** in `renders` and **not** under `--seconds` |
 
 `--dur` is refused (`dur_fixed`): the clip's length is the file's, and `--score-seconds` sets what is scored. The global `--format table` prints the K candidates as a table instead of the record.
 
@@ -463,11 +465,12 @@ Printed **exactly**, unlike the other commands (no 4-digit rounding, keys sorted
 | `decoded` | How the file was read: `WAV, 16-bit, 48000 Hz, mono` |
 | `elapsed_s`, `cap_s`, `score_s` | The wall-clock seconds, the `--seconds` cap and the `--score-seconds` window |
 | `played` | The performance every candidate was played with, as `enth.perf/1`: pass it as `--perf` to `enth render`, `enth describe`, `enth compare --target FILE` or `enth match` |
-| `wrote` | The files written, `--out` then `--record` |
+| `wrote` | The files written, `--out` then `--record`, then `--listen`'s `audition.json` |
 | `hint` | What to do next: where the closest candidate is and how it was played |
 | `archive` | S2b lane SEL, absent when the job reached no mark: every branch's incumbent at 250, 500, 1,000, 2,000 and 4,000 renders of the job (`mark`, `renders`, `branch`, `start`, `patch`, `distance`, `branch_renders`, `pruned`), each the state a run capped at that mark ends in. A branch's `patch` is written once and is `null` while it stays the same ([r3.md](r3.md#selection-the-archive-the-tie-band-and-the-two-modes-lane-sel)) |
 | `pick` | S2b lane SEL: the held-out pick. The objective's best at each mark and at the end (`entries`: `branch`, `marks`, `last`, `distance`, the four held-out `scores` `mfcc-dtw/1`, `sot/1`, `rms-env/1`, `modspec/1`, `rank_sum`), each rendered once more through the whole clip and ranked by `rank-sum/1` over the `members`; `chosen`, `order`, and the two disagreement readings: `disagrees` (the pick is not the objective's best; `earlier` when it is an earlier checkpoint) and `steps_worse` of `steps` (marks where the objective improved and the held-out rank got worse). `renders` is what the pick cost, beside the budget |
 | `returned` | S2b lane SEL, with `pick`: what `--out` wrote (`by`: `objective`, the default, or `held-out`; `branch`; `mark` for an earlier checkpoint; `distance`) |
+| `listen` | Lane AUD, with `--listen DIR` only (additive within `/1`): the `enth.audition/1` object that `DIR/audition.json` holds, exact like the rest of the record. Each candidate clip's `source.candidate` says its `role` (`best`, `pick`, `rank`), `rank` by distance, `branch` and `distance` (and `marks` for a pick that is an earlier checkpoint); the target's `source.scored` is true and its `start_s` is where the intake's clip starts in the file (below 0 when it put silence before an onset near the start) |
 
 The notes also go to stderr, one `note:` line each. **Exit 0 whatever stopped the job** once a candidate exists: a run the cap or `--stop-at` ended is a result, and `stop` says which. The distances are the objective's: they are **not** on `enth compare`'s or `enth match`'s scale (`logmel-l1/1`), so a candidate's `distance` and the `compare` distance of its patch against the same file differ (0.023 and 0.107 for the fixture tone below).
 
@@ -530,14 +533,14 @@ Errors (all `enth.error/1` with a `hint`; every flag is checked before the file 
 | 2 | `bad_candidates`, `bad_seconds`, `bad_budget`, `bad_score_seconds`, `bad_stop_at`, `bad_workers` | A flag outside its range (the message names the range) |
 | 2 | `bad_perf` | `--perf`, `--note`, `--vel` or `--hold` is not a performance (`enth schema perf`) |
 | 2 | `dur_fixed` | `--dur`: the clip's length is the file's |
-| 2 | `bad_out` | `--out` is the `--target` file (it would overwrite the sound), or `--out` and `--record` are one file |
+| 2 | `bad_out` | `--out` is the `--target` file (it would overwrite the sound), or `--out` and `--record` are one file, or `--listen` is a file |
 | 3 | `unknown_format` | Not a sound this build reads. A JSON file (a patch, say) gets its own hint: to match a patch use `enth match --target PATCH` |
 | 3 | `bad_file`, `sample_rate`, `no_audio` | The decoder reads the format but the file is damaged, at a rate the analysis refuses, or has no samples |
 | 3 | `intake` | The file holds no sound the analysis can use: it is silent, not finite, or at a rate it refuses |
 | 3 | `not_a_bank` and the bank's other codes | `--bank` is not a k-NN bank, is a newer format, or was built for another embedding; the hint says `cargo xtask bank` |
 | 4 | `time_cap` | The `--seconds` cap passed before the first candidate was made (while decoding or in the first round) |
 | 4 | `no_candidate` | No start rendered to a distance (a bug: keep the file and the flags) |
-| 4 | `write_failed` | `--out` or `--record` cannot be written |
+| 4 | `write_failed` | `--out`, `--record` or `--listen` cannot be written (`--listen`'s directory is made before the job, so a bad one costs no search) |
 | 5 | `file_not_found` | `--target`, `--bank` or `--model` is missing or unreadable (the hint for a bank is the bank's, for a model the model's) |
 
 Choices the command makes, so nobody has to rediscover them:
@@ -610,6 +613,50 @@ enth ear check --game spot --level 3 --seed 7 --count 4 --answers 1,0,-,2
 Errors teach: `unknown_game` (the hint lists the names) and `bad_answers` (the wrong number of answers, or an index a question does not have) are exit 2; `not_playable_here` (Dial it in, Tap back), `code_too_new` (a level above the game's ladder: the hint says how many it has), `bad_field` (a count of 0) and an ear code's own refusals (`bad_check`, `bad_length`, `wrong_kind`) are exit 3; a clip that cannot be rendered or written is exit 4. The snapshots are `crates/enth-cli/tests/snapshots/ear_*.snap` and `err_ear_*.snap`; `ear list` is checked by its fields, because the ladder lanes still add levels.
 
 **Not built yet (lane EV4's):** a run that starts at a burst's item (`first`), labels as answers, a drill (the staircase choosing each level) and the agent track.
+
+## Listening clips (`enth audition`)
+
+Lane AUD (2026-12-14), from [the agent feedback backlog](agent-feedback-backlog.md)'s "short, labeled A/B previews" row. A model whose client takes audio hears differences no descriptor names (see [the division of labour](#the-division-of-labour)), but only when the clips are fair: the same performance, the same window, the same loudness, a format it accepts. `enth audition` makes them in one call:
+
+```sh
+enth audition ref.flac@2:42 v6.patch.json v7.patch.json --dur 8 --out clips          # three clips, 8 s each
+enth audition ref.flac@2:42 v7.patch.json --dur 8 --band 1.5k- --embed               # the highs, as data URIs
+enth audition ref.wav v7.patch.json --side --out side                                # width and reverb only
+enth audition a.wav b.wav --no-match --out level                                     # when level is the question
+enth audition ref.wav v6.patch.json v7.patch.json --concat --labels ref,v6,v7 --embed  # one clip, parts at at_s
+```
+
+Then hand each clip to the listener as audio (`data_uri`, or `data:audio/wav;base64,` plus the file's base64) with its `label` as text beside it, and ask about character; leave pitch, timing, level and clipping to `describe`, `check` and `compare`.
+
+**Sources.** In the order given, up to 16: a patch (a file whose first character is `{`) is rendered at 48 kHz with the shared performance (`--perf`, `--note`, `--vel`, `--hold`; the CLI's default C3, velocity 100, 1.5 s held), `--bpm` and `--seed`; anything else is read by the plugin's decoder (WAV, AIFF, FLAC, Ogg Vorbis, MP3), as `enth create` reads it. `FILE@START` starts the window `START` into the file (`12.5`, `12.5s`, `800ms`, `2:42`, `1:02:03.5`; an existing file whose name holds an `@` is taken whole); a patch with a start is rendered for `START` plus the window. The default labels are `A: <file name>`, `B: …`.
+
+**The window.** Every clip has one length: `--dur` (0.05 to 60 s), else the performance's length when a patch is given (3 s by default), else the shortest file's rest from its start (at most 30 s). A source that ends inside it is followed by silence (`source_s`, a note); a window cut inside a sound gets a 2 ms half-cosine fade at that edge (`fade_in` where the window starts inside the file, `fade_out` where the source fills the window), never at a patch's first frame, so attacks stay as rendered. Clips over 30 s get a note: the model that was tried took 4 to 27 s.
+
+**The clip.** Mono (`mid`, the mean of the channels; `--side` hears `(L - R) / 2`, and a mono source is silent there, said in a note), resampled to `--rate` (default 24000; 8000 to 48000, a note for anything but 24000 and 32000, the rates heard to work) by one windowed-sinc filter for every clip (Kaiser, $\beta = 9$, 64 taps at the lower rate, cut-off at 0.45 of the lower rate: flat within 0.1 dB to 0.4 of it, 80 dB down from 0.5), then `--band LO-HI` (`1.5k-` a high-pass, `0-300` a low-pass, `200-2k` both; each edge 2 cascaded 2-pole Butterworth sections, 24 dB/oct and $-6$ dB at the corner, `enth-dsp`'s biquad), then 16-bit PCM in a plain 44-byte-header WAV.
+
+**Levels.** `level.measure` is BS.1770-4 integrated loudness (the workspace's own, `enth_challenge::loudness`) of each clip **as heard**: after the view, the band and the resampling, so a band zoom is matched in the band. Matched (the default), every clip is brought to $-20$ LUFS (`level.target_lufs`), a boost capped at +40 dB (a note when a clip stays under); `--gain DB` adds the same dB to every clip; then, if any sample would pass $-1$ dBFS, **every** clip is lowered by the same `level.cut_db`, so the match holds and nothing clips. `--no-match` keeps the level differences (only `--gain` and the cut). Each clip reports `original` (the source over the window, mean of its channels, full band, own rate: LUFS and peak dBFS), `heard` (what the match measured), `gain_db` and `out` (read back from the 16-bit samples): matched clips' `out.lufs` agree within 0.1 dB. A silent clip (at or under $-70$ LUFS) is left as is, with a note.
+
+**Output: `enth.audition/1`** (`enth schema audition`): `format` (`WAV`, `PCM`, 16 bits, 1 channel, `sample_rate`, `audio/wav`), `window_s`, `view`, `band` (`lo_hz`, `hi_hz`, `filter`), `level` (`matched`, `measure`, `target_lufs`, `max_boost_db`, `extra_db`, `ceiling_dbfs`, `cut_db`), `fade_ms`, `clips`, `concat`, `manifest`, `notes`, `hint`. Each clip: `label`, `source`, `start_s`, `source_s`, `fade_in`, `fade_out`, `original`, `heard`, `gain_db`, `out`, and `file` (`--out`), `data_uri` (`--embed`), `at_s` (`--concat`). `source` is `kind: patch` with `file`, `patch_hash` (exact, 64 hex digits), `perf` (`enth.perf/1`, ready for `--perf`) and `render` (`sample_rate`, `seed`, `bpm`), or `kind: audio` with `file`, `decoded` (`FLAC, 16-bit, 44100 Hz, stereo`), `sample_rate` and, for a WAV `enth render` wrote, its `wavmeta` (the patch hash, performance and seed behind it). `--out DIR` writes `DIR/01-<label>.wav`, … and `DIR/audition.json` (the object without `data_uri`); `--concat` writes one `DIR/concat.wav` instead, the clips `--gap` apart (0 to 5 s, default 0.6), with every part's `at_s` and a `concat.label` such as `ref at 0 s | v7 at 8.6 s`. Without `--out` or `--embed` nothing would be written: `no_output`. Numbers are rounded to 4 significant digits as everywhere; `enth create --listen` keeps its record's exact numbers.
+
+**Deterministic.** The same sources and flags give the same bytes on every run and for any `--workers` (the renders run on the pool and come back by index; every step is fixed-order `f64` with `libm` through `enth_dsp::util::math`). The tests pin this for 1 and 3 workers, and for `create --listen`.
+
+| Exit | Code | When |
+| --- | --- | --- |
+| 2 | `usage` | A flag clap refuses (`--gap` without `--concat`, say) |
+| 2 | `no_output`, `too_many_sources` | Neither `--out` nor `--embed`; more than 16 sources |
+| 2 | `bad_start`, `bad_dur`, `bad_rate`, `bad_gain`, `bad_band`, `bad_labels`, `bad_gap`, `bad_perf`, `bad_bpm`, `bad_workers` | A flag or a start that is not a value in range (the message names the range; `bad_start` also when a patch's start plus the window passes 120 s) |
+| 3 | `unknown_format`, `bad_file`, `sample_rate`, `no_audio` | A source that is neither a patch nor a sound the decoder reads, or a damaged one |
+| 3 | `past_the_end` | A start at or past the file's end (the message gives its length) |
+| 3 | the patch codes | A patch that does not load (`bad_json`, `unknown_param`, …) |
+| 4 | `render_failed`, `write_failed` | A render or a clip or the manifest cannot be made or written |
+| 5 | `file_not_found` | A source is missing or unreadable |
+
+Choices, so nobody has to rediscover them:
+
+- **The core is the CLI's.** `crates/enth-cli/src/listen/` is pure functions (no I/O), at layer 8 beside the loudness it needs; `enth audition` and `enth create --listen` both call it, so the clips they make are the same kind. The plugin does not audition yet.
+- **Its own resampler.** `enth-dsp`'s is a 2x/4x half-band oversampler; 48 kHz to 32 kHz and 44.1 kHz to 24 kHz need a rational one. One filter for every clip, whatever its rate, keeps the comparison fair; equal rates are copied untouched.
+- **A clip longer than 60 s of file.** The decoder reads up to the window's end (`decode_path_up_to`, beside `create`'s 60 s `decode_path`), so `ref.flac@2:42` works.
+- **No new crates.** The clip's WAV (a 44-byte header and the samples) and the base64 are a few lines here; `enth-cli` only gained `enth-dsp`, a workspace crate, for the biquad and `libm`.
 
 ## Three typical workflows
 

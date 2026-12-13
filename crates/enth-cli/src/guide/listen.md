@@ -39,3 +39,8 @@ sounds closest: `pick.disagrees` says when the held-out scores ranked another fi
 `enth ear start --game G --out DIR` writes level-matched clips without the answers (`enth ear list` names the
 games). Answer them, then score with `enth ear check` (the same set's flags plus `--answers`). It shows which
 differences you hear reliably before you trust your ear on them.
+
+## One command for all of it
+`enth audition ref.flac@2:42 a.patch.json b.patch.json --out DIR` (or `--embed` for `data_uri`s) does the
+above: one length, mono 16-bit 24 kHz, level-matched to -20 LUFS with each clip's gain reported (`--no-match`),
+`--band 1.5k-`, `--side`, `--concat`. `enth create --listen DIR` writes the target and its candidates the same way.

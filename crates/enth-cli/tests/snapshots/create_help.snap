@@ -72,5 +72,8 @@ Options:
       --hold <TIME>
           Override only how long the note is held (`0.4s`, `400ms`, or seconds)
 
+      --listen <DIR>
+          After the job, write listening clips here (`enth audition`'s): the target's scored window and the candidates worth hearing (the best, the held-out pick when it differs, the next two by distance), each rendered with `played`, aligned to the same onset, level-matched, as mono 16-bit 24 kHz WAVs with `audition.json`; the record gains `listen`. Rendered after the job: not counted in `renders` or under `--seconds`
+
   -h, --help
           Print help (see a summary with '-h')

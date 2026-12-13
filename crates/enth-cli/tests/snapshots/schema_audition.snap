@@ -1,0 +1,668 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "BandOut": {
+      "additionalProperties": false,
+      "description": "The band view.",
+      "properties": {
+        "filter": {
+          "description": "The filter: 2 cascaded 2-pole Butterworth sections per edge (24 dB/oct, -6 dB at the corner).",
+          "type": "string"
+        },
+        "hi_hz": {
+          "description": "The low-pass corner (Hz); null when the band is open above.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lo_hz": {
+          "description": "The high-pass corner (Hz); null when the band is open below.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "filter"
+      ],
+      "type": "object"
+    },
+    "ClipFormatOut": {
+      "additionalProperties": false,
+      "description": "The clip format.",
+      "properties": {
+        "bits": {
+          "description": "16.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "channels": {
+          "description": "1.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "container": {
+          "description": "`WAV`.",
+          "type": "string"
+        },
+        "encoding": {
+          "description": "`PCM`.",
+          "type": "string"
+        },
+        "mime": {
+          "description": "`audio/wav`.",
+          "type": "string"
+        },
+        "sample_rate": {
+          "description": "The clip rate (Hz): 24000 unless `--rate`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "container",
+        "encoding",
+        "bits",
+        "channels",
+        "sample_rate",
+        "mime"
+      ],
+      "type": "object"
+    },
+    "ClipOut": {
+      "additionalProperties": false,
+      "description": "One clip.",
+      "properties": {
+        "at_s": {
+          "description": "Where it starts in the joined clip (s; `--concat`).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "data_uri": {
+          "description": "The WAV as a `data:audio/wav;base64,…` URI (`--embed`; absent with `--concat`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fade_in": {
+          "description": "Faded in: the window starts inside the sound.",
+          "type": "boolean"
+        },
+        "fade_out": {
+          "description": "Faded out: the source fills the window (its sound is cut there).",
+          "type": "boolean"
+        },
+        "file": {
+          "description": "The WAV written (`--out`; absent with `--concat`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gain_db": {
+          "description": "The gain applied (dB): the match, `--gain` and the common cut.",
+          "format": "double",
+          "type": "number"
+        },
+        "heard": {
+          "$ref": "#/$defs/LevelOut",
+          "description": "The clip as heard (view, band, clip rate) before the gain: what the match measures."
+        },
+        "label": {
+          "description": "What to call it beside the audio (`--labels`, or `A: <file name>`, …).",
+          "type": "string"
+        },
+        "original": {
+          "$ref": "#/$defs/LevelOut",
+          "description": "The source's own level over the window: the mean of its channels, full band, at its own rate, before any gain."
+        },
+        "out": {
+          "$ref": "#/$defs/LevelOut",
+          "description": "The level of the 16-bit samples written (matched clips read `target_lufs` plus the cut)."
+        },
+        "source": {
+          "$ref": "#/$defs/ClipSourceOut",
+          "description": "Where it came from."
+        },
+        "source_s": {
+          "description": "The source's seconds inside the window: less than `window_s` when it ends inside it (silence follows).",
+          "format": "double",
+          "type": "number"
+        },
+        "start_s": {
+          "description": "Where its window starts in the source (s). Below 0 for `enth create --listen`'s target when the intake put\nsilence before an onset near the file's start (its `lead_pad_s`).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "source",
+        "start_s",
+        "source_s",
+        "fade_in",
+        "fade_out",
+        "original",
+        "heard",
+        "gain_db",
+        "out"
+      ],
+      "type": "object"
+    },
+    "ClipSourceOut": {
+      "additionalProperties": false,
+      "description": "Where a clip came from: a patch rendered here, or a sound file.",
+      "properties": {
+        "candidate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ListenCandidateOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`enth create --listen`: which candidate it is."
+        },
+        "decoded": {
+          "description": "How a sound file was read: `FLAC, 16-bit, 44100 Hz, stereo`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "description": "The path given; null for a candidate of `enth create --listen` (its patch is in the create record).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "`patch` (rendered here) or `audio` (a sound file).",
+          "type": "string"
+        },
+        "patch_hash": {
+          "description": "A patch's exact hash (64 hex digits, `enth.wavmeta/1`'s).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "perf": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PerfFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The performance a patch was rendered with (`enth.perf/1`: pass it as `--perf`)."
+        },
+        "render": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RenderSettingsOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a patch was rendered."
+        },
+        "sample_rate": {
+          "description": "The rate the file was read at (Hz; a file at 192 kHz or above is decimated 2:1 first).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "scored": {
+          "description": "`enth create --listen`: the target's scored window (the intake's clip of the file, `start_s` into it).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "wavmeta": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WavMeta"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `enth` chunk of a WAV that `enth render` wrote: the patch hash, the performance and the seed behind it."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ConcatOut": {
+      "additionalProperties": false,
+      "description": "The joined clip.",
+      "properties": {
+        "data_uri": {
+          "description": "The WAV as a data URI (`--embed`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dur_s": {
+          "description": "Its length (s).",
+          "format": "double",
+          "type": "number"
+        },
+        "file": {
+          "description": "The WAV written (`--out`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gap_s": {
+          "description": "The silence between parts (s).",
+          "format": "double",
+          "type": "number"
+        },
+        "label": {
+          "description": "Every part's label and where it starts: `A: ref.flac at 0 s | B: v7.wav at 12.6 s`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "gap_s",
+        "dur_s",
+        "label"
+      ],
+      "type": "object"
+    },
+    "LevelOut": {
+      "additionalProperties": false,
+      "description": "A level reading.",
+      "properties": {
+        "lufs": {
+          "description": "Integrated loudness (LUFS, BS.1770-4); null when silent (-70 LUFS or below).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "peak_dbfs": {
+          "description": "The largest absolute sample (dBFS); null when every sample is 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LevelSetOut": {
+      "additionalProperties": false,
+      "description": "How the levels were set.",
+      "properties": {
+        "ceiling_dbfs": {
+          "description": "No sample passes this (dBFS).",
+          "format": "double",
+          "type": "number"
+        },
+        "cut_db": {
+          "description": "The common cut every clip got so that none passes the ceiling (dB, 0 or below).",
+          "format": "double",
+          "type": "number"
+        },
+        "extra_db": {
+          "description": "`--gain`: extra dB on every clip.",
+          "format": "double",
+          "type": "number"
+        },
+        "matched": {
+          "description": "Level-matched (the default; `--no-match` turns it off).",
+          "type": "boolean"
+        },
+        "max_boost_db": {
+          "description": "The largest boost the match gives (dB).",
+          "format": "double",
+          "type": "number"
+        },
+        "measure": {
+          "description": "What the match measures: BS.1770-4 integrated loudness (LUFS) of each clip as heard (view, band, clip rate).",
+          "type": "string"
+        },
+        "target_lufs": {
+          "description": "The loudness every matched clip is brought to (LUFS); null with `--no-match`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "matched",
+        "measure",
+        "max_boost_db",
+        "extra_db",
+        "ceiling_dbfs",
+        "cut_db"
+      ],
+      "type": "object"
+    },
+    "ListenCandidateOut": {
+      "additionalProperties": false,
+      "description": "A candidate of `enth create --listen`.",
+      "properties": {
+        "branch": {
+          "description": "Its branch: `candidates[branch]` in the create record.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "distance": {
+          "description": "Its distance (the objective's, `settings.objective`).",
+          "format": "double",
+          "type": "number"
+        },
+        "marks": {
+          "description": "For a pick that is an earlier checkpoint: the archive's marks it was the incumbent at.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Its rank among the final candidates by distance, from 1 (null for a pick that is an earlier checkpoint).",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "role": {
+          "description": "`best` (the objective's closest), `pick` (the held-out pick, when it differs) or `rank` (the next by distance).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "branch",
+        "distance"
+      ],
+      "type": "object"
+    },
+    "NoteRef": {
+      "anyOf": [
+        {
+          "description": "A MIDI key number, 0-127.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "description": "A note name such as `C3`.",
+          "type": "string"
+        }
+      ],
+      "description": "A note name or a MIDI key number."
+    },
+    "PerfFile": {
+      "additionalProperties": false,
+      "description": "`enth.perf/1`: what is played. Given to `--perf` as a file or inline JSON (`schema` may be left out), and stored\nin the `enth` chunk of every WAV that `enth render` writes.",
+      "properties": {
+        "dur_s": {
+          "description": "Length of the render in seconds; it should cover the release you want measured.",
+          "format": "double",
+          "type": "number"
+        },
+        "notes": {
+          "description": "The notes, at least one.",
+          "items": {
+            "$ref": "#/$defs/PerfNote"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "description": "`enth.perf/1`; optional on input.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "notes",
+        "dur_s"
+      ],
+      "type": "object"
+    },
+    "PerfNote": {
+      "additionalProperties": false,
+      "description": "One note of a performance.",
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/NoteRef",
+          "description": "A note name (`C3`, `A#4`, `Db2`; A4 = 440 Hz) or a MIDI key number (60 = C4)."
+        },
+        "off_s": {
+          "description": "Note-off time in seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "on_s": {
+          "default": 0,
+          "description": "Note-on time in seconds (default 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "vel": {
+          "default": 100,
+          "description": "MIDI velocity 1-127 (default 100).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note",
+        "off_s"
+      ],
+      "type": "object"
+    },
+    "RenderSettingsOut": {
+      "additionalProperties": false,
+      "description": "How a patch was rendered.",
+      "properties": {
+        "bpm": {
+          "description": "The tempo (beats per minute) a tempo-synced module follows.",
+          "format": "double",
+          "type": "number"
+        },
+        "sample_rate": {
+          "description": "The render rate (Hz): 48000 for `enth audition`, the file's own for `enth create`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "The render seed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sample_rate",
+        "seed",
+        "bpm"
+      ],
+      "type": "object"
+    },
+    "WavMeta": {
+      "additionalProperties": false,
+      "description": "`enth.wavmeta/1`: the JSON in the `enth` RIFF chunk of a WAV written by `enth render`.",
+      "properties": {
+        "engine": {
+          "description": "The engine version that rendered it.",
+          "type": "string"
+        },
+        "patch_hash": {
+          "description": "The exact hash of the patch (64 hex digits).",
+          "type": "string"
+        },
+        "perf": {
+          "$ref": "#/$defs/PerfFile",
+          "description": "The performance that was rendered."
+        },
+        "sample_rate": {
+          "description": "Frames per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schema": {
+          "description": "`enth.wavmeta/1`.",
+          "type": "string"
+        },
+        "seed": {
+          "description": "The render seed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema",
+        "engine",
+        "sample_rate",
+        "seed",
+        "patch_hash",
+        "perf"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.audition/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.audition/1`: labelled listening clips of the same length, level-matched by default, each with its source and\nits levels.",
+  "properties": {
+    "band": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BandOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The ear zoom (`--band`); absent without one."
+    },
+    "clips": {
+      "description": "The clips, in the order given.",
+      "items": {
+        "$ref": "#/$defs/ClipOut"
+      },
+      "type": "array"
+    },
+    "concat": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConcatOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The clips joined into one (`--concat`): then the clips carry `at_s` and no file of their own."
+    },
+    "fade_ms": {
+      "description": "The fades at a cut window's edges (ms): in where the window starts inside the sound, out where the source fills\nthe window. A patch's attack at its first frame is never faded.",
+      "format": "double",
+      "type": "number"
+    },
+    "format": {
+      "$ref": "#/$defs/ClipFormatOut",
+      "description": "What every clip is: mono 16-bit PCM WAV at `sample_rate`."
+    },
+    "hint": {
+      "description": "How to listen.",
+      "type": "string"
+    },
+    "level": {
+      "$ref": "#/$defs/LevelSetOut",
+      "description": "How the levels were set."
+    },
+    "manifest": {
+      "description": "The manifest written (`--out DIR`): `DIR/audition.json`, this object without `data_uri`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "notes": {
+      "description": "What a listener should know (a source that ends inside the window, a silent view, a cut, an untested rate).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "enth.audition/1",
+      "description": "`enth.audition/1`.",
+      "type": "string"
+    },
+    "view": {
+      "description": "Which signal the clips carry: `mid` (the mean of the channels) or `side` (`(L - R) / 2`, `--side`).",
+      "type": "string"
+    },
+    "window_s": {
+      "description": "The window every clip has (s): `--dur`, else the performance's length, else the shortest file's rest.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "schema",
+    "format",
+    "window_s",
+    "view",
+    "level",
+    "fade_ms",
+    "clips",
+    "notes",
+    "hint"
+  ],
+  "title": "AuditionOut",
+  "type": "object"
+}

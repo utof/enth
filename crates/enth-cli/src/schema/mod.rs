@@ -5,6 +5,7 @@
 //! another version. There is no `jsonschema` crate: its default features build C code. The typed round trip in the
 //! tests keeps the schemas honest instead.
 
+pub mod audition;
 pub mod create;
 pub mod duel;
 pub mod ear;
@@ -16,6 +17,7 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::Value;
 
+pub use audition::*;
 pub use create::*;
 pub use duel::*;
 pub use ear::*;
@@ -99,6 +101,8 @@ pub mod ids {
     pub const DUEL_START: &str = "enth.duel-start/1";
     /// `enth duel open` (R5a, lane EV4).
     pub const DUEL_OPEN: &str = "enth.duel-open/1";
+    /// `enth audition`, its manifest, and `enth create --listen`'s `listen` (lane AUD).
+    pub const AUDITION: &str = "enth.audition/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -371,6 +375,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::DUEL_OPEN,
         describes: "the output of enth duel open (R5a: a friend's answer, opened after your own submit)",
         generate: gen_schema::<DuelOpenOut>,
+    },
+    Entry {
+        name: "audition",
+        id: ids::AUDITION,
+        describes: "the output of enth audition (labelled, level-matched listening clips; also its manifest)",
+        generate: gen_schema::<AuditionOut>,
     },
 ];
 

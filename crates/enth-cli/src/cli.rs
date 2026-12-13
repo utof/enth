@@ -244,4 +244,8 @@ pub enum Cmd {
     /// Duels: `start` gives a round's start patch, `result` makes a played patch's scorecard and answer code, `verify`
     /// checks a friend's on this computer, `open` scores a friend's answer beside yours.
     Duel(crate::cmd::duel::Args),
+    // Lane AUD (2026-12-14), in its own file under `cmd/`; the clips come from `listen/`.
+    /// Listening clips for an audio-capable model or a person: patches and sound files as labelled, level-matched
+    /// mono 16-bit WAVs of one length (`--out DIR`, `--embed`).
+    Audition(crate::cmd::audition::Args),
 }
