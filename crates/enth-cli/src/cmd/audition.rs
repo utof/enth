@@ -1,5 +1,5 @@
 //! **Owner: lane AUD** (2026-12-14). `enth audition`: patches and sound files in, labelled listening clips out, for an
-//! audio-capable model (or a person) to hear side by side (docs/agent-cli.md, "Listening: `enth audition`").
+//! audio-capable model (or a person) to hear side by side (docs/agent-cli.md, "Listening clips (`enth audition`)").
 //!
 //! ```text
 //! enth audition SOURCE[@START]... [--labels A,B,...] [--perf …|--note --vel --hold] [--dur T] [--bpm 140] [--seed N]
