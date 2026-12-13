@@ -2,6 +2,8 @@
 
 Rules for AI coding agents working on `enth`. Read `docs/README.md` first, then the doc for the area you're touching. This is the single copy of the rules (`docs/AGENTS.md` only points here).
 
+For the December 13, 2026 OpenAI Codex REAPER/Drums75 handoff, `enth step --no-wav`, or audio feedback for agents, see [the ENTH agent feedback backlog](docs/agent-feedback-backlog.md). The owner deferred this backlog in favor of making music.
+
 ## Architecture (non-negotiable)
 
 - Layers, lowest first: `dsp`, `params` (L0) → `patch`, `music` (L1) → `engine` (L2) → `render`, `analysis` (L3) → `challenge` (L4) → `solver`, `learn` (L5) → `session` (L6) → `ui` (L7) → `plugin`, `cli`, `standalone`, `wasm`, `py` (L8). Depend only on strictly lower layers. `xtask/layers.toml` is the source of truth; `cargo xtask check-layers` must pass. Tooling (`xtask`, `enth-test-host`, `enth-golden`, `spike-*`) is exempt.
