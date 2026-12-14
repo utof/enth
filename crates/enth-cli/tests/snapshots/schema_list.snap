@@ -217,6 +217,21 @@ exit: 0
       "describes": "the output of enth perf from-midi (a performance read from a MIDI file, with what was dropped)",
       "id": "enth.perf-from-midi/1",
       "name": "perf-from-midi"
+    },
+    {
+      "describes": "the output of enth rpp list (the enth instances in a REAPER project)",
+      "id": "enth.rpp-list/1",
+      "name": "rpp-list"
+    },
+    {
+      "describes": "the output of enth rpp export (one instance's patch and its fingerprint)",
+      "id": "enth.rpp-export/1",
+      "name": "rpp-export"
+    },
+    {
+      "describes": "the output of enth rpp apply (a patch written into a copy of a REAPER project)",
+      "id": "enth.rpp-apply/1",
+      "name": "rpp-apply"
     }
   ]
 }

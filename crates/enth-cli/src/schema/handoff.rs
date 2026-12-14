@@ -1,7 +1,7 @@
 //! **Owner: lane PRF** (2026-12-14). The performance and patch handoff between a DAW and the CLI: `enth perf
 //! from-midi` (`enth.perf-from-midi/1`), and the REAPER project exchange `enth rpp list|export|apply`
 //! (`enth.rpp-list/1`, `enth.rpp-export/1`, `enth.rpp-apply/1`). These objects are printed exactly (no 4-digit
-//! rounding), so a performance or a fingerprint in them can be passed on as it is.
+//! rounding), so a performance or a patch in them can be passed on as it is.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -105,4 +105,123 @@ pub struct DroppedOut {
     pub what: String,
     /// How many.
     pub count: usize,
+}
+
+/// An enth instance in a REAPER project (`enth rpp`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RppInstanceOut {
+    /// Its number in the file, from 1: `--fx N`.
+    pub index: usize,
+    /// `CLAP` or `VST3`.
+    pub format: String,
+    /// Which chain holds it: `track`, `take`, `input` (record input FX), `master` or `chain` (an FX chain file).
+    pub chain: String,
+    /// Its track's number from 1 (0: none).
+    pub track_index: usize,
+    /// Its track's name (empty when the track has none).
+    pub track: String,
+    /// Its place in its chain, from 0 (REAPER's FX index on a track).
+    pub fx_index: usize,
+    /// Its own name, when the owner renamed it in REAPER.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fx_name: String,
+    /// Its FX GUID (`{…}`): `--fx {…}` picks it whatever moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx_guid: Option<String>,
+    /// Bypassed in REAPER.
+    pub bypassed: bool,
+    /// Offline in REAPER.
+    pub offline: bool,
+    /// The parameters its automation envelopes drive, as the project names them (`0:macro_1`, …): they keep
+    /// playing over whatever patch is written.
+    pub envelopes: Vec<String>,
+    /// Its patch's `meta.name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch_name: Option<String>,
+    /// FNV-1a 64 of its saved patch (`fnv1a64:` and 16 hex digits): give it to `enth rpp apply --fingerprint`.
+    pub fingerprint: String,
+}
+
+/// `enth.rpp-list/1`: the enth instances in a REAPER project.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RppListOut {
+    /// `enth.rpp-list/1`.
+    pub schema: String,
+    /// The project read.
+    pub project: String,
+    /// Every enth instance, in file order.
+    pub instances: Vec<RppInstanceOut>,
+    /// What to do next.
+    pub hint: String,
+}
+
+/// `enth.rpp-export/1`: one instance's patch, with the fingerprint that `apply` checks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RppExportOut {
+    /// `enth.rpp-export/1`.
+    pub schema: String,
+    /// The project read.
+    pub project: String,
+    /// The instance.
+    pub instance: RppInstanceOut,
+    /// Its patch's fingerprint, as in `instance`.
+    pub fingerprint: String,
+    /// The patch file written (`--out`): the plugin's saved text byte for byte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<String>,
+    /// The patch, when no `--out` was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch: Option<serde_json::Value>,
+    /// What to do next.
+    pub hint: String,
+}
+
+/// `enth.rpp-apply/1`: a patch written into one instance, in a copy of the project unless `--in-place`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RppApplyOut {
+    /// `enth.rpp-apply/1`.
+    pub schema: String,
+    /// The project read.
+    pub project: String,
+    /// The patch file written in.
+    pub candidate: String,
+    /// The project written: a copy, or the project itself with `--in-place` (its old bytes in `backup`).
+    pub out: String,
+    /// `--in-place`: where the project's old bytes are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
+    /// The instance as written (its new fingerprint in it).
+    pub instance: RppInstanceOut,
+    /// The fingerprint the project had: what `--fingerprint` was checked against.
+    pub fingerprint_before: String,
+    /// The new fingerprint: the next `apply` gives this.
+    pub fingerprint: String,
+    /// Written over a fingerprint that did not match (`--force`), or without one.
+    pub forced: bool,
+    /// The patch differs from the one the instance had.
+    pub changed: bool,
+    /// The lines of the file replaced (`first` from 1, how many before and after); every other line is the project's.
+    pub lines: RppLinesOut,
+    /// The written file was read back: the instance holds the new patch and every other line is unchanged.
+    pub verified: bool,
+    /// What the owner should know.
+    pub notes: Vec<String>,
+    /// What to do next.
+    pub hint: String,
+}
+
+/// The lines `apply` replaced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RppLinesOut {
+    /// The first replaced line, from 1.
+    pub first: usize,
+    /// How many there were.
+    pub before: usize,
+    /// How many there are.
+    pub after: usize,
 }

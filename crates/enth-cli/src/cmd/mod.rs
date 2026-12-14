@@ -16,6 +16,7 @@ pub(crate) mod lesson;
 pub(crate) mod matching;
 pub(crate) mod perf;
 mod ranges;
+pub(crate) mod rpp;
 mod sound;
 pub(crate) mod suggest;
 
@@ -231,6 +232,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
         Cmd::Duel(args) => duel::run(&args, stdin),
         Cmd::Audition(args) => audition::run(&args, stdin),
         Cmd::Perf(args) => perf::run(&args),
+        Cmd::Rpp(args) => rpp::run(&args),
     }
 }
 

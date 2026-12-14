@@ -55,3 +55,5 @@ Macro and mod-wheel moves go in `"controls"` (`{"control":"macro1","time_s":1,"v
 `"bpm"` and `"seed"` ride along; the flags win.
 A phrase played in a DAW: `enth perf from-midi phrase.mid --out p.json` (notes, bends, CC 1, tempo; it lists
 what it drops), then `--perf p.json`.
+The patch inside a REAPER project: `enth rpp list song.rpp`, `enth rpp export song.rpp --fx N --out p.json`,
+then `enth rpp apply song.rpp p.json --fx N --fingerprint <from export>` writes a checked copy.

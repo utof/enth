@@ -53,7 +53,10 @@ exit: 3
     "duel-start",
     "duel-open",
     "audition",
-    "perf-from-midi"
+    "perf-from-midi",
+    "rpp-list",
+    "rpp-export",
+    "rpp-apply"
   ],
   "message": "no schema named 'chek'",
   "schema": "enth.error/1"

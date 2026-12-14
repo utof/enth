@@ -257,4 +257,7 @@ pub enum Cmd {
     // Lane PRF (2026-12-14), in its own file under `cmd/`.
     /// Performances from a DAW: `from-midi` reads a MIDI file's notes, bends, mod wheel and tempo into `enth.perf/1`.
     Perf(crate::cmd::perf::Args),
+    /// Patches in a REAPER project: `list` its enth instances, `export` one's patch with a fingerprint, `apply` a
+    /// patch to it in a copy of the project (a stale fingerprint is refused).
+    Rpp(crate::cmd::rpp::Args),
 }

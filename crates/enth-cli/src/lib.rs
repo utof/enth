@@ -38,6 +38,7 @@ pub mod midi;
 pub mod out;
 mod patchio;
 pub mod perf;
+pub mod rpp;
 pub mod schema;
 mod table;
 mod templates;
