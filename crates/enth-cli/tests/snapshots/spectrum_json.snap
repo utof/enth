@@ -1,0 +1,296 @@
+---
+source: crates/enth-cli/tests/spectrum_snapshot.rs
+expression: v
+---
+{
+  "confidence": {
+    "level": "high",
+    "reasons": []
+  },
+  "harmonics": [
+    {
+      "cents_off": -0.0003333,
+      "expected_hz": 220,
+      "hz": 220,
+      "k": 1,
+      "level_db": -0.000003211,
+      "listed": "0",
+      "noise_db": -99.51,
+      "status": "tracks"
+    },
+    {
+      "cents_off": -0.0001088,
+      "expected_hz": 440,
+      "hz": 440,
+      "k": 2,
+      "level_db": -6,
+      "listed": "-6",
+      "noise_db": -99.49,
+      "status": "tracks"
+    },
+    {
+      "cents_off": 0.00004917,
+      "expected_hz": 660,
+      "hz": 660,
+      "k": 3,
+      "level_db": 0,
+      "listed": "0",
+      "noise_db": -106.3,
+      "status": "tracks"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 880,
+      "hz": null,
+      "k": 4,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -109.6,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 1100,
+      "hz": null,
+      "k": 5,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -113.4,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 1320,
+      "hz": null,
+      "k": 6,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -116.9,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 1540,
+      "hz": null,
+      "k": 7,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -119.7,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 1760,
+      "hz": null,
+      "k": 8,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -121.9,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 1980,
+      "hz": null,
+      "k": 9,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -124.3,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 2200,
+      "hz": null,
+      "k": 10,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -126.1,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 2420,
+      "hz": null,
+      "k": 11,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -127.8,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 2640,
+      "hz": null,
+      "k": 12,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -129.3,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 2860,
+      "hz": null,
+      "k": 13,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -130.7,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 3080,
+      "hz": null,
+      "k": 14,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -131.9,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 3300,
+      "hz": null,
+      "k": 15,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -133.2,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 3520,
+      "hz": null,
+      "k": 16,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -134.4,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 3740,
+      "hz": null,
+      "k": 17,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -135.4,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 3960,
+      "hz": null,
+      "k": 18,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -136.4,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 4180,
+      "hz": null,
+      "k": 19,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -137.4,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 4400,
+      "hz": null,
+      "k": 20,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -138.4,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 4620,
+      "hz": null,
+      "k": 21,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -139.2,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 4840,
+      "hz": null,
+      "k": 22,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -139.8,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 5060,
+      "hz": null,
+      "k": 23,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -140.5,
+      "status": "below_noise"
+    },
+    {
+      "cents_off": null,
+      "expected_hz": 5280,
+      "hz": null,
+      "k": 24,
+      "level_db": null,
+      "listed": "off",
+      "noise_db": -141.2,
+      "status": "below_noise"
+    }
+  ],
+  "hint": "set it: enth apply PATCH --set 'spectrum2.b=0 -6 0' (a patch without the module adds it first: {\"add\": \"spectrum\", \"id\": \"spectrum2\"}); a second snapshot later in the sound with --into spectrum2.a fills the other spectrum, and one lane moves between them: {\"route\": \"macro1 -> spectrum2.morph\", \"depth\": \"100%\"}",
+  "into": "spectrum2.b",
+  "list": "0 -6 0",
+  "noise": {
+    "hnr_db": 99.23,
+    "level_db": -95.71,
+    "method": "the bins within 1.5 harmonic spacings of each harmonic, away from every harmonic's and peak's main lobe (median / ln 2), as the power in a band one spacing wide; a Blackman-Harris window"
+  },
+  "notes": [
+    "2 channels: the snapshot reads their mean (mid)"
+  ],
+  "op": {
+    "set": "spectrum2.b",
+    "to": "0 -6 0"
+  },
+  "peaks": {
+    "beyond_share": 0,
+    "count": 3,
+    "grid_share": 1,
+    "off_grid": [],
+    "off_grid_share": 0,
+    "other_series": null
+  },
+  "pitch": {
+    "cents_dev": 0.004213,
+    "f0_hz": 220,
+    "from": "yin",
+    "note": "A3",
+    "peaks_hz": 220,
+    "periods": 44,
+    "stability": 1,
+    "yin_hz": 220
+  },
+  "schema": "enth.spectrum/1",
+  "set": "spectrum2.b=0 -6 0",
+  "source": {
+    "decoded": "WAV, 32-bit, 48000 Hz, stereo",
+    "file": "[TMP]/choir.wav",
+    "sample_rate": 48000,
+    "start_s": 0.4,
+    "view": "mid",
+    "window_s": 0.2
+  },
+  "tolerance_ct": 20
+}

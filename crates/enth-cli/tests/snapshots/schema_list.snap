@@ -247,6 +247,11 @@ exit: 0
       "describes": "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
       "id": "enth.rpp-audition/1",
       "name": "rpp-audition"
+    },
+    {
+      "describes": "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
+      "id": "enth.spectrum/1",
+      "name": "spectrum"
     }
   ]
 }

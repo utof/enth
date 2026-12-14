@@ -14,6 +14,7 @@ pub mod game;
 pub mod handoff;
 pub mod lesson;
 pub mod rpp_audition;
+pub mod spectrum;
 pub mod types;
 
 use schemars::JsonSchema;
@@ -29,6 +30,7 @@ pub use game::*;
 pub use handoff::*;
 pub use lesson::*;
 pub use rpp_audition::*;
+pub use spectrum::*;
 pub use types::*;
 
 /// The schema id of every object, `enth.<name>/<version>`. A shape change or a change of meaning bumps the
@@ -125,6 +127,8 @@ pub mod ids {
     pub const RPP_APPLY: &str = "enth.rpp-apply/1";
     /// `enth rpp audition` (lane CAP).
     pub const RPP_AUDITION: &str = "enth.rpp-audition/1";
+    /// `enth spectrum` (lane SNP).
+    pub const SPECTRUM: &str = "enth.spectrum/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -445,6 +449,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::RPP_AUDITION,
         describes: "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
         generate: gen_schema::<RppAuditionOut>,
+    },
+    Entry {
+        name: "spectrum",
+        id: ids::SPECTRUM,
+        describes: "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
+        generate: gen_schema::<SpectrumSnapshotOut>,
     },
 ];
 
