@@ -1,0 +1,25 @@
+description = "Lane WID reverb_send: two phrases of four short saw notes with a second of silence after each, through the send at its defaults (the reverb's table at its defaults, 30 ms pre-delay, 9 dB duck from -30 dBFS, 5 ms attack, 300 ms release): the tail held down under the notes and blooming in the gaps. Guards the pre-delay line, the dry-keyed ducker and the core's send path."
+sample_rate = 48000
+seconds = 4.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 48, velocity = 0.8, on_s = 0.0, off_s = 0.2 },
+    { key = 52, velocity = 0.8, on_s = 0.25, off_s = 0.45 },
+    { key = 55, velocity = 0.8, on_s = 0.5, off_s = 0.7 },
+    { key = 60, velocity = 0.8, on_s = 0.75, off_s = 0.95 },
+    { key = 48, velocity = 0.8, on_s = 2.0, off_s = 2.2 },
+    { key = 52, velocity = 0.8, on_s = 2.25, off_s = 2.45 },
+    { key = 55, velocity = 0.8, on_s = 2.5, off_s = 2.7 },
+    { key = 60, velocity = 0.8, on_s = 2.75, off_s = 2.95 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1", polyphony = 8 }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 30 } }]
+fx = [{ id = "reverb_send1", kind = "reverb_send" }]

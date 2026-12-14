@@ -85,6 +85,10 @@ use enth_patch::catalogue::{ChorusParam, PhaserParam};
 
 param_index!(ChorusParam, PhaserParam);
 
+// Lane WID (2026-12-14): its own invocation and import, likewise.
+use enth_patch::catalogue::{DelaySendParam, ReverbSendParam, WidthParam};
+
+param_index!(WidthParam, ReverbSendParam, DelaySendParam);
 // Lane SPC (the hidden `spectrum` kind): its own invocation, like MOD's.
 use enth_patch::catalogue::SpectrumParam;
 

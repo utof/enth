@@ -277,6 +277,9 @@ fn has_picture(kind: ModuleKind) -> bool {
             | ModuleKind::Delay
             | ModuleKind::Ladder
             | ModuleKind::Vocal
+            | ModuleKind::Width
+            | ModuleKind::ReverbSend
+            | ModuleKind::DelaySend
             | ModuleKind::Spectrum
     )
 }
@@ -349,8 +352,8 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
             );
             Display::new(t, Trace::Wave(&wave), size).paint(ui, rect);
         }
-        // S2a's other reserved kinds draw no picture yet (lane EDS gives them one), nor does lane SPC's hidden
-        // `spectrum` until a listing lane gives it one (its spectra would be the picture).
+        // S2a's other reserved kinds draw no picture yet (lane EDS gives them one); nor do lane WID's hidden kinds, nor
+        // lane SPC's hidden `spectrum` until a listing lane gives it one (its spectra would be the picture).
         ModuleKind::Dist
         | ModuleKind::Ott
         | ModuleKind::Comb
@@ -362,6 +365,9 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
         | ModuleKind::Delay
         | ModuleKind::Ladder
         | ModuleKind::Vocal
+        | ModuleKind::Width
+        | ModuleKind::ReverbSend
+        | ModuleKind::DelaySend
         | ModuleKind::Spectrum => {}
     }
 }

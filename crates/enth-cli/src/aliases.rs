@@ -248,6 +248,11 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     // Lane VOX's hidden kind: found by its key and name in a patch that has one (`module_ids`), never suggested.
     ("vocal", ModuleAlias::Kind(ModuleKind::Vocal)),
     ("vocal_filter", ModuleAlias::Kind(ModuleKind::Vocal)),
+    // Lane WID's hidden kinds (2026-12-14): their keys only, so `module_ids` finds one a patch holds; no synonyms
+    // until they are listed.
+    ("width", ModuleAlias::Kind(ModuleKind::Width)),
+    ("reverb_send", ModuleAlias::Kind(ModuleKind::ReverbSend)),
+    ("delay_send", ModuleAlias::Kind(ModuleKind::DelaySend)),
     // Lane SPC's hidden kind: its key only (`module_ids` reads this table; a hidden kind is suggested by nothing else).
     ("spectrum", ModuleAlias::Kind(ModuleKind::Spectrum)),
 ];

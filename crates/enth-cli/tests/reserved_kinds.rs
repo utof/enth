@@ -1,7 +1,8 @@
 //! S2a's kinds (lane S0d, freeze F0m) in the CLI. They were reserved and hidden until lane INT-S2a listed them
 //! (2026-11-29, engine 0.4.0): `enth modules` now lists all eighteen kinds, a near miss suggests an S2a kind, and a
-//! kind that is hidden (lane VOX's `vocal` and lane SPC's `spectrum`, since 2026-12-14) is left out of both
-//! (docs/phase-s2.md, rule 6) while every op still takes it by key (`tests/spectrum.rs` for `spectrum`).
+//! kind that is hidden (lane VOX's `vocal`, lane WID's `width`, `reverb_send` and `delay_send`, and lane SPC's
+//! `spectrum`, since 2026-12-14) is left out of both (docs/phase-s2.md, rule 6) while every op still takes it by key
+//! (`tests/spectrum.rs` for `spectrum`).
 
 mod common;
 
@@ -22,8 +23,8 @@ fn modules_lists_every_kind_and_no_hidden_one() {
     let hidden = hidden_keys();
     assert_eq!(
         hidden,
-        ["vocal", "spectrum"],
-        "S2a's kinds are listed since INT-S2a; lanes VOX's and SPC's are hidden"
+        ["vocal", "width", "reverb_send", "delay_send", "spectrum"],
+        "S2a's kinds are listed since INT-S2a; lanes VOX's, WID's and SPC's are hidden"
     );
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();
@@ -127,4 +128,30 @@ fn the_ops_guides_s2a_examples_apply() {
         let o = run(&["apply", &p, "--dry-run", "--ops", bad]);
         assert_eq!(o.code, 3, "{bad}: {}", o.stdout);
     }
+}
+
+/// Lane WID's hidden kinds are accepted by key: `enth params` describes them and `apply` adds them.
+#[test]
+fn the_hidden_wid_kinds_resolve_by_key_and_apply() {
+    for key in ["width", "reverb_send", "delay_send"] {
+        let out: ParamsOut = round_trip(&run(&["params", key]));
+        assert_eq!(out.kind, key);
+        assert_eq!(out.section.as_deref(), Some("fx"));
+    }
+    let s = common::Scratch::new("wid_hidden_ops");
+    let p = s.new_patch("init", "p.patch.json");
+    let ops = r#"[
+        {"add": "width", "params": {"crossover": "150Hz", "low_width": "0%", "high_width": "140%"}},
+        {"add": "reverb_send", "params": {"pre_delay": "40ms", "duck": "12dB"}},
+        {"add": "delay_send", "params": {"pre_sync": true, "pre_beats": "sixteenth", "duck_feedback": true}}
+    ]"#;
+    let o = run(&["apply", &p, "--ops", ops]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert!(
+        o.stdout.contains("width1")
+            && o.stdout.contains("reverb_send1")
+            && o.stdout.contains("delay_send1"),
+        "{}",
+        o.stdout
+    );
 }
