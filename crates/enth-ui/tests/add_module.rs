@@ -144,6 +144,8 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Spectrum => "Spectrum 1",
         // Lane SAF's hidden kind: not in the Add menu, so `listed()` never asks.
         ModuleKind::Safety => "Safety 1",
+        // Hidden (lane GLO): likewise.
+        ModuleKind::Glottis => "Glottis 1",
         // Hidden (lane SNP), likewise.
         ModuleKind::Partials => "Partials 1",
     }

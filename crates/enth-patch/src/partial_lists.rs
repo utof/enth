@@ -293,7 +293,11 @@ mod tests {
             (3..=16).map(|k| k as f32).collect::<Vec<_>>()
         );
         let l = parse(PartialField::Level, &Value::from("0")).unwrap();
-        assert!(l[1..].iter().all(|v| v.to_bits() == PARTIALS_OFF_DB.to_bits()));
+        assert!(
+            l[1..]
+                .iter()
+                .all(|v| v.to_bits() == PARTIALS_OFF_DB.to_bits())
+        );
     }
 
     #[test]

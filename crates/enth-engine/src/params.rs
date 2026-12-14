@@ -97,6 +97,10 @@ param_index!(SpectrumParam);
 use enth_patch::catalogue::SafetyParam;
 
 param_index!(SafetyParam);
+// Lane GLO (the hidden `glottis` kind).
+use enth_patch::catalogue::GlottisParam;
+
+param_index!(GlottisParam);
 
 // Lane SNP (the hidden `partials` kind).
 use enth_patch::catalogue::PartialsParam;

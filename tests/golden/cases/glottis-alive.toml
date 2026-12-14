@@ -1,0 +1,23 @@
+description = "Lane GLO: the hidden glottis source with every irregularity and the pulsed breath on (flutter 25 %, jitter 0.5 %, shimmer 0.3 dB, breath 6 % at 50 % pulse, tilt 3 dB, rd 1.2 wobbled by a 5 Hz LFO), seeded phase mode, into a cascade vocal [a] at speech bandwidths; C3 and an overlapping G3: pins the four seeded streams per note (flutter phases, periods, gains, breath), the closure-time draws, the breath envelope and the moving-frame path."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 48, velocity = 0.8, on_s = 0.0, off_s = 0.8 },
+    { key = 55, velocity = 0.8, on_s = 0.4, off_s = 0.9 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "glottis1", kind = "glottis", params = { rd = 1.2, tilt = 3, breath = 6, breath_pulse = 50, flutter = 25, jitter = 0.5, shimmer = 0.3, phase_mode = "seeded", seed = 3 } }]
+voice_fx = [{ id = "vocal1", kind = "vocal", params = { f1 = 700, f2 = 1220, f3 = 2600, structure = "cascade", bandwidth = "speech" } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 5, decay = 0, sustain = 100, release = 80 } },
+    { id = "lfo1", kind = "lfo", params = { rate = 5 } },
+]
+routes = [{ src = "lfo1", dst = "glottis1.rd", depth = 20 }]

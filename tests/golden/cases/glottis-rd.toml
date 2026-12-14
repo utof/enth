@@ -1,0 +1,18 @@
+description = "Lane GLO: the hidden glottis source alone at A2 (key 45), rd moved by a one-shot MSEG from pressed (0.3) to breathy (2.7) and back over 1 s, tilt 6 dB, reset phase, no breath or irregularity: pins the LF pulse tables (25 closure-aligned frames over log Rd), the per-sample cross-fade between them as rd moves, the mip levels and the tilt's one-pole."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+notes = [{ key = 45, velocity = 1.0, on_s = 0.0, off_s = 0.9 }]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [{ id = "glottis1", kind = "glottis", params = { rd = 0.3, tilt = 6, phase_mode = "reset" } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } },
+    { id = "mseg1", kind = "mseg", params = { mode = "one_shot", sync = false, length = 1000, points = 3, time1 = 0, level1 = 0, time2 = 50, level2 = 100, time3 = 100, level3 = 0 } },
+]
+routes = [{ src = "mseg1", dst = "glottis1.rd", depth = 100 }]

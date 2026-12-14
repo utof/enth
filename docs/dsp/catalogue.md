@@ -142,13 +142,23 @@ Appended after lane WID's kinds and **hidden** (`ModuleSpec::hidden`: patches, t
 
 `spectrum`'s harmonic levels and macros are structural (a change compiles a new table, about 4–7 ms per module per plan compile); only `morph`, `semi`, `fine` and `level` are modulatable. Its 60 parameters leave 3 of the answer code's 63 free. Its two spectra are set and read as lists in the CLI ([agent-cli.md](../agent-cli.md#files)).
 
-## Lane SNP's hidden kind (2026-12-15)
+## Lane GLO's hidden kind (2026-12-15)
 
-Appended after `spectrum` and lane SAF's `safety` (23), and **hidden** the same way, until a listing lane gives it an answer-code row, a lesson and a guide page.
+Appended after lane SAF's `safety` (23) and **hidden** the same way as `spectrum`, until a listener has judged its comparison kit (`content/glo/`) and a listing lane gives it an answer-code row, a lesson and a guide page.
 
 | Kind | Discriminant | Section | Parameters | At its defaults | Page |
 | --- | --- | --- | --- | --- | --- |
-| `partials` | 24 | generators | 57 (16 ratios, levels and decays; `stretch`, `decay_tilt`, `detune`; `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`) | 16 held partials at a saw's ratios and levels | [partials.md](partials.md) (lane SNP, 2026-12-15) |
+| `glottis` | 24 | generators | 13: `rd`, `semi`, `fine`, `level`, `tilt`, `breath`, `breath_pulse`, `flutter`, `jitter`, `shimmer`, `phase_mode`, `phase`, `seed` | A plain modal glottal pulse (LF model, `Rd` 1), band-limited, no tilt, breath or irregularity | [glottis.md](glottis.md) (lane GLO, 2026-12-15) |
+
+A voiced source for `vocal`: everything is modulatable but the phase controls, and nothing is structural (one table per process, shared, built in about 0.1 s by the first `glottis` prepared). It is a new kind rather than an `osc` wave because a glottal pulse needs its own controls (`rd`, the pulsed breath, the per-cycle irregularity) and `osc.wave` is pinned (rule 1).
+
+## Lane SNP's hidden kind (2026-12-15)
+
+Appended after lane GLO's `glottis` (24) and **hidden** the same way as `spectrum`, until a listing lane gives it an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `partials` | 25 | generators | 57 (16 ratios, levels and decays; `stretch`, `decay_tilt`, `detune`; `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`) | 16 held partials at a saw's ratios and levels | [partials.md](partials.md) (lane SNP, 2026-12-15) |
 
 A bank of 16 sine partials per voice (complex rotators, renormalised per segment), each with a free ratio, a level and a decay: inharmonic tones (a glass, a bell) that a single-cycle table cannot hold. Nothing is structural; `semi`, `fine` and `level` are modulatable. Its ratios, levels and decays are set and read as lists in the CLI (`partials1.ratios`, `.levels`, `.decays`), and `enth spectrum FILE@START --partials` reads them from a sound ([agent-cli.md](../agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)).
 
