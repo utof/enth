@@ -83,7 +83,15 @@ Defaults play a plain modal pulse (`rd` 1; no tilt, breath or irregularity; rule
 
 ## Cost
 
-The table: 2.06 MB, 99 ms once per process (above). Playing: COST_PLACEHOLDER
+The table: 2.06 MB, 99 ms once per process (above). Playing, in callgrind instructions per voice-sample over the base patch (lane SAF's cost table, [cost.md](cost.md): 16 voices holding a chord for 1 s at 48 kHz; the last two cases measured once with temporary cases, not kept in the bench):
+
+| Case | Per voice-sample | Against `wt` |
+| --- | --- | --- |
+| `glottis` at its defaults (the cost case; limit 175,792,000 instructions) | 159.2 | `wt` at its defaults 97.9, `spectrum` 96.1 |
+| the kit's setting: breath 2 %, flutter 25 %, jitter 0.5 %, shimmer 0.3 dB, tilt 6 dB | 237.9 | |
+| the same with an LFO on `rd` (20 %) | 275.6 | `wt` with an LFO on `position` (20 %): 174.0 |
+
+About 1.6 times `wt`'s: the default `rd` lies between two frames, so every sample reads two (`wt` at position 0 reads one), and the breath noise is drawn every sample even when silent (so that a setting never shifts a stream). The breath adds about 60 per voice-sample when on (its envelope read and the multiply), the flutter three `sinf` per segment. A moving `rd` looks its frame pair up once per segment while the position stays between two frames (without that, 424 per voice-sample; the same bits either way). Per frame at 16 voices the defaults cost 2,548 instructions, 21 % of G1's whole budget (12,000).
 
 ## Tests and goldens
 
@@ -109,7 +117,7 @@ The table: 2.06 MB, 99 ms once per process (above). Playing: COST_PLACEHOLDER
 
 ## Listing it
 
-What a listing lane needs: a blind listening verdict on the kit (`content/glo/`), an answer-code row (13 parameters, so it fits; `rd` log-scaled 0.3–2.7), a lesson and a guide page, and a bench budget. Its number (24) is the next free one at its merge; nothing persisted holds it.
+What a listing lane needs: a blind listening verdict on the kit (`content/glo/`), an answer-code row (13 parameters, so it fits; `rd` log-scaled 0.3–2.7), a lesson and a guide page. Its cost case is in `benches/cost.rs`. Its number (24) is the next free one at its merge; nothing persisted holds it.
 
 ## Files
 
