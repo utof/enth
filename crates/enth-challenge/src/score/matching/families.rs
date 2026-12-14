@@ -47,7 +47,9 @@
 //!
 //! **Alone**, linked to nothing: `noise` (a generator without pitch), `reverb`, `dist` (a curve, not a filter: a
 //! filter's `drive` is a parameter, not a module, and one `dist` is not a substitute for it), and `eq` (six fixed
-//! bands, nothing like one filter). A target `dist` the answer lacks is missing, as before.
+//! bands, nothing like one filter). A target `dist` the answer lacks is missing, as before. Lane SPC's hidden `spectrum`
+//! (2026-12-14) has its pass and no link yet: `osc` ~ `spectrum` and `wt` ~ `spectrum` (the tuning, level and phase
+//! keys) are the listing lane's call.
 //!
 //! The credits are beta, like the tolerances: GR1's disputes tune them. They are ordered, not measured: a close
 //! link keeps the role and most of the controls, a related one keeps the role, a loose one keeps only the slot.
@@ -55,7 +57,7 @@
 use enth_patch::catalogue::ModuleKind;
 use enth_patch::catalogue::ModuleKind::{
     Adsr, Chorus, Comb, Comp, Delay, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc, Ott, Phaser,
-    Reverb, Svf, Wt,
+    Reverb, Spectrum, Svf, Wt,
 };
 
 /// How much of a module pair's credit a substitute earns: how close the answer's kind is to the target's.
@@ -185,7 +187,7 @@ pub const LINKS: &[Link] = &[
 ];
 
 /// The generators, in the order their passes run (the first two are generator v1's).
-pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt];
+pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt, Spectrum];
 
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's).
 pub const EFFECTS: &[ModuleKind] = &[

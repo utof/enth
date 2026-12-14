@@ -78,6 +78,7 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Eq => "EQ",
         ModuleKind::Delay => "Delay",
         ModuleKind::Ladder => "Ladder",
+        ModuleKind::Spectrum => "Spectrum",
     }
 }
 
@@ -127,6 +128,12 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("reverb", "high_damp", "High damp"),
     ("voice", "mode", "Mode"),
     ("master", "level", "Level"),
+    // Lane SPC's hidden `spectrum` (no card of its own yet; these keep the generic card's cells readable).
+    ("spectrum", "semi", "Semi"),
+    ("spectrum", "formant_gain", "F gain"),
+    ("spectrum", "odd_even", "Odd/ev"),
+    ("spectrum", "phase_mode", "Start"),
+    ("spectrum", "phase", "Phase"),
 ];
 
 /// Short item labels for segments and a stepped knob's value line: (kind, key, item key, label).

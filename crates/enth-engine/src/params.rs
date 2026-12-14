@@ -85,6 +85,11 @@ use enth_patch::catalogue::{ChorusParam, PhaserParam};
 
 param_index!(ChorusParam, PhaserParam);
 
+// Lane SPC (the hidden `spectrum` kind): its own invocation, like MOD's.
+use enth_patch::catalogue::SpectrumParam;
+
+param_index!(SpectrumParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {

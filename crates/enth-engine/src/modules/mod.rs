@@ -33,6 +33,12 @@
 //! | `delay` | `delay.rs` | global processor | built (S2a) | DLY |
 //! | `ladder` | `ladder.rs` | voice processor (per-voice effect) | built (S2a) | FLT |
 //!
+//! Kinds after S2a, hidden until a listing lane lists them:
+//!
+//! | Kind | File | Role | Status | Lane |
+//! | --- | --- | --- | --- | --- |
+//! | `spectrum` | `spectrum.rs` | voice processor (generator) | built (2026-12-14), hidden | SPC |
+//!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
 //! the engine changes when a module lands.
@@ -53,6 +59,7 @@ pub mod osc;
 pub mod ott;
 pub mod phaser;
 pub mod reverb;
+pub mod spectrum;
 pub mod svf;
 pub mod wt;
 
@@ -77,6 +84,7 @@ pub use osc::Osc;
 pub use ott::Ott;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
+pub use spectrum::Spectrum;
 pub use svf::Svf;
 pub use wt::Wt;
 
@@ -124,6 +132,8 @@ pub enum VoiceProcessorImpl {
     Formant(Formant),
     /// `ladder` (S2a, reserved).
     Ladder(Ladder),
+    /// `spectrum` (lane SPC, hidden).
+    Spectrum(Spectrum),
 }
 
 /// The voice modulators.
@@ -223,6 +233,9 @@ impl ModuleImpl {
             }
             ModuleKind::Ladder => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Ladder(Ladder::new(values, cfg)))
+            }
+            ModuleKind::Spectrum => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Spectrum(Spectrum::new(values, cfg)))
             }
             ModuleKind::Mseg => match kind.rate(values) {
                 Rate::Voice => {
@@ -336,6 +349,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(_) => ModuleKind::Comb,
             VoiceProcessorImpl::Formant(_) => ModuleKind::Formant,
             VoiceProcessorImpl::Ladder(_) => ModuleKind::Ladder,
+            VoiceProcessorImpl::Spectrum(_) => ModuleKind::Spectrum,
         }
     }
 
@@ -352,6 +366,9 @@ impl VoiceProcessorImpl {
                 a.copy_state_from(b);
             }
             (VoiceProcessorImpl::Ladder(a), VoiceProcessorImpl::Ladder(b)) => a.copy_state_from(b),
+            (VoiceProcessorImpl::Spectrum(a), VoiceProcessorImpl::Spectrum(b)) => {
+                a.copy_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -368,6 +385,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(m) => m.start_voice(start),
             VoiceProcessorImpl::Formant(m) => m.start_voice(start),
             VoiceProcessorImpl::Ladder(m) => m.start_voice(start),
+            VoiceProcessorImpl::Spectrum(m) => m.start_voice(start),
         }
     }
 
@@ -382,6 +400,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(m) => m.process(cx),
             VoiceProcessorImpl::Formant(m) => m.process(cx),
             VoiceProcessorImpl::Ladder(m) => m.process(cx),
+            VoiceProcessorImpl::Spectrum(m) => m.process(cx),
         }
     }
 
@@ -422,6 +441,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(m) => m.subnormals(),
             VoiceProcessorImpl::Formant(m) => m.subnormals(),
             VoiceProcessorImpl::Ladder(m) => m.subnormals(),
+            VoiceProcessorImpl::Spectrum(m) => m.subnormals(),
         }
     }
 }
@@ -733,6 +753,8 @@ mod tests {
             (Role::GlobalProcessor, ModuleKind::Phaser),
             (Role::GlobalProcessor, ModuleKind::Eq),
             (Role::GlobalProcessor, ModuleKind::Delay),
+            // Lane SPC's hidden kind.
+            (Role::VoiceProcessor, ModuleKind::Spectrum),
         ]
         .into_iter()
         .collect();

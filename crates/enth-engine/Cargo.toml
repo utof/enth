@@ -120,5 +120,9 @@ harness = false
 name = "g2"  # S2a lane G2B: the G2 reference patch (a dubstep growl voice), 8 voices, and its swap blocks
 harness = false
 
+[[bench]]
+name = "spectrum"  # lane SPC: the hidden spectrum oscillator, set up like `wt` so the two compare
+harness = false
+
 [lints]
 workspace = true

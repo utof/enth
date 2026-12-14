@@ -134,6 +134,8 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Eq => "EQ 1",
         ModuleKind::Delay => "Delay 1",
         ModuleKind::Ladder => "Ladder 1",
+        // Hidden (lane SPC): not in the Add menu, so `listed()` never reaches it.
+        ModuleKind::Spectrum => "Spectrum 1",
     }
 }
 

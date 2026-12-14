@@ -1,6 +1,7 @@
 //! S2a's kinds (lane S0d, freeze F0m) in the CLI. They were reserved and hidden until lane INT-S2a listed them
 //! (2026-11-29, engine 0.4.0): `enth modules` now lists all eighteen kinds, a near miss suggests an S2a kind, and a
-//! kind that is hidden (none today) would still be left out of both (docs/phase-s2.md, rule 6).
+//! kind that is hidden (lane SPC's `spectrum`, 2026-12-14) is left out of both (docs/phase-s2.md, rule 6), though
+//! it works by its key (`tests/spectrum.rs`).
 
 mod common;
 
@@ -19,7 +20,11 @@ fn hidden_keys() -> Vec<&'static str> {
 #[test]
 fn modules_lists_every_kind_and_no_hidden_one() {
     let hidden = hidden_keys();
-    assert_eq!(hidden.len(), 0, "S2a's kinds are listed since INT-S2a");
+    assert_eq!(
+        hidden,
+        ["spectrum"],
+        "S2a's kinds are listed since INT-S2a; lane SPC's spectrum oscillator is hidden"
+    );
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();
     assert_eq!(

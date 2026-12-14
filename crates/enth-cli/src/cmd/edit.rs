@@ -199,6 +199,16 @@ fn get_addr(
         values.insert(text.to_owned(), Reading::Text(p.voice.amp_env.to_string()));
         return Ok(());
     }
+    // A `spectrum` module's whole spectrum (lane SPC): the list `set` takes, in dB, harmonic 1 first.
+    if let Some((id, which)) = enth_patch::spectra::group(p, text)
+        && let Some((_, m)) = p.find(&id)
+    {
+        values.insert(
+            format!("{id}.{}", which.key()),
+            Reading::Text(enth_patch::spectra::text(&m.values, which)),
+        );
+        return Ok(());
+    }
     let addr: ParamAddr = text
         .parse()
         .map_err(|e| error::from_patch_error(text, &PatchError::Addr(e), ctx))?;

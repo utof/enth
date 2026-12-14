@@ -1,0 +1,194 @@
+# Spectrum oscillator (`spectrum`; `enth-dsp::spectral::morph`, `enth-engine::modules::spectrum`)
+
+- **Status: implemented and hidden (lane SPC, 2026-12-14).** Nobody has listened to it yet: every claim below is a measurement.
+- Kind `spectrum`, discriminant 18 (appended after S2a's kinds), section `generators`, id prefix `spectrum` (spectrum1, spectrum2…), rate voice, 60 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page.
+- An oscillator that plays one of two editable harmonic spectra, A and B (24 harmonics each, levels in dB), or any point between them, chosen by one smooth, modulatable `morph`. The morph keeps the loudness: every harmonic fades along an equal-power law, so a harmonic handing over to another does not dip the level.
+- The table is built by the spectral compiler ([spectral.md](spectral.md)) when the plan compiles; the voice that plays it is `wt`'s ([wt.md](wt.md)): mip level by pitch, 4-point Hermite read, linear cross-fade between neighbouring frames.
+- Sources: none ported. The equal-power law is the usual constant-power cross-fade applied per harmonic; the soft phases are Newman's low-crest phases (M. R. Schroeder, "Synthesis of low-peak-factor signals and binary sequences with low autocorrelation", IEEE Trans. Inf. Theory 16(1), 1970, discusses Newman's `π (k − 1)² / N`). The research behind the work is `_local/research/2026-12-14-18-additive-spectral-and-wavetable.md` (local, not in the repo).
+
+## From the CLI
+
+```sh
+enth new --template init --out p.patch.json
+enth apply p.patch.json --ops '[
+  {"remove": "osc1"},
+  {"add": "spectrum", "id": "spectrum1"},
+  {"set": "spectrum1.a", "to": "0 -6 0"},
+  {"set": "spectrum1.b", "to": [0, -6, "off", 0]},
+  {"add": "mseg", "id": "mseg1", "params": {"mode": "one_shot", "sync": false, "length": "3000ms", "points": 2, "time1": 0, "level1": 0, "time2": 100, "level2": 100}},
+  {"route": "mseg1 -> spectrum1.morph", "depth": "100%"}
+]'
+enth apply p.patch.json --set 'spectrum1.a=0 -6 0 off -12,spectrum1.tilt=-2dB'   # --set: spaces inside a list
+enth get p.patch.json spectrum1.a spectrum1.b spectrum1.morph                        # "0 -6 0 off -12", "0 -6 off 0", "0%"
+enth explain spectrum1 --patch p.patch.json                                          # both spectra in words, then the measurements
+enth render p.patch.json --note A3 --hold 3.5s --dur 4s --out p.wav
+enth audition p.patch.json --note A3 --hold 3.5s --dur 4s --out clips
+```
+
+- **A spectrum as one list.** `spectrum1.a` and `spectrum1.b` stand for the 24 levels `a1` … `a24` and `b1` … `b24`: dB values, harmonic 1 first, `off` (or `-inf`) for a silent harmonic, separated by spaces or commas (a string) or as a JSON array. The harmonics after the list are off, so a list says the whole spectrum. A list becomes 24 plain `set` ops (undo, the inverse ops and the patch file are those of 24 single sets). More than 24 entries or none is `bad_op`; an entry that is not a level is the parameter's own error with the entry's path (`to[2]`). `enth get` prints the list back with the trailing offs left out (`off` when every harmonic is off), and reading it back gives the same values. The levels are also single parameters (`spectrum1.a3`).
+- **`describe`** measures the audio, as for every patch (with A `0 -6 0 off -12` and B `0 -6 off 0 -12` at C3 the centroid is 296.8 Hz at morph 0 and 344.1 Hz at 100 %, and the loudness −14.47 and −14.44 LUFS). **`explain spectrum1 --patch`** adds a paragraph: each spectrum as its list and in words (how many harmonics sound, the loudest three, the slope in dB per octave, the odd harmonics' share of the energy above the fundamental), the macros and where `morph` sits.
+- **Routes** reach `morph` (the only modulatable parameter besides `semi`, `fine` and `level`) from any voice source; the harmonic levels and macros are structural, so a route or automation slot cannot move them.
+
+## What it plays
+
+1. **Levels.** `a1` … `a24` and `b1` … `b24`, dB, −60 … 0; −60 is off (amplitude exactly 0, whatever the macros add). The levels are relative: each spectrum is scaled to unit power (`Σ amp² = 1`) before the morph, so A and B play at the same loudness and only the balance of the harmonics matters. Defaults: A is a saw's spectrum (`−20·log10 k`, rounded to 0.1 dB), B a square's (the odd harmonics of the same levels).
+2. **Macros**, applied to both spectra alike before the scaling: `tilt` adds `tilt · log2 k` dB (−12 … 12 dB per octave); `odd_even` scales the even harmonics (negative) or the odd ones above the fundamental (positive) by `1 − |odd_even| / 100` in amplitude, so ±100 % removes that family; `formant_gain` adds `formant_gain · exp(−½·(log2(k / formant) / 0.5)²)` dB, a bump half an octave wide centred on harmonic `formant` (1 … 24, so it moves with the note).
+3. **Morph.** Frame `j` of 13 holds `a_k = √((1 − m)·A_k² + m·B_k²)` at `m = j / 12`; `morph` 0 … 100 % is the frame position 0 … 12, ramped per sample, cross-faded linearly between neighbouring frames.
+4. **Phases** are fixed per harmonic in every frame (`sine`: all in sine phase, so a saw's spectrum is a saw's shape; `soft`: Newman's `(k − 1)² / 48` of a turn), so a cross-fade between frames interpolates each harmonic's amplitude and never cancels.
+5. **Scale.** The 13 frames share one gain: the loudest frame peaks at 1 (`Normalise::Shared`). Within a patch the morph keeps the loudness; across patches, a description whose wave is spikier (a high tilt, many strong harmonics in sine phase) plays quieter (below).
+6. `semi`, `fine`, `level`, `phase_mode` (default `free`, as `osc`), `phase` and `seed` are `wt`'s. A route out of a `spectrum` carries its output before `level`, as `wt`'s does.
+
+**Why these parameters.** 24 harmonics per spectrum, because the answer code holds 63 parameters per kind: 48 levels and 12 others is 60, with 3 spare (a candidate is one `tail` level for harmonics 25 … 256). Each macro moves what the analysis reports over a wide range in one knob, for both spectra at once, so a morph keeps the shaping (measured with `enth describe`, A3, defaults otherwise):
+
+| Setting | Centroid | LUFS | Reading |
+| --- | --- | --- | --- |
+| defaults (A: the saw) | 1,393 Hz | −13.1 | |
+| `tilt` −6 dB/oct | 516 Hz | −10.4 | darker by 1.4 octaves |
+| `tilt` +6 dB/oct | 2,746 Hz | −18.5 | brighter by an octave; spikier, so quieter at the same peak |
+| `odd_even` −100 % | 1,180 Hz | −8.8 | the even harmonics gone: hollow, the square (B) |
+| `odd_even` +100 % | 1,117 Hz | −10.3 | the odd ones above the fundamental gone: an octave-up organ tone |
+| `formant` 3, `formant_gain` +12 dB | 1,144 Hz | −14.0 | a low resonance |
+| `formant` 12, `formant_gain` +12 dB | 1,862 Hz | −16.5 | a high, nasal resonance |
+| `phases` soft | 1,393 Hz | −14.9 | the same spectrum, another shape |
+| `morph` 100 % (B: the square) | 1,180 Hz | −13.3 | the morph keeps the loudness: 0.2 LU from A |
+
+**No stretch.** A stretched (inharmonic) partial is not a harmonic, so a single-cycle table cannot hold it; the glass tone needs real partials (below, "Next").
+
+## Measurements
+
+`cargo test -p enth-engine --test spectrum -- --nocapture` and `cargo test -p enth-dsp --lib spectral::morph -- --nocapture` print them; the bounds are the tests' asserts.
+
+| What | Measured | Bound |
+| --- | --- | --- |
+| Each harmonic's level vs the description (macros on, A and B, through the engine) | within 0.0001 dB | 0.05 dB |
+| The morph's level, A → B (RMS per 1,024 samples against the held ends, the table read directly): the choir case / saw → square / the choir case with soft phases | −0.037 / −0.021 / −0.045 dB | > −0.1 dB |
+| The same with a linear (not equal-power) law, for reference | −1.06 / −0.29 / −1.06 dB | |
+| Through the engine: `morph` jumping 0 → 100 % by one value event (the 10 ms smoothing makes it a ramp) / a 1 Hz LFO over the whole range | −0.040 / −0.085 dB | > −0.15 dB |
+| Clicks: the largest sample-to-sample step during the jump / the LFO, against the held waves' own | 0.0594 / 0.0595 vs 0.0523 | < 1.5 × the held waves' |
+| Aliasing (report 02's measure, 48 kHz): the saw, a flat spectrum with soft phases and the choir case at morph 50 %, keys 33 … 117 | worst −93.2 dB (key 93, the saw) | < −90 dB |
+
+**Cost.** The table: about 4 ms per `spectrum` module per plan compile with sine phases and 7 ms with soft phases (release build; [spectral.md](spectral.md#cost)), off the audio thread, every time the plan compiles, since no cache can be shared without a lock. Memory: one table per module, 13 frames × 20,507 floats, 1.07 MB; the voices share it. Playing (callgrind, `cargo bench -p enth-engine --bench spectrum`, 1 s at 48 kHz, 16 held voices; the engine skeleton's own 37.4 M instructions subtracted, per sample and voice):
+
+| Case | Instructions (1 s, 16 voices) | Per sample and voice |
+| --- | --- | --- |
+| `spectrum`, morph still at 0 (`plain_16v`) | 111,195,074 | 96.1 over the skeleton |
+| `wt`, the same day (`wt` bench `plain_16v`) | 112,566,468 | 97.9 over the skeleton |
+| `spectrum`, a 1 Hz LFO on `morph` from 50 % (`morph_16v`) | 152,249,443 | 149.5 over the skeleton |
+| `wt`, the same LFO on `position` (`wt_position_16v`) | 153,620,827 | 151.3 over the skeleton |
+| The choir case before: four sine `osc`s and two MSEG lanes (`choir_before_16v`) | 191,110,342 | 248.8, the whole voice |
+| The choir case after: one `spectrum` and one MSEG lane (`choir_after_16v`) | 196,902,503 | 256.4, the whole voice |
+
+So a `spectrum` costs what a `wt` costs: about 96 instructions per sample and voice with the morph on a frame, about twice that while the morph sits between two frames (the voice reads both; the LFO case above pins the morph at an end for two thirds of each cycle, the choir's ramp never does). The choir case costs the same either way (+3 % after), but the spectrum's cost does not grow with the harmonics: 24 harmonics cost what 3 do, where the stack pays about 60 instructions per sine and stops at four. One voice alone: 99.8 (`spectrum`) and 103.7 (`wt`) over the skeleton's single voice.
+
+## The comparison kit: a choir whose third harmonic falls as the fourth rises
+
+The case: A3 (220 Hz) held 3.5 s, harmonics 1 and 2 held at 0 and −6 dB, harmonic 3 falling from 0 dB to off as harmonic 4 rises from off to 0 dB over 3 s.
+
+- **Before** (listed modules only): four sine `osc`s, one per harmonic (+0, +12, +19 st +1.955 ct, +24 st; phases reset), and **two automation lanes**: a one-shot MSEG on `osc3.level` (50 % → 0) and another on `osc4.level` (0 → 50 %). The generator section holds four modules, so a fifth harmonic is out of reach.
+- **After**: one `spectrum` with `a` = `0 -6 0` and `b` = `0 -6 off 0` and **one lane**: a one-shot MSEG on `morph` (0 → 100 %). Harmonics 5 … 24 are there for the asking.
+
+The harmonics of the renders (Blackman window of 4,096 samples every 0.25 s, dB against harmonic 1; RMS of 0.1 s against the first window):
+
+| t (s) | Before: H3 | H4 | RMS | After: H3 | H4 | RMS |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.25 | −0.8 | −21.6 | 0.00 | −0.4 | −10.9 | 0.00 |
+| 0.75 | −2.5 | −12.0 | −0.49 | −1.3 | −6.0 | 0.00 |
+| 1.25 | −4.7 | −7.6 | −0.75 | −2.3 | −3.8 | 0.00 |
+| 1.50 | −6.0 | −6.0 | **−0.79** | −3.0 | −3.0 | **0.00** |
+| 2.00 | −9.5 | −3.5 | −0.65 | −4.8 | −1.8 | 0.00 |
+| 2.50 | −15.6 | −1.6 | −0.27 | −7.8 | −0.8 | 0.00 |
+| 3.00 | −52.5 | −0.0 | +0.29 | −41.7 | −0.0 | −0.00 |
+
+Two linear level lanes hand harmonic 3 over to harmonic 4 with a 3 dB hole in their sum (−6 dB each at the crossing) and a 0.8 dB dip in the whole tone; the morph's equal-power law crosses at −3 dB each and keeps the RMS within 0.01 dB. Making the two lanes equal-power by hand takes two differently curved shapes. Harmonics 1 and 2 stay at 0 and −6 dB in both.
+
+The kit (in the lane's scratch folder, not in the repo) builds both patches with the ops above, renders them, and makes the listening clips:
+
+```sh
+enth audition before.patch.json after.patch.json --note A3 --hold 3.5s --dur 4s \
+  --labels "BEFORE 4 sines + 2 level lanes,AFTER spectrum + 1 morph lane" --out clips
+```
+
+## Tests and goldens
+
+- `enth-dsp`: `spectral::morph` (each frame's equal-power mix, off stays off, the macros, a silent spectrum fading in, the morph's level and steps, the linear law's dip, band limits, the soft phases).
+- `enth-engine`: `tests/spectrum.rs` (the measurements above, structural levels recompiling, two modules apart, host-block independence) and `tests/reserved_kinds.rs` (compiles and renders without allocating).
+- `enth-patch`: `spectra` (the list form: groups, parse, text, errors); `enth-cli`: `tests/spectrum.rs` (`apply`, `get`, `render`, `audition`, `explain` on a hidden kind) and `tests/reserved_kinds.rs` (hidden and not listed).
+- Goldens: `spectrum-morph` (the choir case at morph 0, 50 and 100 %), `spectrum-macros` (every macro on; the default saw), `spectrum-lfo` (an LFO on `morph`). Every older golden renders the same bits.
+
+## Next: a partial bank for inharmonic tones (not built)
+
+The glass tone of the backlog needs partials that are not harmonics (a free ratio per partial), each with its own decay and a little detune; a single-cycle table cannot hold them. The design, for a later lane:
+
+- **Rotators.** Each partial is a complex rotator `z ← z · e^{iω}` (two multiplies and two adds per sample per real/imaginary pair), `f32x8` lanes of 8 partials, renormalised once per segment (`z / |z|` from `sqrt`, allowed in core crates) so the amplitude never drifts; the start phases from the module's seed. `ω` per partial from the note's pitch times the partial's ratio, recomputed per segment, so pitch bends and `fine` work; a partial above the alias limit is muted at the segment start (no per-sample branch).
+- **Per partial:** ratio (e.g. 1, 2.76, 5.40, 8.93 for a free bar), level in dB, decay time (an exponential per segment, `exp` once per segment per partial, never per sample), detune in cents. 16 partials × 4 = 64 parameters is one over the answer code's 63, so 15 partials, or the decay as a slope per octave (two macros) instead of 16 times.
+- **Cost estimate:** 16 partials = 2 lanes × about 8 instructions per sample, so about 20 instructions per sample and voice, a fifth of `spectrum`'s table read, with no table and no plan-compile time; the price is that every partial is computed even when quiet, so 64 partials would cost about what `spectrum` does.
+- **Spectrum and bank together:** the bank's harmonic case equals `spectrum` (ratio k), so the CLI's list form can stay the same (`bank1.levels`, `bank1.ratios`).
+
+## Parameters
+
+The table, generated from `crates/enth-patch/src/catalogue/spectrum.rs` by `cargo test -p enth-patch --test catalogue -- --ignored --nocapture print_reserved_markdown`:
+
+### `spectrum` — Spectrum oscillator (generators, ids `spectrum1`, `spectrum2`…; 60 parameters)
+
+| Key | Unit | Range | Scale | Default | Flags | Tier | What it does |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `morph` | percent | 0% … 100% | linear | 0% | mod, auto | basic | Where between the two spectra to play: 0 % is A, 100 % is B; every harmonic fades between its two levels at a steady loudness. |
+| `semi` | semitones | -48st … +48st | linear | 0st | mod, auto | basic | Transposition in semitones from the played note. |
+| `fine` | cents | -100ct … +100ct | linear | 0ct | mod, auto | basic | Fine tuning in cents; against another oscillator a few cents make it beat. |
+| `level` | percent | 0% … 100% | linear | 100% | mod, auto | basic | Output level into the voice, as a linear percentage. |
+| `tilt` | db | -12dB … 12dB | linear | 0dB | structural | intermediate | Tilts both spectra by this many dB per octave above the fundamental: negative is darker, positive brighter. |
+| `odd_even` | percent | -100% … 100% | linear | 0% | structural | intermediate | Thins out one family of harmonics in both spectra: toward -100 % the even ones fade (hollow, clarinet-like), toward +100 % the odd ones above the fundamental (an octave-up, organ-like sound). |
+| `formant` | none | 1 … 24 | log | 6 | structural | intermediate | The harmonic the formant bump is centred on (it moves with the note); formant gain sets how strong it is. |
+| `formant_gain` | db | -24dB … 24dB | linear | 0dB | structural | intermediate | Boosts (or cuts) the harmonics around formant by up to this many dB in both spectra, half an octave wide: a vocal or nasal resonance. |
+| `phases` | none | `sine`, `soft` | enum | sine | structural | advanced | The fixed phase of every harmonic: sine (a saw's spectrum gives a saw) or soft (no sharp peak, louder when many harmonics are strong). |
+| `phase_mode` | none | `free`, `reset`, `seeded` | enum | free | auto | advanced | How each note's start phase is chosen: free (random per render seed), reset (the phase knob, the same every note) or seeded (from seed). |
+| `phase` | degrees | 0deg … 360deg | linear | 0deg | auto, periodic | advanced | The start phase in reset mode. |
+| `seed` | none | 0 … 65535 | int | 0 |  | advanced | The random seed used in seeded phase mode; part of the patch, unlike the render seed. |
+| `a1` | db | -60dB … 0dB | linear | 0dB | structural | advanced | Spectrum A's fundamental, in dB; -60 dB is off. Levels are relative: each spectrum is played at the same loudness. |
+| `a2` | db | -60dB … 0dB | linear | -6dB | structural | advanced | Spectrum A's harmonic 2 (2× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a3` | db | -60dB … 0dB | linear | -9.5dB | structural | advanced | Spectrum A's harmonic 3 (3× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a4` | db | -60dB … 0dB | linear | -12dB | structural | advanced | Spectrum A's harmonic 4 (4× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a5` | db | -60dB … 0dB | linear | -14dB | structural | advanced | Spectrum A's harmonic 5 (5× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a6` | db | -60dB … 0dB | linear | -15.6dB | structural | advanced | Spectrum A's harmonic 6 (6× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a7` | db | -60dB … 0dB | linear | -16.9dB | structural | advanced | Spectrum A's harmonic 7 (7× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a8` | db | -60dB … 0dB | linear | -18.1dB | structural | advanced | Spectrum A's harmonic 8 (8× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a9` | db | -60dB … 0dB | linear | -19.1dB | structural | advanced | Spectrum A's harmonic 9 (9× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a10` | db | -60dB … 0dB | linear | -20dB | structural | advanced | Spectrum A's harmonic 10 (10× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a11` | db | -60dB … 0dB | linear | -20.8dB | structural | advanced | Spectrum A's harmonic 11 (11× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a12` | db | -60dB … 0dB | linear | -21.6dB | structural | advanced | Spectrum A's harmonic 12 (12× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a13` | db | -60dB … 0dB | linear | -22.3dB | structural | advanced | Spectrum A's harmonic 13 (13× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a14` | db | -60dB … 0dB | linear | -22.9dB | structural | advanced | Spectrum A's harmonic 14 (14× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a15` | db | -60dB … 0dB | linear | -23.5dB | structural | advanced | Spectrum A's harmonic 15 (15× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a16` | db | -60dB … 0dB | linear | -24.1dB | structural | advanced | Spectrum A's harmonic 16 (16× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a17` | db | -60dB … 0dB | linear | -24.6dB | structural | advanced | Spectrum A's harmonic 17 (17× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a18` | db | -60dB … 0dB | linear | -25.1dB | structural | advanced | Spectrum A's harmonic 18 (18× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a19` | db | -60dB … 0dB | linear | -25.6dB | structural | advanced | Spectrum A's harmonic 19 (19× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a20` | db | -60dB … 0dB | linear | -26dB | structural | advanced | Spectrum A's harmonic 20 (20× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a21` | db | -60dB … 0dB | linear | -26.4dB | structural | advanced | Spectrum A's harmonic 21 (21× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a22` | db | -60dB … 0dB | linear | -26.8dB | structural | advanced | Spectrum A's harmonic 22 (22× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a23` | db | -60dB … 0dB | linear | -27.2dB | structural | advanced | Spectrum A's harmonic 23 (23× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `a24` | db | -60dB … 0dB | linear | -27.6dB | structural | advanced | Spectrum A's harmonic 24 (24× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b1` | db | -60dB … 0dB | linear | 0dB | structural | advanced | Spectrum B's fundamental, in dB; -60 dB is off. Levels are relative: each spectrum is played at the same loudness. |
+| `b2` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 2 (2× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b3` | db | -60dB … 0dB | linear | -9.5dB | structural | advanced | Spectrum B's harmonic 3 (3× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b4` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 4 (4× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b5` | db | -60dB … 0dB | linear | -14dB | structural | advanced | Spectrum B's harmonic 5 (5× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b6` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 6 (6× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b7` | db | -60dB … 0dB | linear | -16.9dB | structural | advanced | Spectrum B's harmonic 7 (7× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b8` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 8 (8× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b9` | db | -60dB … 0dB | linear | -19.1dB | structural | advanced | Spectrum B's harmonic 9 (9× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b10` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 10 (10× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b11` | db | -60dB … 0dB | linear | -20.8dB | structural | advanced | Spectrum B's harmonic 11 (11× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b12` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 12 (12× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b13` | db | -60dB … 0dB | linear | -22.3dB | structural | advanced | Spectrum B's harmonic 13 (13× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b14` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 14 (14× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b15` | db | -60dB … 0dB | linear | -23.5dB | structural | advanced | Spectrum B's harmonic 15 (15× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b16` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 16 (16× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b17` | db | -60dB … 0dB | linear | -24.6dB | structural | advanced | Spectrum B's harmonic 17 (17× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b18` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 18 (18× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b19` | db | -60dB … 0dB | linear | -25.6dB | structural | advanced | Spectrum B's harmonic 19 (19× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b20` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 20 (20× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b21` | db | -60dB … 0dB | linear | -26.4dB | structural | advanced | Spectrum B's harmonic 21 (21× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b22` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 22 (22× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b23` | db | -60dB … 0dB | linear | -27.2dB | structural | advanced | Spectrum B's harmonic 23 (23× the note's frequency), in dB relative to the others; -60 dB is off. |
+| `b24` | db | -60dB … 0dB | linear | -60dB | structural | advanced | Spectrum B's harmonic 24 (24× the note's frequency), in dB relative to the others; -60 dB is off. |

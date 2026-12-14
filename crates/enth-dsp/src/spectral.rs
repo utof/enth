@@ -44,6 +44,8 @@
 //! frame about 2.1 M. A table of 13 frames holds 13 × 20,507 floats (1.07 MB); building one is measured in
 //! `docs/dsp/spectral.md`. It allocates and runs at plan-compile time, never on the audio thread.
 
+pub mod morph;
+
 use crate::util::math;
 use crate::wavetable::{
     Cursor, FRAME_STRIDE, GUARD, LEN, LEVELS, MASTER_LEN, MAX_HARMONIC, OFFSET, cursor_rows,

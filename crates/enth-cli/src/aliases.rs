@@ -245,6 +245,8 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     ("ladder", ModuleAlias::Kind(ModuleKind::Ladder)),
     ("ladder_filter", ModuleAlias::Kind(ModuleKind::Ladder)),
     ("moog", ModuleAlias::Kind(ModuleKind::Ladder)),
+    // Lane SPC's hidden kind: its key only (`module_ids` reads this table; a hidden kind is suggested by nothing else).
+    ("spectrum", ModuleAlias::Kind(ModuleKind::Spectrum)),
 ];
 
 /// The keys among `keys` that the guessed parameter name `param` may mean.

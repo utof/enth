@@ -1,6 +1,8 @@
 //! **Frozen. Never edit.** The observability mask as it was at main `1d80593` (2026-11-30), before lane MSK's S2b
 //! rules for the S2a kinds: `src/random/mask.rs` up to its test module, verbatim, except the two `use crate::…` lines
-//! (now `use enth_challenge::…`) and this header. `tests/msk_v1_masks.rs` uses it as the oracle: for every patch
+//! (now `use enth_challenge::…`), this header, and the `ModuleKind::Spectrum` arm lane SPC added (2026-12-14) so the
+//! exhaustive match still compiles after the kind was appended (no v1 patch holds one). `tests/msk_v1_masks.rs` uses
+//! it as the oracle: for every patch
 //! without an S2a kind (every generator-v1 target, and those targets edited), today's mask must name every parameter,
 //! route and enable flag as this copy does. The original header follows.
 //!
@@ -415,7 +417,8 @@ fn module_visibility(
         | ModuleKind::Phaser
         | ModuleKind::Eq
         | ModuleKind::Delay
-        | ModuleKind::Ladder => Visibility::Observable,
+        | ModuleKind::Ladder
+        | ModuleKind::Spectrum => Visibility::Observable,
     }
 }
 

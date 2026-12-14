@@ -51,6 +51,15 @@
 //! | 16 | `delay` | `fx` | `delay` | global | DLY | `sync`, `time`, `beats`, `feedback`, `ping_pong`, `low_cut`, `high_cut`, `mix` |
 //! | 17 | `ladder` | `voice_fx` | `ladder` | voice | FLT | `mode`, `cutoff`, `resonance`, `keytrack`, `drive`, `mix` |
 //!
+//! # Kinds after S2a (hidden)
+//!
+//! Appended one at a time, each **hidden** until a listing lane gives it a lesson, an answer-code row and a guide page.
+//! A discriminant is taken when the lane merges: the next free one, after any kind that merged first.
+//!
+//! | Discriminant | Kind | Section | Id prefix | Rate | Lane | Parameters, in spec order |
+//! | --- | --- | --- | --- | --- | --- | --- |
+//! | 18 | `spectrum` | `generators` | `spectrum` | voice | SPC | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `phases`, `phase_mode`, `phase`, `seed`, then `a1` … `a24`, `b1` … `b24` |
+//!
 //! # Rules for new kinds and parameters (S2 rules 1–4; lane CAT, F1m)
 //!
 //! 1. **Never add an item to a pinned enum.** Generator v1 (`random/catalogue-v1.txt`) and R3b's layout 1 pin the
@@ -155,6 +164,7 @@ mod osc;
 mod ott;
 mod phaser;
 mod reverb;
+mod spectrum;
 mod svf;
 mod wt;
 
@@ -183,6 +193,10 @@ pub use osc::{OSC_PARAMS, OscParam, WAVES, WAVETABLES, Wave, Wavetable};
 pub use ott::{OTT_PARAMS, OttParam};
 pub use phaser::{PHASER_PARAMS, PhaserParam};
 pub use reverb::{REVERB_PARAMS, ReverbParam};
+pub use spectrum::{
+    SPECTRUM_HARMONICS, SPECTRUM_LEVEL_BASE, SPECTRUM_OFF_DB, SPECTRUM_PARAMS, SPECTRUM_PHASES,
+    SpectrumParam, SpectrumPhases, level_param as spectrum_level_param,
+};
 pub use svf::{FILTER_MODES, FilterMode, SVF_PARAMS, SvfParam};
 pub use wt::{WARPS, WT_PARAMS, WT_TABLES, Warp, WtParam, WtTable};
 
@@ -357,6 +371,9 @@ pub enum ModuleKind {
     Delay = 16,
     /// Four-pole ladder low-pass per voice (S2a lane FLT; first on the cut list).
     Ladder = 17,
+    // Kinds after S2a, hidden until a listing lane lists them.
+    /// An oscillator that morphs between two editable harmonic spectra (lane SPC, 2026-12-14; hidden).
+    Spectrum = 18,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -383,7 +400,8 @@ pub struct ModuleSpec {
     /// A reserved kind: the Add menu, `enth modules`, the generator and `lesson-coverage` never list it
     /// ([`ModuleKind::listed`]), and user-facing suggestions leave it out. Patches, the engine and the CLI still
     /// accept it by key. S2a's eleven kinds were built behind it (lane S0d) and lane INT-S2a cleared it for all of
-    /// them (2026-11-29; docs/phase-s2.md, rule 6), so no kind is hidden today; the next phase's kinds use it again.
+    /// them (2026-11-29; docs/phase-s2.md, rule 6). The kinds after S2a use it again (lane SPC's `spectrum`,
+    /// 2026-12-14).
     pub hidden: bool,
 }
 
@@ -641,6 +659,20 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         },
         hidden: false,
     },
+    ModuleSpec {
+        kind: ModuleKind::Spectrum,
+        key: "spectrum",
+        name: "Spectrum oscillator",
+        id_prefix: "spectrum",
+        section: Section::Generators,
+        time_based: false,
+        params: &SPECTRUM_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A pitched tone drawn as two sets of harmonic levels, A and B, with one morph knob that fades every harmonic from A to B at a steady loudness.",
+        },
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -664,6 +696,7 @@ impl ModuleKind {
         ModuleKind::Eq,
         ModuleKind::Delay,
         ModuleKind::Ladder,
+        ModuleKind::Spectrum,
     ];
 
     /// S2a's eleven kinds, in discriminant order (7–17; lane S0d appended them at freeze F0m). Tests that hold for
@@ -752,7 +785,8 @@ impl ModuleKind {
             | ModuleKind::Wt
             | ModuleKind::Comb
             | ModuleKind::Formant
-            | ModuleKind::Ladder => Rate::Voice,
+            | ModuleKind::Ladder
+            | ModuleKind::Spectrum => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
             | ModuleKind::Ott
@@ -1014,15 +1048,21 @@ mod tests {
             assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
-        assert_eq!(ModuleKind::ALL.len(), 18);
+        // The kinds after S2a (lane SPC's `spectrum` is 18), each hidden until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 19);
+        assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
+        assert_eq!(ModuleKind::Spectrum as u8, 18);
+        assert_eq!(ModuleKind::Spectrum.section(), Section::Generators);
+        assert!(ModuleKind::Spectrum.is_hidden());
     }
 
-    /// The hide flag after INT-S2a: no kind is hidden, so the listed kinds are every kind, in discriminant order, and
-    /// the unknown-kind message names them all.
+    /// The hide flag after INT-S2a: no kind of S2a or before is hidden, so the listed kinds are those, in discriminant
+    /// order, and the unknown-kind message names them all and no hidden kind (lane SPC's `spectrum` is hidden).
     #[test]
     fn every_kind_is_listed_since_s2a() {
         let listed: Vec<ModuleKind> = ModuleKind::listed().collect();
-        assert_eq!(listed, ModuleKind::ALL);
+        assert_eq!(listed, ModuleKind::ALL[..18]);
+        assert!(ModuleKind::ALL[18..].iter().all(|k| k.is_hidden()));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(
@@ -1055,6 +1095,13 @@ mod tests {
             })
             .collect();
         assert_eq!(audio, ["wt.pm", "wt.am"]);
+    }
+
+    #[test]
+    fn spectrum_runs_per_voice() {
+        let k = ModuleKind::Spectrum;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 60);
     }
 
     #[test]

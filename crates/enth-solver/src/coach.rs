@@ -266,18 +266,29 @@ impl Aspect {
     /// Whether a module of this kind can change the aspect. S2a's kinds (lane MTC) are listed where they change what
     /// the descriptor reads: a `wt` is a pitched, bright, beating oscillator; the filters, `dist`, `eq`, `ott` and
     /// `phaser` reshape the spectrum; an `mseg` is an envelope or an LFO; a `delay` lengthens the tail; a `chorus`
-    /// beats a delayed, detuned copy against the dry sound. The compressor, v1's, is named by none of the ten.
+    /// beats a delayed, detuned copy against the dry sound. The compressor, v1's, is named by none of the ten. Lane
+    /// SPC's hidden `spectrum` is a pitched oscillator whose spectra set the brightness and whose `fine` beats.
     fn involves(self, kind: ModuleKind) -> bool {
         use ModuleKind::{
             Adsr, Chorus, Comb, Delay, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc, Ott,
-            Phaser, Reverb, Svf, Wt,
+            Phaser, Reverb, Spectrum, Svf, Wt,
         };
         match self {
-            Aspect::Pitch => matches!(kind, Osc | Wt),
-            Aspect::Beating => matches!(kind, Osc | Wt | Chorus),
+            Aspect::Pitch => matches!(kind, Osc | Wt | Spectrum),
+            Aspect::Beating => matches!(kind, Osc | Wt | Chorus | Spectrum),
             Aspect::Brightness => matches!(
                 kind,
-                Osc | Svf | Noise | Wt | Ladder | Formant | Comb | Dist | Eq | Ott | Phaser
+                Osc | Svf
+                    | Noise
+                    | Wt
+                    | Ladder
+                    | Formant
+                    | Comb
+                    | Dist
+                    | Eq
+                    | Ott
+                    | Phaser
+                    | Spectrum
             ),
             Aspect::Attack | Aspect::Decay | Aspect::Sustain => matches!(kind, Adsr | Mseg),
             Aspect::Release => matches!(kind, Adsr | Mseg | Reverb | Delay),
@@ -809,13 +820,13 @@ fn route_involves(
     dst: &str,
 ) -> bool {
     use ModuleKind::{
-        Adsr, Comb, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc, Ott, Phaser, Wt,
+        Adsr, Comb, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc, Ott, Phaser, Spectrum, Wt,
     };
     let moving = matches!(src, Some(Lfo | Adsr | Mseg));
-    let audio = matches!(src, Some(Osc | Noise | Wt)) && matches!(dst, "pm" | "am");
+    let audio = matches!(src, Some(Osc | Noise | Wt | Spectrum)) && matches!(dst, "pm" | "am");
     let new_kind = matches!(
         dst_kind,
-        Some(Dist | Wt | Ott | Comb | Formant | Ladder | Phaser | Eq)
+        Some(Dist | Wt | Ott | Comb | Formant | Ladder | Phaser | Eq | Spectrum)
     );
     // The parameters of S2a's kinds that move the spectrum.
     let spectral = |key: &str| match dst_kind {
@@ -830,6 +841,7 @@ fn route_involves(
             "depth" | "upward" | "downward" | "low_gain" | "mid_gain" | "high_gain"
         ),
         Some(Eq) => key != "mix",
+        Some(Spectrum) => key == "morph",
         _ => false,
     };
     match aspect {
@@ -840,7 +852,7 @@ fn route_involves(
         Aspect::Brightness => matches!(dst, "cutoff" | "resonance" | "drive" | "pw" | "position"),
         Aspect::Noisiness => audio && dst == "pm",
         Aspect::Pitch => {
-            matches!(dst, "fine" | "semi") && matches!(dst_kind, None | Some(Osc | Wt))
+            matches!(dst, "fine" | "semi") && matches!(dst_kind, None | Some(Osc | Wt | Spectrum))
         }
         _ => false,
     }
@@ -1389,6 +1401,8 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::Eq => "EQ",
         ModuleKind::Delay => "delay",
         ModuleKind::Ladder => "ladder filter",
+        // Lane SPC's hidden kind.
+        ModuleKind::Spectrum => "spectrum oscillator",
     }
 }
 

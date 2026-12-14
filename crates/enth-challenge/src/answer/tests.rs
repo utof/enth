@@ -180,7 +180,10 @@ fn the_widths_cover_the_patch_model_and_the_catalogue() {
         ModuleKind::ALL.len(),
         room(KIND_BITS)
     );
-    assert_eq!(ModuleKind::S2A.len() + KINDS_F1E, ModuleKind::ALL.len());
+    // F1e's seven and S2a's eleven, then the kinds after S2a, each hidden until its row is appended (lane SPC's
+    // `spectrum` is 18).
+    let s2a_end = KINDS_F1E + ModuleKind::S2A.len();
+    assert!(ModuleKind::ALL[s2a_end..].iter().all(|k| k.is_hidden()));
     for (i, kind) in ModuleKind::ALL.iter().enumerate() {
         assert_eq!(
             *kind as usize, i,

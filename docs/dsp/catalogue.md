@@ -120,6 +120,16 @@ How to read it:
 | `value` | none | 0 … 1 | linear | 0 | auto | basic | The macro knob's position, 0 to 1; routes from the macro scale it by their depth. |
 | `depth` | percent | -100% … 100% | linear | 0% |  | intermediate | How far a route moves its destination, as a percentage of the destination's range. |
 
+## Kinds after S2a (hidden)
+
+New kinds are appended after S2a's, one discriminant each, and stay hidden (`ModuleSpec::hidden`: patches, the engine and the CLI accept them by key and address; `enth modules`, the suggestions, the generator, the answer code and the Add menu leave them out) until a listing lane gives them an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `spectrum` | 18 | generators | 60 (24 levels each for spectra A and B, `morph`, three macros) | A saw's spectrum at morph 0 (B is a square's): a band-limited saw of 24 harmonics | [spectrum.md](spectrum.md) (lane SPC, 2026-12-14) |
+
+`spectrum`'s harmonic levels and macros are structural (a change compiles a new table, about 4–7 ms per module per plan compile); only `morph`, `semi`, `fine` and `level` are modulatable. Its 60 parameters leave 3 of the answer code's 63 free. Its two spectra are set and read as lists in the CLI ([agent-cli.md](../agent-cli.md#files)).
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.
