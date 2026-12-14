@@ -148,7 +148,7 @@ struct Route {
     dst_param: String,
 }
 
-/// The parts of an `enth.get/1` reply the check reads.
+/// The parts of an `enth.get/2` reply the check reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct View {
     modules: Vec<Module>,
@@ -343,7 +343,7 @@ mod tests {
     }
 
     fn fm() -> Value {
-        json!({"schema": "enth.get/1", "modules": [
+        json!({"schema": "enth.get/2", "modules": [
             {"id": "wt1", "kind": "wt", "enabled": true, "section": "generators"},
             {"id": "wt2", "kind": "wt", "enabled": true, "section": "generators"},
             {"id": "env1", "kind": "adsr", "enabled": true, "section": "modulators"},

@@ -121,6 +121,31 @@ pub fn resolve_edits(patch: &Patch, edits: &Edits, stdin: &str) -> Result<Edited
     })
 }
 
+/// `changes` for `apply` and `step` (lane CLQ): a route's `means` describes the patch at that point in the op list,
+/// so where the patch after every op (`after`) says something else (a later op set the destination, or removed or
+/// re-routed the route), it says so, and points at `ranges`, which is computed on `after`.
+pub fn mark_stale(mut changes: Vec<ChangeOut>, after: &Patch) -> Vec<ChangeOut> {
+    for c in &mut changes {
+        let Some(means) = c.means.take() else {
+            continue;
+        };
+        let now = after
+            .routes
+            .iter()
+            .find(|r| format!("{} -> {}", r.src, r.dst) == c.target);
+        c.means = Some(match now {
+            Some(r) if route_means(after, &r.src, &r.dst, r.depth).as_ref() == Some(&means) => {
+                means
+            }
+            Some(_) => format!(
+                "at this point in the op list: {means}; `ranges` has the route after every op"
+            ),
+            None => format!("at this point in the op list: {means}; a later op removed the route"),
+        });
+    }
+    changes
+}
+
 /// What each op changes, in real units, applied in order from `before`.
 pub fn changes(before: &Patch, ops: &[Op]) -> Vec<ChangeOut> {
     let mut p = before.clone();
@@ -133,27 +158,14 @@ pub fn changes(before: &Patch, ops: &[Op]) -> Vec<ChangeOut> {
 }
 
 /// The range a source swings over, and how to say "at its full swing": envelopes, velocity, the mod wheel and
-/// macros run 0 to 1, an LFO -1 to 1 unless it is unipolar, `key` is `(note - 60) / 120`.
+/// macros run 0 to 1, an LFO or an MSEG -1 to 1 when bipolar (lane CLQ: an MSEG's `polarity` was not read before),
+/// `key` is `(note - 60) / 120`.
 fn source_swing(p: &Patch, src: &ModSource) -> (f64, String) {
     match src {
-        ModSource::Module(id) => match p.find(id) {
-            Some((_, m)) if m.kind == ModuleKind::Lfo => {
-                let spec = m
-                    .kind
-                    .spec()
-                    .params
-                    .iter()
-                    .position(|s| s.key == "polarity")
-                    .map(|i| &m.kind.spec().params[i]);
-                let unipolar = spec
-                    .zip(m.get("polarity"))
-                    .and_then(|(s, v)| s.enum_item(v))
-                    .is_some_and(|item| item.key == "unipolar");
-                if unipolar {
-                    (0.0, format!("at the top of {id} (unipolar, 0 to 1)"))
-                } else {
-                    (-1.0, format!("as {id} swings -1 to 1 (bipolar)"))
-                }
+        ModSource::Module(id) => match (p.find(id), super::ranges::bipolar(p, id)) {
+            (_, Some(true)) => (-1.0, format!("as {id} swings -1 to 1 (bipolar)")),
+            (Some((_, m)), Some(false)) if m.kind == ModuleKind::Lfo => {
+                (0.0, format!("at the top of {id} (unipolar, 0 to 1)"))
             }
             _ => (0.0, format!("at full {id} (0 to 1)")),
         },

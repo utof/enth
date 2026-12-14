@@ -1219,6 +1219,7 @@ dependencies = [
  "enth-analysis",
  "enth-challenge",
  "enth-dsp",
+ "enth-engine",
  "enth-learn",
  "enth-music",
  "enth-params",

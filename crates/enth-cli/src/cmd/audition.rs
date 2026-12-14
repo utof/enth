@@ -303,7 +303,16 @@ struct Given {
 /// A decoded file and what the output says about it.
 struct File {
     decoded: decode::Decoded,
+    /// The file frame `decoded` starts at: the window's own start when the window read could seek (lane CLQ), else 0.
+    first: usize,
     meta: Option<WavMeta>,
+}
+
+impl File {
+    /// The seconds the read reached into the file: its length, or the read's end when the file goes on.
+    fn len_s(&self) -> f64 {
+        (self.first + self.decoded.frames()) as f64 / f64::from(self.decoded.sample_rate)
+    }
 }
 
 fn check(args: &Args) -> Result<(), CliError> {
@@ -480,9 +489,26 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             continue;
         }
         let up_to = g.start_s + fixed.unwrap_or(FILES_ONLY_MAX_S);
-        let decoded = decode::decode_path_up_to(&g.path, &|| false, up_to)
+        // The window alone where the format seeks exactly (the same samples), else the file up to the window's end,
+        // which also says what a file that cannot be read, or a start past the end, gets.
+        let window = decode::decode_window(&g.path, &|| false, g.start_s, up_to)
             .map_err(|e| from_decode(&g.path, &e))?;
-        let len_s = decoded.frames() as f64 / f64::from(decoded.sample_rate);
+        let (decoded, first) = if let Some(w) = window {
+            (w.decoded, w.first)
+        } else {
+            let d = decode::decode_path_up_to(&g.path, &|| false, up_to)
+                .map_err(|e| from_decode(&g.path, &e))?;
+            (d, 0)
+        };
+        let meta = (decoded.format == decode::Format::Wav)
+            .then(|| wav_meta(&g.path))
+            .flatten();
+        let file = File {
+            decoded,
+            first,
+            meta,
+        };
+        let len_s = file.len_s();
         if g.start_s >= len_s {
             return Err(error::invalid(
                 "past_the_end",
@@ -495,20 +521,13 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             )
             .in_file(patchio::show(&g.path)));
         }
-        let meta = (decoded.format == decode::Format::Wav)
-            .then(|| wav_meta(&g.path))
-            .flatten();
-        files.push(Some(File { decoded, meta }));
+        files.push(Some(file));
     }
     let window_s = fixed.unwrap_or_else(|| {
         given
             .iter()
             .zip(&files)
-            .filter_map(|(g, f)| {
-                f.as_ref().map(|f| {
-                    f.decoded.frames() as f64 / f64::from(f.decoded.sample_rate) - g.start_s
-                })
-            })
+            .filter_map(|(g, f)| f.as_ref().map(|f| f.len_s() - g.start_s))
             .fold(FILES_ONLY_MAX_S, f64::min)
             .max(MIN_DUR_S)
     });
@@ -595,7 +614,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
                     },
                     start_s: listen::frames(g.start_s, rate) as f64 / f64::from(rate),
                     audio: listen::Source {
-                        start: listen::frames(g.start_s, rate),
+                        start: listen::frames(g.start_s, rate).saturating_sub(f.first),
                         cut_in: g.start_s > 0.0,
                         rate,
                         channels: deinterleave(

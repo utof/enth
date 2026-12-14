@@ -11,8 +11,8 @@ mod common;
 
 use common::{Scratch, json, record, round_trip, run, run_stdin, run_tty};
 use enth_cli::schema::{
-    ApplyOut, BenchOut, CheckOut, DescribeOut, DiffOut, GetOut, GuideOut, ModulesOut, NewOut,
-    ParamsOut, RenderOut, SchemaListOut, StepOut, TemplatesOut,
+    ApplyOut, BenchOut, CheckOut, DescribeOut, DiffOut, ErrorOut, GetOut, GuideOut, ModulesOut,
+    NewOut, ParamsOut, RenderOut, SchemaListOut, StepOut, TemplatesOut,
 };
 use insta::assert_snapshot;
 
@@ -188,6 +188,95 @@ fn get_summary_addresses_and_plain() {
         assert_snapshot!("get_summary", record(&s, &summary, false));
         assert_snapshot!("get_addresses", record(&s, &some, false));
         assert_snapshot!("get_plain", record(&s, &plain, false));
+    });
+}
+
+/// Lane CLQ: the December 14 review's case. The routes first and the bases after, or the other way round, give the
+/// same patch, and now the same `ranges`: where the routes take the formant on the patch after every op. The route
+/// op's own `means` says it describes the patch at that point in the op list.
+#[test]
+fn apply_reports_route_ranges_after_every_op() {
+    let s = Scratch::new("apply_ranges");
+    let base = s.new_patch("init", "base.patch.json");
+    let add = r#"{"add": "formant", "id": "formant1", "params": {"f1": "750Hz", "f2": "1160Hz"}},
+        {"add": "adsr", "id": "env2", "params": {"attack": "300ms", "sustain": "100%"}}"#;
+    let prep = run(&["apply", &base, "--ops", &format!("[{add}]")]);
+    assert_eq!(prep.code, 0, "{}", prep.stdout);
+    let routes = r#"{"route": "env2 -> formant1.f1", "depth": "+1.45oct"},
+        {"route": "env2 -> formant1.f2", "depth": "-1.6oct"}"#;
+    let bases = r#"{"set": "formant1.f1", "to": "300Hz"}, {"set": "formant1.f2", "to": "2200Hz"}"#;
+    let (a, b) = (s.path("a.patch.json"), s.path("b.patch.json"));
+    let first = run(&[
+        "apply",
+        &base,
+        "--ops",
+        &format!("[{routes}, {bases}]"),
+        "--out",
+        &a,
+    ]);
+    let later = run(&[
+        "apply",
+        &base,
+        "--ops",
+        &format!("[{bases}, {routes}]"),
+        "--out",
+        &b,
+    ]);
+    assert_eq!(first.code, 0, "{}", first.stdout);
+    assert_eq!(later.code, 0, "{}", later.stdout);
+    let (x, y): (ApplyOut, ApplyOut) = (round_trip(&first), round_trip(&later));
+    assert_eq!(
+        std::fs::read(&a).unwrap(),
+        std::fs::read(&b).unwrap(),
+        "the same patch"
+    );
+    assert_eq!(
+        (&x.ranges, &x.combined),
+        (&y.ranges, &y.combined),
+        "the same ranges"
+    );
+    let ends: Vec<(&str, &str)> = x
+        .ranges
+        .iter()
+        .map(|r| (r.from.as_deref().unwrap(), r.to.as_deref().unwrap()))
+        .collect();
+    assert_eq!(ends, [("300Hz", "819.6Hz"), ("2.2kHz", "725.7Hz")]);
+    assert!(x.combined.is_empty(), "one route a destination");
+    // Routes first: their `means` were true only before the bases moved.
+    let stale = x.applied[0].means.as_deref().unwrap();
+    assert!(
+        stale.starts_with("at this point in the op list: "),
+        "{stale}"
+    );
+    assert!(stale.contains("750Hz -> 1kHz"), "{stale}");
+    // Bases first: the route ops saw the final bases, so nothing is marked.
+    assert!(
+        y.applied[2]
+            .means
+            .as_deref()
+            .unwrap()
+            .starts_with("formant1.f1 goes 300Hz -> 819.6Hz"),
+        "{:?}",
+        y.applied[2].means
+    );
+    // `get routes` gives the same figures.
+    let g: GetOut = round_trip(&run(&["get", &a, "routes"]));
+    assert_eq!(g.routes.as_ref().unwrap(), &x.ranges);
+    // A second route on a destination: both, and their reach together.
+    let both = run(&[
+        "apply",
+        &a,
+        "--ops",
+        r#"[{"add": "lfo", "id": "lfo1"}, {"route": "lfo1 -> formant1.f1", "depth": "10%"}]"#,
+        "--dry-run",
+    ]);
+    let z: ApplyOut = round_trip(&both);
+    assert_eq!(z.ranges.len(), 2);
+    assert_eq!(z.combined.len(), 1);
+    assert_eq!(z.combined[0].dst, "formant1.f1");
+    s.settings().bind(|| {
+        assert_snapshot!("apply_ranges", record(&s, &first, false));
+        assert_snapshot!("apply_ranges_combined", record(&s, &both, false));
     });
 }
 
@@ -413,7 +502,7 @@ fn step_applies_renders_and_checks() {
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let st: StepOut = round_trip(&o);
-    assert_eq!(st.wav, s.path("p2.wav"));
+    assert_eq!(st.wav, Some(s.path("p2.wav")));
     assert!(st.check.as_ref().is_some_and(|c| c.pass));
     assert!(st.describe.contains_key("envelope.sustain_db"));
     assert!(
@@ -426,6 +515,116 @@ fn step_applies_renders_and_checks() {
     let full = run(&["step", &out, "--full"]);
     let sf: StepOut = round_trip(&full);
     assert!(sf.check.is_none() && sf.describe.contains_key("noise_ratio"));
+}
+
+/// `step --no-wav` (the December 13 and 14 agent requests): the same patch and the same readings, check and fix
+/// as the default for the same performance, tempo, seed and ops, field by field; only `wav` is absent, and no WAV
+/// is written. `--no-wav` with `--wav` is a usage error that writes nothing.
+#[test]
+fn step_no_wav_reports_what_the_default_reports() {
+    let s = Scratch::new("step_no_wav");
+    let p = s.new_patch("pad_2osc", "p.patch.json");
+    let out = s.path("p2.patch.json");
+    let args = |extra: &[&'static str]| -> Vec<String> {
+        let mut v: Vec<String> = [
+            "step",
+            p.as_str(),
+            "--set",
+            "filter1.cutoff=900Hz,env1.attack=80ms",
+            "--ops",
+            r#"[{"route": "lfo1 -> osc1.fine", "depth": "10%"}]"#,
+            "--expect",
+            "brightness > 3kHz, attack < 60ms, pitch.note ~ A3",
+            "--perf",
+            "note=A3,vel=90,hold=1.2s,dur=2.2s",
+            "--seed",
+            "11",
+            "--bpm",
+            "96",
+            "--full",
+            "--out",
+            out.as_str(),
+        ]
+        .iter()
+        .map(|a| (*a).to_owned())
+        .collect();
+        v.extend(extra.iter().map(|a| (*a).to_owned()));
+        v
+    };
+    let run_v = |v: &[String]| run(&v.iter().map(String::as_str).collect::<Vec<_>>());
+
+    let quiet = run_v(&args(&["--no-wav"]));
+    assert_eq!(quiet.code, 1, "the list fails: {}", quiet.stdout);
+    let q: StepOut = round_trip(&quiet);
+    assert_eq!(q.wav, None);
+    assert!(!std::path::Path::new(&s.path("p2.wav")).exists(), "no WAV");
+    let written_quiet = std::fs::read(&out).unwrap();
+    assert!(q.check.as_ref().is_some_and(|c| c.fix.is_some()), "a fix");
+
+    let loud = run_v(&args(&[]));
+    assert_eq!(loud.code, quiet.code);
+    let l: StepOut = round_trip(&loud);
+    assert_eq!(l.wav, Some(s.path("p2.wav")));
+    assert!(std::path::Path::new(&s.path("p2.wav")).exists());
+    assert_eq!(
+        std::fs::read(&out).unwrap(),
+        written_quiet,
+        "the same patch"
+    );
+    // The default WAV is still `render`'s, byte for byte.
+    let rendered = s.path("render.wav");
+    let r = run(&[
+        "render",
+        &out,
+        "--perf",
+        "note=A3,vel=90,hold=1.2s,dur=2.2s",
+        "--seed",
+        "11",
+        "--bpm",
+        "96",
+        "--out",
+        &rendered,
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(
+        std::fs::read(s.path("p2.wav")).unwrap(),
+        std::fs::read(&rendered).unwrap()
+    );
+
+    // Field by field, everything but `wav`.
+    let (mut lv, qv) = (json(&loud), json(&quiet));
+    let (lm, qm) = (lv.as_object_mut().unwrap(), qv.as_object().unwrap());
+    assert!(lm.remove("wav").is_some() && !qm.contains_key("wav"));
+    assert_eq!(lm.len(), qm.len());
+    for (k, v) in lm.iter() {
+        assert_eq!(Some(v), qm.get(k), "{k}");
+    }
+    assert_eq!((quiet.stderr.as_str(), loud.stderr.as_str()), ("", ""));
+
+    // `--no-wav` with `--wav`: a usage error with a hint, before anything is written.
+    let other = s.path("other.patch.json");
+    let both = run(&[
+        "step",
+        &p,
+        "--set",
+        "env1.attack=5ms",
+        "--out",
+        &other,
+        "--no-wav",
+        "--wav",
+        &s.path("x.wav"),
+    ]);
+    assert_eq!(both.code, 2, "{}", both.stdout);
+    let e: ErrorOut = round_trip(&both);
+    assert_eq!(e.error, "usage");
+    assert!(
+        e.hint.contains("--no-wav") && e.hint.contains("--wav"),
+        "{}",
+        e.hint
+    );
+    assert!(
+        !std::path::Path::new(&other).exists() && !std::path::Path::new(&s.path("x.wav")).exists()
+    );
 }
 
 /// The templates' modulation is audible to the analysis: the pluck's filter envelope darkens the note over its

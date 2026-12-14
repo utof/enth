@@ -442,29 +442,36 @@ pub struct ChangeOut {
     pub means: Option<String>,
 }
 
-/// `enth.apply/2`: ops applied to a patch.
+/// `enth.apply/3`: ops applied to a patch (/3, lane CLQ: `ranges` and `combined`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ApplyOut {
-    /// `enth.apply/2`.
+    /// `enth.apply/3`.
     pub schema: String,
     /// The path written; null with `--dry-run`.
     pub wrote: Option<String>,
     /// True when nothing was written.
     pub dry_run: bool,
-    /// What changed, in order.
+    /// What changed, in order. A route's `means` describes the patch at that point in the op list.
     pub applied: Vec<ChangeOut>,
+    /// The routes the edit touched, on the patch after every op (a route, depth or unroute op on their
+    /// destination; a `set` of their destination or of their source's `polarity`; an `enable` of either module).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ranges: Vec<RouteOut>,
+    /// Those routes' destinations that more than one route moves: the range of them all at once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combined: Vec<CombinedOut>,
     /// The applied ops in resolved wire form (plain numbers), exact.
     pub ops: Vec<serde_json::Value>,
     /// The ops that undo them, in order, exact: `enth apply <patch> --ops '<inverse>'`.
     pub inverse: Vec<serde_json::Value>,
 }
 
-/// `enth.get/1`: values read from a patch.
+/// `enth.get/2`: values read from a patch (/2, lane CLQ: each route's range, and `combined`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GetOut {
-    /// `enth.get/1`.
+    /// `enth.get/2`.
     pub schema: String,
     /// The patch file.
     pub source: String,
@@ -477,6 +484,9 @@ pub struct GetOut {
     /// The routes in summation order, when asked for (no addresses, or `routes`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes: Option<Vec<RouteOut>>,
+    /// With `routes`: each destination that more than one route moves, all of them at once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combined: Vec<CombinedOut>,
     /// The metadata, when asked for (`meta`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<MetaOut>,
@@ -496,7 +506,9 @@ pub struct ModuleOut {
     pub enabled: bool,
 }
 
-/// One route.
+/// One route, and where it takes its destination (lane CLQ): the engine adds `depth / 100` times the source to the
+/// destination's normalised position, every route of a destination in patch order, and clamps the sum to the range
+/// once (`from` and `to` are exact to the engine's `f32` sum).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RouteOut {
@@ -504,6 +516,44 @@ pub struct RouteOut {
     pub route: String,
     /// Depth in percent of the destination's range.
     pub depth: f64,
+    /// The source's full swing as the engine runs it: `0..1` (envelopes, velocity, macros, the mod wheel, a
+    /// unipolar LFO or MSEG), `-1..1` (bipolar), `-0.5..0.5583` (`key`, notes 0 to 127 unbent; a pitch bend takes
+    /// it further).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swing: Option<String>,
+    /// The destination with this route alone (the others' sources at 0) at the low end of the swing, in its units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The same at the high end of the swing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// True when the destination's range stops the route short at an end of the swing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clamped: Option<bool>,
+    /// Why the route moves nothing (a bypassed source or destination module), or what it is instead (an audio
+    /// route's depth is a share of the source's output).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// A destination more than one route moves (lane CLQ): how far all of them reach at once. Each source is taken at
+/// either end of its swing (a source in two routes is at the same end in both), the sums made as the engine makes
+/// them and clamped once. Not the single-route figures added up: the clamp applies to the sum.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CombinedOut {
+    /// The destination.
+    pub dst: String,
+    /// Its own value, unmodulated.
+    pub base: String,
+    /// The routes that move it, in the order the engine sums them.
+    pub routes: Vec<String>,
+    /// The lowest value they reach together, in its units.
+    pub low: String,
+    /// The highest value they reach together, in its units.
+    pub high: String,
+    /// True when the range stops them short.
+    pub clamped: bool,
 }
 
 /// Patch metadata.
@@ -873,7 +923,7 @@ pub struct BlockedOut {
     pub conflicts_with: Vec<usize>,
 }
 
-/// The `check` part of `enth.step/2` (the fields of `enth.check/2` without `schema`, `source` and `perf`).
+/// The `check` part of `enth.step/3` (the fields of `enth.check/2` without `schema`, `source` and `perf`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckBody {
@@ -893,18 +943,25 @@ pub struct CheckBody {
     pub blocked: Vec<BlockedOut>,
 }
 
-/// `enth.step/2`: apply, render, describe and check in one call.
+/// `enth.step/3`: apply, render, describe and check in one call (/3, lane CLQ: `ranges` and `combined`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StepOut {
-    /// `enth.step/2`.
+    /// `enth.step/3`.
     pub schema: String,
     /// The patch written.
     pub patch: String,
-    /// The WAV written.
-    pub wav: String,
+    /// The WAV written; absent with `--no-wav` (the readings are the same).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wav: Option<String>,
     /// What changed (empty when no ops were given).
     pub applied: Vec<ChangeOut>,
+    /// The routes the edit touched, on the patch after every op, as in `enth.apply/3`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ranges: Vec<RouteOut>,
+    /// Those routes' destinations that more than one route moves, as in `enth.apply/3`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combined: Vec<CombinedOut>,
     /// The ops that undo this step, exact.
     pub inverse: Vec<serde_json::Value>,
     /// The performance rendered and judged.

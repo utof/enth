@@ -45,11 +45,15 @@ exit: 0
   ],
   "routes": [
     {
+      "clamped": false,
       "depth": 10,
-      "route": "lfo1 -> filter1.cutoff"
+      "from": "501.2Hz",
+      "route": "lfo1 -> filter1.cutoff",
+      "swing": "-1..1",
+      "to": "1.995kHz"
     }
   ],
-  "schema": "enth.get/1",
+  "schema": "enth.get/2",
   "source": "[TMP]/p.patch.json",
   "values": {
     "env1.attack": "600ms",

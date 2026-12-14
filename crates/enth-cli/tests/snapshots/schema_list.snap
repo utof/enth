@@ -60,12 +60,12 @@ exit: 0
     },
     {
       "describes": "the output of enth apply",
-      "id": "enth.apply/2",
+      "id": "enth.apply/3",
       "name": "apply"
     },
     {
       "describes": "the output of enth get",
-      "id": "enth.get/1",
+      "id": "enth.get/2",
       "name": "get"
     },
     {
@@ -90,7 +90,7 @@ exit: 0
     },
     {
       "describes": "the output of enth step",
-      "id": "enth.step/2",
+      "id": "enth.step/3",
       "name": "step"
     },
     {

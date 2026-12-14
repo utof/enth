@@ -196,6 +196,9 @@ pub enum Cmd {
         /// The WAV to write (default: the output patch path with .wav).
         #[arg(long, value_name = "WAV")]
         wav: Option<PathBuf>,
+        /// Write no WAV: save the patch and report the same readings, without the listening render.
+        #[arg(long)]
+        no_wav: bool,
         /// Echo every descriptor, not only the headline and the expected ones.
         #[arg(long)]
         full: bool,

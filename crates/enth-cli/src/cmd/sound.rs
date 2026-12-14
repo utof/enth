@@ -11,6 +11,7 @@ use enth_patch::{Op, ParamAddr, Patch, canon};
 use enth_render::{DEFAULT_SEED, RenderOutput};
 
 use super::common::{self, HEADLINE, reading, readings, resolve_edits};
+use super::ranges;
 use super::{Reply, Res};
 use crate::cli::{Edits, FixArgs};
 use crate::error::{self, CliError, EXIT_CHECK_FAILED, EXIT_OK};
@@ -402,6 +403,8 @@ pub struct StepArgs<'a> {
     pub perf: &'a PerfArgs,
     pub out: Option<&'a Path>,
     pub wav: Option<&'a Path>,
+    /// `--no-wav`: save the patch and measure it, but skip the listening render and its WAV.
+    pub no_wav: bool,
     pub full: bool,
     pub fix: &'a FixArgs,
     pub seed: Option<u64>,
@@ -411,6 +414,13 @@ pub struct StepArgs<'a> {
 }
 
 pub fn step(a: &StepArgs<'_>) -> Res {
+    if a.no_wav && a.wav.is_some() {
+        return Err(error::usage(
+            "usage",
+            "--no-wav and --wav were both given",
+            "drop --wav to skip the WAV (the readings are the same), or drop --no-wav to write it",
+        ));
+    }
     let items = a
         .expect
         .map(parse_list)
@@ -422,21 +432,25 @@ pub fn step(a: &StepArgs<'_>) -> Res {
     let ed = resolve_edits(&patch, a.edits, a.stdin)?;
     let out_path = a.out.unwrap_or(a.patch);
     patchio::write(out_path, &ed.after)?;
-    let wav_path = a
-        .wav
-        .map_or_else(|| patchio::with_wav_extension(out_path), Path::to_path_buf);
+    let wav_path = (!a.no_wav).then(|| {
+        a.wav
+            .map_or_else(|| patchio::with_wav_extension(out_path), Path::to_path_buf)
+    });
 
     let seed = a.seed.unwrap_or(DEFAULT_SEED);
     let ev =
         Evaluator::new(&perf, seed, items.as_deref().map_or(Want::CORE, want_for)).with_tempo(bpm);
-    let r = ev.render(&ed.after, seed)?;
-    write_wav(
-        &wav_path,
-        &r,
-        Bits::F32,
-        &wav_meta(&ed.after, &perf, seed, r.sample_rate),
-    )?;
-    // The judged reading is the solver's `measure` (the render above is the same bits: it only feeds the WAV).
+    if let Some(wav_path) = &wav_path {
+        let r = ev.render(&ed.after, seed)?;
+        write_wav(
+            wav_path,
+            &r,
+            Bits::F32,
+            &wav_meta(&ed.after, &perf, seed, r.sample_rate),
+        )?;
+    }
+    // The judged reading is the solver's `measure` (the render above is the same bits: it only feeds the WAV, so
+    // `--no-wav` skips it and reads the same).
     let main = one(ev.describe_jobs_with(&[(&ed.after, seed)], Want::ALL))?;
 
     let check = match &items {
@@ -463,11 +477,14 @@ pub fn step(a: &StepArgs<'_>) -> Res {
         Some(c) if !c.pass => EXIT_CHECK_FAILED,
         _ => EXIT_OK,
     };
+    let (ranges, combined) = ranges::touched(&ed.after, &ed.ops);
     let out = StepOut {
         schema: ids::STEP.to_owned(),
         patch: patchio::show(out_path),
-        wav: patchio::show(&wav_path),
-        applied: common::changes(&patch, &ed.ops),
+        wav: wav_path.as_deref().map(patchio::show),
+        applied: common::mark_stale(common::changes(&patch, &ed.ops), &ed.after),
+        ranges,
+        combined,
         inverse: ed.inverse_json(),
         perf: perf.to_out(),
         describe,

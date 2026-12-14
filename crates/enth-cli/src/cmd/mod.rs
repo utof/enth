@@ -14,6 +14,7 @@ mod game;
 mod info;
 pub(crate) mod lesson;
 pub(crate) mod matching;
+mod ranges;
 mod sound;
 pub(crate) mod suggest;
 
@@ -163,6 +164,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
             perf,
             out,
             wav,
+            no_wav,
             full,
             fix,
             seed,
@@ -174,6 +176,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
             perf: &perf,
             out: out.as_deref(),
             wav: wav.as_deref(),
+            no_wav,
             full,
             fix: &fix,
             seed,

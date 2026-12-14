@@ -49,6 +49,8 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
   destination must be modulatable (`modulatable: true` in `enth params`). A per-voice source (an envelope, a voice
   LFO or MSEG, velocity, key) can only drive per-voice destinations (generators, voice effects, `voice.pan`); an
   `lfo` or `mseg` with `scope: global` also drives the `fx` section.
+- Ranges: `apply` and `step` print `ranges` (where each touched route takes its destination, `from`..`to`, on the
+  patch after every op) and `combined` (all routes on one destination at once); `enth get p routes` gives the same.
 - Audio routes (FM, PM, AM, ring mod). The source is a generator (`osc1`, `noise1`, `wt2`), the destination an audio
   input of a `wt` (`audio: true` in `enth params wt`: `wt1.pm`, `wt1.am`). Audio inputs are not modulatable: only a
   generator drives them, and a generator drives nothing else. The depth is the share of the source's output that

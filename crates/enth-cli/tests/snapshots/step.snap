@@ -92,7 +92,17 @@ exit: 0
     ],
     "source": "flag"
   },
-  "schema": "enth.step/2",
+  "ranges": [
+    {
+      "clamped": true,
+      "depth": 45,
+      "from": "3kHz",
+      "route": "env2 -> filter1.cutoff",
+      "swing": "0..1",
+      "to": "20kHz"
+    }
+  ],
+  "schema": "enth.step/3",
   "wav": "[TMP]/p2.wav"
 }
 --- stderr
