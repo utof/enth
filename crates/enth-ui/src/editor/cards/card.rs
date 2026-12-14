@@ -277,6 +277,9 @@ fn has_picture(kind: ModuleKind) -> bool {
             | ModuleKind::Delay
             | ModuleKind::Ladder
             | ModuleKind::Vocal
+            | ModuleKind::Width
+            | ModuleKind::ReverbSend
+            | ModuleKind::DelaySend
             | ModuleKind::Safety
     )
 }
@@ -349,7 +352,7 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
             );
             Display::new(t, Trace::Wave(&wave), size).paint(ui, rect);
         }
-        // S2a's other reserved kinds draw no picture yet (lane EDS gives them one).
+        // S2a's other reserved kinds draw no picture yet (lane EDS gives them one); nor do lane WID's hidden kinds.
         ModuleKind::Dist
         | ModuleKind::Ott
         | ModuleKind::Comb
@@ -361,6 +364,9 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
         | ModuleKind::Delay
         | ModuleKind::Ladder
         | ModuleKind::Vocal
+        | ModuleKind::Width
+        | ModuleKind::ReverbSend
+        | ModuleKind::DelaySend
         | ModuleKind::Safety => {}
     }
 }

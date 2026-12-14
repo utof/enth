@@ -271,13 +271,24 @@ impl State {
         self.step_with::<MODE>(c.a1, c.a2, c.a3, c.k, x)
     }
 
+    /// One sample through the two integrators, returning the raw band output `v1` and the low output `v2` from which
+    /// every response follows: low-pass `v2`, high-pass `x − k·v1 − v2`, band-pass `k·v1`, and the all-pass
+    /// `x − 2k·v1` (`(s² − k·s + 1)/(s² + k·s + 1)`). The coefficients are those of [`Coeffs`]. Lane WID's Width stage
+    /// builds its Linkwitz–Riley split and the matching all-pass from it; [`State::tick`] runs on the same code, so
+    /// its bits are unchanged.
     #[inline(always)]
-    fn step_with<const MODE: u8>(&mut self, a1: f32, a2: f32, a3: f32, k: f32, x: f32) -> f32 {
+    pub fn solve(&mut self, a1: f32, a2: f32, a3: f32, x: f32) -> (f32, f32) {
         let v3 = x - self.ic2;
         let v1 = a1 * self.ic1 + a2 * v3;
         let v2 = self.ic2 + a2 * self.ic1 + a3 * v3;
         self.ic1 = 2.0 * v1 - self.ic1;
         self.ic2 = 2.0 * v2 - self.ic2;
+        (v1, v2)
+    }
+
+    #[inline(always)]
+    fn step_with<const MODE: u8>(&mut self, a1: f32, a2: f32, a3: f32, k: f32, x: f32) -> f32 {
+        let (v1, v2) = self.solve(a1, a2, a3, x);
         match MODE {
             LP => v2,
             BP => k * v1,

@@ -56,7 +56,13 @@
 //! | Discriminant | Kind | Section | Id prefix | Rate | Lane | Parameters, in spec order |
 //! | --- | --- | --- | --- | --- | --- | --- |
 //! | 18 | `vocal` (hidden) | `voice_fx` | `vocal` | voice | VOX | `f1`, `f2`, `f3`, `shift`, `resonance`, `bandwidth`, `level1`, `level2`, `level3`, `breath`, `consonant`, `consonant_freq`, `consonant_width`, `mix` |
-//! | 19 | `safety` (hidden) | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
+//! | 19 | `width` (hidden) | `fx` | `width` | global | WID | `crossover`, `low_width`, `high_width`, `stereoize` |
+//! | 20 | `reverb_send` (hidden) | `fx` | `reverb_send` | global | WID | the `reverb`'s ten, then `pre_delay`, `pre_sync`, `pre_beats`, `duck`, `duck_threshold`, `duck_attack`, `duck_release` |
+//! | 21 | `delay_send` (hidden) | `fx` | `delay_send` | global | WID | the `delay`'s first seven, then `pre_delay`, `pre_sync`, `pre_beats`, `duck`, `duck_threshold`, `duck_attack`, `duck_release`, `duck_feedback`, `mix` |
+//! | 22 | `safety` (hidden) | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
+//!
+//! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
+//! sends start with their effect's own parameter table, spec for spec.
 //!
 //! `safety` has no `mix` (rule 4's second documented exception, beside `delay`'s own): a dry share would pass what the
 //! stage exists to stop. The engine runs it after `master.level`, wherever it sits in `fx` (`safety.rs`).
@@ -169,6 +175,10 @@ mod safety;
 mod svf;
 mod vocal;
 mod wt;
+// Lane WID (2026-12-14): hidden kinds 19-21.
+mod delay_send;
+mod reverb_send;
+mod width;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
 pub use builtin::{
@@ -201,6 +211,10 @@ pub use vocal::{
     VOCAL_BANDWIDTHS, VOCAL_PARAMS, VOCAL_STRUCTURES, VocalBandwidth, VocalParam, VocalStructure,
 };
 pub use wt::{WARPS, WT_PARAMS, WT_TABLES, Warp, WtParam, WtTable};
+// Lane WID (2026-12-14).
+pub use delay_send::{DELAY_SEND_PARAMS, DelaySendParam};
+pub use reverb_send::{PRE_BEATS, REVERB_SEND_PARAMS, ReverbSendParam};
+pub use width::{WIDTH_PARAMS, WidthParam};
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
 pub(crate) const SMOOTH: Smoothing = Smoothing::Linear { ms: 10.0 };
@@ -375,9 +389,16 @@ pub enum ModuleKind {
     Ladder = 17,
     /// Vowel filter with its own breath and consonant noise per voice (lane VOX, 2026-12-14; hidden).
     Vocal = 18,
+    // Lane WID's kinds (2026-12-14), hidden (`ModuleSpec::hidden`) until a listener has heard them.
+    /// Stereo width by frequency with the bass kept mono: mid/side, an LR4 split of the side only, global (lane WID).
+    Width = 19,
+    /// The reverb as a ducked, pre-delayed return, global (lane WID).
+    ReverbSend = 20,
+    /// The delay as a ducked, pre-delayed return, global (lane WID).
+    DelaySend = 21,
     /// The master safety stage, global, **hidden** (lane SAF, 2026-12-14): a zero-latency limiter that keeps every
     /// output sample under its ceiling; the engine runs it after every other effect and after `master.level`.
-    Safety = 19,
+    Safety = 22,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -404,7 +425,8 @@ pub struct ModuleSpec {
     /// A reserved kind: the Add menu, `enth modules`, the generator and `lesson-coverage` never list it
     /// ([`ModuleKind::listed`]), and user-facing suggestions leave it out. Patches, the engine and the CLI still
     /// accept it by key. S2a's eleven kinds were built behind it (lane S0d) and lane INT-S2a cleared it for all of
-    /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use it.
+    /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use it,
+    /// and lane WID's `width`, `reverb_send` and `delay_send` (2026-12-14) use it until a listener has heard them.
     pub hidden: bool,
 }
 
@@ -679,6 +701,48 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         hidden: true,
     },
     ModuleSpec {
+        kind: ModuleKind::Width,
+        key: "width",
+        name: "Width",
+        id_prefix: "width",
+        section: Section::Fx,
+        time_based: false,
+        params: &WIDTH_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Intermediate,
+            desc: "Stereo width by frequency after the voices: keeps the bass mono and widens the highs, without changing the mono fold-down.",
+        },
+        hidden: true,
+    },
+    ModuleSpec {
+        kind: ModuleKind::ReverbSend,
+        key: "reverb_send",
+        name: "Reverb send",
+        id_prefix: "reverb_send",
+        section: Section::Fx,
+        time_based: true,
+        params: &REVERB_SEND_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "The reverb with a pre-delay on its input and its tail ducked by the dry sound, so the tail blooms in the gaps.",
+        },
+        hidden: true,
+    },
+    ModuleSpec {
+        kind: ModuleKind::DelaySend,
+        key: "delay_send",
+        name: "Delay send",
+        id_prefix: "delay_send",
+        section: Section::Fx,
+        time_based: true,
+        params: &DELAY_SEND_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "The delay with a pre-delay on its input and its echoes ducked by the dry sound, so they come up in the gaps.",
+        },
+        hidden: true,
+    },
+    ModuleSpec {
         kind: ModuleKind::Safety,
         key: "safety",
         name: "Safety limiter",
@@ -716,7 +780,17 @@ impl ModuleKind {
         ModuleKind::Delay,
         ModuleKind::Ladder,
         ModuleKind::Vocal,
+        ModuleKind::Width,
+        ModuleKind::ReverbSend,
+        ModuleKind::DelaySend,
         ModuleKind::Safety,
+    ];
+
+    /// Lane WID's hidden kinds (2026-12-14), in discriminant order (19–21).
+    pub const WID: [ModuleKind; 3] = [
+        ModuleKind::Width,
+        ModuleKind::ReverbSend,
+        ModuleKind::DelaySend,
     ];
 
     /// S2a's eleven kinds, in discriminant order (7–17; lane S0d appended them at freeze F0m). Tests that hold for
@@ -814,6 +888,9 @@ impl ModuleKind {
             | ModuleKind::Phaser
             | ModuleKind::Eq
             | ModuleKind::Delay
+            | ModuleKind::Width
+            | ModuleKind::ReverbSend
+            | ModuleKind::DelaySend
             | ModuleKind::Safety => Rate::Global,
             ModuleKind::Lfo => match values
                 .get(LfoParam::Scope.index())
@@ -1069,24 +1146,57 @@ mod tests {
             assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
-        // Lane VOX appended `vocal` (18) after them, hidden; lane SAF `safety` (19), hidden.
-        assert_eq!(ModuleKind::ALL.len(), 20);
+        // Lane VOX appended `vocal` (18) after them, hidden, lane WID its three (19-21) and lane SAF
+        // `safety` (22).
+        assert_eq!(ModuleKind::ALL.len(), 23);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
-        assert_eq!(ModuleKind::Safety as u8, 19);
-        assert_eq!(ModuleKind::ALL[19], ModuleKind::Safety);
+        assert_eq!(ModuleKind::Safety as u8, 22);
+        assert_eq!(ModuleKind::ALL[22], ModuleKind::Safety);
         assert_eq!(ModuleKind::from_key("safety"), Some(ModuleKind::Safety));
     }
 
-    /// The hide flag after INT-S2a: no S2a kind is hidden, so the listed kinds are every kind but the ones appended
-    /// since (lane VOX's `vocal`, lane SAF's `safety`; hidden until the coordinator lists them), in discriminant
-    /// order, and the unknown-kind message names them all.
+    /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
+    #[test]
+    fn the_wid_kinds_are_appended_hidden_and_global() {
+        let want: [(u8, &str, &str, bool); 3] = [
+            (19, "width", "width", false),
+            (20, "reverb_send", "reverb_send", true),
+            (21, "delay_send", "delay_send", true),
+        ];
+        for (i, (index, key, prefix, time_based)) in want.into_iter().enumerate() {
+            let k = ModuleKind::from_key(key).unwrap();
+            assert_eq!(k as u8, index, "{key}");
+            assert_eq!(ModuleKind::WID[i], k, "{key}");
+            assert_eq!(k.section(), Section::Fx, "{key}");
+            assert_eq!(k.spec().id_prefix, prefix, "{key}");
+            assert_eq!(k.spec().time_based, time_based, "{key}");
+            assert!(k.is_hidden(), "{key}");
+            assert_eq!(k.rate(&k.defaults()), Rate::Global, "{key}");
+        }
+        // The sends start with their effect's table, spec for spec, so the effect's conversions read them unchanged.
+        assert_eq!(
+            &REVERB_SEND_PARAMS[..REVERB_PARAMS.len()],
+            &REVERB_PARAMS[..]
+        );
+        assert_eq!(
+            &DELAY_SEND_PARAMS[..DELAY_PARAMS.len() - 1],
+            &DELAY_PARAMS[..DELAY_PARAMS.len() - 1]
+        );
+        assert_eq!(DELAY_SEND_PARAMS.last(), DELAY_PARAMS.last());
+    }
+
+    /// The hide flag after INT-S2a: no S2a kind is hidden, so the listed kinds are every kind but lane VOX's `vocal`
+    /// (hidden until a lesson, an answer-code row and the Add menu list it) and lane WID's three (hidden until a
+    /// listener has heard them) and lane SAF's `safety`, in discriminant order, and the
+    /// unknown-kind message names them all.
     #[test]
     fn every_kind_is_listed_since_s2a() {
         let listed: Vec<ModuleKind> = ModuleKind::listed().collect();
         assert_eq!(listed, ModuleKind::ALL[..18]);
         assert!(ModuleKind::ALL[18..].iter().all(|k| k.is_hidden()));
         assert!(ModuleKind::Vocal.is_hidden());
+        assert!(ModuleKind::WID.iter().all(|k| k.is_hidden()));
         assert_eq!("vocal".parse::<ModuleKind>(), Ok(ModuleKind::Vocal));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();

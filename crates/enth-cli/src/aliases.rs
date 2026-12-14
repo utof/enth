@@ -248,11 +248,14 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     // Lane VOX's hidden kind: found by its key and name in a patch that has one (`module_ids`), never suggested.
     ("vocal", ModuleAlias::Kind(ModuleKind::Vocal)),
     ("vocal_filter", ModuleAlias::Kind(ModuleKind::Vocal)),
-    // Lane SAF's hidden master safety stage.
+    // Lane WID's hidden kinds (2026-12-14): their keys only, so `module_ids` finds one a patch holds; no synonyms
+    // until they are listed.
+    ("width", ModuleAlias::Kind(ModuleKind::Width)),
+    ("reverb_send", ModuleAlias::Kind(ModuleKind::ReverbSend)),
+    ("delay_send", ModuleAlias::Kind(ModuleKind::DelaySend)),
+    // Lane SAF's hidden master safety stage: its key and the name an agent asks for.
     ("safety", ModuleAlias::Kind(ModuleKind::Safety)),
     ("limiter", ModuleAlias::Kind(ModuleKind::Safety)),
-    ("safety_limiter", ModuleAlias::Kind(ModuleKind::Safety)),
-    ("clipper", ModuleAlias::Kind(ModuleKind::Safety)),
 ];
 
 /// The keys among `keys` that the guessed parameter name `param` may mean.

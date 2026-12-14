@@ -122,5 +122,8 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
     assert_eq!(seeded, 4, "vocal-you, -th, -levels and -cascade");
     assert!(cases >= 73, "{cases} case files");
     assert!(patches >= 70, "{patches} patch cases");
-    assert_eq!(flagged, 8, "the seven wt-unison-* cases and g2-growl");
+    assert_eq!(
+        flagged, 9,
+        "the eight wt-unison-* cases (lane WID's wt-unison-width-pad among them) and g2-growl"
+    );
 }

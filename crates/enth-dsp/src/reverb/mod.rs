@@ -512,6 +512,39 @@ impl Reverb {
         self.end_block(&plan);
     }
 
+    /// A send (lane WID, `docs/dsp/send.md`): the network is fed with `send_l`, `send_r` (a pre-delayed copy of the
+    /// dry signal), while `left` and `right` hold the dry signal and get `dry · dry_gain + (wet · wet_gain) · duck`,
+    /// `duck` being the ducker's gain per frame. With the send equal to the dry signal and `duck` all exactly 1 this
+    /// is [`Reverb::process_in_place`], bit for bit. The slices should have the same length; the shortest sets the
+    /// frame count.
+    pub fn process_send(
+        &mut self,
+        send_l: &[f32],
+        send_r: &[f32],
+        duck: &[f32],
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        let n = left
+            .len()
+            .min(right.len())
+            .min(send_l.len())
+            .min(send_r.len())
+            .min(duck.len());
+        if n == 0 {
+            return;
+        }
+        let plan = self.begin_block(n);
+        for i in 0..n {
+            let wet_out = self.tick_wet(&plan, i, [send_l[i], send_r[i]]);
+            let dry_gain = plan.dry.at(i) as f32;
+            let wet_gain = plan.wet.at(i) as f32;
+            left[i] = left[i] * dry_gain + (wet_out[0] * wet_gain) * duck[i];
+            right[i] = right[i] * dry_gain + (wet_out[1] * wet_gain) * duck[i];
+        }
+        self.end_block(&plan);
+    }
+
     /// The 20 filter sections, in a fixed order.
     fn filters(&self) -> impl Iterator<Item = &Biquad> {
         self.low_cut
@@ -689,9 +722,22 @@ impl Reverb {
         }
     }
 
-    /// One frame of the network. `input` is the dry stereo pair.
+    /// One frame: the network fed with `input`, then `out = input · dry + wet · wet_gain`.
     #[inline(always)]
     fn tick(&mut self, plan: &BlockPlan, i: usize, input: [f32; 2]) -> [f32; 2] {
+        let wet_out = self.tick_wet(plan, i, input);
+        let dry_gain = plan.dry.at(i) as f32;
+        let wet_gain = plan.wet.at(i) as f32;
+        [
+            input[0] * dry_gain + wet_out[0] * wet_gain,
+            input[1] * dry_gain + wet_out[1] * wet_gain,
+        ]
+    }
+
+    /// One frame of the network alone, fed with `input`: the wet signal after the output cuts, before the wet gain.
+    /// [`Reverb::tick`] and [`Reverb::process_send`] add the dry path to it.
+    #[inline(always)]
+    fn tick_wet(&mut self, plan: &BlockPlan, i: usize, input: [f32; 2]) -> [f32; 2] {
         let input_gain = plan.input.at(i) as f32;
         let decay_gain = plan.decay.at(i) as f32;
         let early_gain = plan.early.at(i) as f32;
@@ -759,13 +805,7 @@ impl Reverb {
         for (c, v) in wet_out.iter_mut().enumerate() {
             *v = self.high_cut[c].tick(self.low_cut[c].tick(*v));
         }
-
-        let dry_gain = plan.dry.at(i) as f32;
-        let wet_gain = plan.wet.at(i) as f32;
-        [
-            input[0] * dry_gain + wet_out[0] * wet_gain,
-            input[1] * dry_gain + wet_out[1] * wet_gain,
-        ]
+        wet_out
     }
 }
 

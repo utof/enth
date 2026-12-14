@@ -120,6 +120,9 @@ fn reference(p: common::Prepared) -> f32 {
 #[bench::delay(args = (ModuleKind::Delay,), setup = kind)]
 #[bench::ladder(args = (ModuleKind::Ladder,), setup = kind)]
 #[bench::vocal(args = (ModuleKind::Vocal,), setup = kind)]
+#[bench::width(args = (ModuleKind::Width,), setup = kind)]
+#[bench::reverb_send(args = (ModuleKind::ReverbSend,), setup = kind)]
+#[bench::delay_send(args = (ModuleKind::DelaySend,), setup = kind)]
 #[bench::safety(args = (ModuleKind::Safety,), setup = kind)]
 fn module_kind(p: common::Prepared) -> f32 {
     common::render(p)

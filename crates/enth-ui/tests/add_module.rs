@@ -136,6 +136,10 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Ladder => "Ladder 1",
         // Lane VOX's `vocal` is hidden (not in the Add menu, so `listed()` skips it); the title it would get.
         ModuleKind::Vocal => "Vocal 1",
+        // Lane WID's hidden kinds are not listed, so this test never adds one.
+        ModuleKind::Width => "Width 1",
+        ModuleKind::ReverbSend => "Rev send 1",
+        ModuleKind::DelaySend => "Dly send 1",
         // Lane SAF's hidden kind: not in the Add menu, so `listed()` never asks.
         ModuleKind::Safety => "Safety 1",
     }
