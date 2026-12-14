@@ -106,7 +106,7 @@ pub mod ids {
     /// `enth duel open` (R5a, lane EV4).
     pub const DUEL_OPEN: &str = "enth.duel-open/1";
     /// `enth audition`, its manifest, and `enth create --listen`'s `listen` (lane AUD).
-    pub const AUDITION: &str = "enth.audition/1";
+    pub const AUDITION: &str = "enth.audition/2";
     /// `enth perf from-midi` (lane PRF).
     pub const PERF_FROM_MIDI: &str = "enth.perf-from-midi/1";
     /// Every error.

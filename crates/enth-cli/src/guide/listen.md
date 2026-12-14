@@ -44,6 +44,7 @@ differences you hear reliably before you trust your ear on them.
 `enth audition ref.flac@2:42 a.patch.json b.patch.json --out DIR` (or `--embed` for `data_uri`s) does the
 above: one length, mono 16-bit 24 kHz, level-matched to -20 LUFS with each clip's gain reported (`--no-match`),
 `--band 1.5k-`, `--side`, `--concat`. `enth create --listen DIR` writes the target and its candidates the same way.
+Say what a file is with `--signals mix,-` (synth, track, mix, reference): a mix's reverb is not the patch's.
 
 ## Pitch curves
 A performance can move pitch: a note's `"cents":38.71` (or `cents=38.7` in the short form) and its own

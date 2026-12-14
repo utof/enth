@@ -6,7 +6,7 @@ expression: v
   "$defs": {
     "AuditionOut": {
       "additionalProperties": false,
-      "description": "`enth.audition/1`: labelled listening clips of the same length, level-matched by default, each with its source and\nits levels.",
+      "description": "`enth.audition/2`: labelled listening clips of the same length, level-matched by default, each with its source and\nits levels.",
       "properties": {
         "band": {
           "anyOf": [
@@ -69,7 +69,7 @@ expression: v
           "type": "array"
         },
         "schema": {
-          "description": "`enth.audition/1`.",
+          "description": "`enth.audition/2`.",
           "type": "string"
         },
         "view": {
@@ -305,7 +305,7 @@ expression: v
               "type": "null"
             }
           ],
-          "description": "The performance a patch was rendered with (`enth.perf/1`: pass it as `--perf`)."
+          "description": "The performance a patch was rendered with, as played (`enth.perf/1` with its `bpm` and `seed` when they are not\nthe defaults): pass it as `--perf` and nothing else to render the same samples. Printed exactly."
         },
         "render": {
           "anyOf": [
@@ -334,6 +334,10 @@ expression: v
             "null"
           ]
         },
+        "signal": {
+          "description": "What the sound is (lane PRF): `synth` (the synth alone, no effects after it: every patch rendered here, and a\nWAV `enth render` wrote), `track` (a synth's track after its effects), `mix` (a full mix), `reference` (a\nsound to match, not made with enth), or `unstated` (a file nobody said; `--signals` says it).",
+          "type": "string"
+        },
         "wavmeta": {
           "anyOf": [
             {
@@ -347,7 +351,8 @@ expression: v
         }
       },
       "required": [
-        "kind"
+        "kind",
+        "signal"
       ],
       "type": "object"
     },
@@ -2125,12 +2130,16 @@ expression: v
     },
     "RenderSettingsOut": {
       "additionalProperties": false,
-      "description": "How a patch was rendered.",
+      "description": "How a patch was rendered. Printed exactly.",
       "properties": {
         "bpm": {
           "description": "The tempo (beats per minute) a tempo-synced module follows.",
           "format": "double",
           "type": "number"
+        },
+        "engine": {
+          "description": "The engine version that rendered it (`enth.wavmeta/1`'s `engine`; lane PRF).",
+          "type": "string"
         },
         "sample_rate": {
           "description": "The render rate (Hz): 48000 for `enth audition`, the file's own for `enth create`.",
@@ -2148,7 +2157,8 @@ expression: v
       "required": [
         "sample_rate",
         "seed",
-        "bpm"
+        "bpm",
+        "engine"
       ],
       "type": "object"
     },
@@ -2283,7 +2293,7 @@ expression: v
           "type": "null"
         }
       ],
-      "description": "`--listen DIR` (lane AUD, additive within `/1`): the target's scored window and the candidates worth hearing\n(`best`, the held-out `pick` when it differs, the next two by distance), rendered with `played`, aligned,\nlevel-matched and written to `DIR` as mono 16-bit 24 kHz WAVs; the `enth.audition/1` object of `DIR/audition.json`.\nRendered after the job: not in `renders` and not under `--seconds`. Absent without `--listen`."
+      "description": "`--listen DIR` (lane AUD, additive within `/1`): the target's scored window and the candidates worth hearing\n(`best`, the held-out `pick` when it differs, the next two by distance), rendered with `played`, aligned,\nlevel-matched and written to `DIR` as mono 16-bit 24 kHz WAVs; the `enth.audition/2` object of `DIR/audition.json`.\nRendered after the job: not in `renders` and not under `--seconds`. Absent without `--listen`."
     },
     "notes": {
       "description": "Notices, in the order they arose: what the file's decoding found, the `--model` loaded or refused, a performance\noverride, a missing bank, a model hypothesis dropped, a window that cut the clip, fewer candidates than K, a stop\nat the cap. The same lines go to stderr as `note:`.",

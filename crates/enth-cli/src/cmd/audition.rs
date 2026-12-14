@@ -15,9 +15,15 @@
 //! [`crate::listen`] (mono 16-bit PCM WAV at 24 kHz, level-matched to −20 LUFS by default); `--out DIR` writes them
 //! and `DIR/audition.json`, `--embed` puts them in the JSON as `data:audio/wav;base64,…` URIs.
 //!
-//! **Output:** `enth.audition/1` ([`AuditionOut`]). Deterministic: the same bytes on every run and for any
+//! **What a source is** (lane PRF): `--signals` states it per source (`synth`, `track`, `mix`, `reference`, `-`) and
+//! each clip's `source.signal` says it; a patch is always `synth`, a WAV `enth render` wrote is `synth` unless stated,
+//! any other file `unstated` (a note says so). A patch clip's `perf` is the performance as played (its tempo and seed
+//! in it), and `perf` and `render` print exactly: `--perf` with it alone renders the same samples.
+//!
+//! **Output:** `enth.audition/2` ([`AuditionOut`]). Deterministic: the same bytes on every run and for any
 //! `--workers` (renders come back by index). Errors: exit 2 `bad_start`, `bad_dur`, `bad_rate`, `bad_gain`,
-//! `bad_band`, `bad_labels`, `bad_gap`, `no_output`, `too_many_sources`, `bad_perf`, `bad_bpm`, `bad_workers`;
+//! `bad_band`, `bad_labels`, `bad_signals`, `bad_gap`, `no_output`, `too_many_sources`, `bad_perf`, `bad_bpm`,
+//! `bad_workers`;
 //! exit 3 `unknown_format`, `bad_file`, `sample_rate`, `no_audio`, `past_the_end`, a patch's own codes; exit 4
 //! `render_failed`, `write_failed`; exit 5 `file_not_found`.
 
@@ -33,8 +39,8 @@ use crate::eval::Evaluator;
 use crate::listen::{self, Band, Settings, View};
 use crate::perf::{MAX_DUR_S, MIN_DUR_S, Perf, PerfArgs, parse_bpm, parse_time};
 use crate::schema::{
-    AuditionOut, BandOut, ClipFormatOut, ClipOut, ClipSourceOut, ConcatOut, LevelOut, LevelSetOut,
-    RenderSettingsOut, WavMeta, ids,
+    AUDITION_EXACT, AuditionOut, BandOut, ClipFormatOut, ClipOut, ClipSourceOut, ConcatOut,
+    LevelOut, LevelSetOut, RenderSettingsOut, WavMeta, ids,
 };
 use crate::{patchio, wav};
 
@@ -54,6 +60,8 @@ const MAX_GAIN_DB: f64 = 60.0;
 const MAX_CORNER: f64 = 0.45;
 /// The manifest's file name in `--out DIR`.
 pub const MANIFEST: &str = "audition.json";
+/// What a caller can say a sound file is (`--signals`; lane PRF).
+pub const SIGNALS: &[&str] = &["synth", "track", "mix", "reference"];
 
 /// `enth audition`'s arguments.
 #[derive(Clone, Debug, PartialEq, clap::Args)]
@@ -69,6 +77,11 @@ pub struct Args {
     /// Labels, comma-separated, one per source (default `A: <file name>`, `B: …`).
     #[arg(long, value_name = "A,B,...")]
     pub labels: Option<String>,
+    /// What each source is, comma-separated, one per source: `synth` (the synth alone, no effects after it), `track`
+    /// (a synth's track after its effects), `mix` (a full mix), `reference` (a sound to match), `-` (the default: a
+    /// patch is `synth`, a WAV `enth render` wrote is `synth`, any other file `unstated`).
+    #[arg(long, value_name = "KIND,...", allow_hyphen_values = true)]
+    pub signals: Option<String>,
     #[command(flatten)]
     pub perf: PerfArgs,
     /// The tempo in beats per minute, 20 to 999, for a patch's tempo-synced modules (default: the performance's
@@ -296,6 +309,8 @@ struct Given {
     path: PathBuf,
     start_s: f64,
     label: String,
+    /// What `--signals` says it is (`None`: not said).
+    signal: Option<String>,
     patch: Option<Patch>,
     notes: Vec<String>,
 }
@@ -406,6 +421,54 @@ fn labels(args: &Args, paths: &[PathBuf]) -> Result<Vec<String>, CliError> {
     Ok(given)
 }
 
+/// `--signals`, one per source (`None` where not said), checked: a patch can only be `synth`.
+fn signals(
+    args: &Args,
+    paths: &[PathBuf],
+    patches: &[bool],
+) -> Result<Vec<Option<String>>, CliError> {
+    let Some(text) = &args.signals else {
+        return Ok(vec![None; paths.len()]);
+    };
+    let hint = "one per source, comma-separated: synth (the synth alone), track (its track after effects), mix (a full mix), reference (a sound to match) or - (the default)";
+    let given: Vec<&str> = text.split(',').map(str::trim).collect();
+    if given.len() != paths.len() {
+        return Err(error::usage(
+            "bad_signals",
+            format!("--signals names {} of {} sources", given.len(), paths.len()),
+            hint,
+        ));
+    }
+    let mut out = Vec::with_capacity(given.len());
+    for ((g, path), is_patch) in given.into_iter().zip(paths).zip(patches) {
+        let said = match g {
+            "-" | "" => None,
+            k if SIGNALS.contains(&k) => Some(k.to_owned()),
+            k => {
+                return Err(error::usage(
+                    "bad_signals",
+                    format!("--signals: '{k}' is not a kind of sound"),
+                    hint,
+                )
+                .suggest(error::nearest(k, SIGNALS.iter().copied())));
+            }
+        };
+        if *is_patch && said.as_deref().is_some_and(|k| k != "synth") {
+            return Err(error::usage(
+                "bad_signals",
+                format!(
+                    "--signals: {} is a patch, rendered here as the synth alone, not '{}'",
+                    patchio::show(path),
+                    said.unwrap_or_default()
+                ),
+                "give a patch synth or -; render it, run it through its effects in the DAW and audition that file to hear a track",
+            ));
+        }
+        out.push(said);
+    }
+    Ok(out)
+}
+
 /// The window from `--dur` (checked), when given.
 fn dur_flag(args: &Args) -> Result<Option<f64>, CliError> {
     let Some(text) = &args.perf.dur else {
@@ -443,9 +506,16 @@ pub fn run(args: &Args, stdin: &str) -> Res {
     }
     let paths: Vec<PathBuf> = split.iter().map(|(p, _)| p.clone()).collect();
     let names = labels(args, &paths)?;
+    let patches = paths
+        .iter()
+        .map(|p| is_patch(p))
+        .collect::<Result<Vec<bool>, CliError>>()?;
+    let said = signals(args, &paths, &patches)?;
     let mut given = Vec::with_capacity(split.len());
-    for ((path, start_s), label) in split.into_iter().zip(names) {
-        let (patch, notes) = if is_patch(&path)? {
+    for ((((path, start_s), label), signal), patch) in
+        split.into_iter().zip(names).zip(said).zip(patches)
+    {
+        let (patch, notes) = if patch {
             let (p, n) = patchio::load(&path)?;
             (Some(p), n)
         } else {
@@ -455,6 +525,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             path,
             start_s,
             label,
+            signal,
             patch,
             notes,
         });
@@ -580,13 +651,15 @@ pub fn run(args: &Args, stdin: &str) -> Res {
                 Prepared {
                     source: ClipSourceOut {
                         kind: "patch".to_owned(),
+                        signal: "synth".to_owned(),
                         file: Some(shown),
                         patch_hash: Some(canon::exact_hash(&patch).to_hex()),
-                        perf: Some(pf.to_file()),
+                        perf: Some(pf.played(bpm, seed).to_file()),
                         render: Some(RenderSettingsOut {
                             sample_rate: r.sample_rate,
                             seed,
                             bpm,
+                            engine: enth_patch::file::ENGINE_VERSION.to_owned(),
                         }),
                         ..empty_source()
                     },
@@ -607,6 +680,14 @@ pub fn run(args: &Args, stdin: &str) -> Res {
                 Prepared {
                     source: ClipSourceOut {
                         kind: "audio".to_owned(),
+                        signal: g.signal.clone().unwrap_or_else(|| {
+                            if f.meta.is_some() {
+                                "synth"
+                            } else {
+                                "unstated"
+                            }
+                            .to_owned()
+                        }),
                         file: Some(shown),
                         decoded: Some(f.decoded.describe()),
                         sample_rate: Some(rate),
@@ -631,6 +712,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         };
         prepared.push(p);
     }
+    notes.extend(signal_notes(&prepared));
     if !listen::PROVEN_RATES.contains(&args.rate) {
         notes.push(format!(
             "{} Hz is untested with audio models: 24000 and 32000 worked",
@@ -659,7 +741,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         notes,
         false,
     )?;
-    let mut reply = Reply::new(&out);
+    let mut reply = Reply::keeping(&out, AUDITION_EXACT);
     for n in &out.notes {
         reply = reply.note(&format!("note: {n}"));
     }
@@ -673,10 +755,39 @@ fn deinterleave(x: &[f32], channels: usize) -> Vec<Vec<f32>> {
         .collect()
 }
 
+/// What a listener should know about the kinds of sound side by side (lane PRF): files nobody said, and a track or a
+/// mix beside the synth alone.
+fn signal_notes(prepared: &[Prepared]) -> Vec<String> {
+    let of = |kinds: &[&str]| -> Vec<&str> {
+        prepared
+            .iter()
+            .filter(|p| kinds.contains(&p.source.signal.as_str()))
+            .map(|p| p.label.as_str())
+            .collect()
+    };
+    let mut notes = Vec::new();
+    let unstated = of(&["unstated"]);
+    if !unstated.is_empty() {
+        notes.push(format!(
+            "not said what {} is (the synth alone, a track after its effects, a full mix, a reference): --signals says it, so a listener does not judge a mix's reverb as the patch's",
+            unstated.join(", ")
+        ));
+    }
+    let more = of(&["track", "mix"]);
+    if !more.is_empty() && !of(&["synth"]).is_empty() {
+        notes.push(format!(
+            "{} carry more than the synth (effects, or a whole mix): judge the synth's part in them, not what surrounds it",
+            more.join(", ")
+        ));
+    }
+    notes
+}
+
 /// A source with every optional field empty.
 pub(crate) fn empty_source() -> ClipSourceOut {
     ClipSourceOut {
         kind: String::new(),
+        signal: String::new(),
         file: None,
         patch_hash: None,
         perf: None,
@@ -829,7 +940,7 @@ pub(crate) fn deliver(
             serde_json::to_value(&bare)
                 .unwrap_or_else(|e| unreachable!("an audition always serialises: {e}"))
         } else {
-            crate::out::to_value(&bare)
+            crate::out::to_value_keeping(&bare, AUDITION_EXACT)
         };
         let mut text = serde_json::to_string_pretty(&value)
             .unwrap_or_else(|e| unreachable!("a JSON value always prints: {e}"));

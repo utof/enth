@@ -19,6 +19,9 @@ Options:
       --labels <A,B,...>
           Labels, comma-separated, one per source (default `A: <file name>`, `B: …`)
 
+      --signals <KIND,...>
+          What each source is, comma-separated, one per source: `synth` (the synth alone, no effects after it), `track` (a synth's track after its effects), `mix` (a full mix), `reference` (a sound to match), `-` (the default: a patch is `synth`, a WAV `enth render` wrote is `synth`, any other file `unstated`)
+
       --perf <PERF>
           The performance: a file, inline JSON (`enth schema perf`), `-` for stdin, or `note=A3,vel=100,hold=1.5s,dur=2.5s`
 

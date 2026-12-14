@@ -1,6 +1,6 @@
 //! `enth audition` and `enth create --listen` (lane AUD, 2026-12-14): the clips are mono 16-bit PCM WAVs at 24 kHz
 //! of one length, level-matched within a tenth of a dB, the same bytes on every run and for any `--workers`, and the
-//! output round-trips into `enth.audition/1` (and `enth.create/1` with its `listen`). The JSON snapshot is masked
+//! output round-trips into `enth.audition/2` (and `enth.create/1` with its `listen`). The JSON snapshot is masked
 //! (levels are the DSP's); the error snapshots pin each code's message and hint.
 #![allow(
     clippy::disallowed_methods,
@@ -9,8 +9,8 @@
 
 mod common;
 
-use common::{Scratch, json, record, round_trip, run, run_tty};
-use enth_cli::schema::{AuditionOut, CreateOut, ErrorOut};
+use common::{Scratch, json, record, round_trip, round_trip_keeping, run, run_tty};
+use enth_cli::schema::{AUDITION_EXACT, AuditionOut, CreateOut, ErrorOut};
 use insta::assert_snapshot;
 use serde_json::Value;
 
@@ -86,7 +86,7 @@ fn audition_is_listed_and_its_help_is_pinned() {
         .settings()
         .bind(|| assert_snapshot!("audition_help", flags));
     let v = json(&run(&["schema", "audition"]));
-    assert_eq!(v["$id"], "enth.audition/1");
+    assert_eq!(v["$id"], "enth.audition/2");
     for field in ["format", "level", "clips", "window_s", "notes", "hint"] {
         assert!(v["properties"][field].is_object(), "{field}: {v}");
     }
@@ -103,8 +103,8 @@ fn two_templates_and_a_wav_become_matched_clips_of_one_length() {
         "audition", &pluck, &pad, &wav, "--note", "A2", "--out", &dir, "--embed",
     ]);
     assert_eq!(o.code, 0, "{}\n{}", o.stdout, o.stderr);
-    let out: AuditionOut = round_trip(&o);
-    assert_eq!(out.schema, "enth.audition/1");
+    let out: AuditionOut = round_trip_keeping(&o, AUDITION_EXACT);
+    assert_eq!(out.schema, "enth.audition/2");
     assert_eq!(out.window_s, 3.0, "the default performance's length");
     let labels: Vec<&str> = out.clips.iter().map(|c| c.label.as_str()).collect();
     assert_eq!(
@@ -187,7 +187,7 @@ fn the_same_sources_give_the_same_bytes_for_any_worker_count() {
             workers,
         ]);
         assert_eq!(o.code, 0, "{}", o.stdout);
-        let out: AuditionOut = round_trip(&o);
+        let out: AuditionOut = round_trip_keeping(&o, AUDITION_EXACT);
         let files = check_files(&out, 24_000, 72_000);
         (o.stdout.replace(&d, "DIR"), files)
     };
@@ -204,7 +204,7 @@ fn starts_bands_sides_and_joins() {
     // A start inside the file: the window begins there, faded in; files alone take the shortest rest.
     let o = run(&["audition", &format!("{wav}@0.5"), &wav, "--embed"]);
     assert_eq!(o.code, 0, "{}", o.stdout);
-    let out: AuditionOut = round_trip(&o);
+    let out: AuditionOut = round_trip_keeping(&o, AUDITION_EXACT);
     assert_eq!(out.window_s, 1.5);
     assert_eq!((out.clips[0].start_s, out.clips[0].fade_in), (0.5, true));
     assert_eq!((out.clips[1].start_s, out.clips[1].fade_in), (0.0, false));
@@ -220,7 +220,7 @@ fn starts_bands_sides_and_joins() {
         "-6",
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
-    let flat: AuditionOut = round_trip(&o);
+    let flat: AuditionOut = round_trip_keeping(&o, AUDITION_EXACT);
     assert!(!flat.level.matched && flat.level.target_lufs.is_none());
     assert_eq!(flat.level.extra_db, -6.0);
     assert!(
@@ -237,12 +237,12 @@ fn starts_bands_sides_and_joins() {
     );
     // A band: high-passed at 1.5 kHz, said in the output; the side of a mono file is silent and noted.
     let o = run(&["audition", &pluck, "--embed", "--band", "1.5k-"]);
-    let band: AuditionOut = round_trip(&o);
+    let band: AuditionOut = round_trip_keeping(&o, AUDITION_EXACT);
     let b = band.band.as_ref().unwrap();
     assert_eq!((b.lo_hz, b.hi_hz), (Some(1500.0), None));
     let t = tone(&s);
     let o = run(&["audition", &t, "--embed", "--side"]);
-    let side: AuditionOut = round_trip(&o);
+    let side: AuditionOut = round_trip_keeping(&o, AUDITION_EXACT);
     assert_eq!(side.view, "side");
     assert!(side.clips[0].out.lufs.is_none(), "{:?}", side.clips[0].out);
     assert!(
@@ -256,7 +256,7 @@ fn starts_bands_sides_and_joins() {
         "audition", &pluck, &wav, "--dur", "1.5", "--concat", "--gap", "0.5", "--out", &dir,
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
-    let joined: AuditionOut = round_trip(&o);
+    let joined: AuditionOut = round_trip_keeping(&o, AUDITION_EXACT);
     let c = joined.concat.as_ref().unwrap();
     assert_eq!((c.gap_s, c.dur_s), (0.5, 3.5));
     let at: Vec<Option<f64>> = joined.clips.iter().map(|c| c.at_s).collect();

@@ -210,7 +210,7 @@ exit: 0
     },
     {
       "describes": "the output of enth audition (labelled, level-matched listening clips; also its manifest)",
-      "id": "enth.audition/1",
+      "id": "enth.audition/2",
       "name": "audition"
     },
     {

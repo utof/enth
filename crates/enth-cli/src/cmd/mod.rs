@@ -57,6 +57,17 @@ impl Reply {
         }
     }
 
+    /// A reply with exit code 0, rounded as usual except under the keys `exact` (lane PRF).
+    pub fn keeping<T: Serialize>(t: &T, exact: &[&str]) -> Self {
+        Reply {
+            value: out::to_value_keeping(t, exact),
+            code: EXIT_OK,
+            text: None,
+            stderr: String::new(),
+            columns: &[],
+        }
+    }
+
     /// A reply with exit code 0 whose numbers print exactly (keys sorted, no 4-digit rounding): for objects that carry
     /// a performance or a fingerprint to pass on (lane PRF).
     pub fn exact<T: Serialize>(t: &T) -> Self {
