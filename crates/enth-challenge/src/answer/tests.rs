@@ -180,10 +180,13 @@ fn the_widths_cover_the_patch_model_and_the_catalogue() {
         ModuleKind::ALL.len(),
         room(KIND_BITS)
     );
-    // F1e's seven and S2a's eleven, then the kinds after S2a, each hidden until its row is appended (lane SPC's
-    // `spectrum` is 18).
+    // F1e's seven, S2a's eleven, then the kinds after S2a, each hidden with no row until a listing lane appends one
+    // (lane VOX's `vocal` is 18, lane SPC's `spectrum` 19): the encoder refuses a patch with one.
     let s2a_end = KINDS_F1E + ModuleKind::S2A.len();
+    assert_eq!(s2a_end + 2, ModuleKind::ALL.len());
     assert!(ModuleKind::ALL[s2a_end..].iter().all(|k| k.is_hidden()));
+    assert_eq!(kind_row(ModuleKind::Vocal), None);
+    assert_eq!(kind_row(ModuleKind::Spectrum), None);
     for (i, kind) in ModuleKind::ALL.iter().enumerate() {
         assert_eq!(
             *kind as usize, i,

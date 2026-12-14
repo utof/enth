@@ -44,6 +44,7 @@ mod audio;
 mod checks;
 mod chunk;
 mod ear;
+mod exchange;
 mod soak;
 
 /// The state-chunk code `cargo xtask extract-presets` and `starter-project` share with the scenarios (`crate::preset`).
@@ -110,13 +111,16 @@ enum Scenario {
     Round,
     Lesson,
     Duel,
+    /// Lane PRF: a patch out of REAPER and back in, live (the shipped `ReaScript`s) and through the project file
+    /// (`enth rpp`).
+    PatchExchange,
     /// Lane SKE (F2e): not in [`Scenario::PRODUCT`], because it needs a bundle built with the `ear` feature; it joins
     /// the run when `--features` names `ear`, or by name.
     Ear,
 }
 
 impl Scenario {
-    const PRODUCT: [Scenario; 17] = [
+    const PRODUCT: [Scenario; 18] = [
         Scenario::State,
         Scenario::PatchRoundtrip,
         Scenario::SlotAutomation,
@@ -134,6 +138,7 @@ impl Scenario {
         Scenario::Round,
         Scenario::Lesson,
         Scenario::Duel,
+        Scenario::PatchExchange,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -154,6 +159,7 @@ impl Scenario {
             Scenario::Round => "round",
             Scenario::Lesson => "lesson",
             Scenario::Duel => "duel",
+            Scenario::PatchExchange => "patch-exchange",
             Scenario::Ear => "ear",
         }
     }
@@ -330,6 +336,9 @@ struct Sandbox {
     home: PathBuf,
     out: PathBuf,
     lua: PathBuf,
+    /// The workspace root and cargo's target directory (lane PRF's `patch-exchange` builds the `enth` CLI).
+    root: PathBuf,
+    target: PathBuf,
     /// The extra cargo features the bundle was built with (`--features`): lane SKE's `ear` scenario clicks the header's
     /// Ear entry, which sits further left on a bundle that also has `create`.
     features: Vec<String>,
@@ -345,6 +354,7 @@ struct Chunks {
     pitch: Option<String>,
     wt: Option<String>,
     dirty_control: Option<String>,
+    exchange: Option<String>,
 }
 
 /// The product plugin's patch for `state-create` (lane SK, F2b): a non-default patch (a label, a route, a named
@@ -383,6 +393,7 @@ impl Chunks {
             pitch: make("pitch", PRODUCT_PITCH_PATCH)?,
             wt: make("wt", PRODUCT_WT_PATCH)?,
             dirty_control: make("dirty-control", PRODUCT_DIRTY_CONTROL_PATCH)?,
+            exchange: make("exchange", exchange::PATCH_A)?,
         })
     }
 }
@@ -511,6 +522,8 @@ pub fn reaper_test(args: &[String]) -> Result<(), String> {
         home: work.join("home"),
         out: work.join("out"),
         lua: meta.workspace_root.join("xtask/reaper"),
+        root: meta.workspace_root.clone(),
+        target: meta.target_directory.clone(),
         features: options
             .features
             .iter()
@@ -792,6 +805,7 @@ fn run_scenario(
         Scenario::Round => round(sb, report, format)?,
         Scenario::Lesson => lesson(sb, report, format)?,
         Scenario::Duel => duel(sb, report, format)?,
+        Scenario::PatchExchange => exchange::run(sb, report, format, chunks.exchange.as_ref())?,
         Scenario::Ear => ear::ear(
             sb,
             report,

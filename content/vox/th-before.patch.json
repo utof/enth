@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Soft th into ah, before (formant)",
+    "description": "Today's modules: a saw and white noise summed into one formant filter at 'a' (850/1610 Hz). The only way to keep the 'th' flat is to time-share the filter: MSEG 3 holds formant1.mix at 0 % (dry, flat noise, Klatt's bypass path) for the consonant and brings the vowel filter in at 90-110 ms, before MSEG 1 brings the voicing in at 115-175 ms (it would pass the saw dry). MSEG 2 is the noise burst (25 %, gone by 130 ms)."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "level": 0,
+        "phase_mode": "reset"
+      }
+    },
+    {
+      "id": "noise1",
+      "kind": "noise",
+      "params": {
+        "color": "white",
+        "level": 0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "formant1",
+      "kind": "formant",
+      "params": {
+        "f1": 850,
+        "f2": 1610,
+        "resonance": 50,
+        "mix": 0
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 5,
+        "decay": 0,
+        "sustain": 100,
+        "release": 200
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 5.5
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 11.5,
+        "level2": 0,
+        "time3": 17.5,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    },
+    {
+      "id": "mseg2",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 5,
+        "time1": 0,
+        "level1": 0,
+        "time2": 1,
+        "level2": 100,
+        "time3": 9,
+        "level3": 100,
+        "time4": 13,
+        "level4": 0,
+        "time5": 100,
+        "level5": 0
+      }
+    },
+    {
+      "id": "mseg3",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 9,
+        "level2": 0,
+        "time3": 11,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "mseg1",
+      "dst": "osc1.level",
+      "depth": 100
+    },
+    {
+      "src": "mseg2",
+      "dst": "noise1.level",
+      "depth": 25
+    },
+    {
+      "src": "mseg3",
+      "dst": "formant1.mix",
+      "depth": 100
+    },
+    {
+      "src": "lfo1",
+      "dst": "osc1.fine",
+      "depth": 6
+    }
+  ]
+}

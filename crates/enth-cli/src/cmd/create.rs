@@ -604,6 +604,17 @@ fn override_perf(target: &mut Target, perf: Option<&Perf>, args: &Args) -> Vec<S
                 .to_owned(),
         );
     }
+    if !perf.controls.is_empty() {
+        notes.push(
+            "--perf's control moves (macros, mod wheel) are not used: create searches the patch with its controls where the patch leaves them"
+                .to_owned(),
+        );
+    }
+    if perf.bpm.is_some() || perf.seed.is_some() {
+        notes.push(
+            "--perf's bpm and seed are not used: create renders at 140 bpm with the target's render seed".to_owned(),
+        );
+    }
     if named.times {
         if perf.notes.len() > 1 {
             notes.push(format!(
@@ -642,6 +653,9 @@ fn played(record: &CreateRecord) -> PerfFile {
         dur_s: p.duration_s,
         bend: Vec::new(),
         bend_range: None,
+        controls: Vec::new(),
+        bpm: None,
+        seed: None,
     }
 }
 
@@ -1022,6 +1036,7 @@ fn listen(
         label: "target".to_owned(),
         source: ClipSourceOut {
             kind: "audio".to_owned(),
+            signal: "reference".to_owned(),
             file: Some(patchio::show(&args.target)),
             decoded: Some(described.to_owned()),
             sample_rate: Some(rate),
@@ -1037,18 +1052,22 @@ fn listen(
         },
         start_s,
     }];
-    let played = played(record);
+    // The performance as played (lane PRF, `enth.audition/2`): with the render seed when it is not the default.
+    let mut played = played(record);
+    played.seed = (target.render_seed != DEFAULT_SEED).then_some(target.render_seed);
     for ((label, cand, patch), r) in picked.into_iter().zip(renders) {
         let r = r.map_err(|e| error::from_render(&e))?;
         prepared.push(Prepared {
             source: ClipSourceOut {
                 kind: "patch".to_owned(),
+                signal: "synth".to_owned(),
                 patch_hash: Some(enth_patch::canon::exact_hash(patch).to_hex()),
                 perf: Some(played.clone()),
                 render: Some(RenderSettingsOut {
                     sample_rate: rate,
                     seed: target.render_seed,
                     bpm: perf.tempo_bpm,
+                    engine: enth_patch::file::ENGINE_VERSION.to_owned(),
                 }),
                 candidate: Some(cand),
                 ..empty_source()

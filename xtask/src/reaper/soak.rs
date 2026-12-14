@@ -639,6 +639,8 @@ pub fn reaper_soak(args: &[String]) -> Result<(), String> {
         home: work.join("home"),
         out: work.join("out"),
         lua: meta.workspace_root.join("xtask/reaper"),
+        root: meta.workspace_root.clone(),
+        target: meta.target_directory.clone(),
         features: Vec::new(),
     };
     prepare_sandbox(&sandbox, &bundled)?;

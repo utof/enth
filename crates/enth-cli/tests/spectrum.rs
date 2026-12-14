@@ -5,8 +5,8 @@
 
 mod common;
 
-use common::{Scratch, json, round_trip, run};
-use enth_cli::schema::{AuditionOut, ExplainOut, GetOut, Reading};
+use common::{Scratch, json, round_trip, round_trip_keeping, run};
+use enth_cli::schema::{AUDITION_EXACT, AuditionOut, ExplainOut, GetOut, Reading};
 
 const CHOIR_A: &str = "0 -6 0 off -12";
 const CHOIR_B: &str = "0 -6 off 0 -12";
@@ -105,7 +105,7 @@ fn the_hidden_kind_renders_auditions_and_explains() {
         "audition", &p, "--note", "A3", "--hold", "2s", "--dur", "2.5s", "--out", &dir,
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
-    let out: AuditionOut = round_trip(&o);
+    let out: AuditionOut = round_trip_keeping(&o, AUDITION_EXACT);
     assert_eq!(out.clips.len(), 1);
     let o = run(&[
         "explain",

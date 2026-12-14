@@ -58,7 +58,8 @@
 //!
 //! | Discriminant | Kind | Section | Id prefix | Rate | Lane | Parameters, in spec order |
 //! | --- | --- | --- | --- | --- | --- | --- |
-//! | 18 | `spectrum` | `generators` | `spectrum` | voice | SPC | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `phases`, `phase_mode`, `phase`, `seed`, then `a1` … `a24`, `b1` … `b24` |
+//! | 18 | `vocal` (hidden) | `voice_fx` | `vocal` | voice | VOX | `f1`, `f2`, `f3`, `shift`, `resonance`, `bandwidth`, `level1`, `level2`, `level3`, `breath`, `consonant`, `consonant_freq`, `consonant_width`, `mix` |
+//! | 19 | `spectrum` (hidden) | `generators` | `spectrum` | voice | SPC | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `phases`, `phase_mode`, `phase`, `seed`, then `a1` … `a24`, `b1` … `b24` |
 //!
 //! # Rules for new kinds and parameters (S2 rules 1–4; lane CAT, F1m)
 //!
@@ -166,6 +167,7 @@ mod phaser;
 mod reverb;
 mod spectrum;
 mod svf;
+mod vocal;
 mod wt;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
@@ -198,6 +200,9 @@ pub use spectrum::{
     SpectrumParam, SpectrumPhases, level_param as spectrum_level_param,
 };
 pub use svf::{FILTER_MODES, FilterMode, SVF_PARAMS, SvfParam};
+pub use vocal::{
+    VOCAL_BANDWIDTHS, VOCAL_PARAMS, VOCAL_STRUCTURES, VocalBandwidth, VocalParam, VocalStructure,
+};
 pub use wt::{WARPS, WT_PARAMS, WT_TABLES, Warp, WtParam, WtTable};
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
@@ -372,8 +377,10 @@ pub enum ModuleKind {
     /// Four-pole ladder low-pass per voice (S2a lane FLT; first on the cut list).
     Ladder = 17,
     // Kinds after S2a, hidden until a listing lane lists them.
+    /// Vowel filter with its own breath and consonant noise per voice (lane VOX, 2026-12-14; hidden).
+    Vocal = 18,
     /// An oscillator that morphs between two editable harmonic spectra (lane SPC, 2026-12-14; hidden).
-    Spectrum = 18,
+    Spectrum = 19,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -400,8 +407,8 @@ pub struct ModuleSpec {
     /// A reserved kind: the Add menu, `enth modules`, the generator and `lesson-coverage` never list it
     /// ([`ModuleKind::listed`]), and user-facing suggestions leave it out. Patches, the engine and the CLI still
     /// accept it by key. S2a's eleven kinds were built behind it (lane S0d) and lane INT-S2a cleared it for all of
-    /// them (2026-11-29; docs/phase-s2.md, rule 6). The kinds after S2a use it again (lane SPC's `spectrum`,
-    /// 2026-12-14).
+    /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use
+    /// it, `spectrum` (lane SPC, the same day) the second.
     pub hidden: bool,
 }
 
@@ -660,6 +667,22 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         hidden: false,
     },
     ModuleSpec {
+        kind: ModuleKind::Vocal,
+        key: "vocal",
+        name: "Vocal filter",
+        id_prefix: "vocal",
+        section: Section::VoiceFx,
+        time_based: false,
+        params: &VOCAL_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A vowel filter per voice with its own breath and consonant noise: three formants with their own levels and widths, and a hiss that bypasses them.",
+        },
+        // Lane VOX (2026-12-14): built and accepted by key, listed nowhere until a lesson, an answer-code row and
+        // the Add menu's tests come with it (docs/dsp/vocal.md, "Listing it").
+        hidden: true,
+    },
+    ModuleSpec {
         kind: ModuleKind::Spectrum,
         key: "spectrum",
         name: "Spectrum oscillator",
@@ -696,6 +719,7 @@ impl ModuleKind {
         ModuleKind::Eq,
         ModuleKind::Delay,
         ModuleKind::Ladder,
+        ModuleKind::Vocal,
         ModuleKind::Spectrum,
     ];
 
@@ -786,6 +810,7 @@ impl ModuleKind {
             | ModuleKind::Comb
             | ModuleKind::Formant
             | ModuleKind::Ladder
+            | ModuleKind::Vocal
             | ModuleKind::Spectrum => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
@@ -1048,21 +1073,28 @@ mod tests {
             assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
-        // The kinds after S2a (lane SPC's `spectrum` is 18), each hidden until a listing lane lists it.
-        assert_eq!(ModuleKind::ALL.len(), 19);
+        // Lane VOX appended `vocal` (18) after them, and lane SPC `spectrum` (19), each hidden until a listing lane
+        // lists it.
+        assert_eq!(ModuleKind::ALL.len(), 20);
+        assert_eq!(ModuleKind::Vocal as u8, 18);
+        assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
-        assert_eq!(ModuleKind::Spectrum as u8, 18);
+        assert_eq!(ModuleKind::Spectrum as u8, 19);
+        assert_eq!(ModuleKind::ALL[19], ModuleKind::Spectrum);
         assert_eq!(ModuleKind::Spectrum.section(), Section::Generators);
         assert!(ModuleKind::Spectrum.is_hidden());
     }
 
-    /// The hide flag after INT-S2a: no kind of S2a or before is hidden, so the listed kinds are those, in discriminant
-    /// order, and the unknown-kind message names them all and no hidden kind (lane SPC's `spectrum` is hidden).
+    /// The hide flag after INT-S2a: no S2a kind is hidden, so the listed kinds are every kind but the hidden ones after
+    /// them (lane VOX's `vocal`, lane SPC's `spectrum`; hidden until a lesson, an answer-code row and the Add menu list
+    /// them), in discriminant order, and the unknown-kind message names them all.
     #[test]
     fn every_kind_is_listed_since_s2a() {
         let listed: Vec<ModuleKind> = ModuleKind::listed().collect();
         assert_eq!(listed, ModuleKind::ALL[..18]);
         assert!(ModuleKind::ALL[18..].iter().all(|k| k.is_hidden()));
+        assert_eq!("vocal".parse::<ModuleKind>(), Ok(ModuleKind::Vocal));
+        assert_eq!("spectrum".parse::<ModuleKind>(), Ok(ModuleKind::Spectrum));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(

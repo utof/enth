@@ -65,20 +65,21 @@ pub fn render(
     out: Option<&Path>,
     bits: Bits,
     seed: Option<u64>,
-    bpm: &str,
+    bpm: Option<&str>,
     stdin: &str,
 ) -> Res {
     let (patch, notes) = patchio::load(path)?;
     let perf = Perf::from_args(perf, stdin)?.unwrap_or_else(Perf::default_perf);
-    let seed = seed.unwrap_or(DEFAULT_SEED);
-    let ev = Evaluator::new(&perf, seed, Want::CORE).with_tempo(crate::perf::parse_bpm(bpm)?);
+    let seed = perf.render_seed(seed);
+    let bpm = perf.tempo(bpm)?;
+    let ev = Evaluator::new(&perf, seed, Want::CORE).with_tempo(bpm);
     let r = ev.render(&patch, seed)?;
     let wav_path = out.map_or_else(|| patchio::with_wav_extension(path), Path::to_path_buf);
     write_wav(
         &wav_path,
         &r,
         bits,
-        &wav_meta(&patch, &perf, seed, r.sample_rate),
+        &wav_meta(&patch, &perf.played(bpm, seed), seed, r.sample_rate),
     )?;
     let lv = stereo_level(&r);
     let res = RenderOut {
@@ -156,9 +157,16 @@ fn load_wav(bytes: &[u8], name: &str, flag: Option<Perf>) -> Result<WavInput, Cl
     })
 }
 
-/// `bpm` is the tempo a patch's synced modules follow (`--bpm`, checked even for a WAV, which ignores it).
-pub fn describe(input: &Path, perf: &PerfArgs, seed: Option<u64>, bpm: &str, stdin: &str) -> Res {
-    let bpm = crate::perf::parse_bpm(bpm)?;
+/// `bpm` is the tempo a patch's synced modules follow (`--bpm`, checked even for a WAV, which ignores it; without it
+/// the performance's own, else 140).
+pub fn describe(
+    input: &Path,
+    perf: &PerfArgs,
+    seed: Option<u64>,
+    bpm: Option<&str>,
+    stdin: &str,
+) -> Res {
+    bpm.map(crate::perf::parse_bpm).transpose()?;
     let name = patchio::show(input);
     let bytes = patchio::read_bytes(input)?;
     let flag = Perf::from_args(perf, stdin)?;
@@ -172,8 +180,8 @@ pub fn describe(input: &Path, perf: &PerfArgs, seed: Option<u64>, bpm: &str, std
     }
     let (patch, _) = patchio::parse(&bytes, &name)?;
     let perf = flag.unwrap_or_else(Perf::default_perf);
-    let seed = seed.unwrap_or(DEFAULT_SEED);
-    let ev = Evaluator::new(&perf, seed, Want::ALL).with_tempo(bpm);
+    let seed = perf.render_seed(seed);
+    let ev = Evaluator::new(&perf, seed, Want::ALL).with_tempo(perf.tempo(bpm)?);
     let d = one(ev.describe_jobs(&[(&patch, seed)]))?;
     let out = common::describe_out(&name, ev.sample_rate(), perf.to_out(), &d);
     Ok(Reply::new(&out))
@@ -348,10 +356,10 @@ pub fn check(
     perf: &PerfArgs,
     fix_args: &FixArgs,
     seed: Option<u64>,
-    bpm: &str,
+    bpm: Option<&str>,
     stdin: &str,
 ) -> Res {
-    let bpm = crate::perf::parse_bpm(bpm)?;
+    bpm.map(crate::perf::parse_bpm).transpose()?;
     let items = parse_list(expect).map_err(|e| error::from_expect(&e))?;
     let name = patchio::show(input);
     let bytes = patchio::read_bytes(input)?;
@@ -362,8 +370,8 @@ pub fn check(
     } else {
         let (patch, _) = patchio::parse(&bytes, &name)?;
         let perf = flag.unwrap_or_else(Perf::default_perf);
-        let ev =
-            Evaluator::new(&perf, seed.unwrap_or(DEFAULT_SEED), want_for(&items)).with_tempo(bpm);
+        let ev = Evaluator::new(&perf, perf.render_seed(seed), want_for(&items))
+            .with_tempo(perf.tempo(bpm)?);
         (
             judge_patch(&patch, &items, &ev, None, fix_args)?,
             perf.to_out(),
@@ -408,8 +416,8 @@ pub struct StepArgs<'a> {
     pub full: bool,
     pub fix: &'a FixArgs,
     pub seed: Option<u64>,
-    /// `--bpm`: the tempo the render and the judged reading follow.
-    pub bpm: &'a str,
+    /// `--bpm`: the tempo the render and the judged reading follow (default: the performance's own, else 140).
+    pub bpm: Option<&'a str>,
     pub stdin: &'a str,
 }
 
@@ -426,9 +434,10 @@ pub fn step(a: &StepArgs<'_>) -> Res {
         .map(parse_list)
         .transpose()
         .map_err(|e| error::from_expect(&e))?;
-    let bpm = crate::perf::parse_bpm(a.bpm)?;
+    a.bpm.map(crate::perf::parse_bpm).transpose()?;
     let (patch, notes) = patchio::load(a.patch)?;
     let perf = Perf::from_args(a.perf, a.stdin)?.unwrap_or_else(Perf::default_perf);
+    let bpm = perf.tempo(a.bpm)?;
     let ed = resolve_edits(&patch, a.edits, a.stdin)?;
     let out_path = a.out.unwrap_or(a.patch);
     patchio::write(out_path, &ed.after)?;
@@ -437,7 +446,7 @@ pub fn step(a: &StepArgs<'_>) -> Res {
             .map_or_else(|| patchio::with_wav_extension(out_path), Path::to_path_buf)
     });
 
-    let seed = a.seed.unwrap_or(DEFAULT_SEED);
+    let seed = perf.render_seed(a.seed);
     let ev =
         Evaluator::new(&perf, seed, items.as_deref().map_or(Want::CORE, want_for)).with_tempo(bpm);
     if let Some(wav_path) = &wav_path {
@@ -446,7 +455,7 @@ pub fn step(a: &StepArgs<'_>) -> Res {
             wav_path,
             &r,
             Bits::F32,
-            &wav_meta(&ed.after, &perf, seed, r.sample_rate),
+            &wav_meta(&ed.after, &perf.played(bpm, seed), seed, r.sample_rate),
         )?;
     }
     // The judged reading is the solver's `measure` (the render above is the same bits: it only feeds the WAV, so
@@ -552,6 +561,9 @@ pub fn bench(patch: Option<&Path>, voices: u32, seconds: f64) -> Res {
         dur_s: seconds,
         source: crate::perf::Source::Flag,
         pitch: crate::perf::PerfPitch::default(),
+        controls: Vec::new(),
+        bpm: None,
+        seed: None,
     };
     let ev = Evaluator::new(&perf, DEFAULT_SEED, Want::CORE);
     let t0 = std::time::Instant::now();

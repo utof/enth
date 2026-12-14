@@ -42,7 +42,8 @@
 //! 3. **Seeds are derived from the module id and the channel** ([`channel_key`]): the left instance keeps the mono
 //!    key, `fnv1a64(id)`, so its seed is the one the mono path would give; the right one gets
 //!    `derive(key, `[`RIGHT_STREAM`]`)` in place of the key, in `VoiceStart::seed` (the voice rule) and in
-//!    `VoiceStart::module_key` (the `seeded` phase mode's rule). No voice effect reads its seed today, so the
+//!    `VoiceStart::module_key` (the `seeded` phase mode's rule). Only lane VOX's hidden `vocal` reads its seed (the
+//!    noise of its `breath` and `consonant`; the right channel's is another stream); no other voice effect does, so the
 //!    channels are bit-equal; a future one that does would decorrelate its right channel, which is what a stereo
 //!    effect wants (a module that must match mono at spread 0 uses no seeded randomness in its audio path).
 //! 4. **The amp-and-balance stage** ([`mix_voice`]) replaces the mono pan stage for the voice. See below.

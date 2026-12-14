@@ -1,7 +1,7 @@
 //! S2a's kinds (lane S0d, freeze F0m) in the CLI. They were reserved and hidden until lane INT-S2a listed them
 //! (2026-11-29, engine 0.4.0): `enth modules` now lists all eighteen kinds, a near miss suggests an S2a kind, and a
-//! kind that is hidden (lane SPC's `spectrum`, 2026-12-14) is left out of both (docs/phase-s2.md, rule 6), though
-//! it works by its key (`tests/spectrum.rs`).
+//! kind that is hidden (lane VOX's `vocal` and lane SPC's `spectrum`, since 2026-12-14) is left out of both
+//! (docs/phase-s2.md, rule 6) while every op still takes it by key (`tests/spectrum.rs` for `spectrum`).
 
 mod common;
 
@@ -22,8 +22,8 @@ fn modules_lists_every_kind_and_no_hidden_one() {
     let hidden = hidden_keys();
     assert_eq!(
         hidden,
-        ["spectrum"],
-        "S2a's kinds are listed since INT-S2a; lane SPC's spectrum oscillator is hidden"
+        ["vocal", "spectrum"],
+        "S2a's kinds are listed since INT-S2a; lanes VOX's and SPC's are hidden"
     );
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();
@@ -68,6 +68,36 @@ fn an_s2a_kind_resolves_by_key_and_is_suggested() {
             unknown.stdout
         );
     }
+}
+
+/// Lane VOX's hidden `vocal` is a kind like any other once named: `params` describes it, ops add, set and route it,
+/// `get` reads it back, and a near miss of its key suggests nothing of it.
+#[test]
+fn the_hidden_vocal_kind_works_by_key() {
+    let params: ParamsOut = round_trip(&run(&["params", "vocal"]));
+    assert_eq!(params.kind, "vocal");
+    assert_eq!(params.section.as_deref(), Some("voice_fx"));
+    let s = common::Scratch::new("vox_ops");
+    let p = s.new_patch("init", "p.patch.json");
+    let ops = r#"[
+        {"add": "vocal", "params": {"f1": "260Hz", "f2": "2.07kHz", "f3": "3.02kHz", "bandwidth": "speech",
+                                    "level3": "-4dB", "consonant_width": "1oct"}},
+        {"add": "mseg", "id": "mseg1"},
+        {"route": "mseg1 -> vocal1.breath", "depth": "60%"},
+        {"set": "vocal1.consonant_freq", "to": "7kHz"}
+    ]"#;
+    let o = run(&["apply", &p, "--ops", ops]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let got = run(&["get", &p, "vocal1.f3"]);
+    assert_eq!(got.code, 0, "{}", got.stdout);
+    assert!(
+        got.stdout.contains("3020") || got.stdout.contains("3.02"),
+        "{}",
+        got.stdout
+    );
+    let unknown = run(&["params", "vocl"]);
+    assert_ne!(unknown.code, 0);
+    assert!(!unknown.stdout.contains("\"vocal\""), "{}", unknown.stdout);
 }
 
 /// The ops guide's S2a examples are real ops: they apply to a new patch in one call.

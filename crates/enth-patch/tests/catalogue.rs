@@ -155,7 +155,7 @@ fn catalogue() {
 }
 
 /// The hidden (reserved) kinds. S2a's eleven lived here from F0m until lane INT-S2a listed them (2026-11-29); the
-/// kinds after S2a show up here while they are hidden (lane SPC's `spectrum`, 2026-12-14).
+/// kinds after S2a are here while they are hidden (lane VOX's `vocal` and lane SPC's `spectrum`, 2026-12-14).
 #[test]
 fn reserved_kinds() {
     let reserved: Vec<Value> = CATALOGUE

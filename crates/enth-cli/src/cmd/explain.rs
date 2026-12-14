@@ -17,7 +17,7 @@ use enth_analysis::Feature;
 use enth_params::{Kind, ParamSpec, Scale};
 use enth_patch::catalogue::{Builtin, CATALOGUE, ModuleKind};
 use enth_patch::{ModuleId, ParamAddr, Patch, PatchError, Target};
-use enth_render::{DEFAULT_SAMPLE_RATE, DEFAULT_SEED, RenderSpec};
+use enth_render::{DEFAULT_SAMPLE_RATE, RenderSpec};
 use enth_solver::sensitivity::{
     Change, ParamSensitivity, Sensitivity, SensitivityCfg, is_log, sensitivity, tolerance_bounds,
 };
@@ -368,7 +368,7 @@ fn measure(
         return Ok(None);
     }
     let perf = Perf::from_args(perf_args, stdin)?.unwrap_or_else(Perf::default_perf);
-    let spec = RenderSpec::new(DEFAULT_SAMPLE_RATE, DEFAULT_SEED);
+    let spec = RenderSpec::new(DEFAULT_SAMPLE_RATE, perf.render_seed(None));
     let cfg = SensitivityCfg {
         max_renders: PROBE_RENDERS,
         ..SensitivityCfg::default()

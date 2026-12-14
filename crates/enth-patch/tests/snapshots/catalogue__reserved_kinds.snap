@@ -4,9 +4,423 @@ expression: reserved
 ---
 [
   {
+    "desc": "A vowel filter per voice with its own breath and consonant noise: three formants with their own levels and widths, and a hiss that bypasses them.",
+    "id_prefix": "vocal",
+    "index": 18,
+    "key": "vocal",
+    "name": "Vocal filter",
+    "params": [
+      {
+        "default": 850.0,
+        "default_text": "850Hz",
+        "desc": "The first formant: how open the vowel is, from 'ee' and 'oo' (about 250 Hz) to 'ah' (about 850 Hz).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "f1",
+        "kind": {
+          "k": null,
+          "max": 1000.0,
+          "min": 100.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Formant 1",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "hz"
+      },
+      {
+        "default": 1610.0,
+        "default_text": "1.61kHz",
+        "desc": "The second formant: how far forward the vowel is, from 'oo' (about 600 Hz) through 'ah' (1.6 kHz) to 'ee' (2.4 kHz); sweep it for 'yoi' and 'wow'.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "f2",
+        "kind": {
+          "k": null,
+          "max": 4000.0,
+          "min": 400.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Formant 2",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "hz"
+      },
+      {
+        "default": 2700.0,
+        "default_text": "2.7kHz",
+        "desc": "The third formant: the vowel's edge, about 3 kHz in 'ee' and 'y', 2.2 kHz in 'oo', 1.4 kHz in an 'r'; the formant filter fixes it at 2.7 kHz.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "f3",
+        "kind": {
+          "k": null,
+          "max": 4000.0,
+          "min": 1000.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Formant 3",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "hz"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "Moves every formant up or down together, keeping the vowel: a smaller, brighter voice or a bigger, darker one.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "shift",
+        "kind": {
+          "k": null,
+          "max": 24.0,
+          "min": -24.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Shift",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "semitones"
+      },
+      {
+        "default": 50.0,
+        "default_text": "50%",
+        "desc": "How narrow and strong the formant peaks are: low is a soft, breathy vowel, high a sharp, whistling one.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "resonance",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Resonance",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "parallel",
+        "desc": "How the formants are joined: parallel (as the formant filter, each peak with its own level) or cascade (in a row, as in a throat: fuller low harmonics and speech's balance of peaks).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "structure",
+        "kind": {
+          "items": [
+            {
+              "desc": "Three peaks side by side with their own levels, as in the formant filter: a bright, synthetic vowel.",
+              "key": "parallel",
+              "name": "Parallel"
+            },
+            {
+              "desc": "Five resonances in a row, as in a throat (the top two fixed): the low harmonics stay full and the peaks balance as in speech; the levels do nothing.",
+              "key": "cascade",
+              "name": "Cascade"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Structure",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "relative",
+        "desc": "How the peaks' widths follow their frequencies: relative (as the formant filter) or speech (fixed widths in Hz, as measured in speech).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "bandwidth",
+        "kind": {
+          "items": [
+            {
+              "desc": "Every peak is a fixed share of its frequency wide, as in the formant filter, so shift keeps the vowel's shape.",
+              "key": "relative",
+              "name": "Relative"
+            },
+            {
+              "desc": "Every peak is a fixed number of hertz wide, as in speech (70, 100 and 140 Hz at 50 % resonance): a softer 'ee', a clearer 'oo'.",
+              "key": "speech",
+              "name": "Speech"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Bandwidth",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "The first formant's level against the others: lower it for a thinner, more distant vowel; -60 dB turns it off (parallel only).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level1",
+        "kind": {
+          "k": null,
+          "max": 12.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Formant 1 level",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "The second formant's level: it carries most of which vowel you hear; -60 dB turns it off (parallel only).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level2",
+        "kind": {
+          "k": null,
+          "max": 12.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Formant 2 level",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "The third formant's level: presence and edge; lower it to soften the vowel without touching the consonant; -60 dB turns it off (parallel only).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level3",
+        "kind": {
+          "k": null,
+          "max": 12.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Formant 3 level",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Breath noise through the vowel's formants, as air through the throat: the 'h' before a word or a breathy tone; route an envelope or MSEG here.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "breath",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Breath",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Hiss beside the vowel through its own band, not the formants: 'th', 'f', 's' or 'sh'; it brightens the consonant without brightening the vowel.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "consonant",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Consonant",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 6000.0,
+        "default_text": "6kHz",
+        "desc": "The centre of the consonant's band: about 6 kHz and wide for 'th' and 'f', 7 kHz and narrower for 's', 3 kHz for 'sh'.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "consonant_freq",
+        "kind": {
+          "k": null,
+          "max": 16000.0,
+          "min": 1000.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Consonant freq",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "hz"
+      },
+      {
+        "default": 4.0,
+        "default_text": "+4oct",
+        "desc": "How wide the consonant's band is: 4 octaves or more is a flat, soft hiss ('th', 'f'), 1 octave a focused one ('s', 'sh').",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "consonant_width",
+        "kind": {
+          "k": null,
+          "max": 6.0,
+          "min": 0.5,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Consonant width",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "octaves"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "How much of the effect is heard: at 0 % the input passes unchanged; lower values keep some of the unfiltered body.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "mix",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Mix",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      }
+    ],
+    "section": "voice_fx",
+    "tier": "advanced",
+    "time_based": false
+  },
+  {
     "desc": "A pitched tone drawn as two sets of harmonic levels, A and B, with one morph knob that fades every harmonic from A to B at a steady loudness.",
     "id_prefix": "spectrum",
-    "index": 18,
+    "index": 19,
     "key": "spectrum",
     "name": "Spectrum oscillator",
     "params": [

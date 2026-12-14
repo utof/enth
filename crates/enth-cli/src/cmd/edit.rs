@@ -313,7 +313,7 @@ pub fn diff(a_path: &Path, b_path: &Path, describe: bool, perf: &PerfArgs, stdin
         let perf = Perf::from_args(perf, stdin)?.unwrap_or_else(Perf::default_perf);
         let ev = crate::eval::Evaluator::new(
             &perf,
-            enth_render::DEFAULT_SEED,
+            perf.render_seed(None),
             enth_analysis::descriptors::Want::ALL,
         );
         let mut res = ev

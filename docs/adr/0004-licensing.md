@@ -53,14 +53,14 @@ The P1a research (`_local/sessions/2026-10-19-p1a-headless-core/`, report 02) fo
 - The reverb's fade is re-implemented from the file's arithmetic, not copied. It still gets its own `THIRD_PARTY_NOTICES.md` entry with the BSL-1.0 text, to be safe.
 - Asking upstream to correct the header is the owner's call; nothing here depends on it.
 
-## Note — 2026-12-14: Unlicense and 0BSD are allowed for dependencies; WTFPL is not decided
+## Note — 2026-12-14: Unlicense, 0BSD and WTFPL are allowed
 
-The December 14 research pass on libraries (expressive pitch, MIDI files, oversampling) put three licences in front of the allow-list. The owner's rule is unchanged: enth stays MIT, anyone can use it, and nothing may add a condition on enth's users beyond MIT's.
+The December 14 research pass on libraries (expressive pitch, MIDI files, oversampling) put three licences in front of the allow-list. The owner's rule is unchanged: enth stays MIT, anyone can use it, and nothing may add a condition on enth's users beyond MIT's. The owner accepted all three.
 
 | Licence | What it is | Decision |
 | --- | --- | --- |
 | `Unlicense` | A public-domain dedication with a permissive fallback licence where a dedication has no legal effect. No conditions: no notice to keep, no attribution. OSI-approved. | Allowed for all crates and for ported source (it falls under "public-domain code" in the ported-source list above). |
 | `0BSD` | The BSD text with every condition removed: use, copy, modify and distribute for any purpose, no notice required. OSI-approved. | Allowed for all crates (it was already allowed for ported source). |
-| `WTFPL` | "Do what you want": permissive in intent, but a few informal lines with no warranty disclaimer; not OSI-approved, and some companies refuse it for that reason. | Not added. Nothing needs it yet (the one candidate, the HIIR half-band filters, belongs to the later oversampling work). Decide then, or design the filter coefficients from the published method instead. |
+| `WTFPL` | "Do what you want": permissive in intent, a few informal lines with no warranty disclaimer; not OSI-approved, and some companies refuse it for that reason. | Allowed for all crates and for ported source (the first candidate is the HIIR half-band filters, for the later oversampling work). A downstream user who cannot accept WTFPL code can ask for that part to be replaced; record each use in `THIRD_PARTY_NOTICES.md` so it is easy to find. |
 
 All three give more freedom than MIT, so none of them can restrict what enth's users may do. `cargo deny` reads the list from `deny.toml`. Anything else new still needs an explicit decision.

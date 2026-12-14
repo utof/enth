@@ -1,7 +1,7 @@
 # Spectrum oscillator (`spectrum`; `enth-dsp::spectral::morph`, `enth-engine::modules::spectrum`)
 
 - **Status: implemented and hidden (lane SPC, 2026-12-14).** Nobody has listened to it yet: every claim below is a measurement.
-- Kind `spectrum`, discriminant 18 (appended after S2a's kinds), section `generators`, id prefix `spectrum` (spectrum1, spectrum2…), rate voice, 60 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page.
+- Kind `spectrum`, discriminant 19 (appended after S2a's kinds and lane VOX's `vocal`, 18), section `generators`, id prefix `spectrum` (spectrum1, spectrum2…), rate voice, 60 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page.
 - An oscillator that plays one of two editable harmonic spectra, A and B (24 harmonics each, levels in dB), or any point between them, chosen by one smooth, modulatable `morph`. The morph keeps the loudness: every harmonic fades along an equal-power law, so a harmonic handing over to another does not dip the level.
 - The table is built by the spectral compiler ([spectral.md](spectral.md)) when the plan compiles; the voice that plays it is `wt`'s ([wt.md](wt.md)): mip level by pitch, 4-point Hermite read, linear cross-fade between neighbouring frames.
 - Sources: none ported. The equal-power law is the usual constant-power cross-fade applied per harmonic; the soft phases are Newman's low-crest phases (M. R. Schroeder, "Synthesis of low-peak-factor signals and binary sequences with low autocorrelation", IEEE Trans. Inf. Theory 16(1), 1970, discusses Newman's `π (k − 1)² / N`). The research behind the work is `_local/research/2026-12-14-18-additive-spectral-and-wavetable.md` (local, not in the repo).
@@ -82,31 +82,37 @@ So a `spectrum` costs what a `wt` costs: about 96 instructions per sample and vo
 
 ## The comparison kit: a choir whose third harmonic falls as the fourth rises
 
-The case: A3 (220 Hz) held 3.5 s, harmonics 1 and 2 held at 0 and −6 dB, harmonic 3 falling from 0 dB to off as harmonic 4 rises from off to 0 dB over 3 s.
+The case ([the backlog row](../agent-feedback-backlog.md), and the Sola lead's gesture in [sola-recreation-wishlist.md](../sola-recreation-wishlist.md), item 4): harmonics 1 and 2 held at 0 and −6 dB, harmonic 3 falling from 0 dB to off as harmonic 4 rises from off to 0 dB, from 0.25 s to 3.25 s of a note held 3.5 s, at C3 and at G4. The lanes are timed macro moves in `enth.perf/1` (`controls`), what a DAW's macro automation plays:
 
-- **Before** (listed modules only): four sine `osc`s, one per harmonic (+0, +12, +19 st +1.955 ct, +24 st; phases reset), and **two automation lanes**: a one-shot MSEG on `osc3.level` (50 % → 0) and another on `osc4.level` (0 → 50 %). The generator section holds four modules, so a fifth harmonic is out of reach.
-- **After**: one `spectrum` with `a` = `0 -6 0` and `b` = `0 -6 off 0` and **one lane**: a one-shot MSEG on `morph` (0 → 100 %). Harmonics 5 … 24 are there for the asking.
+| Version | Modules | Lanes the player maintains | Routes | RMS at the crossing | H3 / H4 at the crossing |
+| --- | --- | --- | --- | --- | --- |
+| Before, linear | four sine `osc`s, one per harmonic (+0, +12, +19 st +1.955 ct, +24 st; phases reset) | **1** (`macro1`, 2 points) on `osc3.level` (−50 %) and `osc4.level` (+50 %) | 2 | **−1.1 dB** (C3 and G4) | −6 / −6 dB |
+| Before, equal power by hand | the same | **2** (`macro1` drawing `1 − cos`, `macro2` drawing `sin`, 7 points each) | 2 | within 0.04 dB | −3 / −3 dB |
+| After | one `spectrum`: `a` = `0 -6 0`, `b` = `0 -6 off 0` | **1** (`macro1`, 2 points) on `morph` (100 %) | 1 | within 0.01 dB (G4), 0.07 dB (C3, the window's noise) | −3 / −3 dB |
 
-The harmonics of the renders (Blackman window of 4,096 samples every 0.25 s, dB against harmonic 1; RMS of 0.1 s against the first window):
+The harmonics of the renders (a 4,096-sample Blackman window every 0.25 s, dB against harmonic 1; RMS of 0.1 s against the first window), C3 (G4 reads the same within 0.1 dB):
 
-| t (s) | Before: H3 | H4 | RMS | After: H3 | H4 | RMS |
-| --- | --- | --- | --- | --- | --- | --- |
-| 0.25 | −0.8 | −21.6 | 0.00 | −0.4 | −10.9 | 0.00 |
-| 0.75 | −2.5 | −12.0 | −0.49 | −1.3 | −6.0 | 0.00 |
-| 1.25 | −4.7 | −7.6 | −0.75 | −2.3 | −3.8 | 0.00 |
-| 1.50 | −6.0 | −6.0 | **−0.79** | −3.0 | −3.0 | **0.00** |
-| 2.00 | −9.5 | −3.5 | −0.65 | −4.8 | −1.8 | 0.00 |
-| 2.50 | −15.6 | −1.6 | −0.27 | −7.8 | −0.8 | 0.00 |
-| 3.00 | −52.5 | −0.0 | +0.29 | −41.7 | −0.0 | −0.00 |
+| t (s) | Before, linear: H3 | H4 | RMS | Before, by hand: H3 | H4 | RMS | After: H3 | H4 | RMS |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.50 | −0.7 | −21.9 | −0.21 | −0.1 | −18.1 | +0.04 | −0.4 | −11.2 | +0.07 |
+| 1.00 | −2.5 | −12.2 | −0.78 | −0.7 | −8.5 | −0.04 | −1.2 | −6.1 | 0.00 |
+| 1.75 | −6.0 | −6.1 | **−1.10** | −3.0 | −3.1 | −0.02 | −3.0 | −3.0 | −0.01 |
+| 2.50 | −11.9 | −2.5 | −0.80 | −8.3 | −0.8 | −0.04 | −6.0 | −1.3 | −0.01 |
+| 3.00 | −21.2 | −0.8 | −0.26 | −17.4 | −0.2 | +0.02 | −10.7 | −0.4 | +0.06 |
+| 3.25 | −46.6 | 0.0 | −0.01 | −42.8 | 0.0 | 0.00 | −35.9 | 0.0 | 0.00 |
 
-Two linear level lanes hand harmonic 3 over to harmonic 4 with a 3 dB hole in their sum (−6 dB each at the crossing) and a 0.8 dB dip in the whole tone; the morph's equal-power law crosses at −3 dB each and keeps the RMS within 0.01 dB. Making the two lanes equal-power by hand takes two differently curved shapes. Harmonics 1 and 2 stay at 0 and −6 dB in both.
+One straight lane on two linear levels hands harmonic 3 to harmonic 4 with a 6 dB hole in their sum and a 1.1 dB dip in the whole tone. Today's modules can hide the dip, but it takes two lanes of seven points each, drawn as a cosine and a sine; the spectrum does it with one straight lane on one route, and its harmonics 5 … 24 are there for the asking, where the generator section stops the stack at four oscillators. The two equal-power versions move differently on the way (the morph's law is `√(1 − m)` and `√m`, the hand-drawn one `cos` and `sin`), and both cross at −3 dB each. Harmonics 1 and 2 stay at 0 and −6 dB in every version. CPU is the same either way (the callgrind table above, with MSEGs in place of the macro lanes: +3 % for the spectrum).
 
-The kit (in the lane's scratch folder, not in the repo) builds both patches with the ops above, renders them, and makes the listening clips:
+The kit lives in the lane's scratch folder (`kit/make2.sh`, `kit/analyze.py`; not in the repo). It builds the three patches with the ops of the CLI section above, writes the performances, renders each at both pitches and makes level-matched listening clips (`enth.audition/2`) from the renders, one call per pitch:
 
 ```sh
-enth audition before.patch.json after.patch.json --note A3 --hold 3.5s --dur 4s \
-  --labels "BEFORE 4 sines + 2 level lanes,AFTER spectrum + 1 morph lane" --out clips
+enth render after.patch.json --perf line-C3.perf.json --out after-C3.wav     # likewise before1 (line), before2 (ep)
+enth audition before1-C3.wav before2-C3.wav after-C3.wav \
+  --labels "BEFORE 4 sines + 1 macro lane (linear),BEFORE 4 sines + 2 macro lanes (equal power by hand),AFTER spectrum + 1 macro lane" \
+  --out clips-C3
 ```
+
+`line-C3.perf.json` is `{"notes": [{"note": "C3", "on_s": 0, "off_s": 3.5}], "dur_s": 4, "controls": [{"control": "macro1", "time_s": 0.25, "value": 0}, {"control": "macro1", "time_s": 3.25, "value": 1, "ramp": true}]}`. Nobody has listened to the clips.
 
 ## Tests and goldens
 
@@ -114,6 +120,10 @@ enth audition before.patch.json after.patch.json --note A3 --hold 3.5s --dur 4s 
 - `enth-engine`: `tests/spectrum.rs` (the measurements above, structural levels recompiling, two modules apart, host-block independence) and `tests/reserved_kinds.rs` (compiles and renders without allocating).
 - `enth-patch`: `spectra` (the list form: groups, parse, text, errors); `enth-cli`: `tests/spectrum.rs` (`apply`, `get`, `render`, `audition`, `explain` on a hidden kind) and `tests/reserved_kinds.rs` (hidden and not listed).
 - Goldens: `spectrum-morph` (the choir case at morph 0, 50 and 100 %), `spectrum-macros` (every macro on; the default saw), `spectrum-lfo` (an LFO on `morph`). Every older golden renders the same bits.
+
+## Next: spectra from a measured snapshot (not built)
+
+The Sola lead ([sola-recreation-wishlist.md](../sola-recreation-wishlist.md), item 4) wants spectra connected to measured harmonic snapshots. The list form makes the first step small: `enth spectrum <wav>@<time> --note <pitch>` (a new command with its own schema) would track the pitch around that time with the repo's YIN, read each harmonic's level from a Blackman-Harris spectrum as the kit's analysis does (±3 bins around `k · f0`, 24 harmonics, dB against the loudest, `off` below −60 dB) and print the list that `set spectrum1.a` takes, with the noise floor between the harmonics beside it so diffuse noise is not mistaken for a partial. Two snapshots fill A and B; the musician edits the lists by hand before setting them, and one `morph` lane (or a macro) carries the gesture between them. A harmonic whose frequency strays from `k · f0` by more than a few cents is reported, not forced into the list: it is the partial bank's case below.
 
 ## Next: a partial bank for inharmonic tones (not built)
 

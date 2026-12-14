@@ -1529,9 +1529,13 @@ pub fn category_of_kind(kind: Option<ModuleKind>) -> Category {
         Some(ModuleKind::Osc | ModuleKind::Noise | ModuleKind::Wt | ModuleKind::Spectrum) => {
             Category::Oscillators
         }
-        Some(ModuleKind::Svf | ModuleKind::Ladder | ModuleKind::Comb | ModuleKind::Formant) => {
-            Category::Filter
-        }
+        Some(
+            ModuleKind::Svf
+            | ModuleKind::Ladder
+            | ModuleKind::Comb
+            | ModuleKind::Formant
+            | ModuleKind::Vocal,
+        ) => Category::Filter,
         Some(ModuleKind::Adsr) => Category::Envelopes,
         Some(ModuleKind::Lfo | ModuleKind::Mseg) => Category::Modulation,
         Some(
@@ -3201,6 +3205,7 @@ mod tests {
             (ModuleKind::Ladder, Category::Filter),
             (ModuleKind::Comb, Category::Filter),
             (ModuleKind::Formant, Category::Filter),
+            (ModuleKind::Vocal, Category::Filter),
             (ModuleKind::Adsr, Category::Envelopes),
             (ModuleKind::Lfo, Category::Modulation),
             (ModuleKind::Mseg, Category::Modulation),
@@ -3217,7 +3222,7 @@ mod tests {
         }
         assert_eq!(
             ModuleKind::ALL.len(),
-            19,
+            20,
             "a new kind needs a category above"
         );
         assert_eq!(

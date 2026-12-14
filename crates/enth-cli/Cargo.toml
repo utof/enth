@@ -49,6 +49,8 @@ serde_json.workspace = true
 enth-engine.workspace = true
 insta.workspace = true
 insta-cmd.workspace = true
+# Lane PRF: `perf_controls.rs` reads the golden case `mod-controls` (the plugin plays it in `cli-equal`).
+toml.workspace = true
 
 [lints]
 workspace = true
