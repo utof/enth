@@ -6,10 +6,10 @@
 
 | Item | Module | What it is | State (F1b) |
 | --- | --- | --- | --- |
-| `Session` | `model` | The owner: `new`, `patch`, `history`, `instance`, `status` (with `patch_unloaded`), `drain_requests`, `set_ui`, `set_monitor_bypass`, telemetry accessors | Implemented |
+| `Session` | `model` | The owner: `new`, `patch`, `history`, `instance`, `status` (with `patch_unloaded`), `drain_requests`, `set_ui`, `set_monitor_bypass`, `set_bend_range` (lane PB), telemetry accessors | Implemented |
 | `SessionView` | `model` | The editor's read model: patch, history, status, instance state, telemetry map and source | Implemented for `Session`; fakes can implement it |
 | `SessionEdit` | `model` | The editor's edit trait: gestures, `edit(ops, gesture)`, undo, redo, UI state, monitor bypass, audition | Gestures, `undo` and `redo` implemented (S2s); `edit` and audition are SK's stubs |
-| `ShellRequest` | `model` | The outbox the shell drains: host gesture writes, renames, the monitor bypass, "patch edited" | Implemented |
+| `ShellRequest` | `model` | The outbox the shell drains: host gesture writes, renames, the monitor bypass, the pitch bend range (`BendRange`, lane PB; also pushed by `load_instance`), "patch edited" | Implemented |
 | `SessionError` | `model` | `Edit`, `Compile`, `State`, `Inactive`, `Busy`, `Offline`, `Unsupported`; each with `code()` and `hint()` | Implemented |
 | `Routing`, `Delivery`, `route`, `delivery` | `apply` | How an op reaches the engine (the table below) | Implemented and tested per op kind |
 | `HostParam`, `HostValues`, `HOST_PARAM_IDS` | `bridge` | The 72 host parameters with permanent ids (`macro_1`…`macro_8`, `slot_1`…`slot_64`) | Implemented |
@@ -148,7 +148,7 @@ Two nice-plug persistent fields, both permanent names ([naming.md](naming.md)):
 | Field | Text | Versioned by |
 | --- | --- | --- |
 | `patch` | Exactly `Patch::to_json()`, carried raw (never re-parsed through `serde_json::Value`) | The patch file's `schema` number and `enth_patch::migrate`, the same path as `enth render` |
-| `enth` | `{"schema":"enth.plugin-state/1","monitor":{"fx_bypass":false},"ui":{"layout":"lanes","scale_percent":100,"advanced":false}}`, plus `"game":{"round":{…}}` while a Recreate round is live ([below](#what-a-round-saves)) and PBC's `preset`, and SL's `learn` while a lesson is live ([below](#what-a-lesson-saves)) | Its `schema` string and `state::INSTANCE_STEPS` |
+| `enth` | `{"schema":"enth.plugin-state/1","monitor":{"fx_bypass":false},"ui":{"layout":"lanes","scale_percent":100,"advanced":false}}`, plus `"game":{"round":{…}}` while a Recreate round is live ([below](#what-a-round-saves)) and PBC's `preset`, and SL's `learn` while a lesson is live ([below](#what-a-lesson-saves)), and PB's `"midi":{"bend_range":12}` when the pitch bend range is not the default 2 ([plugin.md](plugin.md#pitch-bend-and-note-tuning-lane-pb)) | Its `schema` string and `state::INSTANCE_STEPS` |
 
 - The slot assignments and the macros (values and names) live in the patch; the 72 host values are nice-plug's own `params` and are never needed to rebuild the sound.
 - Byte-deterministic (clap-validator's `state-reproducibility-binary`); each field at most 1 MiB; the two fields load independently (nice-plug sets `enth` before `patch`).

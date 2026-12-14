@@ -15,6 +15,7 @@
 //! | `slot-automation` | automation on slots 1 and 64 makes the rendered sound brighter and louder, as the patch maps them |
 //! | `macro-automation` | automation on macros 1 and 8 makes it louder and brighter, and a second offline render of the project is the same audio |
 //! | `mod-wheel` | the mod wheel (MIDI CC 1 in a MIDI item) reaches the patch: VST3 through the one CC parameter the plugin maps |
+//! | `pitch-bend` | (lane PB) MIDI pitch bend in a MIDI item bends the notes by the default range of 2 semitones (each note's frequency read from the render), the same after a save and a reopen in a new process; a render that starts mid-phrase plays the bend REAPER chases |
 //! | `wt` | (lane SKS, F2m) a patch with a wavetable oscillator phase-modulated through an audio route, loaded as state: saved byte for byte, played by short notes whose level and brightness are the engine's own (the route is heard), reloaded in a new process, saved and rendered again |
 //! | `undo-state-load` | REAPER's undo and redo across plugin state loads restore the patch and the parameters |
 //! | `two-instances` | two instances keep their own patch and values, through a reload and a deleted neighbour |
@@ -97,6 +98,7 @@ enum Scenario {
     SlotAutomation,
     MacroAutomation,
     ModWheel,
+    PitchBend,
     Wt,
     UndoStateLoad,
     TwoInstances,
@@ -114,12 +116,13 @@ enum Scenario {
 }
 
 impl Scenario {
-    const PRODUCT: [Scenario; 16] = [
+    const PRODUCT: [Scenario; 17] = [
         Scenario::State,
         Scenario::PatchRoundtrip,
         Scenario::SlotAutomation,
         Scenario::MacroAutomation,
         Scenario::ModWheel,
+        Scenario::PitchBend,
         Scenario::Wt,
         Scenario::UndoStateLoad,
         Scenario::TwoInstances,
@@ -139,6 +142,7 @@ impl Scenario {
             Scenario::SlotAutomation => "slot-automation",
             Scenario::MacroAutomation => "macro-automation",
             Scenario::ModWheel => "mod-wheel",
+            Scenario::PitchBend => "pitch-bend",
             Scenario::Wt => "wt",
             Scenario::UndoStateLoad => "undo-state-load",
             Scenario::TwoInstances => "two-instances",
@@ -338,6 +342,7 @@ struct Chunks {
     slot: Option<String>,
     macros: Option<String>,
     wheel: Option<String>,
+    pitch: Option<String>,
     wt: Option<String>,
     dirty_control: Option<String>,
 }
@@ -354,6 +359,8 @@ const PRODUCT_SLOT_PATCH: &str = include_str!("../reaper/enth-slot-automation.pa
 const PRODUCT_MACRO_PATCH: &str = include_str!("../reaper/enth-macro-automation.patch.json");
 /// `mod-wheel`: the mod wheel turns osc1's level down by 100 %.
 const PRODUCT_WHEEL_PATCH: &str = include_str!("../reaper/enth-mod-wheel.patch.json");
+/// `pitch-bend` (lane PB): a sine with a reset phase, so each note's frequency reads cleanly.
+const PRODUCT_PITCH_PATCH: &str = include_str!("../reaper/enth-pitch.patch.json");
 /// `wt` (lane SKS, F2m): a wavetable oscillator phase-modulated by a sine operator through an audio route, with two
 /// slots on its parameters, in the plugin's own serialisation.
 const PRODUCT_WT_PATCH: &str = include_str!("../reaper/enth-wt.patch.json");
@@ -373,6 +380,7 @@ impl Chunks {
             slot: make("slot", PRODUCT_SLOT_PATCH)?,
             macros: make("macro", PRODUCT_MACRO_PATCH)?,
             wheel: make("wheel", PRODUCT_WHEEL_PATCH)?,
+            pitch: make("pitch", PRODUCT_PITCH_PATCH)?,
             wt: make("wt", PRODUCT_WT_PATCH)?,
             dirty_control: make("dirty-control", PRODUCT_DIRTY_CONTROL_PATCH)?,
         })
@@ -687,6 +695,25 @@ fn run_scenario(
                 &format!("wheel-automation-{tag}.rpp"),
             )?;
             checks::mod_wheel(&sb.out, report, format);
+        }
+        Scenario::PitchBend => {
+            // Build and render; reopen in a new process, save and render again; then render from mid-phrase.
+            for (phase, project) in [("create", "a"), ("reload", "b"), ("mid", "mid")] {
+                let extra = if phase == "create" {
+                    chunk_env(chunks.pitch.as_ref(), None)
+                } else {
+                    Vec::new()
+                };
+                run_script(sb, report, format, "pitch-bend", "pitch", phase, &extra);
+                render_project(
+                    sb,
+                    report,
+                    format,
+                    "pitch-bend",
+                    &format!("pitch-{tag}-{project}.rpp"),
+                )?;
+            }
+            checks::pitch_bend(&sb.out, report, format);
         }
         Scenario::Wt => {
             // Build and render the project, then reload it in a new process, save it again and render that too.
