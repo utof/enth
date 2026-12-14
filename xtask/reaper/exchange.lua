@@ -8,7 +8,8 @@
 --           fingerprint, so an apply then is refused and changes nothing; macro 2 back to 0 gives A's fingerprint
 --           again. Apply B (ENTH_EXCHANGE_B, a fifth up): the plugin holds B, the step is one undo point named
 --           "enth: apply patch" (above a checkpoint holding A), the envelope is still there; saved as exchange-<tag>-live.rpp. Undo gives A back,
---           redo B.
+--           redo B. Then the shipped actions themselves: "enth: export patch" writes B to the exchange folder, and
+--           "enth: apply patch" applies A from the edited file as one undo point.
 --   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
 --           wrote (exchange-<tag>-cli.rpp), with its MIDI.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
@@ -55,6 +56,24 @@ local function pure_checks()
   local text = 'a "quoted" \\ line\nwith\ttabs, \1 a control and caf\195\169'
   check("json-escape-round-trip", X.json_unescape(X.json_escape(text)) == text and X.json_unescape("\\u00e9\\ud83d\\ude00") == "\195\169\240\159\152\128",
     X.json_escape(text))
+end
+
+-- One of the shipped entry scripts, run as REAPER runs an action: its folder from `get_action_context`, its messages
+-- (console in REAPER) kept in `said`, which the apply script's deferred poll keeps filling.
+local function run_entry(name)
+  local scripts = os.getenv("ENTH_LUA_DIR") .. "/../../scripts/reaper"
+  local said = {}
+  local real_ctx = reaper.get_action_context
+  reaper.get_action_context = function() return false, scripts .. "/" .. name, 0, 0, 0, 0, 0 end
+  reaper.ShowConsoleMsg = function(m) said[#said + 1] = m end
+  local chunk, err = loadfile(scripts .. "/" .. name)
+  check("compiles-" .. name, chunk ~= nil, err or name)
+  if chunk then
+    local ok, e = pcall(chunk)
+    if not ok then said[#said + 1] = "error: " .. tostring(e) end
+  end
+  reaper.get_action_context = real_ctx
+  return said
 end
 
 local function build()
@@ -125,7 +144,21 @@ local function build()
             reaper.Undo_DoRedo2(0)
             wait_until(function() return X.read(track, fx).patch == b_text end, 4, 0.1, function(redone)
               check("redo-applies", redone, X.read(track, fx).fingerprint)
-              finish()
+              -- The two actions the owner runs: export (B, the instance's patch now), then apply A from the edited file.
+              reaper.SetExtState("enth", "exchange_dir", dir, false)
+              local said = run_entry("enth_export_patch.lua")
+              local file = dir .. "/" .. X.id(track, fx) .. ".patch.json"
+              local text = (table.concat(said):gsub("\n", " "))
+              check("action-export", slurp(file) == b_text and text:find("enth: exported", 1, true) ~= nil, text)
+              assert(io.open(file, "wb")):write(a_text):close()
+              local said2 = run_entry("enth_apply_patch.lua")
+              wait_until(function()
+                return X.read(track, fx).patch == a_text and table.concat(said2):find("enth: applied", 1, true) ~= nil
+              end, 4, 0.1, function(applied)
+                check("action-apply", applied and reaper.Undo_CanUndo2(0) == X.UNDO_NAME,
+                  (table.concat(said2):gsub("\n", " ")) .. " / undo " .. tostring(reaper.Undo_CanUndo2(0)))
+                finish()
+              end)
             end)
           end)
         end)

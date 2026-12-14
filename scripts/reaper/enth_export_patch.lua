@@ -15,5 +15,5 @@ if not done then
   reaper.ShowConsoleMsg("enth: export failed: " .. why .. "\n")
   return
 end
-reaper.ShowConsoleMsg(string.format("enth: exported %s (%s)\n  fingerprint %s\n  then: enth rpp apply ... or run 'enth: apply patch' after editing it\n",
+reaper.ShowConsoleMsg(string.format("enth: exported %s (%s)\n  fingerprint %s\n  edit or replace that file, then run 'enth: apply patch'\n",
   done.patch_file, done.format, done.fingerprint))
