@@ -4,7 +4,7 @@
 //! ```text
 //! enth rpp list    PROJECT.rpp
 //! enth rpp export  PROJECT.rpp [--fx N|{GUID}] [--out p.patch.json]
-//! enth rpp apply   PROJECT.rpp CANDIDATE.patch.json [--fx N|{GUID}] (--fingerprint fnv1a64:… | --force)
+//! enth rpp apply   PROJECT.rpp CANDIDATE.patch.json [--fx N|{GUID}] (--fingerprint fp2:… | --force)
 //!                  [--out COPY.rpp [--overwrite] | --in-place]
 //! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] --start S --end E (--reaper PATH | --reaper-command T) --out DIR
 //! ```
@@ -18,7 +18,8 @@
 //! be the project's (else `stale_fingerprint`: the owner changed the sound in REAPER since), unless `--force`. The
 //! copy is read back before the command answers (`verified`).
 //!
-//! **Errors:** exit 2 `which_fx`, `unknown_fx`, `fingerprint_required`, `out_exists`, `same_file`, `usage`; exit 3
+//! **Errors:** exit 2 `which_fx`, `unknown_fx`, `fingerprint_required`, `fingerprint_scheme`, `out_exists`,
+//! `same_file`, `usage`; exit 3
 //! `bad_rpp`, `no_instance`, `stale_fingerprint`, a candidate patch's own codes; exit 4 `write_failed`,
 //! `verify_failed`; exit 5 `file_not_found`.
 
@@ -72,7 +73,7 @@ pub enum Sub {
         #[arg(long, value_name = "N|{GUID}")]
         fx: Option<String>,
         /// The fingerprint `export` (or `list`) gave: the write is refused if the project's patch has changed since.
-        #[arg(long, value_name = "fnv1a64:…")]
+        #[arg(long, value_name = "fp2:…")]
         fingerprint: Option<String>,
         /// Write even without a fingerprint, or over one that no longer matches.
         #[arg(long)]
@@ -169,6 +170,7 @@ pub(super) fn instance_out(index: usize, i: &Instance) -> RppInstanceOut {
         bypassed: i.bypassed,
         offline: i.offline,
         envelopes: i.envelopes.clone(),
+        host_driven: rpp::describe_driven(&i.patch, &i.driven),
         patch_name,
         fingerprint: i.fingerprint(),
     }
@@ -301,6 +303,25 @@ fn export(path: &Path, fx: Option<&str>, out: Option<&Path>) -> Res {
     }))
 }
 
+/// A `--fingerprint` of another scheme, or none at all: refused before anything is compared (scheme 1's
+/// `fnv1a64:` counted automated values, so comparing it with a scheme-2 one would only ever say "stale").
+pub(super) fn scheme_error(fp: &str, project: &str, k: usize) -> CliError {
+    let message = match rpp::fingerprint_scheme(fp) {
+        Some(1) => format!(
+            "{fp} is a fingerprint of scheme 1 (fnv1a64:, from an enth before 2026-12-15), which counted the values REAPER's automation puts into the patch; this enth gives and checks fp2: fingerprints"
+        ),
+        _ => format!("'{fp}' is not a fingerprint enth gives (fp2: and 16 hex digits)"),
+    };
+    error::usage(
+        "fingerprint_scheme",
+        message,
+        format!(
+            "export it again (enth rpp export {project} --fx {}) and give the fp2: fingerprint it prints; nothing was written",
+            k + 1
+        ),
+    )
+}
+
 struct Apply<'a> {
     project: &'a Path,
     candidate: &'a Path,
@@ -342,15 +363,15 @@ fn apply(a: &Apply<'_>) -> Res {
     // The fingerprint first: a stale one costs nothing else.
     let forced = match a.fingerprint.map(str::trim) {
         Some(fp) if fp == before => false,
-        Some(fp) if a.force => {
-            let _ = fp;
-            true
+        _ if a.force => true,
+        Some(fp) if rpp::fingerprint_scheme(fp) != Some(2) => {
+            return Err(scheme_error(fp, &p.name, k));
         }
         Some(fp) => {
             return Err(error::invalid(
                 "stale_fingerprint",
                 format!(
-                    "instance {} of {} has fingerprint {before}, not {fp}: its patch changed since that export (an edit in REAPER, or automation saved into it)",
+                    "instance {} of {} has fingerprint {before}, not {fp}: its patch changed since that export (an edit in REAPER: a knob, a route, a slot, a macro's name, a preset; automated values do not count)",
                     k + 1,
                     p.name
                 ),
@@ -362,11 +383,10 @@ fn apply(a: &Apply<'_>) -> Res {
             )
             .in_file(p.name.clone()));
         }
-        None if a.force => true,
         None => {
             return Err(error::usage(
                 "fingerprint_required",
-                "apply needs the fingerprint the export gave (--fingerprint fnv1a64:…), so a newer edit in REAPER is never overwritten",
+                "apply needs the fingerprint the export gave (--fingerprint fp2:…), so a newer edit in REAPER is never overwritten",
                 format!(
                     "enth rpp export {} --fx {} prints it; --force writes without one",
                     p.name,
@@ -457,7 +477,7 @@ fn apply(a: &Apply<'_>) -> Res {
             "check the disk and write again",
         ));
     }
-    let fingerprint = rpp::fingerprint(&text);
+    let fingerprint = new.fingerprint();
     if !new.envelopes.is_empty() {
         notes.push(format!(
             "automation on {} keeps playing over the new patch: an envelope sets its parameter whatever the patch says",

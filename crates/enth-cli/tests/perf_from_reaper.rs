@@ -9,7 +9,7 @@ mod common;
 
 use common::{Scratch, json, run};
 use enth_cli::perf::{Perf, Source};
-use enth_cli::rpp::fingerprint;
+use enth_cli::rpp::{fingerprint, fnv1a64};
 use enth_cli::schema::{PerfFile, PerfFromReaperOut};
 use serde_json::{Value, json};
 
@@ -76,14 +76,28 @@ fn envelope(param: usize, name: &str, points: &[(f64, f64, i64)]) -> Value {
             "points": points, "samples": [], "at_span_start": 0.0 })
 }
 
+/// The host parameters the envelopes drive (active, 0-71): what the patch fingerprint leaves out.
+fn driven(envelopes: &[Value]) -> Vec<usize> {
+    let mut d: Vec<usize> = envelopes
+        .iter()
+        .filter(|e| e["active"] != false)
+        .filter_map(|e| e["param_index"].as_u64())
+        .map(|p| p as usize)
+        .filter(|&p| p < 72)
+        .collect();
+    d.sort_unstable();
+    d
+}
+
 /// A capture of the instance on track 1 (FX 0), span 1-3 s, with `tracks`, `sends` and `envelopes`.
 fn base(tracks: &[Value], sends: &[Value], envelopes: &[Value]) -> Value {
+    let fp = fingerprint(PATCH, &driven(envelopes));
     json!({
         "schema": "enth.reaper-capture/1", "reaper": "7.82/linux-x86_64", "project": "song.rpp", "sample_rate": 48000,
         "span": { "start_s": 1.0, "end_s": 3.0 }, "lookback_s": 0.0,
         "instance": { "track_index": 1, "fx_index": 0, "fx_guid": "{0}", "fx_name": "CLAPi: enth (enth)",
                       "format": "CLAP", "enabled": true, "offline": false, "wet": 1.0 },
-        "state": { "patch": PATCH, "fingerprint": fingerprint(PATCH), "enth": "" },
+        "state": { "patch": PATCH, "fingerprint": fp, "enth": "" },
         "tracks": tracks, "sends": sends, "envelopes": envelopes, "driven": [],
         "tempo": { "project_bpm": 120.0, "bpm_at_span_start": 120.0, "markers": [] }
     })
@@ -287,7 +301,29 @@ fn an_envelope_point_moves_the_performances_fingerprint_and_not_the_patchs() {
     );
     assert_ne!(a.fingerprints.perf, b.fingerprints.perf);
     assert_eq!(a.fingerprints.patch, b.fingerprints.patch);
-    assert_eq!(a.fingerprints.patch, fingerprint(PATCH));
+    // Scheme 2, with macro 2 (index 1, automated) left out.
+    assert_eq!(a.fingerprints.patch, fingerprint(PATCH, &[1]));
+    assert!(
+        a.fingerprints.patch.starts_with("fp2:") && a.fingerprints.perf.starts_with("fnv1a64:")
+    );
+    // REAPER put the envelope's value at another edit cursor into macro 2: the patch text differs, its fingerprint
+    // does not (lane EXC); scheme 1 differed.
+    let moved = PATCH.replacen(
+        r#"{"value":0.0,"name":"Detune"}"#,
+        r#"{"value":0.4,"name":"Detune"}"#,
+        1,
+    );
+    assert_ne!(moved, PATCH, "the fixture names macro 2 Detune");
+    let mut c = make(0.5);
+    c["state"] = json!({ "patch": moved, "fingerprint": fingerprint(&moved, &[1]), "enth": "" });
+    let (m, _) = capture(&s, "m.json", &c, &[]);
+    assert_eq!(m.fingerprints.patch, a.fingerprints.patch);
+    assert_ne!(fnv1a64(&moved), fnv1a64(PATCH));
+    // An older action's capture (scheme 1, `fnv1a64:` of the whole text) still reads; the receipt says scheme 2.
+    let mut old = make(0.5);
+    old["state"]["fingerprint"] = json!(fnv1a64(PATCH));
+    let (o, _) = capture(&s, "o.json", &old, &[]);
+    assert_eq!(o.fingerprints.patch, a.fingerprints.patch);
 }
 
 #[test]
@@ -327,7 +363,7 @@ fn a_renamed_or_remapped_macro_is_flagged() {
     // Macro 2 now detunes osc1 by 50 %: the previous receipt saw 25 %.
     let patch = PATCH.replace(r#""depth":25.0"#, r#""depth":50.0"#);
     cap["envelopes"][0]["lane_name"] = json!("Detune / enth");
-    cap["state"] = json!({ "patch": patch, "fingerprint": fingerprint(&patch), "enth": "" });
+    cap["state"] = json!({ "patch": patch, "fingerprint": fingerprint(&patch, &[1]), "enth": "" });
     let (t, _) = capture(&s, "c.json", &cap, &["--previous", &receipt]);
     assert_eq!(codes(&t), ["macro_changed"]);
     assert!(
@@ -414,6 +450,8 @@ fn a_capture_that_makes_no_performance_is_refused() {
     let mut stale = good.clone();
     stale["state"]["fingerprint"] = json!("fnv1a64:0000000000000000");
     fails(&s, "b.json", &stale, 3, "bad_capture");
+    stale["state"]["fingerprint"] = json!("fp2:0000000000000000");
+    fails(&s, "b2.json", &stale, 3, "bad_capture");
     let mut other = good.clone();
     other["schema"] = json!("enth.reaper-capture/9");
     fails(&s, "c.json", &other, 3, "bad_capture");

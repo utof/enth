@@ -121,7 +121,7 @@ expression: v
           ]
         },
         "fingerprint": {
-          "description": "Its fingerprint as `enth rpp export` gives it (the baseline's is what `enth rpp apply` checks).",
+          "description": "Its fingerprint in the instance, as `enth rpp export` gives it (the baseline's is what `enth rpp apply`\nchecks; a candidate's is what the instance has once it is applied).",
           "type": "string"
         },
         "label": {
@@ -303,7 +303,7 @@ expression: v
           "type": "array"
         },
         "fingerprint": {
-          "description": "FNV-1a 64 of its saved patch (`fnv1a64:` and 16 hex digits): give it to `enth rpp apply --fingerprint`.",
+          "description": "Its patch's fingerprint (`fp2:` and 16 hex digits: FNV-1a 64 of the saved patch with the `host_driven` values\nas `null`): give it to `enth rpp apply --fingerprint`.",
           "type": "string"
         },
         "format": {
@@ -326,6 +326,13 @@ expression: v
         "fx_name": {
           "description": "Its own name, when the owner renamed it in REAPER.",
           "type": "string"
+        },
+        "host_driven": {
+          "description": "The host parameters an active envelope drives, by what they are in the patch (`macro1`,\n`slot3 filter1.cutoff`, `slot5 (empty)`): their values in the saved patch are REAPER's (the envelope at the\nedit cursor), so the fingerprint leaves them out (version 2).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "index": {
           "description": "Its number in the file, from 1: `--fx N`.",
@@ -365,15 +372,16 @@ expression: v
         "bypassed",
         "offline",
         "envelopes",
+        "host_driven",
         "fingerprint"
       ],
       "type": "object"
     }
   },
-  "$id": "enth.rpp-audition/1",
+  "$id": "enth.rpp-audition/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.rpp-audition/1`: the project's patch and candidates, rendered by REAPER over one window, as clips.",
+  "description": "`enth.rpp-audition/2`: the project's patch and candidates, rendered by REAPER over one window, as clips.",
   "properties": {
     "clips": {
       "description": "One clip per patch and source, in the order heard (each source's patches side by side).",
@@ -425,8 +433,8 @@ expression: v
       "description": "How REAPER was run."
     },
     "schema": {
-      "const": "enth.rpp-audition/1",
-      "description": "`enth.rpp-audition/1`.",
+      "const": "enth.rpp-audition/2",
+      "description": "`enth.rpp-audition/2`.",
       "type": "string"
     },
     "sources": {

@@ -24,7 +24,7 @@ expression: v
           "type": "array"
         },
         "fingerprint": {
-          "description": "FNV-1a 64 of its saved patch (`fnv1a64:` and 16 hex digits): give it to `enth rpp apply --fingerprint`.",
+          "description": "Its patch's fingerprint (`fp2:` and 16 hex digits: FNV-1a 64 of the saved patch with the `host_driven` values\nas `null`): give it to `enth rpp apply --fingerprint`.",
           "type": "string"
         },
         "format": {
@@ -47,6 +47,13 @@ expression: v
         "fx_name": {
           "description": "Its own name, when the owner renamed it in REAPER.",
           "type": "string"
+        },
+        "host_driven": {
+          "description": "The host parameters an active envelope drives, by what they are in the patch (`macro1`,\n`slot3 filter1.cutoff`, `slot5 (empty)`): their values in the saved patch are REAPER's (the envelope at the\nedit cursor), so the fingerprint leaves them out (version 2).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "index": {
           "description": "Its number in the file, from 1: `--fx N`.",
@@ -86,6 +93,7 @@ expression: v
         "bypassed",
         "offline",
         "envelopes",
+        "host_driven",
         "fingerprint"
       ],
       "type": "object"
@@ -121,10 +129,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.rpp-apply/1",
+  "$id": "enth.rpp-apply/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.rpp-apply/1`: a patch written into one instance, in a copy of the project unless `--in-place`.",
+  "description": "`enth.rpp-apply/2`: a patch written into one instance, in a copy of the project unless `--in-place`.",
   "properties": {
     "backup": {
       "description": "`--in-place`: where the project's old bytes are.",
@@ -181,8 +189,8 @@ expression: v
       "type": "string"
     },
     "schema": {
-      "const": "enth.rpp-apply/1",
-      "description": "`enth.rpp-apply/1`.",
+      "const": "enth.rpp-apply/2",
+      "description": "`enth.rpp-apply/2`.",
       "type": "string"
     },
     "verified": {

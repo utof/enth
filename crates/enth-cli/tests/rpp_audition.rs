@@ -109,7 +109,7 @@ fn renders_copies_and_leaves_the_project_alone() {
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let r: RppAuditionOut = serde_json::from_value(json(&o)).unwrap();
-    assert_eq!(r.schema, "enth.rpp-audition/1");
+    assert_eq!(r.schema, "enth.rpp-audition/2");
     assert!(r.project_unchanged);
     assert_eq!(std::fs::read(&song).unwrap(), before);
     assert_eq!(left_beside(&s), Vec::<String>::new());

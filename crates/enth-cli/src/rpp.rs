@@ -16,16 +16,25 @@
 //!   `Patch::to_json()`, and the patch wins when the plugin loads (docs/session.md), so the host values in `params`
 //!   can stay as they are.
 //!
-//! **The fingerprint** of an instance is FNV-1a 64 (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`) of the
-//! UTF-8 bytes of its `patch` field, written `fnv1a64:` and 16 lower-case hex digits: cheap to compute in REAPER's Lua
-//! (`scripts/reaper/enth_exchange.lua` computes the same) and changed by any change to the patch the plugin saves,
-//! host-parameter moves included (the plugin folds them into the patch when it saves).
+//! **The fingerprint** of an instance (scheme 2, lane EXC, 2026-12-15) is `fp2:` and 16 lower-case hex digits: FNV-1a 64
+//! (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`) of the UTF-8 bytes of its `patch` field with the value of
+//! every **host-driven** parameter replaced by `null` ([`host_normalised`]). A host parameter (0-7 the macros, 8-71
+//! the slots) is host-driven when an active automation envelope drives it: REAPER puts the envelope's value at the
+//! edit cursor into the instance, the plugin folds it into the patch when it saves, so that value says where the
+//! cursor stood, not what the owner edited. For a macro the value is `macros[N].value`; for a slot, the value of the
+//! parameter the slot points at (`slots["S"]`'s address: `voice.*`, `master.*`, or a module's `params`). The edit is
+//! textual (each value's bytes, found by a small JSON scan, become `null`), so REAPER's Lua computes the same without
+//! re-serialising a number (`scripts/reaper/enth_exchange.lua`). Every other byte counts: a knob with no envelope, a
+//! route, a slot's assignment, a macro's name, a module added, a preset loaded. Scheme 1 (lane PRF) was `fnv1a64:` of
+//! the whole text; its fingerprints are refused as another scheme ([`fingerprint_scheme`]), never compared.
 //!
 //! **Writing** ([`write_patch`]) replaces only the instance's state lines: inside the state JSON only the `patch`
 //! string (the rest of the JSON byte for byte), the length before it, and for VST3 the size in REAPER's header; the
 //! controller's state, the indentation and the line endings stay. The new lines are 128 characters, as REAPER writes.
 
 use std::fmt;
+
+use enth_patch::model::{MACROS, SLOTS};
 
 /// enth's permanent CLAP id (docs/naming.md).
 pub const CLAP_ID: &str = "dev.enth.synth";
@@ -77,6 +86,8 @@ pub struct Instance {
     pub offline: bool,
     /// The parameters its automation envelopes (`<PARMENV`) drive, as the file names them (`0:macro_1`, …).
     pub envelopes: Vec<String>,
+    /// The host parameters (0-71) an active envelope drives, sorted: their values are left out of the fingerprint.
+    pub driven: Vec<usize>,
     /// The `patch` field: the plugin's `Patch::to_json()`.
     pub patch: String,
     /// Where its state is in the file.
@@ -84,9 +95,14 @@ pub struct Instance {
 }
 
 impl Instance {
-    /// FNV-1a 64 of the `patch` field ([`fingerprint`]).
+    /// The fingerprint of its patch ([`fingerprint`] with its host-driven parameters).
     pub fn fingerprint(&self) -> String {
-        fingerprint(&self.patch)
+        fingerprint(&self.patch, &self.driven)
+    }
+
+    /// The fingerprint `patch` would have in this instance (its envelopes stay when a patch is written).
+    pub fn fingerprint_of(&self, patch: &str) -> String {
+        fingerprint(patch, &self.driven)
     }
 
     /// The lines (from 0) its state's base64 takes in the file, `[first, end)`.
@@ -105,14 +121,141 @@ struct Span {
     header: Option<(usize, usize)>,
 }
 
-/// FNV-1a 64 of `text`'s UTF-8 bytes: `fnv1a64:` and 16 lower-case hex digits.
-pub fn fingerprint(text: &str) -> String {
+/// The patch fingerprint's prefix, scheme 2.
+pub const FP2: &str = "fp2:";
+/// Scheme 1's prefix (lane PRF): FNV-1a 64 of the whole patch text. Still the performance fingerprint's.
+pub const FNV1A64: &str = "fnv1a64:";
+/// The host parameters: 8 macros, then 64 slots (`macro_1..8`, `slot_1..64`, REAPER's indices 0-71).
+pub const HOST_PARAMS: usize = MACROS + SLOTS;
+
+fn fnv1a64_of(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in text.bytes() {
+    for &b in bytes {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("fnv1a64:{h:016x}")
+    h
+}
+
+/// FNV-1a 64 of `text`'s UTF-8 bytes: `fnv1a64:` and 16 lower-case hex digits (scheme 1's patch fingerprint, and
+/// the performance fingerprint).
+pub fn fnv1a64(text: &str) -> String {
+    format!("{FNV1A64}{:016x}", fnv1a64_of(text.as_bytes()))
+}
+
+/// The patch fingerprint, scheme 2: `fp2:` and FNV-1a 64 of [`host_normalised`]`(patch, driven)`, 16 hex digits.
+pub fn fingerprint(patch: &str, driven: &[usize]) -> String {
+    format!(
+        "{FP2}{:016x}",
+        fnv1a64_of(host_normalised(patch, driven).as_bytes())
+    )
+}
+
+/// The scheme a fingerprint is written in: 2 (`fp2:` and 16 hex digits), 1 (`fnv1a64:` and 16), or `None`.
+pub fn fingerprint_scheme(text: &str) -> Option<u8> {
+    let hex16 = |h: &str| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit());
+    if text.strip_prefix(FP2).is_some_and(hex16) {
+        Some(2)
+    } else if text.strip_prefix(FNV1A64).is_some_and(hex16) {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// `patch` with the value of each host parameter in `driven` (0-71) replaced by `null`: the text the fingerprint is
+/// taken over. A parameter whose value the text does not hold (an empty slot, an address no module has, text that is
+/// not a patch) changes nothing.
+pub fn host_normalised(patch: &str, driven: &[usize]) -> String {
+    let b = patch.as_bytes();
+    let mut spans: Vec<(usize, usize)> = driven
+        .iter()
+        .filter_map(|&p| host_value_span(b, p))
+        .collect();
+    spans.sort_unstable();
+    spans.dedup();
+    let mut out = String::with_capacity(patch.len());
+    let mut at = 0;
+    for (s, e) in spans {
+        if s < at {
+            continue;
+        }
+        out.push_str(&patch[at..s]);
+        out.push_str("null");
+        at = e;
+    }
+    out.push_str(&patch[at..]);
+    out
+}
+
+/// What each host-driven parameter is in `patch`: `macro1`, `slot3 filter1.cutoff`, `slot5 (empty)`.
+pub fn describe_driven(patch: &str, driven: &[usize]) -> Vec<String> {
+    driven
+        .iter()
+        .filter(|&&p| p < HOST_PARAMS)
+        .map(|&p| {
+            if p < MACROS {
+                format!("macro{}", p + 1)
+            } else {
+                let slot = p - MACROS + 1;
+                match slot_address(patch.as_bytes(), slot) {
+                    Some(a) => format!("slot{slot} {a}"),
+                    None => format!("slot{slot} (empty)"),
+                }
+            }
+        })
+        .collect()
+}
+
+/// Slot `slot`'s address (from 1) in the patch text.
+fn slot_address(b: &[u8], slot: usize) -> Option<String> {
+    let (s, _) = Scan::new(b, 0).member(&["slots"]).ok()??;
+    let key = slot.to_string();
+    let (vs, ve) = Scan::new(b, s).member(&[key.as_str()]).ok()??;
+    serde_json::from_slice(&b[vs..ve]).ok()
+}
+
+/// The byte range of host parameter `p`'s value in the patch text.
+fn host_value_span(b: &[u8], p: usize) -> Option<(usize, usize)> {
+    if p < MACROS {
+        let (ms, _) = Scan::new(b, 0).member(&["macros"]).ok()??;
+        let (es, _) = Scan::new(b, ms).element(p).ok()??;
+        return Scan::new(b, es).member(&["value"]).ok()?;
+    }
+    if p >= HOST_PARAMS {
+        return None;
+    }
+    let addr = slot_address(b, p - MACROS + 1)?;
+    let (target, param) = addr.split_once('.')?;
+    if matches!(target, "voice" | "master") {
+        let (ts, _) = Scan::new(b, 0).member(&[target]).ok()??;
+        return Scan::new(b, ts).member(&[param]).ok()?;
+    }
+    for section in ["generators", "voice_fx", "fx", "modulators"] {
+        let Some((ss, _)) = Scan::new(b, 0).member(&[section]).ok().flatten() else {
+            continue;
+        };
+        for k in 0.. {
+            let Some((es, _)) = Scan::new(b, ss).element(k).ok().flatten() else {
+                break;
+            };
+            let id = Scan::new(b, es)
+                .member(&["id"])
+                .ok()
+                .flatten()
+                .and_then(|(is, ie)| serde_json::from_slice::<String>(&b[is..ie]).ok());
+            if id.as_deref() == Some(target) {
+                let (ps, _) = Scan::new(b, es).member(&["params"]).ok()??;
+                return Scan::new(b, ps).member(&[param]).ok()?;
+            }
+        }
+    }
+    None
+}
+
+/// The leading parameter index of a `<PARMENV` name (`0:macro_1` gives 0, `12` gives 12).
+fn envelope_param(name: &str) -> Option<usize> {
+    name.split(':').next()?.parse().ok()
 }
 
 /// Why a project cannot be read or written.
@@ -191,6 +334,9 @@ struct Chain {
     last: Option<usize>,
 }
 
+/// An instance's automation envelopes: the `<PARMENV` line's name and whether it is active (`ACT` not 0).
+type Envelopes = Vec<(String, bool)>;
+
 enum Block {
     Track,
     Chain(Chain),
@@ -198,6 +344,8 @@ enum Block {
     Enth(usize, Vec<usize>),
     /// A CLAP instance's `<STATE`.
     State,
+    /// An automation envelope (`<PARMENV`) of an instance: the instance (index into `extra`) and the envelope's.
+    Env(usize, usize),
     /// Any other plugin, or any other block.
     Other,
 }
@@ -236,7 +384,8 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
     let mut in_track = false;
     let mut pending: Vec<Pending> = Vec::new();
     let mut found: Vec<Instance> = Vec::new();
-    let mut extra: Vec<(Option<String>, Vec<String>)> = Vec::new();
+    // Per instance: its FXID, and its envelopes (name, active).
+    let mut extra: Vec<(Option<String>, Envelopes)> = Vec::new();
     // An FX chain file has no `<FXCHAIN`: its lines are the chain.
     let chain_file = !text.trim_start().starts_with('<');
     let mut file_chain = Chain {
@@ -332,12 +481,17 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                     None => Block::Other,
                 }
             } else if head == "PARMENV" {
-                if let Some(i) =
-                    innermost_chain(&stack, chain_file.then_some(&file_chain)).and_then(|c| c.last)
+                match innermost_chain(&stack, chain_file.then_some(&file_chain))
+                    .and_then(|c| c.last)
                 {
-                    extra[i].1.push(words.get(1).cloned().unwrap_or_default());
+                    Some(i) => {
+                        extra[i]
+                            .1
+                            .push((words.get(1).cloned().unwrap_or_default(), true));
+                        Block::Env(i, extra[i].1.len() - 1)
+                    }
+                    None => Block::Other,
                 }
-                Block::Other
             } else {
                 Block::Other
             };
@@ -372,6 +526,14 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
             Some(Block::Enth(_, vst_lines)) => {
                 if !line.is_empty() {
                     vst_lines.push(n);
+                }
+            }
+            Some(Block::Env(i, j)) => {
+                // `ACT 0 …`: the envelope is off (REAPER does not play it).
+                let w = words();
+                if w.first().is_some_and(|w| w == "ACT") {
+                    let (i, j) = (*i, *j);
+                    extra[i].1[j].1 = w.get(1).is_none_or(|v| v != "0");
                 }
             }
             Some(Block::State) => {
@@ -416,7 +578,16 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
     }
     for (inst, (guid, envs)) in found.iter_mut().zip(extra) {
         inst.fx_guid = guid;
-        inst.envelopes = envs;
+        let mut driven: Vec<usize> = envs
+            .iter()
+            .filter(|(_, active)| *active)
+            .filter_map(|(name, _)| envelope_param(name))
+            .filter(|&p| p < HOST_PARAMS)
+            .collect();
+        driven.sort_unstable();
+        driven.dedup();
+        inst.driven = driven;
+        inst.envelopes = envs.into_iter().map(|(name, _)| name).collect();
     }
     Ok(found)
 }
@@ -531,6 +702,7 @@ fn read_instance(
         bypassed: p.bypass.0,
         offline: p.bypass.1,
         envelopes: Vec::new(),
+        driven: Vec::new(),
         patch,
         span,
     })
@@ -594,7 +766,37 @@ struct Scan<'a> {
     i: usize,
 }
 
-impl Scan<'_> {
+impl<'a> Scan<'a> {
+    fn new(b: &'a [u8], i: usize) -> Self {
+        Scan { b, i }
+    }
+
+    /// In the array at the cursor, element `k` (from 0): its byte range.
+    fn element(&mut self, k: usize) -> Result<Option<(usize, usize)>, String> {
+        self.ws();
+        if self.b.get(self.i) != Some(&b'[') {
+            return Err("bad JSON: an array expected".to_owned());
+        }
+        self.i += 1;
+        let mut n = 0;
+        loop {
+            self.ws();
+            match self.b.get(self.i) {
+                Some(b']') | None => return Ok(None),
+                Some(b',') => {
+                    self.i += 1;
+                    continue;
+                }
+                _ => {}
+            }
+            let span = self.value()?;
+            if n == k {
+                return Ok(Some(span));
+            }
+            n += 1;
+        }
+    }
+
     fn ws(&mut self) {
         while self.b.get(self.i).is_some_and(u8::is_ascii_whitespace) {
             self.i += 1;
@@ -821,12 +1023,153 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
+    const STARTER: &str = include_str!("../../../xtask/src/preset/starter-clap-saved.rpp");
+
     #[test]
-    fn the_fingerprint_is_fnv1a_64() {
+    fn the_hash_is_fnv1a_64() {
         // The published test vectors.
-        assert_eq!(fingerprint(""), "fnv1a64:cbf29ce484222325");
-        assert_eq!(fingerprint("a"), "fnv1a64:af63dc4c8601ec8c");
-        assert_eq!(fingerprint("foobar"), "fnv1a64:85944171f73967e8");
+        assert_eq!(fnv1a64(""), "fnv1a64:cbf29ce484222325");
+        assert_eq!(fnv1a64("a"), "fnv1a64:af63dc4c8601ec8c");
+        assert_eq!(fnv1a64("foobar"), "fnv1a64:85944171f73967e8");
+        // Scheme 2 with nothing driven is the same hash under its own prefix.
+        assert_eq!(fingerprint("foobar", &[]), "fp2:85944171f73967e8");
+        assert_eq!(fingerprint_scheme("fp2:85944171f73967e8"), Some(2));
+        assert_eq!(fingerprint_scheme("fnv1a64:85944171f73967e8"), Some(1));
+        assert_eq!(fingerprint_scheme("fp2:85944171f73967e"), None);
+        assert_eq!(fingerprint_scheme("sha1:85944171f73967e8"), None);
+    }
+
+    /// A patch as the plugin saves it: two modules, a slot on a module, one on `voice`, one on nothing.
+    const PATCH: &str = r#"{"schema":1,"engine":"0.4.0","meta":{"name":"x \"value\":1"},"voice":{"mode":"poly","glide":0.0,"amp_env":"env1"},"master":{"level":-3.5},"generators":[{"id":"osc1","kind":"osc","params":{"wave":"saw","level":100.0}}],"voice_fx":[{"id":"filter1","kind":"svf","params":{"cutoff":1000.0,"resonance":20.0}}],"fx":[],"modulators":[{"id":"env1","kind":"adsr","params":{"attack":2.0}}],"routes":[{"src":"macro1","dst":"filter1.cutoff","depth":50.0}],"macros":[{"value":0.25,"name":"Edge"},{"value":0.0},{"value":1.0},{"value":0.0},{"value":0.0},{"value":0.0},{"value":0.0},{"value":0.0}],"slots":{"1":"filter1.cutoff","2":"voice.glide","7":"master.level","9":"osc1.wave"}}"#;
+
+    #[test]
+    fn host_driven_values_become_null_and_nothing_else_moves() {
+        // Macro 1 (index 0) and slot 1 (index 8, the cutoff).
+        let n = host_normalised(PATCH, &[0, 8]);
+        assert_eq!(
+            n,
+            PATCH
+                .replacen(
+                    r#"{"value":0.25,"name":"Edge"}"#,
+                    r#"{"value":null,"name":"Edge"}"#,
+                    1
+                )
+                .replacen(r#""cutoff":1000.0"#, r#""cutoff":null"#, 1)
+        );
+        // Macro 3; slot 2 (voice.glide), slot 7 (master.level), slot 9 (an enum, written as text).
+        let n = host_normalised(PATCH, &[2, 9, 14, 16]);
+        assert!(n.contains(r#"{"value":0.25,"name":"Edge"},{"value":0.0},{"value":null}"#));
+        assert!(n.contains(r#""glide":null,"#) && n.contains(r#""master":{"level":null}"#));
+        assert!(n.contains(r#""wave":null,"#));
+        // An empty slot (3), a parameter past the 72 (REAPER's own wet, bypass, the VST3 CC parameters), and a
+        // repeat change nothing more.
+        assert_eq!(host_normalised(PATCH, &[10, 72, 90]), PATCH);
+        assert_eq!(
+            host_normalised(PATCH, &[0, 0]),
+            host_normalised(PATCH, &[0])
+        );
+        // Not a patch: unchanged, never a panic.
+        assert_eq!(host_normalised("not json", &[0, 8]), "not json");
+        assert_eq!(
+            host_normalised(r#"{"macros":[1,2"#, &[0, 1, 8]),
+            r#"{"macros":[1,2"#
+        );
+    }
+
+    #[test]
+    fn the_fingerprint_follows_edits_and_not_the_cursor() {
+        let fp = |p: &str| fingerprint(p, &[0, 8]);
+        let base = fp(PATCH);
+        // REAPER putting another value into the automated macro 1 and slot 1: the same fingerprint.
+        let cursor = PATCH
+            .replacen(r#""value":0.25"#, r#""value":0.875"#, 1)
+            .replacen(r#""cutoff":1000.0"#, r#""cutoff":4321.5"#, 1);
+        assert_eq!(fp(&cursor), base);
+        assert_ne!(fnv1a64(&cursor), fnv1a64(PATCH), "scheme 1 saw the cursor");
+        // Real edits: a knob with no envelope, a macro's name, a route, a slot's assignment.
+        for edited in [
+            PATCH.replacen(r#""resonance":20.0"#, r#""resonance":21.0"#, 1),
+            PATCH.replacen(r#""name":"Edge""#, r#""name":"Bite""#, 1),
+            PATCH.replacen(r#""depth":50.0"#, r#""depth":25.0"#, 1),
+            PATCH.replacen(r#""1":"filter1.cutoff""#, r#""1":"filter1.resonance""#, 1),
+            PATCH.replacen(
+                r#"{"value":0.0},{"value":1.0}"#,
+                r#"{"value":0.5},{"value":1.0}"#,
+                1,
+            ),
+        ] {
+            assert_ne!(fp(&edited), base, "{edited}");
+        }
+        // Adding or removing an envelope is an edit too (the value counts again).
+        assert_ne!(fingerprint(PATCH, &[0]), base);
+        assert_eq!(
+            describe_driven(PATCH, &[0, 8, 10, 15]),
+            [
+                "macro1",
+                "slot1 filter1.cutoff",
+                "slot3 (empty)",
+                "slot8 (empty)"
+            ]
+        );
+    }
+
+    /// The cases the Lua library must give too (the `patch-exchange` REAPER scenario checks it on them), written by
+    /// an independent oracle.
+    #[test]
+    fn the_shared_vectors_hold() {
+        let doc: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../xtask/reaper/fingerprint-vectors.json"
+        ))
+        .unwrap();
+        let cases = doc["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 6);
+        for c in cases {
+            let patch = c["patch"].as_str().unwrap();
+            let driven: Vec<usize> = c["driven"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| usize::try_from(d.as_u64().unwrap()).unwrap())
+                .collect();
+            assert_eq!(
+                host_normalised(patch, &driven),
+                c["normalised"].as_str().unwrap(),
+                "{}",
+                c["what"]
+            );
+            assert_eq!(
+                fingerprint(patch, &driven),
+                c["fingerprint"].as_str().unwrap(),
+                "{}",
+                c["what"]
+            );
+        }
+    }
+
+    #[test]
+    fn active_envelopes_name_the_driven_parameters() {
+        let insts = instances(STARTER).unwrap();
+        assert!(insts.iter().all(|i| i.driven.is_empty()));
+        // Envelopes on macro 1 (active), slot 1 (index 8, inactive) and REAPER's wet (index 73): only macro 1 drives.
+        let env = |name: &str, act: &str| {
+            format!(
+                "      <PARMENV {name} 0 1 0\r\n        EGUID {{11111111-2222-3333-4444-555555555555}}\r\n        ACT {act} -1\r\n        PT 0 0 0\r\n      >\r\n"
+            )
+        };
+        let at = STARTER.find("      FXID ").unwrap();
+        let text = format!(
+            "{}{}{}{}{}",
+            &STARTER[..at],
+            env("0:macro_1", "1"),
+            env("8:slot_1", "0"),
+            env("73:wet", "1"),
+            &STARTER[at..]
+        );
+        let insts = instances(&text).unwrap();
+        assert_eq!(insts[0].envelopes, ["0:macro_1", "8:slot_1", "73:wet"]);
+        assert_eq!(insts[0].driven, [0]);
+        assert!(insts[1..].iter().all(|i| i.driven.is_empty()));
+        assert_eq!(insts[0].fingerprint(), fingerprint(&insts[0].patch, &[0]));
     }
 
     #[test]

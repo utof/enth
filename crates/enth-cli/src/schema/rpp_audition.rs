@@ -1,4 +1,4 @@
-//! **Owner: lane CAP** (2026-12-14). `enth rpp audition` (`enth.rpp-audition/1`): a passage of a REAPER project
+//! **Owner: lane CAP** (2026-12-14). `enth rpp audition` (`enth.rpp-audition/2`): a passage of a REAPER project
 //! rendered by REAPER itself (its command-line render of copies of the project) with the project's patch and with
 //! candidates, as the synth alone, its track or the mix, handed to `enth audition` as aligned, labelled clips. Small
 //! on purpose: what changed, the window, the levels and gains, and where the clips are; the audio stays in files.
@@ -10,11 +10,11 @@ use super::audition::LevelOut;
 use super::handoff::RppInstanceOut;
 use super::types::ChangeOut;
 
-/// `enth.rpp-audition/1`: the project's patch and candidates, rendered by REAPER over one window, as clips.
+/// `enth.rpp-audition/2`: the project's patch and candidates, rendered by REAPER over one window, as clips.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RppAuditionOut {
-    /// `enth.rpp-audition/1`.
+    /// `enth.rpp-audition/2`.
     pub schema: String,
     /// The project read. It is never written: every render is of a copy.
     pub project: String,
@@ -75,7 +75,8 @@ pub struct HostPatchOut {
     /// The candidate's file; absent for the baseline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
-    /// Its fingerprint as `enth rpp export` gives it (the baseline's is what `enth rpp apply` checks).
+    /// Its fingerprint in the instance, as `enth rpp export` gives it (the baseline's is what `enth rpp apply`
+    /// checks; a candidate's is what the instance has once it is applied).
     pub fingerprint: String,
     /// What it changes from the baseline, in real units (`enth diff`'s); empty for the baseline.
     pub changes: Vec<ChangeOut>,

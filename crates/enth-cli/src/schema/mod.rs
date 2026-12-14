@@ -117,14 +117,15 @@ pub mod ids {
     pub const PERF_FROM_REAPER: &str = "enth.perf-from-reaper/1";
     /// What REAPER's capture action writes, read by `enth perf from-reaper` (lane CAP).
     pub const REAPER_CAPTURE: &str = "enth.reaper-capture/1";
-    /// `enth rpp list` (lane PRF).
-    pub const RPP_LIST: &str = "enth.rpp-list/1";
-    /// `enth rpp export` (lane PRF).
-    pub const RPP_EXPORT: &str = "enth.rpp-export/1";
-    /// `enth rpp apply` (lane PRF).
-    pub const RPP_APPLY: &str = "enth.rpp-apply/1";
-    /// `enth rpp audition` (lane CAP).
-    pub const RPP_AUDITION: &str = "enth.rpp-audition/1";
+    /// `enth rpp list` (lane PRF; /2, lane EXC: each instance's `host_driven`, and the fingerprint is scheme 2,
+    /// `fp2:`, which leaves the automated values out).
+    pub const RPP_LIST: &str = "enth.rpp-list/2";
+    /// `enth rpp export` (lane PRF; /2 as `rpp-list/2`).
+    pub const RPP_EXPORT: &str = "enth.rpp-export/2";
+    /// `enth rpp apply` (lane PRF; /2 as `rpp-list/2`).
+    pub const RPP_APPLY: &str = "enth.rpp-apply/2";
+    /// `enth rpp audition` (lane CAP; /2, lane EXC: the instance as `rpp-list/2`).
+    pub const RPP_AUDITION: &str = "enth.rpp-audition/2";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).

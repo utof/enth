@@ -491,7 +491,7 @@ pub fn run(a: &Args) -> Res {
         patches.push(HostPatchOut {
             label: label.clone(),
             file: Some(patchio::show(path)),
-            fingerprint: rpp::fingerprint(&json),
+            fingerprint: inst.fingerprint_of(&json),
             changes,
             same_as_baseline: same,
         });

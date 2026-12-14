@@ -645,7 +645,7 @@ expression: v
     },
     "fingerprints": {
       "$ref": "#/$defs/ReaperFingerprintsOut",
-      "description": "The fingerprints, each FNV-1a 64: of the patch (as `enth rpp` and the exchange record), and of the\nperformance (its compact JSON). A patch unchanged with a performance changed means the playing changed."
+      "description": "The fingerprints, each FNV-1a 64: of the patch (`fp2:`, as `enth rpp` and the exchange record: automated\nvalues left out, so the edit cursor does not move it), and of the performance (`fnv1a64:`, its compact JSON).\nA patch unchanged with a performance changed means the playing changed."
     },
     "hint": {
       "description": "What to do next.",
