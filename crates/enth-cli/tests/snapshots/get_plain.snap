@@ -5,7 +5,7 @@ expression: "record(&s, &plain, false)"
 exit: 0
 --- stdout
 {
-  "schema": "enth.get/1",
+  "schema": "enth.get/2",
   "source": "[TMP]/p.patch.json",
   "values": {
     "filter1.cutoff": 1000,

@@ -29,7 +29,9 @@ pub use types::*;
 /// version (AGENTS.md). Version 2 (2026-10-20, lane EV, the P1a G1 eval findings): `params` adds `reads_as`;
 /// `apply`, `diff` and `step` add `means` to route changes; `describe` adds `tonal` and
 /// `modulation.filter_sweep`, and its envelope fits out a tremolo; `check` and `step` no longer call a true/false
-/// item `thin` unless the nuisance renders disagree.
+/// item `thin` unless the nuisance renders disagree. Lane CLQ (2026-12-14): `apply/3` and `step/3` add `ranges` and
+/// `combined` (the touched routes' ranges on the patch after every op), `get/2` adds each route's range and
+/// `combined`.
 pub mod ids {
     /// `enth schema`.
     pub const SCHEMA: &str = "enth.schema/1";
@@ -42,9 +44,9 @@ pub mod ids {
     /// `enth new --list`.
     pub const TEMPLATES: &str = "enth.templates/1";
     /// `enth apply`.
-    pub const APPLY: &str = "enth.apply/2";
+    pub const APPLY: &str = "enth.apply/3";
     /// `enth get`.
-    pub const GET: &str = "enth.get/1";
+    pub const GET: &str = "enth.get/2";
     /// `enth diff`.
     pub const DIFF: &str = "enth.diff/2";
     /// `enth render`.
@@ -54,7 +56,7 @@ pub mod ids {
     /// `enth check`.
     pub const CHECK: &str = "enth.check/2";
     /// `enth step`.
-    pub const STEP: &str = "enth.step/2";
+    pub const STEP: &str = "enth.step/3";
     /// `enth guide`.
     pub const GUIDE: &str = "enth.guide/1";
     /// `enth suggest` (lane CL).

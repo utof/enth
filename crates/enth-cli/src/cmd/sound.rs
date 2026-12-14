@@ -11,6 +11,7 @@ use enth_patch::{Op, ParamAddr, Patch, canon};
 use enth_render::{DEFAULT_SEED, RenderOutput};
 
 use super::common::{self, HEADLINE, reading, readings, resolve_edits};
+use super::ranges;
 use super::{Reply, Res};
 use crate::cli::{Edits, FixArgs};
 use crate::error::{self, CliError, EXIT_CHECK_FAILED, EXIT_OK};
@@ -476,11 +477,14 @@ pub fn step(a: &StepArgs<'_>) -> Res {
         Some(c) if !c.pass => EXIT_CHECK_FAILED,
         _ => EXIT_OK,
     };
+    let (ranges, combined) = ranges::touched(&ed.after, &ed.ops);
     let out = StepOut {
         schema: ids::STEP.to_owned(),
         patch: patchio::show(out_path),
         wav: wav_path.as_deref().map(patchio::show),
-        applied: common::changes(&patch, &ed.ops),
+        applied: common::mark_stale(common::changes(&patch, &ed.ops), &ed.after),
+        ranges,
+        combined,
         inverse: ed.inverse_json(),
         perf: perf.to_out(),
         describe,

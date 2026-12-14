@@ -9,13 +9,14 @@ use enth_patch::catalogue::Builtin;
 use enth_patch::{ModuleId, ParamAddr, Patch, PatchError, file};
 
 use super::common::{self, readings, resolve_edits, show};
+use super::ranges;
 use super::{Reply, Res};
 use crate::cli::Edits;
 use crate::error::{self, CliError, Ctx, nearest};
 use crate::perf::{Perf, PerfArgs};
 use crate::schema::{
-    ApplyOut, DiffOut, DiffReading, GetOut, MetaOut, ModuleOut, NewOut, Reading, RouteOut,
-    TemplateOut, TemplatesOut, ids,
+    ApplyOut, DiffOut, DiffReading, GetOut, MetaOut, ModuleOut, NewOut, Reading, TemplateOut,
+    TemplatesOut, ids,
 };
 use crate::{patchio, templates};
 
@@ -92,11 +93,14 @@ pub fn apply(path: &Path, edits: &Edits, out: Option<&Path>, dry_run: bool, stdi
         patchio::write(target, &ed.after)?;
         Some(patchio::show(target))
     };
+    let (ranges, combined) = ranges::touched(&ed.after, &ed.ops);
     let res = ApplyOut {
         schema: ids::APPLY.to_owned(),
         wrote,
         dry_run,
-        applied: common::changes(&patch, &ed.ops),
+        applied: common::mark_stale(common::changes(&patch, &ed.ops), &ed.after),
+        ranges,
+        combined,
         ops: ed.ops_json(&patch),
         inverse: ed.inverse_json(),
     };
@@ -124,16 +128,6 @@ fn module_list(p: &Patch) -> Vec<ModuleOut> {
             kind: m.kind.key().to_owned(),
             section: pos.section.key().to_owned(),
             enabled: m.enabled,
-        })
-        .collect()
-}
-
-fn route_list(p: &Patch) -> Vec<RouteOut> {
-    p.routes
-        .iter()
-        .map(|r| RouteOut {
-            route: format!("{} -> {}", r.src, r.dst),
-            depth: f64::from(r.depth),
         })
         .collect()
 }
@@ -241,7 +235,7 @@ pub fn get(path: &Path, addrs: &[String], plain: bool) -> Res {
     let (mut modules, mut routes, mut meta) = (None, None, None);
     if addrs.is_empty() {
         modules = Some(module_list(&p));
-        routes = Some(route_list(&p));
+        routes = Some(ranges::routes(&p));
         for (_, m) in p.modules() {
             for (spec, v) in m.kind.params().iter().zip(&m.values) {
                 if *v != spec.default {
@@ -255,7 +249,7 @@ pub fn get(path: &Path, addrs: &[String], plain: bool) -> Res {
     for a in addrs {
         let a = a.trim();
         match a {
-            "routes" => routes = Some(route_list(&p)),
+            "routes" => routes = Some(ranges::routes(&p)),
             "modules" => modules = Some(module_list(&p)),
             "meta" => meta = Some(meta_of(&p)),
             "voice" => insert_builtin(&mut values, &p, Builtin::Voice, plain, false),
@@ -272,12 +266,18 @@ pub fn get(path: &Path, addrs: &[String], plain: bool) -> Res {
             _ => get_addr(&p, a, plain, &mut values)?,
         }
     }
+    let combined = if routes.is_some() {
+        ranges::combined_of(&p, &p.routes)
+    } else {
+        Vec::new()
+    };
     let res = GetOut {
         schema: ids::GET.to_owned(),
         source: patchio::show(path),
         values,
         modules,
         routes,
+        combined,
         meta,
     };
     Ok(Reply::new(&res).columns(&["id", "kind", "route", "depth"]))

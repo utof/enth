@@ -45,6 +45,8 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# Lane CLQ: the route-range tests play a patch on the engine and read what it gave the destination.
+enth-engine.workspace = true
 insta.workspace = true
 insta-cmd.workspace = true
 

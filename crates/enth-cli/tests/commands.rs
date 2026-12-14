@@ -191,6 +191,95 @@ fn get_summary_addresses_and_plain() {
     });
 }
 
+/// Lane CLQ: the December 14 review's case. The routes first and the bases after, or the other way round, give the
+/// same patch, and now the same `ranges`: where the routes take the formant on the patch after every op. The route
+/// op's own `means` says it describes the patch at that point in the op list.
+#[test]
+fn apply_reports_route_ranges_after_every_op() {
+    let s = Scratch::new("apply_ranges");
+    let base = s.new_patch("init", "base.patch.json");
+    let add = r#"{"add": "formant", "id": "formant1", "params": {"f1": "750Hz", "f2": "1160Hz"}},
+        {"add": "adsr", "id": "env2", "params": {"attack": "300ms", "sustain": "100%"}}"#;
+    let prep = run(&["apply", &base, "--ops", &format!("[{add}]")]);
+    assert_eq!(prep.code, 0, "{}", prep.stdout);
+    let routes = r#"{"route": "env2 -> formant1.f1", "depth": "+1.45oct"},
+        {"route": "env2 -> formant1.f2", "depth": "-1.6oct"}"#;
+    let bases = r#"{"set": "formant1.f1", "to": "300Hz"}, {"set": "formant1.f2", "to": "2200Hz"}"#;
+    let (a, b) = (s.path("a.patch.json"), s.path("b.patch.json"));
+    let first = run(&[
+        "apply",
+        &base,
+        "--ops",
+        &format!("[{routes}, {bases}]"),
+        "--out",
+        &a,
+    ]);
+    let later = run(&[
+        "apply",
+        &base,
+        "--ops",
+        &format!("[{bases}, {routes}]"),
+        "--out",
+        &b,
+    ]);
+    assert_eq!(first.code, 0, "{}", first.stdout);
+    assert_eq!(later.code, 0, "{}", later.stdout);
+    let (x, y): (ApplyOut, ApplyOut) = (round_trip(&first), round_trip(&later));
+    assert_eq!(
+        std::fs::read(&a).unwrap(),
+        std::fs::read(&b).unwrap(),
+        "the same patch"
+    );
+    assert_eq!(
+        (&x.ranges, &x.combined),
+        (&y.ranges, &y.combined),
+        "the same ranges"
+    );
+    let ends: Vec<(&str, &str)> = x
+        .ranges
+        .iter()
+        .map(|r| (r.from.as_deref().unwrap(), r.to.as_deref().unwrap()))
+        .collect();
+    assert_eq!(ends, [("300Hz", "819.6Hz"), ("2.2kHz", "725.7Hz")]);
+    assert!(x.combined.is_empty(), "one route a destination");
+    // Routes first: their `means` were true only before the bases moved.
+    let stale = x.applied[0].means.as_deref().unwrap();
+    assert!(
+        stale.starts_with("at this point in the op list: "),
+        "{stale}"
+    );
+    assert!(stale.contains("750Hz -> 1kHz"), "{stale}");
+    // Bases first: the route ops saw the final bases, so nothing is marked.
+    assert!(
+        y.applied[2]
+            .means
+            .as_deref()
+            .unwrap()
+            .starts_with("formant1.f1 goes 300Hz -> 819.6Hz"),
+        "{:?}",
+        y.applied[2].means
+    );
+    // `get routes` gives the same figures.
+    let g: GetOut = round_trip(&run(&["get", &a, "routes"]));
+    assert_eq!(g.routes.as_ref().unwrap(), &x.ranges);
+    // A second route on a destination: both, and their reach together.
+    let both = run(&[
+        "apply",
+        &a,
+        "--ops",
+        r#"[{"add": "lfo", "id": "lfo1"}, {"route": "lfo1 -> formant1.f1", "depth": "10%"}]"#,
+        "--dry-run",
+    ]);
+    let z: ApplyOut = round_trip(&both);
+    assert_eq!(z.ranges.len(), 2);
+    assert_eq!(z.combined.len(), 1);
+    assert_eq!(z.combined[0].dst, "formant1.f1");
+    s.settings().bind(|| {
+        assert_snapshot!("apply_ranges", record(&s, &first, false));
+        assert_snapshot!("apply_ranges_combined", record(&s, &both, false));
+    });
+}
+
 #[test]
 fn diff_lists_changes_and_replayable_ops() {
     let s = Scratch::new("diff");

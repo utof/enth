@@ -88,7 +88,7 @@ expression: v
     },
     "CheckBody": {
       "additionalProperties": false,
-      "description": "The `check` part of `enth.step/2` (the fields of `enth.check/2` without `schema`, `source` and `perf`).",
+      "description": "The `check` part of `enth.step/3` (the fields of `enth.check/2` without `schema`, `source` and `perf`).",
       "properties": {
         "blocked": {
           "description": "Items no move can satisfy.",
@@ -145,6 +145,48 @@ expression: v
         "thin",
         "results",
         "blocked"
+      ],
+      "type": "object"
+    },
+    "CombinedOut": {
+      "additionalProperties": false,
+      "description": "A destination more than one route moves (lane CLQ): how far all of them reach at once. Each source is taken at\neither end of its swing (a source in two routes is at the same end in both), the sums made as the engine makes\nthem and clamped once. Not the single-route figures added up: the clamp applies to the sum.",
+      "properties": {
+        "base": {
+          "description": "Its own value, unmodulated.",
+          "type": "string"
+        },
+        "clamped": {
+          "description": "True when the range stops them short.",
+          "type": "boolean"
+        },
+        "dst": {
+          "description": "The destination.",
+          "type": "string"
+        },
+        "high": {
+          "description": "The highest value they reach together, in its units.",
+          "type": "string"
+        },
+        "low": {
+          "description": "The lowest value they reach together, in its units.",
+          "type": "string"
+        },
+        "routes": {
+          "description": "The routes that move it, in the order the engine sums them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "dst",
+        "base",
+        "routes",
+        "low",
+        "high",
+        "clamped"
       ],
       "type": "object"
     },
@@ -417,12 +459,67 @@ expression: v
         }
       ],
       "description": "A value that is a number, a text (a unit string such as `900Hz`, an enum key, a note name) or a boolean."
+    },
+    "RouteOut": {
+      "additionalProperties": false,
+      "description": "One route, and where it takes its destination (lane CLQ): the engine adds `depth / 100` times the source to the\ndestination's normalised position, every route of a destination in patch order, and clamps the sum to the range\nonce (`from` and `to` are exact to the engine's `f32` sum).",
+      "properties": {
+        "clamped": {
+          "description": "True when the destination's range stops the route short at an end of the swing.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "depth": {
+          "description": "Depth in percent of the destination's range.",
+          "format": "double",
+          "type": "number"
+        },
+        "from": {
+          "description": "The destination with this route alone (the others' sources at 0) at the low end of the swing, in its units.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "description": "Why the route moves nothing (a bypassed source or destination module), or what it is instead (an audio\nroute's depth is a share of the source's output).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "route": {
+          "description": "`src -> dst`.",
+          "type": "string"
+        },
+        "swing": {
+          "description": "The source's full swing as the engine runs it: `0..1` (envelopes, velocity, macros, the mod wheel, a\nunipolar LFO or MSEG), `-1..1` (bipolar), `-0.5..0.5583` (`key`, notes 0 to 127).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "The same at the high end of the swing.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "route",
+        "depth"
+      ],
+      "type": "object"
     }
   },
-  "$id": "enth.step/2",
+  "$id": "enth.step/3",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.step/2`: apply, render, describe and check in one call.",
+  "description": "`enth.step/3`: apply, render, describe and check in one call (/3, lane CLQ: `ranges` and `combined`).",
   "properties": {
     "applied": {
       "description": "What changed (empty when no ops were given).",
@@ -441,6 +538,13 @@ expression: v
         }
       ],
       "description": "The verdict, when `--expect` was given."
+    },
+    "combined": {
+      "description": "Those routes' destinations that more than one route moves, as in `enth.apply/3`.",
+      "items": {
+        "$ref": "#/$defs/CombinedOut"
+      },
+      "type": "array"
     },
     "describe": {
       "additionalProperties": {
@@ -469,9 +573,16 @@ expression: v
       "$ref": "#/$defs/PerfOut",
       "description": "The performance rendered and judged."
     },
+    "ranges": {
+      "description": "The routes the edit touched, on the patch after every op, as in `enth.apply/3`.",
+      "items": {
+        "$ref": "#/$defs/RouteOut"
+      },
+      "type": "array"
+    },
     "schema": {
-      "const": "enth.step/2",
-      "description": "`enth.step/2`.",
+      "const": "enth.step/3",
+      "description": "`enth.step/3`.",
       "type": "string"
     },
     "wav": {

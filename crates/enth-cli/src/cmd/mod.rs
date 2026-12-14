@@ -14,6 +14,7 @@ mod game;
 mod info;
 pub(crate) mod lesson;
 pub(crate) mod matching;
+mod ranges;
 mod sound;
 pub(crate) mod suggest;
 

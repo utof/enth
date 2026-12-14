@@ -1,0 +1,88 @@
+---
+source: crates/enth-cli/tests/commands.rs
+expression: "record(&s, &both, false)"
+---
+exit: 0
+--- stdout
+{
+  "applied": [
+    {
+      "op": "add",
+      "target": "lfo1",
+      "to": "lfo at modulators[2]"
+    },
+    {
+      "means": "formant1.f1 swings 238.3Hz..377.7Hz around 300Hz (-0.3322 oct / +0.3322 oct) as lfo1 swings -1 to 1 (bipolar); 10% of formant1.f1's 100Hz..1kHz log range",
+      "op": "route",
+      "target": "lfo1 -> formant1.f1",
+      "to": "10%"
+    }
+  ],
+  "combined": [
+    {
+      "base": "300Hz",
+      "clamped": true,
+      "dst": "formant1.f1",
+      "high": "1kHz",
+      "low": "238.3Hz",
+      "routes": [
+        "env2 -> formant1.f1",
+        "lfo1 -> formant1.f1"
+      ]
+    }
+  ],
+  "dry_run": true,
+  "inverse": [
+    {
+      "unroute": "lfo1 -> formant1.f1"
+    },
+    {
+      "remove": "lfo1"
+    }
+  ],
+  "ops": [
+    {
+      "add": "lfo",
+      "at": "modulators[2]",
+      "id": "lfo1",
+      "params": {
+        "beats": "quarter",
+        "one_shot": false,
+        "phase": 0.0,
+        "phase_mode": "reset",
+        "polarity": "bipolar",
+        "rate": 2.0,
+        "scope": "voice",
+        "seed": 0.0,
+        "shape": "sine",
+        "sync": false
+      }
+    },
+    {
+      "depth": 10.0,
+      "index": 2,
+      "route": "lfo1 -> formant1.f1"
+    }
+  ],
+  "ranges": [
+    {
+      "clamped": false,
+      "depth": 43.65,
+      "from": "300Hz",
+      "route": "env2 -> formant1.f1",
+      "swing": "0..1",
+      "to": "819.6Hz"
+    },
+    {
+      "clamped": false,
+      "depth": 10,
+      "from": "238.3Hz",
+      "route": "lfo1 -> formant1.f1",
+      "swing": "-1..1",
+      "to": "377.7Hz"
+    }
+  ],
+  "schema": "enth.apply/3",
+  "wrote": null
+}
+--- stderr

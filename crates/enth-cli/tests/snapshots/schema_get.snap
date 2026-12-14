@@ -4,6 +4,48 @@ expression: v
 ---
 {
   "$defs": {
+    "CombinedOut": {
+      "additionalProperties": false,
+      "description": "A destination more than one route moves (lane CLQ): how far all of them reach at once. Each source is taken at\neither end of its swing (a source in two routes is at the same end in both), the sums made as the engine makes\nthem and clamped once. Not the single-route figures added up: the clamp applies to the sum.",
+      "properties": {
+        "base": {
+          "description": "Its own value, unmodulated.",
+          "type": "string"
+        },
+        "clamped": {
+          "description": "True when the range stops them short.",
+          "type": "boolean"
+        },
+        "dst": {
+          "description": "The destination.",
+          "type": "string"
+        },
+        "high": {
+          "description": "The highest value they reach together, in its units.",
+          "type": "string"
+        },
+        "low": {
+          "description": "The lowest value they reach together, in its units.",
+          "type": "string"
+        },
+        "routes": {
+          "description": "The routes that move it, in the order the engine sums them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "dst",
+        "base",
+        "routes",
+        "low",
+        "high",
+        "clamped"
+      ],
+      "type": "object"
+    },
     "MetaOut": {
       "additionalProperties": false,
       "description": "Patch metadata.",
@@ -85,16 +127,51 @@ expression: v
     },
     "RouteOut": {
       "additionalProperties": false,
-      "description": "One route.",
+      "description": "One route, and where it takes its destination (lane CLQ): the engine adds `depth / 100` times the source to the\ndestination's normalised position, every route of a destination in patch order, and clamps the sum to the range\nonce (`from` and `to` are exact to the engine's `f32` sum).",
       "properties": {
+        "clamped": {
+          "description": "True when the destination's range stops the route short at an end of the swing.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "depth": {
           "description": "Depth in percent of the destination's range.",
           "format": "double",
           "type": "number"
         },
+        "from": {
+          "description": "The destination with this route alone (the others' sources at 0) at the low end of the swing, in its units.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "description": "Why the route moves nothing (a bypassed source or destination module), or what it is instead (an audio\nroute's depth is a share of the source's output).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "route": {
           "description": "`src -> dst`.",
           "type": "string"
+        },
+        "swing": {
+          "description": "The source's full swing as the engine runs it: `0..1` (envelopes, velocity, macros, the mod wheel, a\nunipolar LFO or MSEG), `-1..1` (bipolar), `-0.5..0.5583` (`key`, notes 0 to 127).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "The same at the high end of the swing.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -104,11 +181,18 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.get/1",
+  "$id": "enth.get/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.get/1`: values read from a patch.",
+  "description": "`enth.get/2`: values read from a patch (/2, lane CLQ: each route's range, and `combined`).",
   "properties": {
+    "combined": {
+      "description": "With `routes`: each destination that more than one route moves, all of them at once.",
+      "items": {
+        "$ref": "#/$defs/CombinedOut"
+      },
+      "type": "array"
+    },
     "meta": {
       "anyOf": [
         {
@@ -141,8 +225,8 @@ expression: v
       ]
     },
     "schema": {
-      "const": "enth.get/1",
-      "description": "`enth.get/1`.",
+      "const": "enth.get/2",
+      "description": "`enth.get/2`.",
       "type": "string"
     },
     "source": {

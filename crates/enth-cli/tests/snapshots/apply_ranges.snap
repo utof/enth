@@ -1,0 +1,92 @@
+---
+source: crates/enth-cli/tests/commands.rs
+expression: "record(&s, &first, false)"
+---
+exit: 0
+--- stdout
+{
+  "applied": [
+    {
+      "means": "at this point in the op list: formant1.f1 goes 750Hz -> 1kHz (+0.415 oct) at full env2 (0 to 1), clamped at the end of the range; 43.65% of formant1.f1's 100Hz..1kHz log range; `ranges` has the route after every op",
+      "op": "route",
+      "target": "env2 -> formant1.f1",
+      "to": "43.65%"
+    },
+    {
+      "means": "at this point in the op list: formant1.f2 goes 1.16kHz -> 400Hz (-1.536 oct) at full env2 (0 to 1), clamped at the end of the range; -48.16% of formant1.f2's 400Hz..4kHz log range; `ranges` has the route after every op",
+      "op": "route",
+      "target": "env2 -> formant1.f2",
+      "to": "-48.16%"
+    },
+    {
+      "from": "750Hz",
+      "op": "set",
+      "target": "formant1.f1",
+      "to": "300Hz"
+    },
+    {
+      "from": "1.16kHz",
+      "op": "set",
+      "target": "formant1.f2",
+      "to": "2.2kHz"
+    }
+  ],
+  "dry_run": false,
+  "inverse": [
+    {
+      "set": "formant1.f2",
+      "to": 1160.0
+    },
+    {
+      "set": "formant1.f1",
+      "to": 750.0
+    },
+    {
+      "unroute": "env2 -> formant1.f2"
+    },
+    {
+      "unroute": "env2 -> formant1.f1"
+    }
+  ],
+  "ops": [
+    {
+      "depth": 43.64935,
+      "index": 0,
+      "route": "env2 -> formant1.f1"
+    },
+    {
+      "depth": -48.1648,
+      "index": 1,
+      "route": "env2 -> formant1.f2"
+    },
+    {
+      "set": "formant1.f1",
+      "to": 300.0
+    },
+    {
+      "set": "formant1.f2",
+      "to": 2200.0
+    }
+  ],
+  "ranges": [
+    {
+      "clamped": false,
+      "depth": 43.65,
+      "from": "300Hz",
+      "route": "env2 -> formant1.f1",
+      "swing": "0..1",
+      "to": "819.6Hz"
+    },
+    {
+      "clamped": false,
+      "depth": -48.16,
+      "from": "2.2kHz",
+      "route": "env2 -> formant1.f2",
+      "swing": "0..1",
+      "to": "725.7Hz"
+    }
+  ],
+  "schema": "enth.apply/3",
+  "wrote": "[TMP]/a.patch.json"
+}
+--- stderr
