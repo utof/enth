@@ -245,6 +245,9 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     ("ladder", ModuleAlias::Kind(ModuleKind::Ladder)),
     ("ladder_filter", ModuleAlias::Kind(ModuleKind::Ladder)),
     ("moog", ModuleAlias::Kind(ModuleKind::Ladder)),
+    // Lane VOX's hidden kind: found by its key and name in a patch that has one (`module_ids`), never suggested.
+    ("vocal", ModuleAlias::Kind(ModuleKind::Vocal)),
+    ("vocal_filter", ModuleAlias::Kind(ModuleKind::Vocal)),
     // Lane SAF's hidden master safety stage.
     ("safety", ModuleAlias::Kind(ModuleKind::Safety)),
     ("limiter", ModuleAlias::Kind(ModuleKind::Safety)),

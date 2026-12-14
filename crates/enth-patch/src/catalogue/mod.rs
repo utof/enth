@@ -51,11 +51,12 @@
 //! | 16 | `delay` | `fx` | `delay` | global | DLY | `sync`, `time`, `beats`, `feedback`, `ping_pong`, `low_cut`, `high_cut`, `mix` |
 //! | 17 | `ladder` | `voice_fx` | `ladder` | voice | FLT | `mode`, `cutoff`, `resonance`, `keytrack`, `drive`, `mix` |
 //!
-//! # Hidden kinds after S2a
+//! # After S2a
 //!
 //! | Discriminant | Kind | Section | Id prefix | Rate | Lane | Parameters, in spec order |
 //! | --- | --- | --- | --- | --- | --- | --- |
-//! | 18 | `safety` | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
+//! | 18 | `vocal` (hidden) | `voice_fx` | `vocal` | voice | VOX | `f1`, `f2`, `f3`, `shift`, `resonance`, `bandwidth`, `level1`, `level2`, `level3`, `breath`, `consonant`, `consonant_freq`, `consonant_width`, `mix` |
+//! | 19 | `safety` (hidden) | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
 //!
 //! `safety` has no `mix` (rule 4's second documented exception, beside `delay`'s own): a dry share would pass what the
 //! stage exists to stop. The engine runs it after `master.level`, wherever it sits in `fx` (`safety.rs`).
@@ -166,6 +167,7 @@ mod phaser;
 mod reverb;
 mod safety;
 mod svf;
+mod vocal;
 mod wt;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
@@ -195,6 +197,9 @@ pub use phaser::{PHASER_PARAMS, PhaserParam};
 pub use reverb::{REVERB_PARAMS, ReverbParam};
 pub use safety::{SAFETY_PARAMS, SafetyParam};
 pub use svf::{FILTER_MODES, FilterMode, SVF_PARAMS, SvfParam};
+pub use vocal::{
+    VOCAL_BANDWIDTHS, VOCAL_PARAMS, VOCAL_STRUCTURES, VocalBandwidth, VocalParam, VocalStructure,
+};
 pub use wt::{WARPS, WT_PARAMS, WT_TABLES, Warp, WtParam, WtTable};
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
@@ -368,9 +373,11 @@ pub enum ModuleKind {
     Delay = 16,
     /// Four-pole ladder low-pass per voice (S2a lane FLT; first on the cut list).
     Ladder = 17,
+    /// Vowel filter with its own breath and consonant noise per voice (lane VOX, 2026-12-14; hidden).
+    Vocal = 18,
     /// The master safety stage, global, **hidden** (lane SAF, 2026-12-14): a zero-latency limiter that keeps every
     /// output sample under its ceiling; the engine runs it after every other effect and after `master.level`.
-    Safety = 18,
+    Safety = 19,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -397,7 +404,7 @@ pub struct ModuleSpec {
     /// A reserved kind: the Add menu, `enth modules`, the generator and `lesson-coverage` never list it
     /// ([`ModuleKind::listed`]), and user-facing suggestions leave it out. Patches, the engine and the CLI still
     /// accept it by key. S2a's eleven kinds were built behind it (lane S0d) and lane INT-S2a cleared it for all of
-    /// them (2026-11-29; docs/phase-s2.md, rule 6), so no kind is hidden today; the next phase's kinds use it again.
+    /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use it.
     pub hidden: bool,
 }
 
@@ -656,6 +663,22 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         hidden: false,
     },
     ModuleSpec {
+        kind: ModuleKind::Vocal,
+        key: "vocal",
+        name: "Vocal filter",
+        id_prefix: "vocal",
+        section: Section::VoiceFx,
+        time_based: false,
+        params: &VOCAL_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A vowel filter per voice with its own breath and consonant noise: three formants with their own levels and widths, and a hiss that bypasses them.",
+        },
+        // Lane VOX (2026-12-14): built and accepted by key, listed nowhere until a lesson, an answer-code row and
+        // the Add menu's tests come with it (docs/dsp/vocal.md, "Listing it").
+        hidden: true,
+    },
+    ModuleSpec {
         kind: ModuleKind::Safety,
         key: "safety",
         name: "Safety limiter",
@@ -692,6 +715,7 @@ impl ModuleKind {
         ModuleKind::Eq,
         ModuleKind::Delay,
         ModuleKind::Ladder,
+        ModuleKind::Vocal,
         ModuleKind::Safety,
     ];
 
@@ -781,7 +805,8 @@ impl ModuleKind {
             | ModuleKind::Wt
             | ModuleKind::Comb
             | ModuleKind::Formant
-            | ModuleKind::Ladder => Rate::Voice,
+            | ModuleKind::Ladder
+            | ModuleKind::Vocal => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
             | ModuleKind::Ott
@@ -1044,20 +1069,25 @@ mod tests {
             assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
-        // Kinds after S2a's are appended behind them (lane SAF's `safety` is 18).
-        assert!(ModuleKind::ALL.len() >= 18);
+        // Lane VOX appended `vocal` (18) after them, hidden; lane SAF `safety` (19), hidden.
+        assert_eq!(ModuleKind::ALL.len(), 20);
+        assert_eq!(ModuleKind::Vocal as u8, 18);
+        assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
+        assert_eq!(ModuleKind::Safety as u8, 19);
+        assert_eq!(ModuleKind::ALL[19], ModuleKind::Safety);
         assert_eq!(ModuleKind::from_key("safety"), Some(ModuleKind::Safety));
-        assert_eq!(ModuleKind::Safety as u8, 18);
     }
 
-    /// The hide flag after INT-S2a: no kind of P1 or S2a is hidden, so they are the listed kinds, in discriminant
-    /// order, and the unknown-kind message names them all. The kinds appended since (lane SAF's `safety`) are hidden
-    /// until the coordinator lists them.
+    /// The hide flag after INT-S2a: no S2a kind is hidden, so the listed kinds are every kind but the ones appended
+    /// since (lane VOX's `vocal`, lane SAF's `safety`; hidden until the coordinator lists them), in discriminant
+    /// order, and the unknown-kind message names them all.
     #[test]
     fn every_kind_is_listed_since_s2a() {
         let listed: Vec<ModuleKind> = ModuleKind::listed().collect();
         assert_eq!(listed, ModuleKind::ALL[..18]);
         assert!(ModuleKind::ALL[18..].iter().all(|k| k.is_hidden()));
+        assert!(ModuleKind::Vocal.is_hidden());
+        assert_eq!("vocal".parse::<ModuleKind>(), Ok(ModuleKind::Vocal));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(

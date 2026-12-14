@@ -55,7 +55,7 @@
 use enth_patch::catalogue::ModuleKind;
 use enth_patch::catalogue::ModuleKind::{
     Adsr, Chorus, Comb, Comp, Delay, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc, Ott, Phaser,
-    Reverb, Safety, Svf, Wt,
+    Reverb, Safety, Svf, Vocal, Wt,
 };
 
 /// How much of a module pair's credit a substitute earns: how close the answer's kind is to the target's.
@@ -182,6 +182,13 @@ pub const LINKS: &[Link] = &[
         tier: Tier::Related,
         shared: &["velocity"],
     },
+    // Lane VOX's hidden `vocal` is `formant` with more controls (last, so no earlier preference moves).
+    Link {
+        a: Formant,
+        b: Vocal,
+        tier: Tier::Close,
+        shared: &["f1", "f2", "shift", "resonance", "mix"],
+    },
 ];
 
 /// The generators, in the order their passes run (the first two are generator v1's).
@@ -190,7 +197,7 @@ pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt];
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's;
 /// lane SAF's hidden `safety` last, linked to nothing).
 pub const EFFECTS: &[ModuleKind] = &[
-    Svf, Reverb, Comp, Dist, Ladder, Comb, Formant, Ott, Chorus, Phaser, Delay, Eq, Safety,
+    Svf, Reverb, Comp, Dist, Ladder, Comb, Formant, Ott, Chorus, Phaser, Delay, Eq, Vocal, Safety,
 ];
 
 /// The modulators, in the order their passes run (`adsr` and `lfo` are v1's; the order among them matters, because

@@ -1,18 +1,27 @@
-//! **Owner: lane AUD** (2026-12-14). The object `enth audition` prints, `enth.audition/1`, which is also the manifest
+//! **Owner: lane AUD** (2026-12-14). The object `enth audition` prints, `enth.audition/2`, which is also the manifest
 //! it writes beside its clips (`audition.json`) and the `listen` field `enth create --listen DIR` adds to
 //! `enth.create/1`. The clips are made by `crate::listen` (see its docs for the steps and the numbers).
+//!
+//! `/2` (lane PRF, 2026-12-14): every clip's `source.signal` (what the sound is: a dry synth, a track after its
+//! effects, a full mix, a reference; the caller states it for files), `render.engine`, and a patch clip's `perf` as
+//! played (its tempo and seed in it) with `perf` and `render` printed exactly, so a clip can be made again bit for
+//! bit. `/1` had none of the three and rounded `perf` like every other number.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::types::{PerfFile, WavMeta};
 
-/// `enth.audition/1`: labelled listening clips of the same length, level-matched by default, each with its source and
+/// The keys `enth.audition/2` prints exactly (lane PRF): a patch clip's performance and render settings, so it can be
+/// made again bit for bit. Every other number is rounded to 4 significant digits as everywhere.
+pub const AUDITION_EXACT: &[&str] = &["perf", "render"];
+
+/// `enth.audition/2`: labelled listening clips of the same length, level-matched by default, each with its source and
 /// its levels.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AuditionOut {
-    /// `enth.audition/1`.
+    /// `enth.audition/2`.
     pub schema: String,
     /// What every clip is: mono 16-bit PCM WAV at `sample_rate`.
     pub format: ClipFormatOut,
@@ -144,12 +153,17 @@ pub struct ClipOut {
 pub struct ClipSourceOut {
     /// `patch` (rendered here) or `audio` (a sound file).
     pub kind: String,
+    /// What the sound is (lane PRF): `synth` (the synth alone, no effects after it: every patch rendered here, and a
+    /// WAV `enth render` wrote), `track` (a synth's track after its effects), `mix` (a full mix), `reference` (a
+    /// sound to match, not made with enth), or `unstated` (a file nobody said; `--signals` says it).
+    pub signal: String,
     /// The path given; null for a candidate of `enth create --listen` (its patch is in the create record).
     pub file: Option<String>,
     /// A patch's exact hash (64 hex digits, `enth.wavmeta/1`'s).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub patch_hash: Option<String>,
-    /// The performance a patch was rendered with (`enth.perf/1`: pass it as `--perf`).
+    /// The performance a patch was rendered with, as played (`enth.perf/1` with its `bpm` and `seed` when they are not
+    /// the defaults): pass it as `--perf` and nothing else to render the same samples. Printed exactly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub perf: Option<PerfFile>,
     /// How a patch was rendered.
@@ -172,7 +186,7 @@ pub struct ClipSourceOut {
     pub scored: Option<bool>,
 }
 
-/// How a patch was rendered.
+/// How a patch was rendered. Printed exactly.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenderSettingsOut {
@@ -182,6 +196,8 @@ pub struct RenderSettingsOut {
     pub seed: u64,
     /// The tempo (beats per minute) a tempo-synced module follows.
     pub bpm: f64,
+    /// The engine version that rendered it (`enth.wavmeta/1`'s `engine`; lane PRF).
+    pub engine: String,
 }
 
 /// A candidate of `enth create --listen`.

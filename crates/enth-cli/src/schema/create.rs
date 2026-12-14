@@ -83,7 +83,7 @@ pub struct CreateOut {
     pub returned: Option<CreateReturnedOut>,
     /// `--listen DIR` (lane AUD, additive within `/1`): the target's scored window and the candidates worth hearing
     /// (`best`, the held-out `pick` when it differs, the next two by distance), rendered with `played`, aligned,
-    /// level-matched and written to `DIR` as mono 16-bit 24 kHz WAVs; the `enth.audition/1` object of `DIR/audition.json`.
+    /// level-matched and written to `DIR` as mono 16-bit 24 kHz WAVs; the `enth.audition/2` object of `DIR/audition.json`.
     /// Rendered after the job: not in `renders` and not under `--seconds`. Absent without `--listen`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listen: Option<AuditionOut>,

@@ -1,0 +1,16 @@
+description = "Lane VOX, a held 'ee' with a sustained 's': a saw at 165 Hz (key 52) through a vocal filter at F1/F2/F3 240/2400/3000 Hz shifted +5 st, resonance 70 %, speech bandwidths, level1 -6 dB, level2 +3 dB, level3 -60 dB (off), and a constant consonant of 30 % in a 1-octave band at 7 kHz. Guards the speech mode's pre-warped damping under a shift, the level gains and the off level, and the narrow consonant band."
+sample_rate = 48000
+seconds = 0.75
+
+[source]
+kind = "patch"
+notes = [{ key = 52, velocity = 0.8, on_s = 0.0, off_s = 0.6 }]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "vocal1", kind = "vocal", params = { f1 = 240, f2 = 2400, f3 = 3000, shift = 5, resonance = 70, bandwidth = "speech", level1 = -6, level2 = 3, level3 = -60, consonant = 30, consonant_freq = 7000, consonant_width = 1 } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]

@@ -1,6 +1,6 @@
 # Safety limiter (`enth-dsp::safety`, kind `safety`)
 
-- Lane: SAF (2026-12-14). Hidden kind `safety` (discriminant 18, appended after S2a's), `fx` section, global rate, **not** `time_based`. Catalogue: `crates/enth-patch/src/catalogue/safety.rs`.
+- Lane: SAF (2026-12-14). Hidden kind `safety` (discriminant 19, appended after S2a's kinds and lane VOX's `vocal`), `fx` section, global rate, **not** `time_based`. Catalogue: `crates/enth-patch/src/catalogue/safety.rs`.
 - Code: `crates/enth-dsp/src/safety.rs` (the core and its white-box tests); the engine module `crates/enth-engine/src/modules/safety.rs`; the engine step in `engine.rs` (`render_plan`, step 8). Tests through the engine: `crates/enth-engine/tests/safety.rs`; through the CLI: `crates/enth-cli/tests/reserved_kinds.rs`. Cost: the `safety` and `heavy_safety_16v` cases of `crates/enth-engine/benches/cost.rs` ([cost.md](cost.md)).
 - Decisions: [ADR-0006](../adr/0006-effects-strategy.md) (zero latency; its 2026-12-14 note records how this stage reads it).
 - **Nobody has listened to it yet.** Everything below is measured, not heard.
@@ -74,7 +74,7 @@ The 4× true peak is a 64-point windowed-sinc reading at three points between ev
 
 Tests (all pass): no sample above the ceiling for ceilings of −12 / −1 / 0 dB and knees of 0 / 3 / 12 dB at amplitudes up to `f32::MAX`; the identity below the knee bit for bit, in the core and through the engine (a quiet patch with every P1 kind, with and without the stage: the same bits); a 20 dB overshoot recovers within `hold + release` (+2 frames) and not 10 ms sooner; release steps within 1 % of the stated rate and monotonic; linked gain (left and right gains equal within 1e-5 on a panned patch); runs after `master.level` and after a compressor with +24 dB make-up wherever it sits in `fx` (the same bits in either position); a plan swap mid-reduction gives the bits of no swap; `assert_no_alloc` around every block; NaN and ±∞ inputs become 0 and are counted.
 
-Cost ([cost.md](cost.md)): see the `safety` row (its own cost over the base patch while idle below the knee) and `heavy_safety_16v` (on the heavy reference while it acts).
+Cost ([cost.md](cost.md)): about 72 instructions per frame while it limits (its `safety` row, where it acts for 99.9 % of the second), about 30 per frame on the heavy reference (`heavy_safety_16v` minus `heavy_16v`); below the knee it only reads and compares the two samples (not measured separately). The engine's NaN guard costs about 2.4 per frame on every patch.
 
 ## Comparison kit (measured; nobody has listened)
 

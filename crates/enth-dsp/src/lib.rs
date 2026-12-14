@@ -29,5 +29,6 @@ pub mod safety;
 pub mod smoothing;
 pub mod svf;
 pub mod util;
+pub mod vocal;
 pub mod wavetable;
 pub mod wt;

@@ -17,22 +17,46 @@ pub fn to_value<T: Serialize>(t: &T) -> Value {
     }))
 }
 
+/// A typed output with its keys sorted and its numbers exact (lane PRF: performances and fingerprints to pass on).
+pub fn to_exact_value<T: Serialize>(t: &T) -> Value {
+    sort_keys(serde_json::to_value(t).unwrap_or_else(|e| {
+        unreachable!("CLI output types always serialise: {e}");
+    }))
+}
+
 /// Sort object keys and round numbers: an integral number prints as an integer, any other number with 4
 /// significant digits (`0.1235`, `1840`, `2.31e-5`); `-0` prints as `0`. Non-finite numbers cannot occur in
 /// `serde_json` values. Values under the keys in [`EXACT_KEYS`] are left as they are.
 pub fn normalise(v: Value) -> Value {
+    normalise_keeping(v, &[])
+}
+
+/// A typed output as a normalised JSON value whose numbers under `exact` (and [`EXACT_KEYS`]) are left as they are
+/// (lane PRF: `enth audition` keeps a clip's `perf` and `render` exact, so a clip can be played again bit for bit).
+pub fn to_value_keeping<T: Serialize>(t: &T, exact: &[&str]) -> Value {
+    normalise_keeping(
+        serde_json::to_value(t).unwrap_or_else(|e| {
+            unreachable!("CLI output types always serialise: {e}");
+        }),
+        exact,
+    )
+}
+
+fn normalise_keeping(v: Value, exact: &[&str]) -> Value {
     match v {
         Value::Number(n) => Value::Number(round_number(&n)),
-        Value::Array(a) => Value::Array(a.into_iter().map(normalise).collect()),
+        Value::Array(a) => {
+            Value::Array(a.into_iter().map(|v| normalise_keeping(v, exact)).collect())
+        }
         Value::Object(m) => {
             let mut entries: Vec<(String, Value)> = m.into_iter().collect();
             entries.sort_by(|a, b| a.0.cmp(&b.0));
             let mut out = Map::new();
             for (k, v) in entries {
-                let v = if EXACT_KEYS.contains(&k.as_str()) {
+                let v = if EXACT_KEYS.contains(&k.as_str()) || exact.contains(&k.as_str()) {
                     sort_keys(v)
                 } else {
-                    normalise(v)
+                    normalise_keeping(v, exact)
                 };
                 out.insert(k, v);
             }
@@ -42,7 +66,7 @@ pub fn normalise(v: Value) -> Value {
     }
 }
 
-/// Sort keys without touching numbers.
+/// Sort object keys at every level, numbers untouched.
 fn sort_keys(v: Value) -> Value {
     match v {
         Value::Array(a) => Value::Array(a.into_iter().map(sort_keys).collect()),

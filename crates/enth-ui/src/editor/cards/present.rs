@@ -78,6 +78,8 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Eq => "EQ",
         ModuleKind::Delay => "Delay",
         ModuleKind::Ladder => "Ladder",
+        // Lane VOX's hidden kind: not in the Add menu; a patch that has one still shows its card.
+        ModuleKind::Vocal => "Vocal",
         ModuleKind::Safety => "Safety",
     }
 }
@@ -128,6 +130,13 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("reverb", "high_damp", "High damp"),
     ("voice", "mode", "Mode"),
     ("master", "level", "Level"),
+    // Lane VOX's hidden `vocal`: the levels and the consonant's three knobs.
+    ("vocal", "level1", "Level 1"),
+    ("vocal", "level2", "Level 2"),
+    ("vocal", "level3", "Level 3"),
+    ("vocal", "consonant", "Cons"),
+    ("vocal", "consonant_freq", "Cons freq"),
+    ("vocal", "consonant_width", "Cons width"),
 ];
 
 /// Short item labels for segments and a stepped knob's value line: (kind, key, item key, label).
@@ -190,6 +199,12 @@ pub const DENSE_LABELS: &[(&str, &str, &str)] = &[
     ("eq", "high_gain", "Hi gain"),
     ("eq", "bell1_gain", "B1 gain"),
     ("eq", "bell2_gain", "B2 gain"),
+    ("vocal", "f1", "Form 1"),
+    ("vocal", "f2", "Form 2"),
+    ("vocal", "f3", "Form 3"),
+    ("vocal", "resonance", "Reso"),
+    ("vocal", "consonant_freq", "C freq"),
+    ("vocal", "consonant_width", "C width"),
 ];
 
 /// Shorter item labels for the dense layout's stepped knobs, whose value line is a cell wide (lane EDS): (kind, key,

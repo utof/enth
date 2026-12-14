@@ -1,0 +1,448 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "ControlMoveFile": {
+      "additionalProperties": false,
+      "description": "A move of a macro or the mod wheel (lane PRF).",
+      "properties": {
+        "control": {
+          "description": "`macro1` to `macro8`, or `modwheel`.",
+          "type": "string"
+        },
+        "ramp": {
+          "description": "Glide from this control's previous move to `value` in a straight line, ending at `time_s` (one step per\n32-frame segment); otherwise the control jumps at `time_s`.",
+          "type": "boolean"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`.",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "The position, 0 to 1 (a macro's knob, the mod wheel's travel).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "control",
+        "time_s",
+        "value"
+      ],
+      "type": "object"
+    },
+    "DroppedOut": {
+      "additionalProperties": false,
+      "description": "Events of one kind the performance does not carry.",
+      "properties": {
+        "count": {
+          "description": "How many.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "what": {
+          "description": "What they are: `CC 7`, `program change`, `channel pressure`, `pitch bend on a channel with no note`, ...",
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "count"
+      ],
+      "type": "object"
+    },
+    "MidiCountsOut": {
+      "additionalProperties": false,
+      "description": "What was kept and cut.",
+      "properties": {
+        "bends": {
+          "description": "Pitch-bend changes carried (the value at the window's start included).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "held_at_start": {
+          "description": "Notes that started before the window and still sounded at its start: left out, or started at 0 with\n`--held-notes start`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "held_past_end": {
+          "description": "Notes whose note-off is after the window's end: the clip ends with them held.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mod_wheel_moves": {
+          "description": "Mod-wheel moves (MIDI CC 1, any channel; the value at the window's start included).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "never_released": {
+          "description": "Notes the file never releases: held to the end.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "description": "Notes in the performance.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "started_at_zero": {
+          "description": "Of those, the ones started at 0.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "notes",
+        "held_at_start",
+        "started_at_zero",
+        "held_past_end",
+        "never_released",
+        "mod_wheel_moves",
+        "bends"
+      ],
+      "type": "object"
+    },
+    "MidiTrackOut": {
+      "additionalProperties": false,
+      "description": "A track of the MIDI file.",
+      "properties": {
+        "index": {
+          "description": "Its number, from 1, in file order.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Its name (meta event 3), if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "description": "Note-ons in the whole track.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used": {
+          "description": "Read into the performance.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "index",
+        "notes",
+        "used"
+      ],
+      "type": "object"
+    },
+    "MidiWindowOut": {
+      "additionalProperties": false,
+      "description": "The window of the file.",
+      "properties": {
+        "dur_s": {
+          "description": "Its length (s): the performance's `dur_s`.",
+          "format": "double",
+          "type": "number"
+        },
+        "start_s": {
+          "description": "Where it starts in the file (s): the performance's time 0.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s",
+        "dur_s"
+      ],
+      "type": "object"
+    },
+    "NoteRef": {
+      "anyOf": [
+        {
+          "description": "A MIDI key number, 0-127.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "description": "A note name such as `C3`.",
+          "type": "string"
+        }
+      ],
+      "description": "A note name or a MIDI key number."
+    },
+    "PerfFile": {
+      "additionalProperties": false,
+      "description": "`enth.perf/1`: what is played. Given to `--perf` as a file or inline JSON (`schema` may be left out), and stored\nin the `enth` chunk of every WAV that `enth render` writes. The pitch fields (`bend`, `bend_range`, a note's `cents`\nand `pitch`; lane PB) are optional and left out when empty, so a performance without them reads and prints as\nbefore.",
+      "properties": {
+        "bend": {
+          "description": "Pitch bend of every note (MIDI pitch bend on channel 0, which the plugin plays the same): a curve of points in\ncents, linear between points, held before the first and after the last, rounded to the 14-bit MIDI grid of\n`bend_range`. It moves every note, playing or started later, and adds to each note's own `cents` and `pitch`.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "bend_range": {
+          "description": "What a full MIDI bend means, in semitones (default 2, the plugin's default; MPE's per-note convention is 48):\n`bend` must stay within it. Set it to the plugin's bend range to play the same bits as a MIDI bend there.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bpm": {
+          "description": "The tempo in beats per minute, 20 to 999 (lane PRF): what tempo-synced modules follow. `--bpm` wins over it;\nwithout either the tempo is 140.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "controls": {
+          "description": "Timed moves of the eight macros and the mod wheel (lane PRF), in time order per control: what a DAW's macro\nautomation and MIDI CC 1 play. A move sets the control at its time (the engine smooths it over 10 ms); one\nwith `ramp` glides there in a straight line from the control's previous move. Before a control's first move it\nis where the patch leaves it (a macro at its patch value, the mod wheel at 0). The mod wheel is rounded to the\n7-bit MIDI grid (`k / 127`), so a plugin given the same CC 1 plays the same bits.",
+          "items": {
+            "$ref": "#/$defs/ControlMoveFile"
+          },
+          "type": "array"
+        },
+        "dur_s": {
+          "description": "Length of the render in seconds; it should cover the release you want measured.",
+          "format": "double",
+          "type": "number"
+        },
+        "notes": {
+          "description": "The notes, at least one.",
+          "items": {
+            "$ref": "#/$defs/PerfNote"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "description": "`enth.perf/1`; optional on input.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seed": {
+          "description": "The render seed (lane PRF): `--seed` wins over it; without either the seed is the fixed default.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "notes",
+        "dur_s"
+      ],
+      "type": "object"
+    },
+    "PerfNote": {
+      "additionalProperties": false,
+      "description": "One note of a performance.",
+      "properties": {
+        "cents": {
+          "description": "A fixed pitch offset of this note in cents (`38.71` is 1200/31 cents), on top of the bend; up to +-9600.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/NoteRef",
+          "description": "A note name (`C3`, `A#4`, `Db2`; A4 = 440 Hz) or a MIDI key number (60 = C4)."
+        },
+        "off_s": {
+          "description": "Note-off time in seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "on_s": {
+          "default": 0,
+          "description": "Note-on time in seconds (default 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "pitch": {
+          "description": "This note's own pitch curve in cents (CLAP note expression tuning in the plugin): points with times from the\nstart of the clip, linear between, held before the first and after the last, added to `cents` and the bend.\nIt applies from the note-on through the release; another note is never moved by it.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "vel": {
+          "default": 100,
+          "description": "MIDI velocity 1-127 (default 100).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note",
+        "off_s"
+      ],
+      "type": "object"
+    },
+    "PitchPointFile": {
+      "additionalProperties": false,
+      "description": "A point of a pitch curve: at `time_s` (seconds from the start of the clip), `cents`.",
+      "properties": {
+        "cents": {
+          "description": "The pitch offset in cents (100 to a semitone).",
+          "format": "double",
+          "type": "number"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "cents"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.perf-from-midi/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.perf-from-midi/1`: a performance read from a Standard MIDI File, with what was kept, cut and dropped.",
+  "properties": {
+    "bend": {
+      "description": "How pitch bend was carried: `none`, `bend` (every note on one channel: the performance's `bend`) or `pitch`\n(notes on several channels: each note's own `pitch` curve, from its channel's bends).",
+      "type": "string"
+    },
+    "bend_range": {
+      "description": "The bend range the bends were read with (semitones, `--bend-range`): set the plugin's to the same.",
+      "format": "double",
+      "type": "number"
+    },
+    "bpm": {
+      "description": "The tempo at the window's start (beats per minute): the performance's `bpm`.",
+      "format": "double",
+      "type": "number"
+    },
+    "channels": {
+      "description": "The MIDI channels (1-16) of the notes kept.",
+      "items": {
+        "format": "uint8",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "counts": {
+      "$ref": "#/$defs/MidiCountsOut",
+      "description": "What was kept and cut."
+    },
+    "division": {
+      "description": "What a tick is: `480 ticks per quarter note`, or an SMPTE rate.",
+      "type": "string"
+    },
+    "dropped": {
+      "description": "What the performance cannot carry, by kind, inside the window of the tracks read.",
+      "items": {
+        "$ref": "#/$defs/DroppedOut"
+      },
+      "type": "array"
+    },
+    "format": {
+      "description": "The file's SMF format, 0 or 1.",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "hint": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "notes": {
+      "description": "What a listener should know.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "out": {
+      "description": "The performance file written (`--out`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "perf": {
+      "$ref": "#/$defs/PerfFile",
+      "description": "The performance (`enth.perf/1`): pass it as `--perf`."
+    },
+    "schema": {
+      "const": "enth.perf-from-midi/1",
+      "description": "`enth.perf-from-midi/1`.",
+      "type": "string"
+    },
+    "source": {
+      "description": "The MIDI file read.",
+      "type": "string"
+    },
+    "tempo_changes": {
+      "description": "Tempo changes inside the window. Note times follow every one of them; the performance carries only the first\ntempo, which is what a tempo-synced module follows.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "tracks": {
+      "description": "Every track, and whether it was read (`--track` picks one).",
+      "items": {
+        "$ref": "#/$defs/MidiTrackOut"
+      },
+      "type": "array"
+    },
+    "window": {
+      "$ref": "#/$defs/MidiWindowOut",
+      "description": "The window of the file the performance covers (s): `--start` and the clip's length."
+    }
+  },
+  "required": [
+    "schema",
+    "source",
+    "format",
+    "division",
+    "tracks",
+    "window",
+    "bpm",
+    "tempo_changes",
+    "bend",
+    "bend_range",
+    "channels",
+    "counts",
+    "dropped",
+    "perf",
+    "notes",
+    "hint"
+  ],
+  "title": "PerfFromMidiOut",
+  "type": "object"
+}

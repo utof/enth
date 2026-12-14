@@ -479,6 +479,11 @@ fn involves(patch: &Patch, e: &Element, aspect: Aspect) -> bool {
             aspect,
             A::Brightness | A::Harmonics | A::Sweep | A::Movement
         ),
+        // Lane VOX: a formant filter whose breath and consonant add noise of their own.
+        (_, Some(ModuleKind::Vocal)) => matches!(
+            aspect,
+            A::Brightness | A::Harmonics | A::Sweep | A::Movement | A::Noisiness
+        ),
         (_, Some(ModuleKind::Dist)) => matches!(
             aspect,
             A::Brightness | A::Harmonics | A::Noisiness | A::Movement
@@ -641,6 +646,17 @@ fn what_it_is(patch: &Patch, e: &Element) -> String {
                 v(&id("f2")).unwrap_or_default(),
                 v(&id("shift")).unwrap_or_default(),
                 v(&id("resonance")).unwrap_or_default()
+            ),
+            Some(ModuleKind::Vocal) => format!(
+                "A vocal filter: vowel peaks at {}, {} and {}, shifted {}, with {} resonance, {} breath and {} \
+                 consonant.",
+                v(&id("f1")).unwrap_or_default(),
+                v(&id("f2")).unwrap_or_default(),
+                v(&id("f3")).unwrap_or_default(),
+                v(&id("shift")).unwrap_or_default(),
+                v(&id("resonance")).unwrap_or_default(),
+                v(&id("breath")).unwrap_or_default(),
+                v(&id("consonant")).unwrap_or_default()
             ),
             kind => format!(
                 "A {}{} filter at {} with {} resonance.",
@@ -807,6 +823,12 @@ fn what_it_is(patch: &Patch, e: &Element) -> String {
                 ("f1" | "f2" | "shift", _) if dst_kind == Some(ModuleKind::Formant) => {
                     format!("{src} moves the vowel{at}: {}.", e.label)
                 }
+                ("f1" | "f2" | "f3" | "shift", _) if dst_kind == Some(ModuleKind::Vocal) => {
+                    format!("{src} moves the vowel{at}: {}.", e.label)
+                }
+                ("breath" | "consonant", _) if dst_kind == Some(ModuleKind::Vocal) => {
+                    format!("{src} shapes the breath and consonant{at}: {}.", e.label)
+                }
                 ("center", _) if dst_kind == Some(ModuleKind::Phaser) => {
                     format!("{src} sweeps the phaser{at}: {}.", e.label)
                 }
@@ -887,6 +909,7 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Eq => numbered(patch, m, "EQ", n),
         ModuleKind::Delay => numbered(patch, m, "delay", n),
         ModuleKind::Ladder => numbered(patch, m, "ladder filter", n),
+        ModuleKind::Vocal => numbered(patch, m, "vocal filter", n),
         ModuleKind::Safety => numbered(patch, m, "safety limiter", n),
     }
 }

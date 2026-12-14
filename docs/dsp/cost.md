@@ -25,7 +25,7 @@ It needs valgrind and a `gungraun-runner` of the pinned version, like `cargo xta
 
 The cost cases are an ordinary gungraun bench with hard limits, so **CI's `budget` workflow runs them** (`cargo xtask bench`, on every push and pull request that touches `crates/**`), and a module that grows by more than 10 % fails it, named. They are **not** in `scripts/gate.sh`:
 
-- the run takes about 3.5 minutes under callgrind (about 197 s for the 25 cases on the dev laptop at load 6), against the one minute the lane gate may grow by;
+- the run takes about 3.5 minutes under callgrind (202 s for 24 cases on the dev laptop; 25 cases since `vocal`), against the one minute the lane gate may grow by;
 - the gate machines need valgrind and the pinned runner, which the gate does not install;
 - `scripts/gate.sh` already leaves every bench out for the same reasons, and CI catches the same regression on the pull request.
 
@@ -42,4 +42,5 @@ A deliberate change (a new feature that costs more) re-bases a case: run `cargo 
 
 - **Heavy patches are over G1's budget.** `heavy_16v` (S2a's G2 growl with 16 voices instead of its 4) is about twice G1's cap: a 7-voice unison wavetable, a distortion with oversampling, a ladder and a formant filter per voice, times 16. That is expected and is why G2's budget is set at 4 voices ([benchmarks.md](../benchmarks.md#the-g2-row-s2a-lane-g2b-2026-10-27)); the table makes the per-voice price of each module visible when a patch is planned.
 - **The expensive per-voice kinds** are `dist` (its oversampling), `wt` (band-limited table reads; unison multiplies it) and `osc`; the cheap ones are the modulators (`adsr`, `lfo`, `mseg`). Of the global effects, `reverb` costs most.
-- **The safety stage** is nearly free while the signal stays below its knee (one comparison per frame), and costs what `heavy_safety_16v` minus `heavy_16v` shows while it acts.
+- **The safety stage.** In its `safety` row the stage acts all the time (16 saws at the master's 0 dB: 16 dB of reduction for 99.9 % of the second, checked with `enth render`), so that row is its cost while limiting, about 72 instructions per frame. On the heavy patch it adds what `heavy_safety_16v` minus `heavy_16v` shows (about 30 per frame). Its cost below the knee, where it only reads the two samples and compares, is not measured separately.
+- **The engine's NaN guard** (lane SAF) costs about 2.4 instructions per frame on every patch (76 per 32-frame segment: `base_16v` went from 37,403,200 to 37,517,200). The tightest existing budget it met is `engine`'s `saw_1v` (a single saw, about 40 instructions per frame), re-based for it.

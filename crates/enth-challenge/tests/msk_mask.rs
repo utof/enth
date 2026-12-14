@@ -793,6 +793,45 @@ fn dist_bits_rate_and_oversampling_belong_to_their_modes() {
     }
 }
 
+/// Lane VOX's hidden `vocal` (outside `sweep`'s S2a kinds, so checked here by hand): its levels weight the parallel
+/// bank, so the cascade never reads them; by ear, each level at either end of its range keeps every bit there, and is
+/// heard in the parallel structure.
+#[test]
+fn the_vocal_levels_belong_to_its_parallel_structure() {
+    use Visibility::Observable;
+    let not_mode = Visibility::Dead(Dead::NotMode);
+    let mut p = starter();
+    add(&mut p, "vocal1", ModuleKind::Vocal);
+    for structure in ["parallel", "cascade"] {
+        let mut q = p.clone();
+        pick(&mut q, "vocal1.structure", structure);
+        let cascade = structure == "cascade";
+        let want = if cascade { not_mode } else { Observable };
+        expect(
+            &q,
+            SHORT,
+            &[
+                ("vocal1.level1", want),
+                ("vocal1.level2", want),
+                ("vocal1.level3", want),
+                ("vocal1.f3", Observable),
+                ("vocal1.structure", Observable),
+            ],
+        );
+        let base = sound(&q, SHORT);
+        for addr in ["vocal1.level1", "vocal1.level2", "vocal1.level3"] {
+            for v in moves(&q, &a(addr)) {
+                let moved = sound(&with(&q, addr, v), SHORT);
+                assert_eq!(
+                    bits(&moved) == bits(&base),
+                    cascade,
+                    "{structure}: {addr} = {v}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn an_effect_at_mix_zero_hides_all_but_its_mix() {
     let dry = Visibility::Dead(Dead::Dry);
