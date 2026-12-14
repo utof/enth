@@ -40,6 +40,42 @@ use crate::module::{GlobalCx, GlobalParams, GlobalProcessor, GlobalStart, Prepar
 // The core's block is the engine's segment.
 const _: () = assert!(SEG == BLOCK);
 
+/// Where a parameter table keeps the delay's parameters: the `delay`'s own ([`DelayIndices::DELAY`]) or the
+/// `delay_send`'s (lane WID), which share the conversion in [`block_params_at`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DelayIndices {
+    /// `sync`.
+    pub sync: usize,
+    /// `time`.
+    pub time: usize,
+    /// `beats`.
+    pub beats: usize,
+    /// `feedback`.
+    pub feedback: usize,
+    /// `ping_pong`.
+    pub ping_pong: usize,
+    /// `low_cut`.
+    pub low_cut: usize,
+    /// `high_cut`.
+    pub high_cut: usize,
+    /// `mix`.
+    pub mix: usize,
+}
+
+impl DelayIndices {
+    /// The `delay`'s table.
+    pub const DELAY: Self = Self {
+        sync: DelayParam::Sync.index(),
+        time: DelayParam::Time.index(),
+        beats: DelayParam::Beats.index(),
+        feedback: DelayParam::Feedback.index(),
+        ping_pong: DelayParam::PingPong.index(),
+        low_cut: DelayParam::LowCut.index(),
+        high_cut: DelayParam::HighCut.index(),
+        mix: DelayParam::Mix.index(),
+    };
+}
+
 /// The core's block parameters for one segment: `p` holds the catalogue values (percent, Hz, ms), `tempo_bpm` the
 /// segment's tempo, `sample_rate` the plan's and `max` the ring length ([`Core::max_delay`]).
 #[must_use]
@@ -49,23 +85,34 @@ pub fn block_params(
     sample_rate: f32,
     max: usize,
 ) -> BlockParams {
-    let at = |param: DelayParam| param.index();
-    let delay = if p.base(at(DelayParam::Sync)) == 0.0 {
-        delay::delay_for_ms(p.base(at(DelayParam::Time)), sample_rate, max)
+    block_params_at(&DelayIndices::DELAY, p, tempo_bpm, sample_rate, max)
+}
+
+/// [`block_params`] for a table that keeps the delay's parameters at `at`.
+#[must_use]
+pub fn block_params_at(
+    at: &DelayIndices,
+    p: GlobalParams<'_>,
+    tempo_bpm: f64,
+    sample_rate: f32,
+    max: usize,
+) -> BlockParams {
+    let delay = if p.base(at.sync) == 0.0 {
+        delay::delay_for_ms(p.base(at.time), sample_rate, max)
     } else {
-        let item = Beats::from_value(p.base(at(DelayParam::Beats))).unwrap_or(Beats::EighthDotted);
+        let item = Beats::from_value(p.base(at.beats)).unwrap_or(Beats::EighthDotted);
         let (num, den) = item.length();
         delay::delay_for_beats(num, den, tempo_bpm, sample_rate, max)
     };
     BlockParams {
         delay,
-        feedback_start: p.prev(at(DelayParam::Feedback)) / 100.0,
-        feedback_end: p.cur(at(DelayParam::Feedback)) / 100.0,
-        mix_start: p.prev(at(DelayParam::Mix)) / 100.0,
-        mix_end: p.cur(at(DelayParam::Mix)) / 100.0,
-        low_cut_hz: p.cur(at(DelayParam::LowCut)),
-        high_cut_hz: p.cur(at(DelayParam::HighCut)),
-        ping_pong: p.base(at(DelayParam::PingPong)) != 0.0,
+        feedback_start: p.prev(at.feedback) / 100.0,
+        feedback_end: p.cur(at.feedback) / 100.0,
+        mix_start: p.prev(at.mix) / 100.0,
+        mix_end: p.cur(at.mix) / 100.0,
+        low_cut_hz: p.cur(at.low_cut),
+        high_cut_hz: p.cur(at.high_cut),
+        ping_pong: p.base(at.ping_pong) != 0.0,
     }
 }
 

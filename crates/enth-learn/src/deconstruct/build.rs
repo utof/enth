@@ -912,6 +912,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Vocal => numbered(patch, m, "vocal filter", n),
         // Lane WID's hidden kinds.
         ModuleKind::Width => numbered(patch, m, "width stage", n),
+        ModuleKind::ReverbSend => numbered(patch, m, "reverb send", n),
+        ModuleKind::DelaySend => numbered(patch, m, "delay send", n),
     }
 }
 

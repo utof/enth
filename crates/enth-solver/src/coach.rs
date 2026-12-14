@@ -268,11 +268,11 @@ impl Aspect {
     /// `phaser` reshape the spectrum; an `mseg` is an envelope or an LFO; a `delay` lengthens the tail; a `chorus`
     /// beats a delayed, detuned copy against the dry sound. The compressor, v1's, is named by none of the ten. Lane
     /// VOX's hidden `vocal` is a `formant` that also makes noise. Lane WID's hidden `width` is named by none either (it
-    /// moves only the stereo image, which the descriptors do not read).
+    /// moves only the stereo image, which the descriptors do not read); its sends lengthen the tail.
     fn involves(self, kind: ModuleKind) -> bool {
         use ModuleKind::{
-            Adsr, Chorus, Comb, Delay, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc, Ott,
-            Phaser, Reverb, Svf, Vocal, Wt,
+            Adsr, Chorus, Comb, Delay, DelaySend, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc,
+            Ott, Phaser, Reverb, ReverbSend, Svf, Vocal, Wt,
         };
         match self {
             Aspect::Pitch => matches!(kind, Osc | Wt),
@@ -282,7 +282,9 @@ impl Aspect {
                 Osc | Svf | Noise | Wt | Ladder | Formant | Comb | Dist | Eq | Ott | Phaser | Vocal
             ),
             Aspect::Attack | Aspect::Decay | Aspect::Sustain => matches!(kind, Adsr | Mseg),
-            Aspect::Release => matches!(kind, Adsr | Mseg | Reverb | Delay),
+            Aspect::Release => {
+                matches!(kind, Adsr | Mseg | Reverb | Delay | ReverbSend | DelaySend)
+            }
             Aspect::Noisiness => matches!(kind, Noise | Osc | Wt | Dist | Vocal),
             Aspect::Tremolo => matches!(kind, Lfo | Mseg),
             Aspect::Sweep => matches!(
@@ -1411,6 +1413,8 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::Vocal => "vocal filter",
         // Lane WID's hidden kinds.
         ModuleKind::Width => "width stage",
+        ModuleKind::ReverbSend => "reverb send",
+        ModuleKind::DelaySend => "delay send",
     }
 }
 
@@ -1536,6 +1540,8 @@ mod tests {
             .filter(|k| involved(*k).is_empty())
             .collect();
         assert_eq!(silent, [Comp, Width], "{silent:?}");
+        assert_eq!(involved(ReverbSend), [Aspect::Release]);
+        assert_eq!(involved(DelaySend), [Aspect::Release]);
         assert_eq!(involved(Chorus), [Aspect::Beating]);
         // v1's rows are unchanged.
         assert_eq!(

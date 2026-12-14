@@ -138,6 +138,8 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Vocal => "Vocal 1",
         // Lane WID's hidden kinds are not listed, so this test never adds one.
         ModuleKind::Width => "Width 1",
+        ModuleKind::ReverbSend => "Rev send 1",
+        ModuleKind::DelaySend => "Dly send 1",
     }
 }
 

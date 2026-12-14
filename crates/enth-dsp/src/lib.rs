@@ -25,6 +25,8 @@ pub mod ott;
 pub mod phaser;
 pub mod resample;
 pub mod reverb;
+// Lane WID (2026-12-14): the ducked, pre-delayed returns' pre-delay and ducker.
+pub mod send;
 pub mod smoothing;
 pub mod svf;
 pub mod util;

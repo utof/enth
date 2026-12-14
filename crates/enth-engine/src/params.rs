@@ -86,9 +86,9 @@ use enth_patch::catalogue::{ChorusParam, PhaserParam};
 param_index!(ChorusParam, PhaserParam);
 
 // Lane WID (2026-12-14): its own invocation and import, likewise.
-use enth_patch::catalogue::WidthParam;
+use enth_patch::catalogue::{DelaySendParam, ReverbSendParam, WidthParam};
 
-param_index!(WidthParam);
+param_index!(WidthParam, ReverbSendParam, DelaySendParam);
 
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]

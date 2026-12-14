@@ -60,9 +60,9 @@ const INPUT_LIMIT: f32 = 1.0e6;
 /// Zero frames (input and output) before the network is first scanned for idleness: 0.68 s at 48 kHz. The last
 /// state outlives the last nonzero output sample by up to a loop or two (measured at the default settings: 0.2 to
 /// 0.7 s), so an earlier scan mostly fails; a scan costs about 40 µs (the whole 1.6 MB network).
-const SCAN_FIRST: u32 = 32_768;
+pub(crate) const SCAN_FIRST: u32 = 32_768;
 /// The longest wait between two scans of a network that still holds a little state (22 s at 48 kHz).
-const SCAN_MAX: u32 = 1 << 20;
+pub(crate) const SCAN_MAX: u32 = 1 << 20;
 
 /// A gain in dB as the core's percentage of unity gain: `100 · 10^(dB / 20)`, exactly 0 at [`OFF_DB`] and below.
 /// 0 dB is exactly 100.
@@ -137,7 +137,7 @@ fn value(values: &[f32], p: ReverbParam) -> f32 {
 /// Replace NaN by 0 and clamp the rest to ±[`INPUT_LIMIT`]; a block that is already fine is left untouched (the
 /// comparison is false for NaN, so NaN always takes the slow path).
 #[inline]
-fn sanitize(block: &mut Block) {
+pub(crate) fn sanitize(block: &mut Block) {
     if block.iter().all(|x| x.abs() <= INPUT_LIMIT) {
         return;
     }
@@ -152,7 +152,7 @@ fn sanitize(block: &mut Block) {
 
 /// Whether every sample is exactly zero (`-0.0` counts).
 #[inline]
-fn is_zero(block: &Block) -> bool {
+pub(crate) fn is_zero(block: &Block) -> bool {
     block.iter().all(|x| *x == 0.0)
 }
 
