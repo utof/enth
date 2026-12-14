@@ -1526,7 +1526,9 @@ fn playable(
 ///   effect but not a filter, so it unlocks with the effects. Lane SAF's hidden `safety` stage sits with them.
 pub fn category_of_kind(kind: Option<ModuleKind>) -> Category {
     match kind {
-        Some(ModuleKind::Osc | ModuleKind::Noise | ModuleKind::Wt) => Category::Oscillators,
+        Some(ModuleKind::Osc | ModuleKind::Noise | ModuleKind::Wt | ModuleKind::Spectrum) => {
+            Category::Oscillators
+        }
         Some(
             ModuleKind::Svf
             | ModuleKind::Ladder
@@ -3202,6 +3204,7 @@ mod tests {
             (ModuleKind::Osc, Category::Oscillators),
             (ModuleKind::Noise, Category::Oscillators),
             (ModuleKind::Wt, Category::Oscillators),
+            (ModuleKind::Spectrum, Category::Oscillators),
             (ModuleKind::Svf, Category::Filter),
             (ModuleKind::Ladder, Category::Filter),
             (ModuleKind::Comb, Category::Filter),
@@ -3227,7 +3230,7 @@ mod tests {
         }
         assert_eq!(
             ModuleKind::ALL.len(),
-            23,
+            24,
             "a new kind needs a category above"
         );
         assert_eq!(

@@ -29,6 +29,7 @@ pub mod safety;
 // Lane WID (2026-12-14): the ducked, pre-delayed returns' pre-delay and ducker.
 pub mod send;
 pub mod smoothing;
+pub mod spectral;
 pub mod svf;
 pub mod util;
 pub mod vocal;

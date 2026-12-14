@@ -1,0 +1,20 @@
+description = "SPC: the hidden spectrum oscillator on the choir case (harmonic 3 in A, harmonic 4 in B; 1, 2 and 5 in both) at morph 0, 50 and 100 % and semitones 0, +7, -12 around A3 (key 57), level 30 % each, reset phases, through a gate envelope (attack 0, decay 0, sustain 100 %, release 0). Pins the compiled table (the spectral compiler's equal-power frames) and the wt voice reading it."
+sample_rate = 48000
+seconds = 0.5
+
+[source]
+kind = "patch"
+notes = [
+    { key = 57, velocity = 1.0, on_s = 0.0, off_s = 0.4 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [
+    { id = "spectrum1", kind = "spectrum", params = { morph = 0, phase_mode = "reset", level = 30, a1 = 0, a2 = -6, a3 = 0, a4 = -60, a5 = -12, a6 = -60, a7 = -60, a8 = -60, a9 = -60, a10 = -60, a11 = -60, a12 = -60, a13 = -60, a14 = -60, a15 = -60, a16 = -60, a17 = -60, a18 = -60, a19 = -60, a20 = -60, a21 = -60, a22 = -60, a23 = -60, a24 = -60, b1 = 0, b2 = -6, b3 = -60, b4 = 0, b5 = -12, b7 = -60, b9 = -60, b11 = -60, b13 = -60, b15 = -60, b17 = -60, b19 = -60, b21 = -60, b23 = -60 } },
+    { id = "spectrum2", kind = "spectrum", params = { morph = 50, semi = 7, phase_mode = "reset", level = 30, a1 = 0, a2 = -6, a3 = 0, a4 = -60, a5 = -12, a6 = -60, a7 = -60, a8 = -60, a9 = -60, a10 = -60, a11 = -60, a12 = -60, a13 = -60, a14 = -60, a15 = -60, a16 = -60, a17 = -60, a18 = -60, a19 = -60, a20 = -60, a21 = -60, a22 = -60, a23 = -60, a24 = -60, b1 = 0, b2 = -6, b3 = -60, b4 = 0, b5 = -12, b7 = -60, b9 = -60, b11 = -60, b13 = -60, b15 = -60, b17 = -60, b19 = -60, b21 = -60, b23 = -60 } },
+    { id = "spectrum3", kind = "spectrum", params = { morph = 100, semi = -12, phase_mode = "reset", level = 30, a1 = 0, a2 = -6, a3 = 0, a4 = -60, a5 = -12, a6 = -60, a7 = -60, a8 = -60, a9 = -60, a10 = -60, a11 = -60, a12 = -60, a13 = -60, a14 = -60, a15 = -60, a16 = -60, a17 = -60, a18 = -60, a19 = -60, a20 = -60, a21 = -60, a22 = -60, a23 = -60, a24 = -60, b1 = 0, b2 = -6, b3 = -60, b4 = 0, b5 = -12, b7 = -60, b9 = -60, b11 = -60, b13 = -60, b15 = -60, b17 = -60, b19 = -60, b21 = -60, b23 = -60 } },
+]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]

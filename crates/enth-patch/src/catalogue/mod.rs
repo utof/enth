@@ -51,7 +51,10 @@
 //! | 16 | `delay` | `fx` | `delay` | global | DLY | `sync`, `time`, `beats`, `feedback`, `ping_pong`, `low_cut`, `high_cut`, `mix` |
 //! | 17 | `ladder` | `voice_fx` | `ladder` | voice | FLT | `mode`, `cutoff`, `resonance`, `keytrack`, `drive`, `mix` |
 //!
-//! # After S2a
+//! # Kinds after S2a (hidden)
+//!
+//! Appended one at a time, each **hidden** until a listing lane gives it a lesson, an answer-code row and a guide page.
+//! A discriminant is taken when the lane merges: the next free one, after any kind that merged first.
 //!
 //! | Discriminant | Kind | Section | Id prefix | Rate | Lane | Parameters, in spec order |
 //! | --- | --- | --- | --- | --- | --- | --- |
@@ -59,7 +62,8 @@
 //! | 19 | `width` (hidden) | `fx` | `width` | global | WID | `crossover`, `low_width`, `high_width`, `stereoize` |
 //! | 20 | `reverb_send` (hidden) | `fx` | `reverb_send` | global | WID | the `reverb`'s ten, then `pre_delay`, `pre_sync`, `pre_beats`, `duck`, `duck_threshold`, `duck_attack`, `duck_release` |
 //! | 21 | `delay_send` (hidden) | `fx` | `delay_send` | global | WID | the `delay`'s first seven, then `pre_delay`, `pre_sync`, `pre_beats`, `duck`, `duck_threshold`, `duck_attack`, `duck_release`, `duck_feedback`, `mix` |
-//! | 22 | `safety` (hidden) | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
+//! | 22 | `spectrum` (hidden) | `generators` | `spectrum` | voice | SPC | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `phases`, `phase_mode`, `phase`, `seed`, then `a1` … `a24`, `b1` … `b24` |
+//! | 23 | `safety` (hidden) | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
 //!
 //! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
 //! sends start with their effect's own parameter table, spec for spec.
@@ -172,6 +176,7 @@ mod ott;
 mod phaser;
 mod reverb;
 mod safety;
+mod spectrum;
 mod svf;
 mod vocal;
 mod wt;
@@ -206,6 +211,10 @@ pub use ott::{OTT_PARAMS, OttParam};
 pub use phaser::{PHASER_PARAMS, PhaserParam};
 pub use reverb::{REVERB_PARAMS, ReverbParam};
 pub use safety::{SAFETY_PARAMS, SafetyParam};
+pub use spectrum::{
+    SPECTRUM_HARMONICS, SPECTRUM_LEVEL_BASE, SPECTRUM_OFF_DB, SPECTRUM_PARAMS, SPECTRUM_PHASES,
+    SpectrumParam, SpectrumPhases, level_param as spectrum_level_param,
+};
 pub use svf::{FILTER_MODES, FilterMode, SVF_PARAMS, SvfParam};
 pub use vocal::{
     VOCAL_BANDWIDTHS, VOCAL_PARAMS, VOCAL_STRUCTURES, VocalBandwidth, VocalParam, VocalStructure,
@@ -387,6 +396,7 @@ pub enum ModuleKind {
     Delay = 16,
     /// Four-pole ladder low-pass per voice (S2a lane FLT; first on the cut list).
     Ladder = 17,
+    // Kinds after S2a, hidden until a listing lane lists them.
     /// Vowel filter with its own breath and consonant noise per voice (lane VOX, 2026-12-14; hidden).
     Vocal = 18,
     // Lane WID's kinds (2026-12-14), hidden (`ModuleSpec::hidden`) until a listener has heard them.
@@ -396,9 +406,11 @@ pub enum ModuleKind {
     ReverbSend = 20,
     /// The delay as a ducked, pre-delayed return, global (lane WID).
     DelaySend = 21,
+    /// An oscillator that morphs between two editable harmonic spectra (lane SPC, 2026-12-14; hidden).
+    Spectrum = 22,
     /// The master safety stage, global, **hidden** (lane SAF, 2026-12-14): a zero-latency limiter that keeps every
     /// output sample under its ceiling; the engine runs it after every other effect and after `master.level`.
-    Safety = 22,
+    Safety = 23,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -426,7 +438,8 @@ pub struct ModuleSpec {
     /// ([`ModuleKind::listed`]), and user-facing suggestions leave it out. Patches, the engine and the CLI still
     /// accept it by key. S2a's eleven kinds were built behind it (lane S0d) and lane INT-S2a cleared it for all of
     /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use it,
-    /// and lane WID's `width`, `reverb_send` and `delay_send` (2026-12-14) use it until a listener has heard them.
+    /// lane WID's `width`, `reverb_send` and `delay_send` (2026-12-14) use it until a listener has heard them, and so
+    /// does lane SPC's `spectrum` (the same day).
     pub hidden: bool,
 }
 
@@ -743,6 +756,20 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         hidden: true,
     },
     ModuleSpec {
+        kind: ModuleKind::Spectrum,
+        key: "spectrum",
+        name: "Spectrum oscillator",
+        id_prefix: "spectrum",
+        section: Section::Generators,
+        time_based: false,
+        params: &SPECTRUM_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A pitched tone drawn as two sets of harmonic levels, A and B, with one morph knob that fades every harmonic from A to B at a steady loudness.",
+        },
+        hidden: true,
+    },
+    ModuleSpec {
         kind: ModuleKind::Safety,
         key: "safety",
         name: "Safety limiter",
@@ -783,6 +810,7 @@ impl ModuleKind {
         ModuleKind::Width,
         ModuleKind::ReverbSend,
         ModuleKind::DelaySend,
+        ModuleKind::Spectrum,
         ModuleKind::Safety,
     ];
 
@@ -880,7 +908,8 @@ impl ModuleKind {
             | ModuleKind::Comb
             | ModuleKind::Formant
             | ModuleKind::Ladder
-            | ModuleKind::Vocal => Rate::Voice,
+            | ModuleKind::Vocal
+            | ModuleKind::Spectrum => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
             | ModuleKind::Ott
@@ -1146,13 +1175,18 @@ mod tests {
             assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
-        // Lane VOX appended `vocal` (18) after them, hidden, lane WID its three (19-21) and lane SAF
-        // `safety` (22).
-        assert_eq!(ModuleKind::ALL.len(), 23);
+        // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22) and
+        // lane SAF `safety` (23), each hidden until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 24);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
-        assert_eq!(ModuleKind::Safety as u8, 22);
-        assert_eq!(ModuleKind::ALL[22], ModuleKind::Safety);
+        assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
+        assert_eq!(ModuleKind::Spectrum as u8, 22);
+        assert_eq!(ModuleKind::ALL[22], ModuleKind::Spectrum);
+        assert_eq!(ModuleKind::Spectrum.section(), Section::Generators);
+        assert!(ModuleKind::Spectrum.is_hidden());
+        assert_eq!(ModuleKind::Safety as u8, 23);
+        assert_eq!(ModuleKind::ALL[23], ModuleKind::Safety);
         assert_eq!(ModuleKind::from_key("safety"), Some(ModuleKind::Safety));
     }
 
@@ -1187,17 +1221,17 @@ mod tests {
     }
 
     /// The hide flag after INT-S2a: no S2a kind is hidden, so the listed kinds are every kind but lane VOX's `vocal`
-    /// (hidden until a lesson, an answer-code row and the Add menu list it) and lane WID's three (hidden until a
-    /// listener has heard them) and lane SAF's `safety`, in discriminant order, and the
+    /// (hidden until a lesson, an answer-code row and the Add menu list it), lane WID's three (hidden until a
+    /// listener has heard them), lane SPC's `spectrum` and lane SAF's `safety`, in discriminant order, and the
     /// unknown-kind message names them all.
     #[test]
     fn every_kind_is_listed_since_s2a() {
         let listed: Vec<ModuleKind> = ModuleKind::listed().collect();
         assert_eq!(listed, ModuleKind::ALL[..18]);
         assert!(ModuleKind::ALL[18..].iter().all(|k| k.is_hidden()));
-        assert!(ModuleKind::Vocal.is_hidden());
         assert!(ModuleKind::WID.iter().all(|k| k.is_hidden()));
         assert_eq!("vocal".parse::<ModuleKind>(), Ok(ModuleKind::Vocal));
+        assert_eq!("spectrum".parse::<ModuleKind>(), Ok(ModuleKind::Spectrum));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(
@@ -1230,6 +1264,13 @@ mod tests {
             })
             .collect();
         assert_eq!(audio, ["wt.pm", "wt.am"]);
+    }
+
+    #[test]
+    fn spectrum_runs_per_voice() {
+        let k = ModuleKind::Spectrum;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 60);
     }
 
     #[test]

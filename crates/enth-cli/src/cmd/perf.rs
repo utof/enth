@@ -29,21 +29,19 @@
 //! **Errors:** exit 2 `bad_window`, `bad_track`, `bad_bend_range`, `too_long`; exit 3 `bad_midi`, `no_notes`; exit 4
 //! `write_failed`; exit 5 `file_not_found`.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 
-use enth_render::{PitchPoint, bend_semitones};
-
 use super::{Reply, Res};
+use crate::capture::{self, CaptureError};
 use crate::error::{self, CliError};
 use crate::midi::{self, Kind, Smf, TempoMap};
 use crate::patchio;
-use crate::perf::{
-    ControlMove, DEFAULT_BEND_RANGE, DEFAULT_TAIL_S, MAX_DUR_S, MIN_DUR_S, Note, NotePitch, Perf,
-    PerfPitch, Source, parse_time,
+use crate::perf::{DEFAULT_BEND_RANGE, MAX_DUR_S, MIN_DUR_S, Perf, Source, parse_time};
+use crate::phrase::{self, BuildError, Phrase, Shape, Window};
+use crate::schema::{
+    DroppedOut, MidiCountsOut, MidiTrackOut, MidiWindowOut, PerfFromMidiOut, PerfFromReaperOut,
+    ReaperCapture, ids,
 };
-use crate::schema::{DroppedOut, MidiCountsOut, MidiTrackOut, MidiWindowOut, PerfFromMidiOut, ids};
-use enth_render::Controller;
 
 /// `enth perf`'s arguments.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
@@ -58,6 +56,29 @@ pub enum Sub {
     /// A performance from a Standard MIDI File: notes, velocities and times through its tempo map, pitch bend, the
     /// mod wheel (CC 1) and the tempo at the window's start; what it cannot carry is listed.
     FromMidi(FromMidi),
+    /// The performance an enth instance played over a REAPER time selection, from the capture the "enth: export
+    /// patch" action writes (`<fx-guid>.capture.json`): notes from its track and the tracks that send MIDI to it, a
+    /// lead-in for held notes, bends, the mod wheel, macro automation, and a receipt of what it cannot carry.
+    FromReaper(FromReaper),
+}
+
+/// `enth perf from-reaper`'s arguments.
+#[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
+pub struct FromReaper {
+    /// The capture (`enth.reaper-capture/1`, written by `scripts/reaper/enth_export_patch.lua` with a time
+    /// selection).
+    #[arg(value_name = "CAPTURE.json")]
+    pub file: PathBuf,
+    /// Write the performance here (`enth.perf/1`).
+    #[arg(long, value_name = "PERF.json")]
+    pub out: Option<PathBuf>,
+    /// Write the receipt here: this command's output without `perf`.
+    #[arg(long, value_name = "RECEIPT.json")]
+    pub receipt: Option<PathBuf>,
+    /// The receipt of an earlier capture of the same instance (often the file `--receipt` replaces): a macro whose
+    /// name or routes changed since is flagged. A missing file is skipped.
+    #[arg(long, value_name = "RECEIPT.json")]
+    pub previous: Option<PathBuf>,
 }
 
 /// `enth perf from-midi`'s arguments.
@@ -91,6 +112,7 @@ pub struct FromMidi {
 pub fn run(args: &Args) -> Res {
     match &args.cmd {
         Sub::FromMidi(a) => from_midi(a),
+        Sub::FromReaper(a) => from_reaper(a),
     }
 }
 
@@ -144,25 +166,6 @@ fn pick_tracks(smf: &Smf, track: Option<&str>) -> Result<Vec<bool>, CliError> {
         .suggest(error::nearest(sel, names.iter().map(String::as_str))));
     };
     Ok((0..smf.tracks.len()).map(|k| k == i).collect())
-}
-
-/// A note as read, in ticks.
-struct Span {
-    channel: u8,
-    key: u8,
-    vel: u8,
-    on: u64,
-    /// `None`: never released.
-    off: Option<u64>,
-    /// File order (track, then position), for ties.
-    order: (usize, usize),
-}
-
-/// The bend of one channel through the file: `(tick, 14-bit value)` changes in order, starting centred.
-type BendTrack = Vec<(u64, u16)>;
-
-fn semitones(value: u16, range: f64) -> f64 {
-    f64::from(bend_semitones(value, range as f32))
 }
 
 #[expect(
@@ -227,11 +230,9 @@ fn from_midi(a: &FromMidi) -> Res {
     let map = TempoMap::new(&smf);
     let secs = |tick: u64| map.seconds(tick);
 
-    // One pass in file order per track: notes, bends per channel, CC 1, and what is dropped (with its tick).
-    let mut spans: Vec<Span> = Vec::new();
-    let mut bends: BTreeMap<u8, BendTrack> = BTreeMap::new();
-    let mut wheel: Vec<(u64, (usize, usize), u8)> = Vec::new();
-    let mut other: Vec<(u64, String)> = Vec::new();
+    // Every track read, in file order, timed by the tempo map: the shared reader (`crate::phrase`), which `enth perf
+    // from-reaper` uses too.
+    let mut phrase = Phrase::default();
     let mut last_tick = 0u64;
     for (ti, track) in smf.tracks.iter().enumerate() {
         if let Some(e) = track.events.last() {
@@ -240,249 +241,58 @@ fn from_midi(a: &FromMidi) -> Res {
         if !used[ti] {
             continue;
         }
-        let mut open: BTreeMap<(u8, u8), VecDeque<usize>> = BTreeMap::new();
-        for (ei, e) in track.events.iter().enumerate() {
-            match e.kind {
-                Kind::NoteOn { channel, key, vel } => {
-                    open.entry((channel, key))
-                        .or_default()
-                        .push_back(spans.len());
-                    spans.push(Span {
-                        channel,
-                        key,
-                        vel,
-                        on: e.tick,
-                        off: None,
-                        order: (ti, ei),
-                    });
-                }
-                Kind::NoteOff { channel, key } => {
-                    if let Some(i) = open.get_mut(&(channel, key)).and_then(VecDeque::pop_front) {
-                        spans[i].off = Some(e.tick);
-                    }
-                }
-                Kind::Bend { channel, value } => {
-                    bends.entry(channel).or_default().push((e.tick, value));
-                }
-                Kind::Cc {
-                    channel, cc: 121, ..
-                } => bends.entry(channel).or_default().push((e.tick, 8192)),
-                Kind::Cc { cc: 1, value, .. } => wheel.push((e.tick, (ti, ei), value)),
-                Kind::Cc { cc, .. } => other.push((e.tick, format!("CC {cc}"))),
-                Kind::Program { .. } => other.push((e.tick, "program change".to_owned())),
-                Kind::ChannelPressure { .. } => other.push((e.tick, "channel pressure".to_owned())),
-                Kind::KeyPressure { .. } => other.push((e.tick, "key pressure".to_owned())),
-                Kind::Sysex => other.push((e.tick, "system exclusive".to_owned())),
-                Kind::Meta(ty) => other.push((e.tick, meta_name(ty))),
-                Kind::Tempo(_) => {}
-            }
-        }
+        phrase.read(
+            ti,
+            track.events.iter().map(|e| phrase::Event {
+                t: secs(e.tick),
+                kind: e.kind,
+                shape: Shape::Step,
+            }),
+        );
     }
-    // Bends of all tracks per channel, in tick order (a stable sort keeps file order at one tick).
-    for b in bends.values_mut() {
-        b.sort_by_key(|(t, _)| *t);
-    }
-    wheel.sort_by_key(|(t, order, _)| (*t, *order));
-    let file_end_s = secs(last_tick);
-
-    // The window and the notes in it.
-    let in_window_on = |s: &Span| secs(s.on) >= start_s;
-    let sounding_at_start =
-        |s: &Span| secs(s.on) < start_s && s.off.is_none_or(|off| secs(off) > start_s);
-    let mut held_at_start = 0;
-    let mut kept: Vec<&Span> = Vec::new();
-    for s in &spans {
-        if sounding_at_start(s) {
-            held_at_start += 1;
-            if start_held {
-                kept.push(s);
-            }
-        } else if in_window_on(s) {
-            kept.push(s);
-        }
-    }
-    let dur_s = if let Some(d) = dur_flag {
-        d
-    } else {
-        let last = kept
-            .iter()
-            .map(|s| s.off.map_or(file_end_s, secs))
-            .fold(start_s, f64::max);
-        let d = (last - start_s + DEFAULT_TAIL_S).max(MIN_DUR_S);
-        if d > MAX_DUR_S {
-            return Err(error::usage(
-                "too_long",
-                format!(
-                    "the phrase from {start_s} s runs {d:.1} s with its 1.5 s tail; a performance is at most {MAX_DUR_S} s"
-                ),
-                "give --dur (and --start) to take a window of the file",
-            ));
-        }
-        d
-    };
-    let end_s = start_s + dur_s;
-    kept.retain(|s| secs(s.on).max(start_s) < end_s);
-    kept.sort_by(|x, y| {
-        secs(x.on)
-            .max(start_s)
-            .total_cmp(&secs(y.on).max(start_s))
-            .then(x.order.cmp(&y.order))
-    });
-    if kept.is_empty() {
-        return Err(error::invalid(
+    phrase.finish();
+    phrase.last_s = secs(last_tick);
+    let built = phrase::build(
+        &phrase,
+        &Window {
+            start_s,
+            dur_s: dur_flag,
+            start_held,
+            bend_range,
+        },
+    )
+    .map_err(|e| match e {
+        BuildError::TooLong { dur_s: d } => error::usage(
+            "too_long",
+            format!(
+                "the phrase from {start_s} s runs {d:.1} s with its 1.5 s tail; a performance is at most {MAX_DUR_S} s"
+            ),
+            "give --dur (and --start) to take a window of the file",
+        ),
+        BuildError::NoNotes { end_s } => error::invalid(
             "no_notes",
             format!(
                 "{name} has no note in the window {start_s} s to {end_s} s{}",
-                if spans.is_empty() { " (it has no notes at all)" } else { "" }
+                if phrase.spans.is_empty() { " (it has no notes at all)" } else { "" }
             ),
             "move --start or --dur onto the phrase, pick another --track, or --held-notes start for a note held across --start",
         )
-        .in_file(name.clone()));
-    }
-    let started_at_zero = kept.iter().filter(|s| secs(s.on) < start_s).count();
-    let rel = |t: f64| (t - start_s).max(0.0);
-    let notes: Vec<Note> = kept
-        .iter()
-        .map(|s| Note {
-            key: Some(s.key),
-            vel: Some(s.vel),
-            on_s: rel(secs(s.on)),
-            off_s: Some(s.off.map_or(dur_s, |off| rel(secs(off)))),
-        })
-        .collect();
-    let held_past_end = kept
-        .iter()
-        .filter(|s| s.off.is_some_and(|off| secs(off) > end_s))
-        .count();
-    let never_released = kept.iter().filter(|s| s.off.is_none()).count();
-
-    // Pitch bend: one channel's bends as the performance's `bend`, or each note's channel's as its `pitch`.
-    let channels: BTreeSet<u8> = kept.iter().map(|s| s.channel).collect();
-    // A channel's bend curve in cents from `from_s` (performance time) to the window's end: the value in effect at
-    // `from_s` (a change at that very time included), then a step at every later change.
-    let curve = |changes: &BendTrack, from_s: f64| -> Vec<PitchPoint> {
-        let from_abs = from_s + start_s;
-        let mut cur = changes
-            .iter()
-            .take_while(|(tick, _)| secs(*tick) <= from_abs)
-            .last()
-            .map_or(8192, |(_, v)| *v);
-        let mut pts = vec![PitchPoint {
-            time_s: from_s,
-            cents: semitones(cur, bend_range) * 100.0,
-        }];
-        for &(tick, value) in changes {
-            let t = secs(tick);
-            if t <= from_abs || t >= end_s || value == cur {
-                continue;
-            }
-            let at = rel(t);
-            let after = semitones(value, bend_range) * 100.0;
-            if pts.last().is_some_and(|p| p.time_s == at) {
-                // Several changes at one time: the last one wins, as in the engine.
-                if let Some(p) = pts.last_mut() {
-                    p.cents = after;
-                }
-            } else {
-                let before = semitones(cur, bend_range) * 100.0;
-                pts.push(PitchPoint {
-                    time_s: at,
-                    cents: before,
-                });
-                pts.push(PitchPoint {
-                    time_s: at,
-                    cents: after,
-                });
-            }
-            cur = value;
-        }
-        pts
-    };
-    let empty: BendTrack = Vec::new();
-    let flat = |pts: &[PitchPoint]| pts.iter().all(|p| p.cents == 0.0);
-    // Changes in a curve: its first point when it is not centred, then one per step (two points each).
-    let changes_in = |pts: &[PitchPoint]| usize::from(pts[0].cents != 0.0) + (pts.len() - 1) / 2;
-    let mut pitch = PerfPitch::default();
-    let mut bend_kind = "none";
-    let mut bend_changes = 0;
-    if channels.len() == 1 {
-        let ch = *channels.iter().next().unwrap_or(&0);
-        let pts = curve(bends.get(&ch).unwrap_or(&empty), 0.0);
-        if !flat(&pts) {
-            bend_kind = "bend";
-            bend_changes = changes_in(&pts);
-            pitch.bend = pts;
-            // The range matters to `bend` only (its 14-bit grid); 2 is the default and left out.
-            pitch.bend_range =
-                (bend_range.to_bits() != DEFAULT_BEND_RANGE.to_bits()).then_some(bend_range);
-        }
-    } else {
-        for (i, s) in kept.iter().enumerate() {
-            let on = rel(secs(s.on));
-            let pts = curve(bends.get(&s.channel).unwrap_or(&empty), on);
-            if !flat(&pts) {
-                bend_kind = "pitch";
-                bend_changes += changes_in(&pts);
-                pitch.notes.resize_with(i + 1, NotePitch::default);
-                pitch.notes[i].curve = pts;
-            }
-        }
-    }
-
-    // The mod wheel: the value at the window's start, then every move inside it.
-    let mut controls: Vec<ControlMove> = Vec::new();
-    let mut wheel_now = 0u8;
-    for &(tick, _, value) in &wheel {
-        let t = secs(tick);
-        if t > start_s {
-            break;
-        }
-        wheel_now = value;
-    }
-    if wheel_now != 0 {
-        controls.push(ControlMove {
-            control: Controller::ModWheel,
-            time_s: 0.0,
-            value: f64::from(wheel_now) / 127.0,
-            ramp: false,
-        });
-    }
-    for &(tick, _, value) in &wheel {
-        let t = secs(tick);
-        if t <= start_s || t >= end_s || value == wheel_now {
-            continue;
-        }
-        wheel_now = value;
-        controls.push(ControlMove {
-            control: Controller::ModWheel,
-            time_s: rel(t),
-            value: f64::from(value) / 127.0,
-            ramp: false,
-        });
-    }
-
-    // What is dropped, inside the window.
-    let mut dropped: BTreeMap<String, usize> = BTreeMap::new();
-    for (tick, what) in &other {
-        let t = secs(*tick);
-        if t >= start_s && t < end_s {
-            *dropped.entry(what.clone()).or_default() += 1;
-        }
-    }
-    for (ch, changes) in &bends {
-        if channels.contains(ch) {
-            continue;
-        }
-        let n = changes
-            .iter()
-            .filter(|(t, _)| (start_s..end_s).contains(&secs(*t)))
-            .count();
-        if n > 0 {
-            *dropped
-                .entry("pitch bend on a channel with no note kept".to_owned())
-                .or_default() += n;
-        }
-    }
+        .in_file(name.clone()),
+    })?;
+    let dur_s = built.dur_s;
+    let end_s = start_s + dur_s;
+    let held_at_start = built.held_at_start;
+    let started_at_zero = built.started_at_zero;
+    let held_past_end = built.held_past_end;
+    let never_released = built.never_released;
+    let bend_kind = built.bend_kind;
+    let bend_changes = built.bend_changes;
+    let channels = built.channels.clone();
+    let dropped = built.dropped.clone();
+    let kept_len = built.kept.len();
+    let notes = built.notes;
+    let pitch = built.pitch;
+    let controls = built.wheel;
 
     let bpm = map.bpm_at_seconds(start_s);
     let bpm_ok = enth_render::tempo_is_valid(bpm);
@@ -582,7 +392,7 @@ fn from_midi(a: &FromMidi) -> Res {
         bend_range,
         channels: channels.iter().map(|c| c + 1).collect(),
         counts: MidiCountsOut {
-            notes: kept.len(),
+            notes: kept_len,
             held_at_start,
             started_at_zero,
             held_past_end,
@@ -602,20 +412,96 @@ fn from_midi(a: &FromMidi) -> Res {
     Ok(Reply::exact(&out))
 }
 
-fn meta_name(ty: u8) -> String {
-    match ty {
-        0x01 => "text event".to_owned(),
-        0x02 => "copyright".to_owned(),
-        0x04 => "instrument name".to_owned(),
-        0x05 => "lyric".to_owned(),
-        0x06 => "marker".to_owned(),
-        0x07 => "cue point".to_owned(),
-        0x20 => "channel prefix".to_owned(),
-        0x21 => "port".to_owned(),
-        0x54 => "SMPTE offset".to_owned(),
-        0x58 => "time signature".to_owned(),
-        0x59 => "key signature".to_owned(),
-        0x7f => "sequencer-specific".to_owned(),
-        other => format!("meta event 0x{other:02x}"),
+/// `enth perf from-reaper`: the capture read (`crate::capture`), the performance and the receipt written.
+fn from_reaper(a: &FromReaper) -> Res {
+    let name = patchio::show(&a.file);
+    let bytes = patchio::read_bytes(&a.file)?;
+    let cap: ReaperCapture = serde_json::from_slice(&bytes).map_err(|e| {
+        error::invalid(
+            "bad_capture",
+            format!("{name} is not a capture this reads: {e}"),
+            "run the \"enth: export patch\" action in REAPER with a time selection; it writes <fx-guid>.capture.json (`enth schema reaper-capture`)",
+        )
+        .in_file(name.clone())
+    })?;
+    let previous: Option<PerfFromReaperOut> = a
+        .previous
+        .as_ref()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    let c = capture::read(&cap, previous.as_ref()).map_err(|e| match e {
+        CaptureError::Bad(why) => error::invalid(
+            "bad_capture",
+            format!("{name}: {why}"),
+            "capture again with the \"enth: export patch\" action (`enth schema reaper-capture`)",
+        )
+        .in_file(name.clone()),
+        CaptureError::NoNotes(why) => error::invalid(
+            "no_notes",
+            format!("{name}: {why}"),
+            "select a passage where the instance plays: its own MIDI items, or a track with a MIDI send to it",
+        )
+        .in_file(name.clone()),
+        CaptureError::TooLong(why) => error::usage(
+            "too_long",
+            format!("{name}: {why}"),
+            "select a shorter passage (the lead-in of a long held note counts too)",
+        ),
+    })?;
+    let write = |path: &PathBuf, text: String| -> Result<String, CliError> {
+        std::fs::write(path, text + "\n")
+            .map_err(|e| error::write_failed(&patchio::show(path), &e))?;
+        Ok(patchio::show(path))
+    };
+    let out = match &a.out {
+        Some(path) => Some(write(
+            path,
+            serde_json::to_string_pretty(&c.file).unwrap_or_else(|e| unreachable!("{e}")),
+        )?),
+        None => None,
+    };
+    let hint = match &out {
+        Some(p) => format!(
+            "play it: enth render PATCH --perf {p} (or describe, check, step, audition); its time {:.3} s is the span's start",
+            c.lead_in_s
+        ),
+        None => {
+            "add --out perf.json (and --receipt receipt.json) to write it, or pass `perf` as --perf"
+                .to_owned()
+        }
+    };
+    let mut reply = PerfFromReaperOut {
+        schema: ids::PERF_FROM_REAPER.to_owned(),
+        capture: name,
+        reaper: cap.reaper.clone(),
+        project: cap.project.clone(),
+        instance: c.instance,
+        span: cap.span,
+        lead_in_s: c.lead_in_s,
+        window: c.window,
+        sources: c.sources,
+        bend: c.bend,
+        bend_range: c.bend_range,
+        bend_range_from: c.bend_range_from,
+        channels: c.channels,
+        counts: c.counts,
+        at_span_start: c.at_span_start,
+        envelopes: c.envelopes,
+        tempo: c.tempo,
+        seed: capture::SEED,
+        fingerprints: c.fingerprints,
+        unrepresented: c.unrepresented,
+        perf: None,
+        out,
+        receipt: a.receipt.as_ref().map(|p| patchio::show(p)),
+        notes: c.notes,
+        hint,
+    };
+    if let Some(path) = &a.receipt {
+        let text = serde_json::to_string_pretty(&crate::out::to_exact_value(&reply))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        write(path, text)?;
     }
+    reply.perf = Some(c.file);
+    Ok(Reply::exact(&reply))
 }

@@ -132,6 +132,16 @@ Three kinds appended after S2a's and lane VOX's `vocal` (18), **hidden** (`Modul
 
 Rules they follow: new behaviour is a new kind, never a parameter on `reverb`, `delay` or `wt` (rule 2); the sends start with their effect's table spec for spec, so the effect's conversions read them unchanged; at `duck` 0 dB and `pre_delay` 0 ms a send is its effect bit for bit. **Key-tracked unison spread needs no new kind**: `key -> wt1.spread` with a positive depth already narrows low notes and widens high ones ([width.md](width.md#limits-and-decisions)).
 
+## Lane SPC's hidden kind (2026-12-14)
+
+Appended after lane WID's kinds and **hidden** (`ModuleSpec::hidden`: patches, the engine and the CLI accept it by key and address; `enth modules`, the suggestions, the generator, the answer code and the Add menu leave it out) until a listing lane gives it an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `spectrum` | 22 | generators | 60 (24 levels each for spectra A and B, `morph`, three macros) | A saw's spectrum at morph 0 (B is a square's): a band-limited saw of 24 harmonics | [spectrum.md](spectrum.md) (lane SPC, 2026-12-14) |
+
+`spectrum`'s harmonic levels and macros are structural (a change compiles a new table, about 4–7 ms per module per plan compile); only `morph`, `semi`, `fine` and `level` are modulatable. Its 60 parameters leave 3 of the answer code's 63 free. Its two spectra are set and read as lists in the CLI ([agent-cli.md](../agent-cli.md#files)).
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.

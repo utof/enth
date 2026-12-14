@@ -89,6 +89,10 @@ param_index!(ChorusParam, PhaserParam);
 use enth_patch::catalogue::{DelaySendParam, ReverbSendParam, WidthParam};
 
 param_index!(WidthParam, ReverbSendParam, DelaySendParam);
+// Lane SPC (the hidden `spectrum` kind): its own invocation, like MOD's.
+use enth_patch::catalogue::SpectrumParam;
+
+param_index!(SpectrumParam);
 // Lane SAF: its own invocation and import, for the same reason.
 use enth_patch::catalogue::SafetyParam;
 

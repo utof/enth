@@ -1,0 +1,19 @@
+description = "SPC: the hidden spectrum oscillator at its default spectra (A a saw's, B a square's) with every macro on (tilt -3 dB per octave, odd/even -40 %, a +9 dB formant bump at harmonic 5, soft phases) at morph 30 %, and a second one at the defaults (a 24-harmonic saw at morph 0) an octave down, A3 (key 57), level 40 % each, reset phases, under a gate envelope."
+sample_rate = 48000
+seconds = 0.5
+
+[source]
+kind = "patch"
+notes = [
+    { key = 57, velocity = 1.0, on_s = 0.0, off_s = 0.4 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [
+    { id = "spectrum1", kind = "spectrum", params = { morph = 30, tilt = -3, odd_even = -40, formant = 5, formant_gain = 9, phases = "soft", phase_mode = "reset", level = 40 } },
+    { id = "spectrum2", kind = "spectrum", params = { semi = -12, phase_mode = "reset", level = 40 } },
+]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]

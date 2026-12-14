@@ -180,24 +180,21 @@ fn the_widths_cover_the_patch_model_and_the_catalogue() {
         ModuleKind::ALL.len(),
         room(KIND_BITS)
     );
-    // F1e's seven and S2a's eleven have their rows; the kinds appended since (lane VOX's `vocal`, lane WID's three,
-    // lane SAF's `safety`) stay without one while they are hidden: the encoder refuses a patch that holds one, and the
-    // decoder reads its kind as `answer_too_new`.
+    // F1e's seven, S2a's eleven, then the kinds after S2a, each hidden with no row until a listing lane appends one
+    // (lane VOX's `vocal`, lane WID's three, lane SPC's `spectrum`, lane SAF's `safety`): the encoder refuses a patch
+    // with one.
+    let s2a_end = KINDS_F1E + ModuleKind::S2A.len();
     assert_eq!(
-        ModuleKind::S2A.len() + KINDS_F1E + 1 + ModuleKind::WID.len() + 1,
+        s2a_end + 1 + ModuleKind::WID.len() + 1 + 1,
         ModuleKind::ALL.len()
     );
+    assert!(ModuleKind::ALL[s2a_end..].iter().all(|k| k.is_hidden()));
     assert_eq!(kind_row(ModuleKind::Vocal), None);
     assert_eq!(kind_row(ModuleKind::Safety), None);
     for kind in ModuleKind::WID {
         assert_eq!(kind_row(kind), None, "{kind}");
     }
-    for kind in &ModuleKind::ALL[18..] {
-        assert!(
-            kind.is_hidden() || kind_row(*kind).is_some(),
-            "{kind} is listed, so it needs its row in RESULT_PARAMS_V1"
-        );
-    }
+    assert_eq!(kind_row(ModuleKind::Spectrum), None);
     for (i, kind) in ModuleKind::ALL.iter().enumerate() {
         assert_eq!(
             *kind as usize, i,

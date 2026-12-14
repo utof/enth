@@ -68,9 +68,11 @@ fn cases() -> Vec<Case> {
             "bad_lesson",
         ),
         (
+            // A key no kind has (`formant` was one until lane SPC's hidden `spectrum` took it, 2026-12-14; a lesson
+            // reads a module's key against every kind, since the kind is known only against a patch).
             "a parameter key",
             do_step(
-                r#"{"kind":"patch","predicates":[{"kind":"value","knob":"filter1.formant","cmp":"<","value":"1"}]}"#,
+                r#"{"kind":"patch","predicates":[{"kind":"value","knob":"filter1.vowel","cmp":"<","value":"1"}]}"#,
             ),
             vec![],
             "bad_lesson",

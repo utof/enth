@@ -1,6 +1,6 @@
 # Safety limiter (`enth-dsp::safety`, kind `safety`)
 
-- Lane: SAF (2026-12-14). Hidden kind `safety` (discriminant 22, appended after S2a's kinds, lane VOX's `vocal` and lane WID's three), `fx` section, global rate, **not** `time_based`. Catalogue: `crates/enth-patch/src/catalogue/safety.rs`.
+- Lane: SAF (2026-12-14). Hidden kind `safety` (discriminant 23, appended after S2a's kinds, lane VOX's `vocal`, lane WID's three and lane SPC's `spectrum`), `fx` section, global rate, **not** `time_based`. Catalogue: `crates/enth-patch/src/catalogue/safety.rs`.
 - Code: `crates/enth-dsp/src/safety.rs` (the core and its white-box tests); the engine module `crates/enth-engine/src/modules/safety.rs`; the engine step in `engine.rs` (`render_plan`, step 8). Tests through the engine: `crates/enth-engine/tests/safety.rs`; through the CLI: `crates/enth-cli/tests/reserved_kinds.rs`. Cost: the `safety` and `heavy_safety_16v` cases of `crates/enth-engine/benches/cost.rs` ([cost.md](cost.md)).
 - Decisions: [ADR-0006](../adr/0006-effects-strategy.md) (zero latency; its 2026-12-14 note records how this stage reads it).
 - **Nobody has listened to it yet.** Everything below is measured, not heard.

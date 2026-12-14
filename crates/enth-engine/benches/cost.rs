@@ -123,6 +123,7 @@ fn reference(p: common::Prepared) -> f32 {
 #[bench::width(args = (ModuleKind::Width,), setup = kind)]
 #[bench::reverb_send(args = (ModuleKind::ReverbSend,), setup = kind)]
 #[bench::delay_send(args = (ModuleKind::DelaySend,), setup = kind)]
+#[bench::spectrum(args = (ModuleKind::Spectrum,), setup = kind)]
 #[bench::safety(args = (ModuleKind::Safety,), setup = kind)]
 fn module_kind(p: common::Prepared) -> f32 {
     common::render(p)

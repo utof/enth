@@ -25,7 +25,7 @@
 //!
 //! | Verb | Keys | Becomes |
 //! | --- | --- | --- |
-//! | `set` | `to` (number, unit string, enum key, bool) | `SetParam`; reaches `voice.*` and `master.*`; **a number for an enum is `bad_value`** |
+//! | `set` | `to` (number, unit string, enum key, bool) | `SetParam`; reaches `voice.*` and `master.*`; **a number for an enum is `bad_value`**; a `spectrum` module's `<id>.a` or `<id>.b` takes a list of 24 levels and becomes 24 `SetParam`s ([`crate::spectra`]) |
 //! | `add` | kind; `id` (default: lowest free `<prefix><n>`), `at` (`section[i]`, default: end of the kind's section), `params` (sparse, like a file), `enabled` (default true), `label` | `AddModule` |
 //! | `remove` | module id | `RemoveModule` |
 //! | `move` | `to` (`section[i]`) | `Move` |
@@ -389,6 +389,14 @@ fn parse_op(p: &Patch, elem: &Value) -> Result<Vec<Op>, Failure> {
 
 fn parse_set(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
     let k = Keys::new("set", map, &["to"])?;
+    // A `spectrum` module's whole spectrum, `<id>.a` or `<id>.b`, as a list of levels (lane SPC; `crate::spectra`).
+    if let Some((id, which)) = crate::spectra::group(p, k.text("set")?) {
+        let Some(to) = k.get("to") else {
+            return bad_op("set", "to", "missing 'to'");
+        };
+        let levels = crate::spectra::parse(which, to)?;
+        return Ok(crate::spectra::set_ops(&id, which, &levels));
+    }
     let addr = k
         .text("set")?
         .parse::<ParamAddr>()
