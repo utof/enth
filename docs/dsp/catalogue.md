@@ -142,6 +142,16 @@ Appended after lane WID's kinds and **hidden** (`ModuleSpec::hidden`: patches, t
 
 `spectrum`'s harmonic levels and macros are structural (a change compiles a new table, about 4–7 ms per module per plan compile); only `morph`, `semi`, `fine` and `level` are modulatable. Its 60 parameters leave 3 of the answer code's 63 free. Its two spectra are set and read as lists in the CLI ([agent-cli.md](../agent-cli.md#files)).
 
+## Lane GLO's hidden kind (2026-12-15)
+
+Appended after lane SAF's `safety` (23) and **hidden** the same way as `spectrum`, until a listener has judged its comparison kit (`content/glo/`) and a listing lane gives it an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `glottis` | 24 | generators | 13: `rd`, `semi`, `fine`, `level`, `tilt`, `breath`, `breath_pulse`, `flutter`, `jitter`, `shimmer`, `phase_mode`, `phase`, `seed` | A plain modal glottal pulse (LF model, `Rd` 1), band-limited, no tilt, breath or irregularity | [glottis.md](glottis.md) (lane GLO, 2026-12-15) |
+
+A voiced source for `vocal`: everything is modulatable but the phase controls, and nothing is structural (one table per process, shared, built in about 0.1 s by the first `glottis` prepared). It is a new kind rather than an `osc` wave because a glottal pulse needs its own controls (`rd`, the pulsed breath, the per-cycle irregularity) and `osc.wave` is pinned (rule 1).
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.

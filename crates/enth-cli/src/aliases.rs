@@ -258,6 +258,8 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     // Lane SAF's hidden master safety stage: its key and the name an agent asks for.
     ("safety", ModuleAlias::Kind(ModuleKind::Safety)),
     ("limiter", ModuleAlias::Kind(ModuleKind::Safety)),
+    // Lane GLO's hidden kind: its key only.
+    ("glottis", ModuleAlias::Kind(ModuleKind::Glottis)),
 ];
 
 /// The keys among `keys` that the guessed parameter name `param` may mean.

@@ -86,6 +86,7 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::DelaySend => "Dly send",
         ModuleKind::Spectrum => "Spectrum",
         ModuleKind::Safety => "Safety",
+        ModuleKind::Glottis => "Glottis",
     }
 }
 
@@ -153,6 +154,11 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("spectrum", "odd_even", "Odd/ev"),
     ("spectrum", "phase_mode", "Start"),
     ("spectrum", "phase", "Phase"),
+    // Lane GLO's hidden `glottis`, the same way.
+    ("glottis", "semi", "Semi"),
+    ("glottis", "breath_pulse", "Pulse"),
+    ("glottis", "phase_mode", "Start"),
+    ("glottis", "phase", "Phase"),
 ];
 
 /// Short item labels for segments and a stepped knob's value line: (kind, key, item key, label).

@@ -92,6 +92,7 @@ fn heavy_safety() -> common::Prepared {
 
 // Budgets: measured 2026-12-15 on x86_64 Linux with the pinned toolchain (lane SAF's merge of main 90292ee2), plus
 // 10 %, rounded up to 1,000 (`cargo xtask cost --save` keeps the counts; docs/dsp/cost.md has the table).
+// `glottis`: lane GLO, 2026-12-15, on its merge of main c40de6dd.
 #[library_benchmark]
 #[bench::base_16v(setup = base, config = common::budget(41_271_000))]
 #[bench::init_16v(setup = init, config = common::budget(71_743_000))]
@@ -127,6 +128,7 @@ fn reference(p: common::Prepared) -> f32 {
 #[bench::delay_send(args = (ModuleKind::DelaySend,), setup = kind, config = common::budget(55_979_000))]
 #[bench::spectrum(args = (ModuleKind::Spectrum,), setup = kind, config = common::budget(122_442_000))]
 #[bench::safety(args = (ModuleKind::Safety,), setup = kind, config = common::budget(45_303_000))]
+#[bench::glottis(args = (ModuleKind::Glottis,), setup = kind, config = common::budget(175_792_000))]
 fn module_kind(p: common::Prepared) -> f32 {
     common::render(p)
 }

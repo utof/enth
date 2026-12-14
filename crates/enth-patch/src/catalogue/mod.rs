@@ -64,6 +64,7 @@
 //! | 21 | `delay_send` (hidden) | `fx` | `delay_send` | global | WID | the `delay`'s first seven, then `pre_delay`, `pre_sync`, `pre_beats`, `duck`, `duck_threshold`, `duck_attack`, `duck_release`, `duck_feedback`, `mix` |
 //! | 22 | `spectrum` (hidden) | `generators` | `spectrum` | voice | SPC | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `phases`, `phase_mode`, `phase`, `seed`, then `a1` … `a24`, `b1` … `b24` |
 //! | 23 | `safety` (hidden) | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
+//! | 24 | `glottis` (hidden) | `generators` | `glottis` | voice | GLO | `rd`, `semi`, `fine`, `level`, `tilt`, `breath`, `breath_pulse`, `flutter`, `jitter`, `shimmer`, `phase_mode`, `phase`, `seed` |
 //!
 //! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
 //! sends start with their effect's own parameter table, spec for spec.
@@ -182,6 +183,8 @@ mod vocal;
 mod wt;
 // Lane WID (2026-12-14): hidden kinds 19-21.
 mod delay_send;
+// Lane GLO (2026-12-15): hidden kind 23.
+mod glottis;
 mod reverb_send;
 mod width;
 
@@ -224,6 +227,8 @@ pub use wt::{WARPS, WT_PARAMS, WT_TABLES, Warp, WtParam, WtTable};
 pub use delay_send::{DELAY_SEND_PARAMS, DelaySendParam};
 pub use reverb_send::{PRE_BEATS, REVERB_SEND_PARAMS, ReverbSendParam};
 pub use width::{WIDTH_PARAMS, WidthParam};
+// Lane GLO (2026-12-15).
+pub use glottis::{GLOTTIS_PARAMS, GlottisParam};
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
 pub(crate) const SMOOTH: Smoothing = Smoothing::Linear { ms: 10.0 };
@@ -411,6 +416,9 @@ pub enum ModuleKind {
     /// The master safety stage, global, **hidden** (lane SAF, 2026-12-14): a zero-latency limiter that keeps every
     /// output sample under its ceiling; the engine runs it after every other effect and after `master.level`.
     Safety = 23,
+    /// A voiced source for the `vocal` filter: an LF glottal pulse from pressed to breathy, with pulsed breath and
+    /// cycle irregularity (lane GLO, 2026-12-15; hidden).
+    Glottis = 24,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -439,7 +447,7 @@ pub struct ModuleSpec {
     /// accept it by key. S2a's eleven kinds were built behind it (lane S0d) and lane INT-S2a cleared it for all of
     /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use it,
     /// lane WID's `width`, `reverb_send` and `delay_send` (2026-12-14) use it until a listener has heard them, and so
-    /// does lane SPC's `spectrum` (the same day).
+    /// does lane SPC's `spectrum` (the same day) and lane GLO's `glottis` (2026-12-15).
     pub hidden: bool,
 }
 
@@ -783,6 +791,20 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         },
         hidden: true,
     },
+    ModuleSpec {
+        kind: ModuleKind::Glottis,
+        key: "glottis",
+        name: "Glottal source",
+        id_prefix: "glottis",
+        section: Section::Generators,
+        time_based: false,
+        params: &GLOTTIS_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A singing voice's buzz before the mouth shapes it: one knob from pressed to breathy, with breath and the slight wobble of a real voice; play it into a vocal filter.",
+        },
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -812,6 +834,7 @@ impl ModuleKind {
         ModuleKind::DelaySend,
         ModuleKind::Spectrum,
         ModuleKind::Safety,
+        ModuleKind::Glottis,
     ];
 
     /// Lane WID's hidden kinds (2026-12-14), in discriminant order (19–21).
@@ -909,7 +932,8 @@ impl ModuleKind {
             | ModuleKind::Formant
             | ModuleKind::Ladder
             | ModuleKind::Vocal
-            | ModuleKind::Spectrum => Rate::Voice,
+            | ModuleKind::Spectrum
+            | ModuleKind::Glottis => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
             | ModuleKind::Ott
@@ -1175,9 +1199,9 @@ mod tests {
             assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
-        // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22) and
-        // lane SAF `safety` (23), each hidden until a listing lane lists it.
-        assert_eq!(ModuleKind::ALL.len(), 24);
+        // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22), lane SAF
+        // `safety` (23) and lane GLO `glottis` (24), each hidden until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 25);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
@@ -1188,6 +1212,11 @@ mod tests {
         assert_eq!(ModuleKind::Safety as u8, 23);
         assert_eq!(ModuleKind::ALL[23], ModuleKind::Safety);
         assert_eq!(ModuleKind::from_key("safety"), Some(ModuleKind::Safety));
+        assert_eq!(ModuleKind::from_key("glottis"), Some(ModuleKind::Glottis));
+        assert_eq!(ModuleKind::Glottis as u8, 24);
+        assert_eq!(ModuleKind::ALL[24], ModuleKind::Glottis);
+        assert_eq!(ModuleKind::Glottis.section(), Section::Generators);
+        assert!(ModuleKind::Glottis.is_hidden());
     }
 
     /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
@@ -1222,8 +1251,8 @@ mod tests {
 
     /// The hide flag after INT-S2a: no S2a kind is hidden, so the listed kinds are every kind but lane VOX's `vocal`
     /// (hidden until a lesson, an answer-code row and the Add menu list it), lane WID's three (hidden until a
-    /// listener has heard them), lane SPC's `spectrum` and lane SAF's `safety`, in discriminant order, and the
-    /// unknown-kind message names them all.
+    /// listener has heard them), lane SPC's `spectrum`, lane SAF's `safety` and lane GLO's `glottis`, in discriminant
+    /// order, and the unknown-kind message names them all.
     #[test]
     fn every_kind_is_listed_since_s2a() {
         let listed: Vec<ModuleKind> = ModuleKind::listed().collect();
@@ -1232,6 +1261,7 @@ mod tests {
         assert!(ModuleKind::WID.iter().all(|k| k.is_hidden()));
         assert_eq!("vocal".parse::<ModuleKind>(), Ok(ModuleKind::Vocal));
         assert_eq!("spectrum".parse::<ModuleKind>(), Ok(ModuleKind::Spectrum));
+        assert_eq!("glottis".parse::<ModuleKind>(), Ok(ModuleKind::Glottis));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(
@@ -1271,6 +1301,13 @@ mod tests {
         let k = ModuleKind::Spectrum;
         assert_eq!(k.rate(&k.defaults()), Rate::Voice);
         assert_eq!(k.params().len(), 60);
+    }
+
+    #[test]
+    fn glottis_runs_per_voice() {
+        let k = ModuleKind::Glottis;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 13);
     }
 
     #[test]
