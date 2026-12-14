@@ -311,6 +311,9 @@ impl Template {
             ModSource::Key => Some(SRC_KEY),
             ModSource::ModWheel => Some(SRC_MODWHEEL),
             ModSource::Macro(i) => u8::try_from(i.get()).ok().map(|i| SRC_MACRO + i),
+            // Lane MPE's sources have no code in bank format 2 (the shipped bank and its template stay as they are):
+            // a patch routing them is not a delta of the template.
+            ModSource::Pressure | ModSource::Timbre => None,
         }
     }
 

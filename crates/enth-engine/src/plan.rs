@@ -1132,6 +1132,8 @@ fn compile_routes(
             ModSource::Key => Some(Src::Key),
             ModSource::ModWheel => Some(Src::ModWheel),
             ModSource::Macro(i) => Some(Src::Macro(i.get() as u8)),
+            ModSource::Pressure => Some(Src::Pressure),
+            ModSource::Timbre => Some(Src::Timbre),
             ModSource::Module(id) => {
                 let Some((_, m)) = patch.find(id) else {
                     return Err(bad("unknown_source"));

@@ -3,7 +3,8 @@
 //! (now `use enth_challenge::…`), this header, and the `ModuleKind::Vocal` arm lane VOX added (2026-12-14) so the
 //! exhaustive match still compiles after the kind was appended (no v1 patch holds one), and lane WID's `Width`,
 //! `ReverbSend` and `DelaySend`, lane SPC's `Spectrum` and lane SAF's `Safety` in the same arm for the same reason
-//! (2026-12-14).
+//! (2026-12-14), and lane MPE's `ModSource::Pressure` and `Timbre` in the `NoControls` arm (2026-12-15; no v1 patch
+//! routes them).
 //! `tests/msk_v1_masks.rs` uses it as the oracle: for every patch
 //! without an S2a kind (every generator-v1 target, and those targets edited), today's mask must name every parameter,
 //! route and enable flag as this copy does. The original header follows.
@@ -500,7 +501,9 @@ fn route_visibility(
             return Visibility::Dead(Dead::OneVelocity);
         }
         ModSource::Key if !phrase.has_pitch_change() => return Visibility::Dead(Dead::OneKey),
-        ModSource::ModWheel | ModSource::Macro(_) => return Visibility::Dead(Dead::NoControls),
+        ModSource::ModWheel | ModSource::Macro(_) | ModSource::Pressure | ModSource::Timbre => {
+            return Visibility::Dead(Dead::NoControls);
+        }
         ModSource::Velocity | ModSource::Key => {}
     }
     // Every destination is classified by now, modulators included (a modulator that is not live is `Unrouted`).

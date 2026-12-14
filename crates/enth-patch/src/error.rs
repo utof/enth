@@ -452,7 +452,7 @@ impl PatchError {
             }
             PatchError::WrongKind { expected, .. } => format!("pick an {expected} module"),
             PatchError::NotASource { .. } => {
-                "sources are adsr and lfo modules, velocity, key, modwheel and macro1..macro8; a generator is a source only for an audio input (a parameter flagged `audio` in `enth params <kind>`)"
+                "sources are adsr and lfo modules, velocity, key, modwheel, pressure, timbre and macro1..macro8; a generator is a source only for an audio input (a parameter flagged `audio` in `enth params <kind>`)"
                     .to_owned()
             }
             PatchError::NotAudioDest { .. } => {

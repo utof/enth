@@ -1148,7 +1148,7 @@ pub struct ModuleDoc {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RouteDoc {
-    /// Source: a modulator id, `velocity`, `key`, `modwheel` or `macro1`..`macro8`.
+    /// Source: a modulator id, `velocity`, `key`, `modwheel`, `pressure`, `timbre` or `macro1`..`macro8`.
     pub src: String,
     /// Destination address (`filter1.cutoff`).
     pub dst: String,

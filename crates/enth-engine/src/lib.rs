@@ -32,6 +32,8 @@
 
 pub mod engine;
 pub mod event;
+pub mod expression;
+pub mod midi;
 pub mod modulation;
 pub mod module;
 pub mod modules;

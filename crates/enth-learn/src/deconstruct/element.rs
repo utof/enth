@@ -520,6 +520,8 @@ fn route_label(preset: &Patch, r: &RouteAddr) -> String {
         ModSource::Key => format!("key tracking on {}", r.dst),
         ModSource::Velocity => format!("velocity on {}", r.dst),
         ModSource::ModWheel => format!("the mod wheel on {}", r.dst),
+        ModSource::Pressure => format!("pressure on {}", r.dst),
+        ModSource::Timbre => format!("timbre (CC 74) on {}", r.dst),
         ModSource::Module(src) => {
             let src_inst = preset.find(src).map(|(_, m)| m);
             let src_kind = src_inst.map(|m| m.kind);
