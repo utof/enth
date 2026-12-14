@@ -12,7 +12,7 @@ mod common;
 
 use common::{Scratch, json, run};
 use enth_cli::rpp;
-use enth_cli::schema::RppAuditionOut;
+use enth_cli::schema::{RppAuditionOut, RppCheckOut};
 
 fn fixture(name: &str) -> String {
     format!(
@@ -33,6 +33,16 @@ fn project(s: &Scratch) -> String {
 fn stand_in(wav: &str) -> String {
     format!(
         r#"d=$(sed -n 's/^ *RENDER_FILE "\(.*\)"\r*$/\1/p' {{project}}) && cp {{project}} "$d/copy.rpp" && cp '{wav}' "$d/render.wav""#
+    )
+}
+
+/// A stand-in for a Windows REAPER under Wine: it takes only paths under `win` (a Windows path, `Z:` for Wine's default
+/// drive), records each `{project}` it is handed in `given`, reads the copy through `win` = `posix`, checks that its
+/// `RENDER_FILE` is under `win` too, and writes the copy and `wav` (as `render.WAV`) there.
+fn wine_stand_in(wav: &str, win: &str, posix: &str, given: &str) -> String {
+    let win_re = win.replace('\\', r"\\");
+    format!(
+        r#"w={{project}}; printf '%s\n' "$w" >> '{given}'; back() {{ printf '%s' "$1" | sed -e 's|^{win_re}|{posix}|' -e 's|\\|/|g'; }}; case "$w" in '{win}'*) ;; *) echo "not a Windows path: $w"; exit 3;; esac; p=$(back "$w") && d=$(sed -n 's/^ *RENDER_FILE "\(.*\)"\r*$/\1/p' "$p") && case "$d" in '{win}'*) ;; *) echo "RENDER_FILE is not a Windows path: $d"; exit 3;; esac; q=$(back "$d") && cp "$p" "$q/copy.rpp" && cp '{wav}' "$q/render.WAV""#
     )
 }
 
@@ -109,7 +119,7 @@ fn renders_copies_and_leaves_the_project_alone() {
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let r: RppAuditionOut = serde_json::from_value(json(&o)).unwrap();
-    assert_eq!(r.schema, "enth.rpp-audition/1");
+    assert_eq!(r.schema, "enth.rpp-audition/2");
     assert!(r.project_unchanged);
     assert_eq!(std::fs::read(&song).unwrap(), before);
     assert_eq!(left_beside(&s), Vec::<String>::new());
@@ -306,6 +316,178 @@ fn a_renderer_that_writes_nothing_or_hangs_is_reported() {
     );
 }
 
+/// `path` as Wine's default drive shows it.
+fn on_z(path: &str) -> String {
+    format!("Z:{}", path.replace('/', "\\"))
+}
+
+#[test]
+fn a_windows_reaper_under_wine_is_given_windows_paths() {
+    let s = Scratch::new("rpp-audition-wine");
+    let song = project(&s);
+    let fake = wav(&s);
+    let given = s.path("given.txt");
+    let out = s.path("clips");
+    let args = |template: &str, out: &str, extra: &[&str]| -> RppAuditionOut {
+        let mut a = vec![
+            "rpp",
+            "audition",
+            &song,
+            "--fx",
+            "3",
+            "--sources",
+            "track,mix",
+            "--start",
+            "1.5",
+            "--end",
+            "4",
+            "--reaper-command",
+            template,
+            "--out",
+            out,
+        ];
+        a.extend_from_slice(extra);
+        let o = run(&a);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        serde_json::from_value(json(&o)).unwrap()
+    };
+    // The default: everything through Z:.
+    let r = args(&wine_stand_in(&fake, "Z:", "", &given), &out, &["--wine"]);
+    assert_eq!(
+        (r.renders.paths.as_str(), r.renders.path_map.clone()),
+        ("windows", vec!["/=Z:\\".to_owned()])
+    );
+    assert_eq!(r.clips.len(), 2);
+    let handed: Vec<String> = std::fs::read_to_string(&given)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        handed,
+        [1, 2].map(|n| on_z(&s.path(&format!("song/starter.enth-audition-{n}.rpp"))))
+    );
+    for c in &r.clips {
+        // Read back from this side: the WAV the renderer wrote (upper case, as Windows may name it).
+        assert!(
+            c.render.ends_with("render.WAV") && std::path::Path::new(&c.file).exists(),
+            "{}",
+            c.render
+        );
+        let dir = std::path::Path::new(&c.render).parent().unwrap();
+        let copy = std::fs::read_to_string(dir.join("copy.rpp")).unwrap();
+        assert!(
+            copy.contains(&format!(
+                "  RENDER_FILE \"{}\"\r\n",
+                on_z(&dir.display().to_string())
+            )),
+            "{}",
+            c.label
+        );
+        assert_eq!(copy.matches('\n').count(), copy.matches("\r\n").count());
+    }
+    assert_eq!(left_beside(&s), Vec::<String>::new());
+
+    // Another drive for the scratch folder (--path-map implies --wine); / stays Z:.
+    let root = s.dir.display().to_string();
+    let out2 = s.path("clips2");
+    std::fs::remove_file(&given).unwrap();
+    // With a throwaway configuration (`-cfgfile {config}`), mapped like the rest; it need not exist yet.
+    let config = s.path("cfg/reaper.ini");
+    let configs = s.path("configs.txt");
+    let r = args(
+        &format!(
+            "printf '%s\\n' {{config}} >> '{configs}'; {}",
+            wine_stand_in(&fake, r"D:\work", &root, &given)
+        ),
+        &out2,
+        &[
+            "--path-map",
+            &format!("{root}=D:/work/"),
+            "--reaper-config",
+            &config,
+        ],
+    );
+    assert_eq!(r.renders.config.as_deref(), Some(r"D:\work\cfg\reaper.ini"));
+    assert_eq!(
+        std::fs::read_to_string(&configs).unwrap(),
+        "D:\\work\\cfg\\reaper.ini\n".repeat(2)
+    );
+    assert!(r.notes.iter().any(|n| n.contains("did not exist")));
+    assert_eq!(
+        r.renders.path_map,
+        [format!("{root}=D:\\work"), "/=Z:\\".to_owned()]
+    );
+    let handed = std::fs::read_to_string(&given).unwrap();
+    assert!(
+        handed
+            .lines()
+            .all(|l| l.starts_with(r"D:\work\song\starter.enth-audition-")),
+        "{handed}"
+    );
+    for c in &r.clips {
+        let dir = std::path::Path::new(&c.render).parent().unwrap();
+        let rel = dir.strip_prefix(&s.dir).unwrap().display().to_string();
+        let copy = std::fs::read_to_string(dir.join("copy.rpp")).unwrap();
+        assert!(copy.contains(&format!(
+            "  RENDER_FILE \"D:\\work\\{}\"\r\n",
+            rel.replace('/', "\\")
+        )));
+    }
+
+    // A native template that runs a Windows REAPER without --wine: the failure says what to add.
+    let v = fails(
+        &[
+            "rpp",
+            "audition",
+            &song,
+            "--fx",
+            "3",
+            "--sources",
+            "mix",
+            "--start",
+            "1.5",
+            "--end",
+            "4",
+            "--reaper-command",
+            "true wine reaper.exe {project}",
+            "--out",
+            &s.path("clips3"),
+        ],
+        4,
+        "render_failed",
+    );
+    assert!(v["hint"].as_str().unwrap().contains("add --wine"), "{v}");
+
+    // A folder Windows cannot name is refused before anything is written.
+    let odd = s.path("a:b");
+    std::fs::create_dir_all(&odd).unwrap();
+    let odd_song = format!("{odd}/song.rpp");
+    std::fs::copy(&song, &odd_song).unwrap();
+    let v = fails(
+        &[
+            "rpp",
+            "audition",
+            &odd_song,
+            "--fx",
+            "3",
+            "--start",
+            "1.5",
+            "--end",
+            "4",
+            "--wine",
+            "--reaper-command",
+            "true {project}",
+            "--out",
+            &s.path("clips4"),
+        ],
+        2,
+        "unmapped_path",
+    );
+    assert!(v["message"].as_str().unwrap().contains("'a:b'"), "{v}");
+    assert!(!std::path::Path::new(&s.path("clips4")).exists());
+}
+
 #[test]
 fn flags_are_checked_before_anything_runs() {
     let s = Scratch::new("rpp-audition-flags");
@@ -460,6 +642,355 @@ fn flags_are_checked_before_anything_runs() {
         2,
         "which_fx",
     );
+    // --reaper-config and {config} go together.
+    let cfg = s.path("cfg.ini");
+    for (template, extra) in [
+        ("true {project}", vec!["--reaper-config", cfg.as_str()]),
+        ("true -cfgfile {config} {project}", vec![]),
+    ] {
+        let mut a = vec![
+            "rpp",
+            "audition",
+            &song,
+            "--fx",
+            "1",
+            "--start",
+            "1",
+            "--end",
+            "2",
+            "--reaper-command",
+            template,
+            "--out",
+            &out,
+        ];
+        a.extend(extra);
+        fails(&a, 2, "bad_template");
+    }
+    for bad in [
+        "songs=D:\\songs",
+        "/songs",
+        "/songs=songs",
+        "/songs=D:\\a|b",
+    ] {
+        fails(
+            &[
+                "rpp",
+                "audition",
+                &song,
+                "--fx",
+                "1",
+                "--start",
+                "1",
+                "--end",
+                "2",
+                "--path-map",
+                bad,
+                "--reaper-command",
+                t,
+                "--out",
+                &out,
+            ],
+            2,
+            "bad_path_map",
+        );
+    }
     assert!(!std::path::Path::new(&out).exists());
     assert_eq!(left_beside(&s), Vec::<String>::new());
+}
+
+/// Lane EXC: `enth rpp check` on an audition, against the project, a performance and the live exchange record.
+#[test]
+fn check_says_which_clips_are_stale_and_why() {
+    let s = Scratch::new("rpp-audition-check");
+    let song = project(&s);
+    let cand = candidate(&s);
+    let template = stand_in(&wav(&s));
+    let perf = |name: &str, note: &str| {
+        s.write(
+            name,
+            &format!(
+                r#"{{"schema":"enth.perf/1","notes":[{{"note":"{note}","on_s":0.0,"off_s":1.0}}],"dur_s":2.0}}"#
+            ),
+        )
+    };
+    let (p1, p2) = (perf("p1.json", "A3"), perf("p2.json", "C4"));
+    let out = s.path("clips");
+    let o = run(&[
+        "rpp",
+        "audition",
+        &song,
+        &cand,
+        "--fx",
+        "3",
+        "--labels",
+        "bright",
+        "--sources",
+        "mix",
+        "--start",
+        "1.5",
+        "--end",
+        "4",
+        "--performance",
+        &p1,
+        "--reaper-command",
+        &template,
+        "--out",
+        &out,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: RppAuditionOut = serde_json::from_value(json(&o)).unwrap();
+    let perf_rec = r.performance.clone().unwrap();
+    assert_eq!(
+        (
+            perf_rec.from.as_str(),
+            perf_rec.span,
+            perf_rec.patch_fingerprint
+        ),
+        ("perf", None, None)
+    );
+    assert!(perf_rec.fingerprint.starts_with("fnv1a64:"));
+    // The record is the printed output (its numbers unrounded).
+    let saved: RppAuditionOut = serde_json::from_slice(&std::fs::read(&r.record).unwrap()).unwrap();
+    assert_eq!(
+        (
+            &saved.patches,
+            &saved.performance,
+            saved.span,
+            saved.clips.len(),
+            &saved.instance
+        ),
+        (
+            &r.patches,
+            &r.performance,
+            r.span,
+            r.clips.len(),
+            &r.instance
+        )
+    );
+    assert_eq!(r.project, song);
+    let (base_fp, cand_fp) = (
+        r.patches[0].fingerprint.clone(),
+        r.patches[1].fingerprint.clone(),
+    );
+
+    let check = |extra: &[&str]| -> RppCheckOut {
+        let mut a = vec!["rpp", "check", out.as_str()];
+        a.extend_from_slice(extra);
+        let o = run(&a);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        let c: RppCheckOut = serde_json::from_value(json(&o)).unwrap();
+        assert_eq!(c.schema, "enth.rpp-check/1");
+        c
+    };
+    let whys = |c: &RppCheckOut| -> Vec<(String, Vec<String>, bool)> {
+        c.clips
+            .iter()
+            .map(|x| (x.label.clone(), x.why.clone(), x.is_patch_now))
+            .collect()
+    };
+    let w = |v: &[&str]| -> Vec<String> { v.iter().map(|x| (*x).to_owned()).collect() };
+
+    // Nothing changed: fresh; a performance file has no span to compare.
+    let c = check(&["--performance", &p1]);
+    assert!(c.all_fresh && c.fresh == 2 && c.stale == 0);
+    assert_eq!(c.patch_now.from, "project");
+    assert_eq!(c.patch_now.fingerprint.as_deref(), Some(base_fp.as_str()));
+    assert_eq!(
+        whys(&c),
+        [
+            ("baseline mix".to_owned(), w(&[]), true),
+            ("bright mix".to_owned(), w(&[]), false)
+        ]
+    );
+    assert!(c.clips.iter().all(|x| x.unchecked == ["span"]));
+    // No performance now: not checked, and said so.
+    let c = check(&[]);
+    assert!(c.all_fresh && c.clips.iter().all(|x| x.unchecked == ["performance"]));
+    // Another performance: every clip is stale for it alone.
+    let c = check(&["--performance", &p2]);
+    assert_eq!(
+        whys(&c),
+        [
+            ("baseline mix".to_owned(), w(&["performance_changed"]), true),
+            ("bright mix".to_owned(), w(&["performance_changed"]), false)
+        ]
+    );
+    assert!(c.hint.contains("enth rpp audition"));
+
+    // The candidate written into the project (a saved copy): the baseline clip is stale, the candidate's is now
+    // the instance's patch.
+    let applied = s.path("song/applied.rpp");
+    let o = run(&[
+        "rpp",
+        "apply",
+        &song,
+        &cand,
+        "--fx",
+        "3",
+        "--fingerprint",
+        &base_fp,
+        "--out",
+        &applied,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let c = check(&["--project", &applied, "--performance", &p1]);
+    assert_eq!(
+        whys(&c),
+        [
+            ("baseline mix".to_owned(), w(&["patch_changed"]), false),
+            ("bright mix".to_owned(), w(&[]), true)
+        ]
+    );
+
+    // The live record after the action applied the candidate: the same verdict, and which patch was applied.
+    let guid = rpp::instances(&std::fs::read_to_string(&song).unwrap()).unwrap()[2]
+        .fx_guid
+        .clone()
+        .unwrap();
+    let record = |schema: &str, guid: &str| {
+        s.write(
+            "x.exchange.json",
+            &format!(
+                r#"{{"schema":"{schema}","fingerprint":"{cand_fp}","fx_guid":"{guid}","format":"clap","track":"","fx_index":0,"host_params":[],"event":"apply","at":"2026-12-15T00:00:00Z","applied":{{"wrote":"{cand_fp}","before":"{base_fp}","exact":true,"forced":false}}}}"#
+            ),
+        )
+    };
+    let x = record("enth.exchange/2", &guid);
+    let c = check(&["--exchange", &x]);
+    assert_eq!(c.patch_now.from, "exchange");
+    assert_eq!(c.patch_now.applied.as_deref(), Some("bright"));
+    assert_eq!(
+        (c.patch_now.event.as_deref(), c.patch_now.at.as_deref()),
+        (Some("apply"), Some("2026-12-15T00:00:00Z"))
+    );
+    assert_eq!(
+        whys(&c),
+        [
+            ("baseline mix".to_owned(), w(&["patch_changed"]), false),
+            ("bright mix".to_owned(), w(&[]), true)
+        ]
+    );
+    let x1 = record("enth.exchange/1", &guid);
+    fails(
+        &["rpp", "check", &out, "--exchange", &x1],
+        2,
+        "fingerprint_scheme",
+    );
+    let other = record("enth.exchange/2", "{00000000-0000-0000-0000-000000000000}");
+    fails(
+        &["rpp", "check", &out, "--exchange", &other],
+        2,
+        "other_instance",
+    );
+    fails(
+        &["rpp", "check", &out, "--exchange", &x, "--project", &song],
+        2,
+        "usage",
+    );
+
+    // The candidate file edited since: its clip is stale.
+    let o = run(&["apply", &cand, "--set", "osc1.semi=5"]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let c = check(&["--performance", &p1]);
+    assert_eq!(
+        whys(&c),
+        [
+            ("baseline mix".to_owned(), w(&[]), true),
+            ("bright mix".to_owned(), w(&["patch_changed"]), false)
+        ]
+    );
+    // A project without the instance.
+    let gone = s.write(
+        "song/gone.rpp",
+        &std::fs::read_to_string(&song)
+            .unwrap()
+            .replace(&guid, "{00000000-0000-0000-0000-000000000000}"),
+    );
+    let c = check(&["--project", &gone]);
+    assert!(c.patch_now.fingerprint.is_none());
+    assert!(c.clips.iter().all(|x| x.why == ["instance_missing"]));
+
+    // A receipt: REAPER's own capture of another instance is refused; for this instance its span and patch are
+    // recorded, and the differences noted.
+    let receipt = s.path("r.json");
+    let o = run(&[
+        "perf",
+        "from-reaper",
+        &format!(
+            "{}/tests/data/reaper-7.82-capture.json",
+            env!("CARGO_MANIFEST_DIR")
+        ),
+        "--out",
+        &s.path("r.perf.json"),
+        "--receipt",
+        &receipt,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let out2 = s.path("clips2");
+    let audition = |perf: &str| {
+        run(&[
+            "rpp",
+            "audition",
+            &song,
+            "--fx",
+            "3",
+            "--sources",
+            "mix",
+            "--start",
+            "1.5",
+            "--end",
+            "4",
+            "--performance",
+            perf,
+            "--reaper-command",
+            &template,
+            "--out",
+            &out2,
+        ])
+    };
+    let v = json(&audition(&receipt));
+    assert_eq!(v["error"], "other_instance", "{v}");
+    let mut mine: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&receipt).unwrap()).unwrap();
+    mine["instance"]["fx_guid"] = serde_json::Value::String(guid.clone());
+    let mine_path = s.write("mine.json", &mine.to_string());
+    let o = audition(&mine_path);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r2: RppAuditionOut = serde_json::from_value(json(&o)).unwrap();
+    let p = r2.performance.unwrap();
+    assert_eq!(p.from, "receipt");
+    assert_eq!(
+        Some(p.fingerprint.as_str()),
+        mine["fingerprints"]["perf"].as_str()
+    );
+    assert!(p.span.is_some() && p.patch_fingerprint.is_some());
+    assert!(r2.notes.iter().any(|n| n.contains("was captured over")));
+    assert!(
+        r2.notes
+            .iter()
+            .any(|n| n.contains("was captured with patch"))
+    );
+    // The same receipt now: fresh except that its span is not the clips'.
+    let c: RppCheckOut = serde_json::from_value(json(&run(&[
+        "rpp",
+        "check",
+        &out2,
+        "--performance",
+        &mine_path,
+    ])))
+    .unwrap();
+    assert!(
+        c.clips
+            .iter()
+            .all(|x| x.why == ["span_changed"] && x.unchecked.is_empty())
+    );
+
+    // Not an audition record.
+    fails(&["rpp", "check", &s.path("nowhere")], 5, "file_not_found");
+    std::fs::create_dir_all(s.path("junk")).unwrap();
+    let junk = s.write(
+        "junk/rpp-audition.json",
+        r#"{"schema":"enth.rpp-audition/1"}"#,
+    );
+    fails(&["rpp", "check", &junk], 3, "bad_audition");
 }

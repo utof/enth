@@ -18,6 +18,7 @@ pub(crate) mod perf;
 mod ranges;
 pub(crate) mod rpp;
 mod rpp_audition;
+mod rpp_check;
 mod sound;
 pub(crate) mod suggest;
 

@@ -1,6 +1,6 @@
 //! **Owner: lane PRF** (2026-12-14). The performance and patch handoff between a DAW and the CLI: `enth perf
 //! from-midi` (`enth.perf-from-midi/1`), and the REAPER project exchange `enth rpp list|export|apply`
-//! (`enth.rpp-list/1`, `enth.rpp-export/1`, `enth.rpp-apply/1`). These objects are printed exactly (no 4-digit
+//! (`enth.rpp-list/2`, `enth.rpp-export/2`, `enth.rpp-apply/2`). These objects are printed exactly (no 4-digit
 //! rounding), so a performance or a patch in them can be passed on as it is.
 
 use schemars::JsonSchema;
@@ -136,18 +136,23 @@ pub struct RppInstanceOut {
     /// The parameters its automation envelopes drive, as the project names them (`0:macro_1`, …): they keep
     /// playing over whatever patch is written.
     pub envelopes: Vec<String>,
+    /// The host parameters an active envelope drives, by what they are in the patch (`macro1`,
+    /// `slot3 filter1.cutoff`, `slot5 (empty)`): their values in the saved patch are REAPER's (the envelope at the
+    /// edit cursor), so the fingerprint leaves them out (version 2).
+    pub host_driven: Vec<String>,
     /// Its patch's `meta.name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub patch_name: Option<String>,
-    /// FNV-1a 64 of its saved patch (`fnv1a64:` and 16 hex digits): give it to `enth rpp apply --fingerprint`.
+    /// Its patch's fingerprint (`fp2:` and 16 hex digits: FNV-1a 64 of the saved patch with the `host_driven` values
+    /// as `null`): give it to `enth rpp apply --fingerprint`.
     pub fingerprint: String,
 }
 
-/// `enth.rpp-list/1`: the enth instances in a REAPER project.
+/// `enth.rpp-list/2`: the enth instances in a REAPER project.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RppListOut {
-    /// `enth.rpp-list/1`.
+    /// `enth.rpp-list/2`.
     pub schema: String,
     /// The project read.
     pub project: String,
@@ -157,11 +162,11 @@ pub struct RppListOut {
     pub hint: String,
 }
 
-/// `enth.rpp-export/1`: one instance's patch, with the fingerprint that `apply` checks.
+/// `enth.rpp-export/2`: one instance's patch, with the fingerprint that `apply` checks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RppExportOut {
-    /// `enth.rpp-export/1`.
+    /// `enth.rpp-export/2`.
     pub schema: String,
     /// The project read.
     pub project: String,
@@ -179,11 +184,11 @@ pub struct RppExportOut {
     pub hint: String,
 }
 
-/// `enth.rpp-apply/1`: a patch written into one instance, in a copy of the project unless `--in-place`.
+/// `enth.rpp-apply/2`: a patch written into one instance, in a copy of the project unless `--in-place`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RppApplyOut {
-    /// `enth.rpp-apply/1`.
+    /// `enth.rpp-apply/2`.
     pub schema: String,
     /// The project read.
     pub project: String,

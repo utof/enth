@@ -5,7 +5,9 @@
 //! ```text
 //! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] [--fx N|{GUID}] --start S --end E [--pre S] [--tail S]
 //!                   [--sources synth,track,mix] [--labels A,B] (--reaper PATH | --reaper-command 'TEMPLATE {project}')
-//!                   [--timeout S] [--render-rate HZ] [--rate HZ] [--no-match] --out DIR [--overwrite] [--keep-copies]
+//!                   [--wine] [--path-map POSIX=WINDOWS …] [--reaper-config FILE.ini] [--timeout S] [--render-rate HZ]
+//!                   [--performance RECEIPT.json|PERF.json] [--rate HZ] [--no-match] --out DIR [--overwrite]
+//!                   [--keep-copies]
 //! ```
 //!
 //! The safe route: the project is read and never written. For every patch (the baseline, the project's own, first)
@@ -15,8 +17,16 @@
 //! caller's template) into `DIR/renders/`, the copy is removed, and the files go to `enth audition` with their
 //! `--signals` and one window. The project's bytes are read again at the end (`project_unchanged`).
 //!
-//! **Errors:** exit 2 `no_reaper`, `bad_template`, `bad_span`, `bad_sources`, `bad_labels`, `too_many_candidates`,
-//! `not_on_a_track`, `out_exists`, `bad_timeout`, `bad_rate`, `which_fx`, `unknown_fx`; exit 3 `bad_rpp`,
+//! The output is saved in `DIR` as `rpp-audition.json` too, with the patches' fingerprints and, given
+//! `--performance`, the performance's: `enth rpp check` (`cmd/rpp_check.rs`) sets them against the project later.
+//!
+//! A Windows REAPER under Wine (`--wine`, `--path-map`; lane EXC, 2026-12-15) is given Windows paths: the copy's and
+//! the render folder in it ([`PathMap`]). It writes into the same folder seen through the prefix's drive, so the
+//! renders are read back from here.
+//!
+//! **Errors:** exit 2 `no_reaper`, `bad_template`, `bad_path_map`, `unmapped_path`, `bad_span`, `bad_sources`,
+//! `bad_labels`, `too_many_candidates`, `not_on_a_track`, `out_exists`, `bad_timeout`, `bad_rate`, `which_fx`,
+//! `unknown_fx`, `other_instance`; exit 3 `bad_performance`; exit 3 `bad_rpp`,
 //! `no_instance`, a candidate's own codes; exit 4 `render_failed`, `render_timeout`, `write_failed`, `verify_failed`;
 //! exit 5 `file_not_found`; `enth audition`'s own.
 
@@ -30,11 +40,83 @@ use crate::error::{self, CliError};
 use crate::patchio;
 use crate::perf::{PerfArgs, parse_time};
 use crate::rpp::{self, Instance};
-use crate::rpp_render::{self, Plan, Source};
+use crate::rpp_render::{self, PathMap, Plan, Source};
 use crate::schema::{
-    AuditionOut, HostClipOut, HostPatchOut, HostRendersOut, HostSourceOut, HostSpanOut,
-    HostWindowOut, RppAuditionOut, ids,
+    AuditionOut, HostClipOut, HostPatchOut, HostPerfOut, HostRendersOut, HostSourceOut,
+    HostSpanOut, HostWindowOut, PerfFile, PerfFromReaperOut, RppAuditionOut, ids,
 };
+
+/// The file every audition leaves in its `--out` (this command's output): what `enth rpp check` reads.
+pub const RECORD: &str = "rpp-audition.json";
+
+/// Two spans are the same to the half millisecond (REAPER's time selection and a typed time differ in the last bits).
+pub(super) fn same_span(a: &HostSpanOut, b: &HostSpanOut) -> bool {
+    (a.start_s - b.start_s).abs() <= 5e-4 && (a.end_s - b.end_s).abs() <= 5e-4
+}
+
+/// An FX GUID without braces, upper case.
+pub(super) fn bare_guid(g: &str) -> String {
+    g.trim().trim_matches(['{', '}']).to_ascii_uppercase()
+}
+
+/// `--performance`: a receipt (`enth.perf-from-reaper/1`, for the instance `guid` when it has one) or a performance
+/// file (`enth.perf/1`), and its fingerprint.
+pub(super) fn read_performance(path: &Path, guid: Option<&str>) -> Result<HostPerfOut, CliError> {
+    let bytes = patchio::read_bytes(path)?;
+    let shown = patchio::show(&absolute(path));
+    let bad = |why: String| {
+        error::invalid(
+            "bad_performance",
+            format!("{shown}: {why}"),
+            "give the receipt the export action wrote with a time selection (<fx-guid>.receipt.json) or an enth.perf/1 file",
+        )
+        .in_file(shown.clone())
+    };
+    let v: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| bad(format!("not JSON: {e}")))?;
+    match v.get("schema").and_then(serde_json::Value::as_str) {
+        Some(ids::PERF_FROM_REAPER) => {
+            let r: PerfFromReaperOut = serde_json::from_value(v)
+                .map_err(|e| bad(format!("not a receipt this reads: {e}")))?;
+            if let Some(g) = guid
+                && bare_guid(g) != bare_guid(&r.instance.fx_guid)
+            {
+                return Err(error::usage(
+                    "other_instance",
+                    format!(
+                        "{shown} is a receipt of instance {}, not {g}",
+                        r.instance.fx_guid
+                    ),
+                    "give the receipt the export action wrote for this instance (named after its FX GUID)",
+                ));
+            }
+            Ok(HostPerfOut {
+                from: "receipt".to_owned(),
+                file: shown,
+                fingerprint: r.fingerprints.perf,
+                span: Some(HostSpanOut {
+                    start_s: r.span.start_s,
+                    end_s: r.span.end_s,
+                }),
+                patch_fingerprint: Some(r.fingerprints.patch),
+            })
+        }
+        Some(ids::PERF) | None => {
+            let f: PerfFile = serde_json::from_value(v)
+                .map_err(|e| bad(format!("not an enth.perf/1 performance: {e}")))?;
+            Ok(HostPerfOut {
+                from: "perf".to_owned(),
+                file: shown,
+                fingerprint: crate::capture::perf_fingerprint(&f),
+                span: None,
+                patch_fingerprint: None,
+            })
+        }
+        Some(other) => Err(bad(format!(
+            "its schema is {other}: neither a receipt nor a performance"
+        ))),
+    }
+}
 
 /// At most this many candidates beside the baseline.
 pub const MAX_CANDIDATES: usize = 3;
@@ -46,6 +128,10 @@ const MAX_MARGIN_S: f64 = 10.0;
 
 /// `enth rpp audition`'s arguments.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent command-line switches (--wine, --no-match, --overwrite, --keep-copies)"
+)]
 pub struct Args {
     /// The project (`.rpp`) REAPER saved. It is read, never written.
     #[arg(value_name = "PROJECT.rpp")]
@@ -84,6 +170,28 @@ pub struct Args {
     /// file to a running one.
     #[arg(long, value_name = "TEMPLATE")]
     pub reaper_command: Option<String>,
+    /// The REAPER is a Windows REAPER under Wine: give it Windows paths (the copy's and the render folder in it), `/`
+    /// as `Z:\` (Wine's default drive) unless `--path-map` says otherwise.
+    #[arg(long)]
+    pub wine: bool,
+    /// `POSIX=WINDOWS`: a folder of this system as the Wine prefix's drives see it (`/media/songs=D:\songs`), for a
+    /// prefix without the default `Z:` drive or with the songs on another one; repeatable, the longest folder first.
+    /// Implies `--wine`.
+    #[arg(long, value_name = "POSIX=WINDOWS")]
+    pub path_map: Vec<String>,
+    /// Run REAPER with this configuration file (`-cfgfile`): its folder is REAPER's resource folder for the renders,
+    /// so the REAPER in use keeps its recent-projects list, recent FX and window places (each render otherwise adds
+    /// its copy to that list). Keep one such folder with a copy of `reaper.ini` (for the plugin folders); REAPER fills
+    /// it with its default resources on the first run. With `--reaper-command`, the template says where it goes:
+    /// `{config}`.
+    #[arg(long, value_name = "FILE.ini")]
+    pub reaper_config: Option<PathBuf>,
+    /// The performance the clips are made against: the receipt the export action writes with a time selection
+    /// (`<fx-guid>.receipt.json`, `enth perf from-reaper`'s) or an `enth.perf/1` file. Its fingerprint is recorded, so
+    /// `enth rpp check` can tell later whether the playing changed (REAPER renders the project's own playing either
+    /// way).
+    #[arg(long, value_name = "RECEIPT.json|PERF.json")]
+    pub performance: Option<PathBuf>,
     /// Give up on one REAPER run after this many seconds, ending its process group (default 120).
     #[arg(long, value_name = "SECONDS", default_value_t = 120)]
     pub timeout: u64,
@@ -121,16 +229,24 @@ impl Reaper<'_> {
         }
     }
 
-    fn command(&self, copy: &Path) -> Command {
+    /// The command for one copy, `copy` the copy's path and `config` the `--reaper-config` file as REAPER is to be
+    /// given them ([`PathMap::path`]).
+    fn command(&self, copy: &str, config: Option<&str>) -> Command {
         match self {
             Reaper::Binary(p) => {
                 let mut c = Command::new(p);
+                if let Some(cfg) = config {
+                    c.arg("-cfgfile").arg(cfg);
+                }
                 c.args(["-nosplash", "-newinst", "-renderproject"])
                     .arg(copy);
                 c
             }
             Reaper::Template(t) => {
-                let line = rpp_render::command_line(t, &copy.display().to_string());
+                let mut line = rpp_render::command_line(t, copy);
+                if let Some(cfg) = config {
+                    line = line.replace("{config}", &rpp_render::sh_quoted(cfg));
+                }
                 if cfg!(windows) {
                     let mut c = Command::new("cmd");
                     c.arg("/C").arg(line);
@@ -245,10 +361,12 @@ fn absolute(p: &Path) -> PathBuf {
     }
 }
 
-/// One REAPER run: the command, its output in `log`, ended (with its process group) after `timeout`.
+/// One REAPER run: the command, its output in `log`, ended (with its process group) after `timeout`. `given` is the
+/// copy's path as REAPER is given it.
 fn launch(
     reaper: &Reaper<'_>,
     copy: &Path,
+    given: (&str, Option<&str>),
     log: &Path,
     timeout: Duration,
 ) -> Result<f64, CliError> {
@@ -257,7 +375,7 @@ fn launch(
     let err = out
         .try_clone()
         .map_err(|e| error::write_failed(&patchio::show(log), &e))?;
-    let mut command = reaper.command(copy);
+    let mut command = reaper.command(given.0, given.1);
     command.stdin(Stdio::null()).stdout(out).stderr(err);
     #[cfg(unix)]
     {
@@ -307,8 +425,14 @@ fn launch(
     Ok(began.elapsed().as_secs_f64())
 }
 
-/// The one WAV REAPER wrote into `dir`.
-fn rendered(dir: &Path, log: &Path) -> Result<PathBuf, CliError> {
+/// The one WAV REAPER wrote into `dir` (`given`: the folder as REAPER was given it).
+fn rendered(
+    dir: &Path,
+    given: &str,
+    log: &Path,
+    reaper: &Reaper<'_>,
+    paths: &PathMap,
+) -> Result<PathBuf, CliError> {
     let mut wavs: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|rd| {
             rd.filter_map(Result::ok)
@@ -318,6 +442,17 @@ fn rendered(dir: &Path, log: &Path) -> Result<PathBuf, CliError> {
         })
         .unwrap_or_default();
     wavs.sort();
+    let shown = reaper.shown().to_ascii_lowercase();
+    let why = if paths.is_windows() {
+        format!(
+            "; it was told to write into {given}: check that the Wine prefix's drives reach this folder (winecfg, Drives) and --path-map"
+        )
+    } else if shown.contains("wine") || shown.contains(".exe") {
+        "; a Windows REAPER under Wine needs Windows paths: add --wine (and --path-map for drives other than Z:)"
+            .to_owned()
+    } else {
+        String::new()
+    };
     match wavs.len() {
         1 => Ok(wavs.remove(0)),
         n => Err(error::failed(
@@ -327,7 +462,7 @@ fn rendered(dir: &Path, log: &Path) -> Result<PathBuf, CliError> {
                 patchio::show(dir)
             ),
             format!(
-                "see its output in {}; the REAPER given must support -renderproject (REAPER 6 or later)",
+                "see its output in {}; the REAPER given must support -renderproject (REAPER 6 or later){why}",
                 patchio::show(log)
             ),
         )),
@@ -365,6 +500,34 @@ pub fn run(a: &Args) -> Res {
             ));
         }
     };
+    let mut maps = Vec::with_capacity(a.path_map.len());
+    for m in &a.path_map {
+        maps.push(PathMap::parse_map(m).map_err(|e| {
+            error::usage(
+                "bad_path_map",
+                format!("--path-map {e}"),
+                r"--path-map /media/songs=D:\songs: an absolute folder of this system, =, the same folder as the Wine prefix sees it (a drive letter and a path, or \\server\share)",
+            )
+        })?);
+    }
+    let paths = if a.wine || !maps.is_empty() {
+        PathMap::wine(&maps)
+    } else {
+        PathMap::native()
+    };
+    if let Reaper::Template(t) = &reaper
+        && a.reaper_config.is_some() != t.contains("{config}")
+    {
+        return Err(error::usage(
+            "bad_template",
+            if a.reaper_config.is_some() {
+                format!("--reaper-command '{t}' has no {{config}} for --reaper-config")
+            } else {
+                format!("--reaper-command '{t}' has {{config}} and no --reaper-config gives it")
+            },
+            "write -cfgfile {config} where REAPER's options go, and give --reaper-config FILE.ini; or neither",
+        ));
+    }
     let start = seconds("start", &a.start)?;
     let end = seconds("end", &a.end)?;
     let pre = a
@@ -441,6 +604,30 @@ pub fn run(a: &Args) -> Res {
         ));
     }
 
+    // Every path REAPER is given, before anything is written: the copies beside the project, the render folders.
+    let project_abs = absolute(&a.project);
+    let out_dir = absolute(&a.out);
+    let renders_dir = out_dir.join("renders");
+    let unmapped = |e: String| {
+        error::usage(
+            "unmapped_path",
+            format!("REAPER cannot be given {e}"),
+            if paths.is_windows() {
+                "a Windows REAPER needs every folder on the way to the project and --out to have names Windows allows; rename the folder or copy the project, or map the folder with --path-map"
+            } else {
+                "give the project and --out as paths of this system (UTF-8)"
+            },
+        )
+    };
+    paths
+        .path(&copy_path(&project_abs, 0))
+        .and_then(|_| paths.path(&renders_dir.join("01-baseline-synth")))
+        .map_err(unmapped)?;
+    let config = match &a.reaper_config {
+        Some(c) => Some(paths.path(&absolute(c)).map_err(unmapped)?),
+        None => None,
+    };
+
     // The project, as it is now.
     let original = patchio::read_bytes(&a.project)?;
     let p: Project = read(&a.project)?;
@@ -458,6 +645,36 @@ pub fn run(a: &Args) -> Res {
         ));
     }
     let (baseline, _) = patchio::parse(inst.patch.as_bytes(), "the project's patch")?;
+    let mut notes: Vec<String> = Vec::new();
+    let performance = match &a.performance {
+        Some(f) => {
+            let perf = read_performance(f, inst.fx_guid.as_deref())?;
+            if let Some(span) = &perf.span
+                && !same_span(
+                    span,
+                    &HostSpanOut {
+                        start_s: start,
+                        end_s: end,
+                    },
+                )
+            {
+                notes.push(format!(
+                    "the performance was captured over {}-{} s and the clips cover {start}-{end} s: enth rpp check compares performances of the same span only",
+                    span.start_s, span.end_s
+                ));
+            }
+            if let Some(fp) = &perf.patch_fingerprint
+                && *fp != inst.fingerprint()
+            {
+                notes.push(format!(
+                    "the performance was captured with patch {fp}; the project's instance has {}",
+                    inst.fingerprint()
+                ));
+            }
+            Some(perf)
+        }
+        None => None,
+    };
     let mut patches = vec![HostPatchOut {
         label: "baseline".to_owned(),
         file: None,
@@ -466,7 +683,6 @@ pub fn run(a: &Args) -> Res {
         same_as_baseline: true,
     }];
     let mut texts = vec![None];
-    let mut notes: Vec<String> = Vec::new();
     for (path, label) in a.candidates.iter().zip(&names) {
         let (patch, n) = patchio::load(path)?;
         notes.extend(n.into_iter().map(|x| format!("{label}: {x}")));
@@ -490,8 +706,8 @@ pub fn run(a: &Args) -> Res {
         }
         patches.push(HostPatchOut {
             label: label.clone(),
-            file: Some(patchio::show(path)),
-            fingerprint: rpp::fingerprint(&json),
+            file: Some(patchio::show(&absolute(path))),
+            fingerprint: inst.fingerprint_of(&json),
             changes,
             same_as_baseline: same,
         });
@@ -499,8 +715,6 @@ pub fn run(a: &Args) -> Res {
     }
 
     // The sources: what the synth render bypasses tells whether it differs from the track's.
-    let out_dir = absolute(&a.out);
-    let renders_dir = out_dir.join("renders");
     std::fs::create_dir_all(&renders_dir)
         .map_err(|e| error::write_failed(&patchio::show(&renders_dir), &e))?;
     let probe = |source: Source| {
@@ -561,6 +775,12 @@ pub fn run(a: &Args) -> Res {
         sources_out.push(describe(s, &prepared, inst));
         kept_sources.push(s);
     }
+    if let Some(c) = a.reaper_config.as_deref().filter(|c| !c.exists()) {
+        notes.push(format!(
+            "{} did not exist: REAPER made a new configuration there (its default plugin folders; the first run copies its resources, about 100 MB, and may scan plugins)",
+            patchio::show(c)
+        ));
+    }
     if inst.bypassed || inst.offline {
         notes.push(format!(
             "the instance is {} in the project: every render of it is silent",
@@ -617,7 +837,7 @@ pub fn run(a: &Args) -> Res {
                 .in_file(p.name.clone())
             })?,
         };
-        let dir_text = dir.display().to_string();
+        let dir_text = paths.path(&dir).map_err(unmapped)?;
         let prepared = rpp_render::prepare(
             &with_patch,
             inst,
@@ -657,7 +877,8 @@ pub fn run(a: &Args) -> Res {
                 "nothing was rendered; report this with the project",
             ));
         }
-        let copy = copy_path(&a.project, n);
+        let copy = copy_path(&project_abs, n);
+        let given = paths.path(&copy).map_err(unmapped)?;
         if copy.exists() && !a.overwrite {
             return Err(error::usage(
                 "out_exists",
@@ -671,12 +892,12 @@ pub fn run(a: &Args) -> Res {
         std::fs::write(&copy, prepared.text.as_bytes())
             .map_err(|e| error::write_failed(&patchio::show(&copy), &e))?;
         let log = renders_dir.join(format!("{slug}.log"));
-        let ran = launch(&reaper, &copy, &log, timeout);
+        let ran = launch(&reaper, &copy, (&given, config.as_deref()), &log, timeout);
         if !a.keep_copies {
             let _ = std::fs::remove_file(&copy);
         }
         times.push(ran?);
-        wavs.push(rendered(&dir, &log)?);
+        wavs.push(rendered(&dir, &dir_text, &log, &reaper, &paths)?);
         copies.push(a.keep_copies.then(|| patchio::show(&copy)));
     }
     let unchanged = std::fs::read(&a.project).is_ok_and(|b| b == original);
@@ -762,9 +983,10 @@ pub fn run(a: &Args) -> Res {
             patchio::show(&out_dir)
         )
     };
+    let record = out_dir.join(RECORD);
     let out = RppAuditionOut {
         schema: ids::RPP_AUDITION.to_owned(),
-        project: p.name.clone(),
+        project: patchio::show(&project_abs),
         project_unchanged: unchanged,
         instance: instance_out(k, inst),
         span: HostSpanOut {
@@ -785,13 +1007,29 @@ pub fn run(a: &Args) -> Res {
             seconds: times.iter().sum(),
             reaper: reaper.shown(),
             sample_rate: a.render_rate,
+            paths: if paths.is_windows() {
+                "windows"
+            } else {
+                "native"
+            }
+            .to_owned(),
+            path_map: paths.shown(),
+            config,
         },
+        performance,
+        record: patchio::show(&record),
         out: patchio::show(&out_dir),
         manifest,
         notes,
         hint,
     };
-    let mut reply = Reply::new(&out);
+    // The record keeps every number exact (the spans `enth rpp check` compares); the reply rounds as usual, except
+    // the spans and the window.
+    let text = serde_json::to_string_pretty(&crate::out::to_exact_value(&out))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    std::fs::write(&record, format!("{text}\n"))
+        .map_err(|e| error::write_failed(&patchio::show(&record), &e))?;
+    let mut reply = Reply::keeping(&out, &["span", "window"]);
     for n in &out.notes {
         reply = reply.note(&format!("note: {n}"));
     }

@@ -6,6 +6,8 @@
 //! - **The project file** (`enth rpp export|apply`, the CLI built here): on the project the build phase saved, the
 //!   export has the live export's fingerprint and text; a stale fingerprint is refused and writes nothing; the apply
 //!   writes a verified copy.
+//! - Lane EXC: the edit cursor. The build phase saves the instance with the cursor at 0 s and at 3 s, macro 1 and slot
+//!   2 automated: the saved texts differ, and the CLI reads one fingerprint from both, the live one (`cursor_checks`).
 //! - Then, in a new REAPER process (`reopen`), the live save and the CLI's copy both hold B with the macro 1 envelope and
 //!   the MIDI. The three projects are rendered: A plays A3, and the two B projects play what `enth render` of B plays
 //!   (the CLI's prediction, a fifth up) to within 2 cents; in all three the macro 1 envelope still silences the notes
@@ -118,7 +120,7 @@ pub(super) fn run(
             &show(&project),
             &show(&b),
             "--fingerprint",
-            "fnv1a64:0000000000000000",
+            "fp2:0000000000000000",
             "--out",
             &show(&copy),
         ],
@@ -183,6 +185,7 @@ pub(super) fn run(
         ],
     );
     report.add(&scope, "cli-render", code == 0, format!("exit {code}"));
+    cursor_checks(sb, report, format, &bin, &log, &b);
 
     run_script(
         sb,
@@ -221,6 +224,89 @@ pub(super) fn run(
     )?;
     checks(&sb.out, report, format, &predicted);
     Ok(())
+}
+
+/// Lane EXC: the instance saved with the edit cursor at 0 s and at 3 s (macro 1 and slot 2 automated). The saved
+/// patch texts differ (the envelopes' values at the cursor), and the CLI reads one fingerprint from both, the live
+/// one; an apply on the later save with the earlier export's fingerprint is accepted.
+fn cursor_checks(
+    sb: &Sandbox,
+    report: &mut Report,
+    format: Format,
+    bin: &Path,
+    log: &super::Log,
+    b: &Path,
+) {
+    let tag = format.tag();
+    let scope = format!("{tag}/patch-exchange");
+    let get = |k: &str| log.data.get(k).cloned().unwrap_or_default();
+    let at = |n: u32| sb.out.join(format!("exchange-{tag}-cursor{n}.rpp"));
+    let (k0, l0) = enth(bin, &["rpp", "list", &show(&at(0))]);
+    let (k3, l3) = enth(bin, &["rpp", "list", &show(&at(3))]);
+    let fp = |l: &serde_json::Value| {
+        l["instances"][0]["fingerprint"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let live = get("cursor0-fingerprint");
+    report.add(
+        &scope,
+        "cli-cursor-fingerprint-equals-live",
+        k0 == 0 && k3 == 0 && fp(&l0) == fp(&l3) && fp(&l0) == live && live.starts_with("fp2:"),
+        format!("cursor 0 s {}, 3 s {}, live {live}", fp(&l0), fp(&l3)),
+    );
+    report.add(
+        &scope,
+        "cli-host-driven",
+        l0["instances"][0]["host_driven"] == serde_json::json!(["macro1", "slot2 osc1.pw"]),
+        format!("{}", l0["instances"][0]["host_driven"]),
+    );
+    let text = |n: u32| {
+        let out = sb.out.join(format!("exchange-{tag}-cursor{n}.patch.json"));
+        let (code, _) = enth(bin, &["rpp", "export", &show(&at(n)), "--out", &show(&out)]);
+        (code, std::fs::read_to_string(&out).unwrap_or_default())
+    };
+    let ((c0, t0), (c3, t3)) = (text(0), text(3));
+    report.add(
+        &scope,
+        "cli-cursor-texts-differ",
+        c0 == 0 && c3 == 0 && !t0.is_empty() && t0 != t3,
+        format!(
+            "the two saves' patch texts differ (scheme 1: {} and {})",
+            get("cursor0-scheme1"),
+            get("cursor3-scheme1")
+        ),
+    );
+    let copy = sb.out.join(format!("exchange-{tag}-cursor3-cli.rpp"));
+    let _ = std::fs::remove_file(&copy);
+    let (code, v) = enth(
+        bin,
+        &[
+            "rpp",
+            "apply",
+            &show(&at(3)),
+            &show(b),
+            "--fingerprint",
+            &fp(&l0),
+            "--out",
+            &show(&copy),
+        ],
+    );
+    report.add(
+        &scope,
+        "cli-cursor-apply-accepted",
+        code == 0 && v["forced"] == false && v["verified"] == true,
+        format!("exit {code} {}", v["error"]),
+    );
+    report.info(
+        &scope,
+        "cursor-push",
+        format!(
+            "REAPER put the envelopes' values at the new cursor into the saved patch within {} s",
+            get("cursor-push-s")
+        ),
+    );
 }
 
 fn checks(out: &Path, report: &mut Report, format: Format, predicted: &Path) {
