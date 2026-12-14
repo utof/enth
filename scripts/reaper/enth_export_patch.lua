@@ -1,6 +1,16 @@
--- enth: export patch (lane PRF). Writes the selected enth instance's patch to the exchange folder as
--- <fx-guid>.patch.json, with <fx-guid>.exchange.json holding its fingerprint. Edit or replace the patch file (an agent
--- with the enth CLI, say), then run "enth: apply patch". See enth_exchange.lua for the details.
+-- enth: export patch (lane PRF; lane CAP added the capture). Writes the selected enth instance's patch to the exchange
+-- folder as <fx-guid>.patch.json, with <fx-guid>.exchange.json holding its fingerprint. Edit or replace the patch file
+-- (an agent with the enth CLI, say), then run "enth: apply patch". See enth_exchange.lua for the details.
+--
+-- With a time selection it also captures what the instance plays there (enth_capture.lua): <fx-guid>.capture.json,
+-- REAPER's own account of the notes reaching the instance (from its track and from tracks that send MIDI to it), its
+-- automation and its chain; then the enth CLI turns it into <fx-guid>.perf.json (the performance, with a lead-in for
+-- notes held at the selection's start) and <fx-guid>.receipt.json (what it carries, both fingerprints, and what it
+-- cannot carry). Set the CLI once: reaper.SetExtState("enth", "cli", "/path/to/enth", true) (else `enth` on the
+-- PATH). Without a time selection it does what it always did.
+--
+-- Load: Actions > Show action list > New action > Load ReaScript, with enth_exchange.lua and enth_capture.lua in the
+-- same folder (REAPER 6.71 or later).
 local here = ({ reaper.get_action_context() })[2]:match("^(.*)[/\\]")
 local X = dofile(here .. "/enth_exchange.lua")
 
@@ -17,3 +27,20 @@ if not done then
 end
 reaper.ShowConsoleMsg(string.format("enth: exported %s (%s)\n  fingerprint %s\n  edit or replace that file, then run 'enth: apply patch'\n",
   done.patch_file, done.format, done.fingerprint))
+
+local span_start, span_end = reaper.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
+if span_end > span_start then
+  local C = dofile(here .. "/enth_capture.lua")
+  local path, err = C.write(X, dir, track, fx, span_start, span_end)
+  if not path then
+    reaper.ShowConsoleMsg("enth: capture failed: " .. tostring(err) .. "\n")
+    return
+  end
+  local ok, a, b = C.build(path)
+  if ok then
+    reaper.ShowConsoleMsg(string.format("enth: captured %.3f-%.3f s\n  performance %s\n  receipt %s\n", span_start, span_end, a, b))
+  else
+    reaper.ShowConsoleMsg(string.format("enth: captured %.3f-%.3f s to %s\n  the enth CLI did not build the performance (%s); run:\n  %s\n",
+      span_start, span_end, path, b, a))
+  end
+end

@@ -31,7 +31,7 @@ const BEFORE: [usize; 12] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 const AFTER: [usize; 10] = [21, 22, 23, 24, 25, 26, 27, 28, 29, 30];
 
 /// The `enth` binary: built here (debug) unless `ENTH_BIN` names one.
-fn enth_binary(sb: &Sandbox) -> Result<PathBuf, String> {
+pub(super) fn enth_binary(sb: &Sandbox) -> Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("ENTH_BIN") {
         return Ok(PathBuf::from(p));
     }
@@ -47,7 +47,7 @@ fn enth_binary(sb: &Sandbox) -> Result<PathBuf, String> {
 }
 
 /// One `enth` call: its exit code and its JSON.
-fn enth(bin: &Path, args: &[&str]) -> (i32, serde_json::Value) {
+pub(super) fn enth(bin: &Path, args: &[&str]) -> (i32, serde_json::Value) {
     match Command::new(bin).args(args).output() {
         Ok(o) => (
             o.status.code().unwrap_or(-1),

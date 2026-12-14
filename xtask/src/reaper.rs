@@ -41,10 +41,12 @@ use std::time::Instant;
 use crate::{bundle, plugin};
 
 mod audio;
+mod capture;
 mod checks;
 mod chunk;
 mod ear;
 mod exchange;
+mod rpp_audition;
 mod soak;
 
 /// The state-chunk code `cargo xtask extract-presets` and `starter-project` share with the scenarios (`crate::preset`).
@@ -114,13 +116,19 @@ enum Scenario {
     /// Lane PRF: a patch out of REAPER and back in, live (the shipped `ReaScript`s) and through the project file
     /// (`enth rpp`).
     PatchExchange,
+    /// Lane CAP: the passage an instance played over a time selection, captured by the shipped export action and set
+    /// against REAPER's render of it.
+    Capture,
+    /// Lane CAP: a passage rendered by REAPER's command line from copies of a saved project, with its patch and a
+    /// candidate, as the synth, the track and the mix (`enth rpp audition`).
+    RppAudition,
     /// Lane SKE (F2e): not in [`Scenario::PRODUCT`], because it needs a bundle built with the `ear` feature; it joins
     /// the run when `--features` names `ear`, or by name.
     Ear,
 }
 
 impl Scenario {
-    const PRODUCT: [Scenario; 18] = [
+    const PRODUCT: [Scenario; 20] = [
         Scenario::State,
         Scenario::PatchRoundtrip,
         Scenario::SlotAutomation,
@@ -139,6 +147,8 @@ impl Scenario {
         Scenario::Lesson,
         Scenario::Duel,
         Scenario::PatchExchange,
+        Scenario::Capture,
+        Scenario::RppAudition,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -160,6 +170,8 @@ impl Scenario {
             Scenario::Lesson => "lesson",
             Scenario::Duel => "duel",
             Scenario::PatchExchange => "patch-exchange",
+            Scenario::Capture => "capture",
+            Scenario::RppAudition => "rpp-audition",
             Scenario::Ear => "ear",
         }
     }
@@ -355,6 +367,9 @@ struct Chunks {
     wt: Option<String>,
     dirty_control: Option<String>,
     exchange: Option<String>,
+    capture: Option<String>,
+    capture_b: Option<String>,
+    rpp_audition: Option<String>,
 }
 
 /// The product plugin's patch for `state-create` (lane SK, F2b): a non-default patch (a label, a route, a named
@@ -394,6 +409,9 @@ impl Chunks {
             wt: make("wt", PRODUCT_WT_PATCH)?,
             dirty_control: make("dirty-control", PRODUCT_DIRTY_CONTROL_PATCH)?,
             exchange: make("exchange", exchange::PATCH_A)?,
+            capture: make("capture", capture::PATCH)?,
+            capture_b: make("capture-b", capture::PATCH_B)?,
+            rpp_audition: make("rpp-audition", rpp_audition::PATCH)?,
         })
     }
 }
@@ -806,6 +824,16 @@ fn run_scenario(
         Scenario::Lesson => lesson(sb, report, format)?,
         Scenario::Duel => duel(sb, report, format)?,
         Scenario::PatchExchange => exchange::run(sb, report, format, chunks.exchange.as_ref())?,
+        Scenario::Capture => capture::run(
+            sb,
+            report,
+            format,
+            chunks.capture.as_ref(),
+            chunks.capture_b.as_ref(),
+        )?,
+        Scenario::RppAudition => {
+            rpp_audition::run(sb, report, format, chunks.rpp_audition.as_ref())?;
+        }
         Scenario::Ear => ear::ear(
             sb,
             report,

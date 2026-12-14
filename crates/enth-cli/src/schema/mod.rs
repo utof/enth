@@ -6,12 +6,14 @@
 //! tests keeps the schemas honest instead.
 
 pub mod audition;
+pub mod capture;
 pub mod create;
 pub mod duel;
 pub mod ear;
 pub mod game;
 pub mod handoff;
 pub mod lesson;
+pub mod rpp_audition;
 pub mod types;
 
 use schemars::JsonSchema;
@@ -19,12 +21,14 @@ use schemars::generate::SchemaSettings;
 use serde_json::Value;
 
 pub use audition::*;
+pub use capture::*;
 pub use create::*;
 pub use duel::*;
 pub use ear::*;
 pub use game::*;
 pub use handoff::*;
 pub use lesson::*;
+pub use rpp_audition::*;
 pub use types::*;
 
 /// The schema id of every object, `enth.<name>/<version>`. A shape change or a change of meaning bumps the
@@ -109,12 +113,18 @@ pub mod ids {
     pub const AUDITION: &str = "enth.audition/2";
     /// `enth perf from-midi` (lane PRF).
     pub const PERF_FROM_MIDI: &str = "enth.perf-from-midi/1";
+    /// `enth perf from-reaper` and its receipt (lane CAP).
+    pub const PERF_FROM_REAPER: &str = "enth.perf-from-reaper/1";
+    /// What REAPER's capture action writes, read by `enth perf from-reaper` (lane CAP).
+    pub const REAPER_CAPTURE: &str = "enth.reaper-capture/1";
     /// `enth rpp list` (lane PRF).
     pub const RPP_LIST: &str = "enth.rpp-list/1";
     /// `enth rpp export` (lane PRF).
     pub const RPP_EXPORT: &str = "enth.rpp-export/1";
     /// `enth rpp apply` (lane PRF).
     pub const RPP_APPLY: &str = "enth.rpp-apply/1";
+    /// `enth rpp audition` (lane CAP).
+    pub const RPP_AUDITION: &str = "enth.rpp-audition/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -401,6 +411,18 @@ pub const ENTRIES: &[Entry] = &[
         generate: gen_schema::<PerfFromMidiOut>,
     },
     Entry {
+        name: "perf-from-reaper",
+        id: ids::PERF_FROM_REAPER,
+        describes: "the output of enth perf from-reaper and its receipt (the performance an instance played over a REAPER time selection, its lead-in, fingerprints and what REAPER does that it cannot carry)",
+        generate: gen_schema::<PerfFromReaperOut>,
+    },
+    Entry {
+        name: "reaper-capture",
+        id: ids::REAPER_CAPTURE,
+        describes: "what REAPER's capture action writes (scripts/reaper/enth_capture.lua), read by enth perf from-reaper",
+        generate: gen_schema::<ReaperCapture>,
+    },
+    Entry {
         name: "rpp-list",
         id: ids::RPP_LIST,
         describes: "the output of enth rpp list (the enth instances in a REAPER project)",
@@ -417,6 +439,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::RPP_APPLY,
         describes: "the output of enth rpp apply (a patch written into a copy of a REAPER project)",
         generate: gen_schema::<RppApplyOut>,
+    },
+    Entry {
+        name: "rpp-audition",
+        id: ids::RPP_AUDITION,
+        describes: "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
+        generate: gen_schema::<RppAuditionOut>,
     },
 ];
 
