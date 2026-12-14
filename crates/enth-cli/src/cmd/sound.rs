@@ -20,7 +20,7 @@ use crate::fix::{self, FixOutcome, FixRequest};
 use crate::perf::{Perf, PerfArgs};
 use crate::schema::{
     BenchOut, BlockedOut, BuildOut, CheckBody, CheckOut, FixOut, ItemHintOut, ItemOut, RenderOut,
-    StepOut, WavMeta, ids,
+    SafetyOut, StepOut, WavMeta, ids,
 };
 use crate::wav::{self, Bits};
 use crate::{patchio, templates};
@@ -56,6 +56,26 @@ fn stereo_level(r: &RenderOutput) -> Level {
         true_peak_dbtp: l.true_peak_dbtp.max(rr.true_peak_dbtp),
         clipped_pct: f64::midpoint(l.clipped_pct, rr.clipped_pct),
         clipping: l.clipping || rr.clipping,
+    }
+}
+
+/// The reading of a render's `safety` stage (lane SAF).
+pub fn safety_out(s: enth_render::SafetyStatus, frames: usize, sample_rate: u32) -> SafetyOut {
+    let round = |x: f64, digits: i32| {
+        let k = 10f64.powi(digits);
+        (x * k).round() / k
+    };
+    let reduced = s.reading.reduced_frames as f64;
+    SafetyOut {
+        ceiling_db: round(f64::from(s.ceiling_db), 2),
+        max_reduction_db: round(f64::from(s.reading.max_reduction_db()), 2),
+        reduced_s: round(reduced / f64::from(sample_rate), 3),
+        reduced_pct: if frames == 0 {
+            0.0
+        } else {
+            round(100.0 * reduced / frames as f64, 2)
+        },
+        non_finite: s.reading.non_finite,
     }
 }
 
@@ -96,8 +116,19 @@ pub fn render(
         perf: perf.to_out(),
         patch_hash: canon::exact_hash(&patch).short(),
         seed,
+        safety: r
+            .stats
+            .safety
+            .map(|s| safety_out(s, r.frames(), r.sample_rate)),
     };
     let mut reply = Reply::new(&res);
+    if r.stats.non_finite_samples > 0 {
+        reply = reply.note(&format!(
+            "{} non-finite samples (NaN or infinity) came out of the engine and were replaced by silence: a module \
+             misbehaved; please report the patch",
+            r.stats.non_finite_samples
+        ));
+    }
     if r.stats.dropped_notes > 0 {
         reply = reply.note(&format!(
             "{} notes were dropped: polyphony was full",

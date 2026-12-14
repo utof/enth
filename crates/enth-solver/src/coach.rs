@@ -1437,6 +1437,7 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::DelaySend => "delay send",
         // Lane SPC's hidden kind.
         ModuleKind::Spectrum => "spectrum oscillator",
+        ModuleKind::Safety => "safety limiter",
         // Lane GLO's hidden kind.
         ModuleKind::Glottis => "glottal source",
     }
@@ -1563,7 +1564,8 @@ mod tests {
             .copied()
             .filter(|k| involved(*k).is_empty())
             .collect();
-        assert_eq!(silent, [Comp, Width], "{silent:?}");
+        // `comp`, lane WID's `width` and lane SAF's `safety` set level or image, which no aspect is about.
+        assert_eq!(silent, [Comp, Width, ModuleKind::Safety], "{silent:?}");
         assert_eq!(involved(Glottis), involved(Osc));
         assert_eq!(involved(ReverbSend), [Aspect::Release]);
         assert_eq!(involved(DelaySend), [Aspect::Release]);

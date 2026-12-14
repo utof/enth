@@ -42,6 +42,7 @@
 //! | `reverb_send` | `reverb_send.rs` | global processor | built (2026-12-14), hidden | WID |
 //! | `delay_send` | `delay_send.rs` | global processor | built (2026-12-14), hidden | WID |
 //! | `spectrum` | `spectrum.rs` | voice processor (generator) | built (2026-12-14), hidden | SPC |
+//! | `safety` | `safety.rs` | global processor, run after `master.level` | built (2026-12-14), hidden | SAF |
 //! | `glottis` | `glottis.rs` | voice processor (generator) | built (2026-12-15), hidden | GLO |
 //!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
@@ -66,6 +67,7 @@ pub mod osc;
 pub mod ott;
 pub mod phaser;
 pub mod reverb;
+pub mod safety;
 pub mod spectrum;
 pub mod svf;
 pub mod vocal;
@@ -97,6 +99,7 @@ pub use osc::Osc;
 pub use ott::Ott;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
+pub use safety::Safety;
 pub use spectrum::Spectrum;
 pub use svf::Svf;
 pub use vocal::Vocal;
@@ -210,6 +213,8 @@ pub enum GlobalProcessorImpl {
     ReverbSend(ReverbSend),
     /// `delay_send` (lane WID, hidden).
     DelaySend(DelaySend),
+    /// `safety` (lane SAF, hidden): the plan runs it after `master.level`.
+    Safety(Safety),
 }
 
 impl ModuleImpl {
@@ -303,6 +308,9 @@ impl ModuleImpl {
             ModuleKind::DelaySend => ModuleImpl::GlobalProcessor(GlobalProcessorImpl::DelaySend(
                 DelaySend::new(values, cfg),
             )),
+            ModuleKind::Safety => {
+                ModuleImpl::GlobalProcessor(GlobalProcessorImpl::Safety(Safety::new(values, cfg)))
+            }
         }
     }
 
@@ -627,6 +635,15 @@ impl GlobalModulatorImpl {
 }
 
 impl GlobalProcessorImpl {
+    /// The safety stage, if this is one (its reading and ceiling, for [`crate::Engine::safety`]).
+    #[must_use]
+    pub fn as_safety(&self) -> Option<&Safety> {
+        match self {
+            GlobalProcessorImpl::Safety(m) => Some(m),
+            _ => None,
+        }
+    }
+
     /// The catalogue kind.
     #[must_use]
     pub fn kind(&self) -> ModuleKind {
@@ -641,6 +658,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Width(_) => ModuleKind::Width,
             GlobalProcessorImpl::ReverbSend(_) => ModuleKind::ReverbSend,
             GlobalProcessorImpl::DelaySend(_) => ModuleKind::DelaySend,
+            GlobalProcessorImpl::Safety(_) => ModuleKind::Safety,
         }
     }
 
@@ -665,6 +683,9 @@ impl GlobalProcessorImpl {
                 a.copy_state_from(b);
             }
             (GlobalProcessorImpl::DelaySend(a), GlobalProcessorImpl::DelaySend(b)) => {
+                a.copy_state_from(b);
+            }
+            (GlobalProcessorImpl::Safety(a), GlobalProcessorImpl::Safety(b)) => {
                 a.copy_state_from(b);
             }
             _ => return false,
@@ -696,6 +717,9 @@ impl GlobalProcessorImpl {
             (GlobalProcessorImpl::DelaySend(a), GlobalProcessorImpl::DelaySend(b)) => {
                 a.take_state_from(b);
             }
+            (GlobalProcessorImpl::Safety(a), GlobalProcessorImpl::Safety(b)) => {
+                a.take_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -714,6 +738,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Width(m) => m.reset(start),
             GlobalProcessorImpl::ReverbSend(m) => m.reset(start),
             GlobalProcessorImpl::DelaySend(m) => m.reset(start),
+            GlobalProcessorImpl::Safety(m) => m.reset(start),
         }
     }
 
@@ -730,6 +755,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Width(m) => m.process(cx),
             GlobalProcessorImpl::ReverbSend(m) => m.process(cx),
             GlobalProcessorImpl::DelaySend(m) => m.process(cx),
+            GlobalProcessorImpl::Safety(m) => m.process(cx),
         }
     }
 
@@ -747,6 +773,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Width(m) => m.is_silent(),
             GlobalProcessorImpl::ReverbSend(m) => m.is_silent(),
             GlobalProcessorImpl::DelaySend(m) => m.is_silent(),
+            GlobalProcessorImpl::Safety(m) => m.is_silent(),
         }
     }
 
@@ -764,6 +791,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Width(m) => m.subnormals(),
             GlobalProcessorImpl::ReverbSend(m) => m.subnormals(),
             GlobalProcessorImpl::DelaySend(m) => m.subnormals(),
+            GlobalProcessorImpl::Safety(m) => m.subnormals(),
         }
     }
 }
@@ -843,6 +871,8 @@ mod tests {
             (Role::GlobalProcessor, ModuleKind::DelaySend),
             // Lane SPC's hidden kind.
             (Role::VoiceProcessor, ModuleKind::Spectrum),
+            // Lane SAF (hidden).
+            (Role::GlobalProcessor, ModuleKind::Safety),
             // Lane GLO's.
             (Role::VoiceProcessor, ModuleKind::Glottis),
         ]
