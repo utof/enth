@@ -80,6 +80,8 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Ladder => "Ladder",
         // Lane VOX's hidden kind: not in the Add menu; a patch that has one still shows its card.
         ModuleKind::Vocal => "Vocal",
+        // Lane WID's hidden kinds (not in the Add menu; a patch may still hold one).
+        ModuleKind::Width => "Width",
     }
 }
 
@@ -204,6 +206,11 @@ pub const DENSE_LABELS: &[(&str, &str, &str)] = &[
     ("vocal", "resonance", "Reso"),
     ("vocal", "consonant_freq", "C freq"),
     ("vocal", "consonant_width", "C width"),
+    // Lane WID's hidden kinds (2026-12-14).
+    ("width", "crossover", "Split"),
+    ("width", "low_width", "Lows"),
+    ("width", "high_width", "Highs"),
+    ("width", "stereoize", "Stereo"),
 ];
 
 /// Shorter item labels for the dense layout's stepped knobs, whose value line is a cell wide (lane EDS): (kind, key,

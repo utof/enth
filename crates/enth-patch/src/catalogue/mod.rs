@@ -56,6 +56,9 @@
 //! | Discriminant | Kind | Section | Id prefix | Rate | Lane | Parameters, in spec order |
 //! | --- | --- | --- | --- | --- | --- | --- |
 //! | 18 | `vocal` (hidden) | `voice_fx` | `vocal` | voice | VOX | `f1`, `f2`, `f3`, `shift`, `resonance`, `bandwidth`, `level1`, `level2`, `level3`, `breath`, `consonant`, `consonant_freq`, `consonant_width`, `mix` |
+//! | 19 | `width` (hidden) | `fx` | `width` | global | WID | `crossover`, `low_width`, `high_width`, `stereoize` |
+//!
+//! Lane WID's kind stays hidden until a listener has heard it (`docs/dsp/width.md`).
 //!
 //! # Rules for new kinds and parameters (S2 rules 1–4; lane CAT, F1m)
 //!
@@ -164,6 +167,8 @@ mod reverb;
 mod svf;
 mod vocal;
 mod wt;
+// Lane WID (2026-12-14): hidden kinds from 19.
+mod width;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
 pub use builtin::{
@@ -195,6 +200,8 @@ pub use vocal::{
     VOCAL_BANDWIDTHS, VOCAL_PARAMS, VOCAL_STRUCTURES, VocalBandwidth, VocalParam, VocalStructure,
 };
 pub use wt::{WARPS, WT_PARAMS, WT_TABLES, Warp, WtParam, WtTable};
+// Lane WID (2026-12-14).
+pub use width::{WIDTH_PARAMS, WidthParam};
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
 pub(crate) const SMOOTH: Smoothing = Smoothing::Linear { ms: 10.0 };
@@ -369,6 +376,9 @@ pub enum ModuleKind {
     Ladder = 17,
     /// Vowel filter with its own breath and consonant noise per voice (lane VOX, 2026-12-14; hidden).
     Vocal = 18,
+    // Lane WID's kinds (2026-12-14), hidden (`ModuleSpec::hidden`) until a listener has heard them.
+    /// Stereo width by frequency with the bass kept mono: mid/side, an LR4 split of the side only, global (lane WID).
+    Width = 19,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -395,7 +405,8 @@ pub struct ModuleSpec {
     /// A reserved kind: the Add menu, `enth modules`, the generator and `lesson-coverage` never list it
     /// ([`ModuleKind::listed`]), and user-facing suggestions leave it out. Patches, the engine and the CLI still
     /// accept it by key. S2a's eleven kinds were built behind it (lane S0d) and lane INT-S2a cleared it for all of
-    /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use it.
+    /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use it,
+    /// and lane WID's `width` (2026-12-14) uses it until a listener has heard it.
     pub hidden: bool,
 }
 
@@ -669,6 +680,20 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         // the Add menu's tests come with it (docs/dsp/vocal.md, "Listing it").
         hidden: true,
     },
+    ModuleSpec {
+        kind: ModuleKind::Width,
+        key: "width",
+        name: "Width",
+        id_prefix: "width",
+        section: Section::Fx,
+        time_based: false,
+        params: &WIDTH_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Intermediate,
+            desc: "Stereo width by frequency after the voices: keeps the bass mono and widens the highs, without changing the mono fold-down.",
+        },
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -693,7 +718,11 @@ impl ModuleKind {
         ModuleKind::Delay,
         ModuleKind::Ladder,
         ModuleKind::Vocal,
+        ModuleKind::Width,
     ];
+
+    /// Lane WID's hidden kinds (2026-12-14), in discriminant order (from 19).
+    pub const WID: [ModuleKind; 1] = [ModuleKind::Width];
 
     /// S2a's eleven kinds, in discriminant order (7–17; lane S0d appended them at freeze F0m). Tests that hold for
     /// "every S2a kind" name them here now that none is hidden.
@@ -789,7 +818,8 @@ impl ModuleKind {
             | ModuleKind::Chorus
             | ModuleKind::Phaser
             | ModuleKind::Eq
-            | ModuleKind::Delay => Rate::Global,
+            | ModuleKind::Delay
+            | ModuleKind::Width => Rate::Global,
             ModuleKind::Lfo => match values
                 .get(LfoParam::Scope.index())
                 .copied()
@@ -1044,20 +1074,38 @@ mod tests {
             assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
-        // Lane VOX appended `vocal` (18) after them, hidden.
-        assert_eq!(ModuleKind::ALL.len(), 19);
+        // Lane VOX appended `vocal` (18) after them, hidden, and lane WID its `width` (19).
+        assert_eq!(ModuleKind::ALL.len(), 20);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
     }
 
+    /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
+    #[test]
+    fn the_wid_kinds_are_appended_hidden_and_global() {
+        let want: [(u8, &str, &str, bool); 1] = [(19, "width", "width", false)];
+        for (i, (index, key, prefix, time_based)) in want.into_iter().enumerate() {
+            let k = ModuleKind::from_key(key).unwrap();
+            assert_eq!(k as u8, index, "{key}");
+            assert_eq!(ModuleKind::WID[i], k, "{key}");
+            assert_eq!(k.section(), Section::Fx, "{key}");
+            assert_eq!(k.spec().id_prefix, prefix, "{key}");
+            assert_eq!(k.spec().time_based, time_based, "{key}");
+            assert!(k.is_hidden(), "{key}");
+            assert_eq!(k.rate(&k.defaults()), Rate::Global, "{key}");
+        }
+    }
+
     /// The hide flag after INT-S2a: no S2a kind is hidden, so the listed kinds are every kind but lane VOX's `vocal`
-    /// (hidden until a lesson, an answer-code row and the Add menu list it), in discriminant order, and the
+    /// (hidden until a lesson, an answer-code row and the Add menu list it) and lane WID's `width` (hidden until a
+    /// listener has heard it), in discriminant order, and the
     /// unknown-kind message names them all.
     #[test]
     fn every_kind_is_listed_since_s2a() {
         let listed: Vec<ModuleKind> = ModuleKind::listed().collect();
         assert_eq!(listed, ModuleKind::ALL[..18]);
         assert!(ModuleKind::Vocal.is_hidden());
+        assert!(ModuleKind::WID.iter().all(|k| k.is_hidden()));
         assert_eq!("vocal".parse::<ModuleKind>(), Ok(ModuleKind::Vocal));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();

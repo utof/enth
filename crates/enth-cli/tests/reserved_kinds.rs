@@ -1,7 +1,7 @@
 //! S2a's kinds (lane S0d, freeze F0m) in the CLI. They were reserved and hidden until lane INT-S2a listed them
 //! (2026-11-29, engine 0.4.0): `enth modules` now lists all eighteen kinds, a near miss suggests an S2a kind, and a
-//! kind that is hidden (lane VOX's `vocal` since 2026-12-14) is left out of both (docs/phase-s2.md, rule 6) while
-//! every op still takes it by key.
+//! kind that is hidden (lane VOX's `vocal`, and lane WID's `width`, since
+//! 2026-12-14) is left out of both (docs/phase-s2.md, rule 6) while every op still takes it by key.
 
 mod common;
 
@@ -22,8 +22,8 @@ fn modules_lists_every_kind_and_no_hidden_one() {
     let hidden = hidden_keys();
     assert_eq!(
         hidden,
-        ["vocal"],
-        "S2a's kinds are listed since INT-S2a; lane VOX's is hidden"
+        ["vocal", "width"],
+        "S2a's kinds are listed since INT-S2a; lane VOX's and lane WID's are hidden"
     );
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();
@@ -127,4 +127,20 @@ fn the_ops_guides_s2a_examples_apply() {
         let o = run(&["apply", &p, "--dry-run", "--ops", bad]);
         assert_eq!(o.code, 3, "{bad}: {}", o.stdout);
     }
+}
+
+/// Lane WID's hidden kind is accepted by key: `enth params` describes it and `apply` adds it.
+#[test]
+fn the_hidden_wid_kinds_resolve_by_key_and_apply() {
+    let out: ParamsOut = round_trip(&run(&["params", "width"]));
+    assert_eq!(out.kind, "width");
+    assert_eq!(out.section.as_deref(), Some("fx"));
+    let s = common::Scratch::new("wid_hidden_ops");
+    let p = s.new_patch("init", "p.patch.json");
+    let ops = r#"[
+        {"add": "width", "params": {"crossover": "150Hz", "low_width": "0%", "high_width": "140%"}}
+    ]"#;
+    let o = run(&["apply", &p, "--ops", ops]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert!(o.stdout.contains("width1"), "{}", o.stdout);
 }

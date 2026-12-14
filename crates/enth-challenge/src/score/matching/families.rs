@@ -47,7 +47,8 @@
 //!
 //! **Alone**, linked to nothing: `noise` (a generator without pitch), `reverb`, `dist` (a curve, not a filter: a
 //! filter's `drive` is a parameter, not a module, and one `dist` is not a substitute for it), and `eq` (six fixed
-//! bands, nothing like one filter). A target `dist` the answer lacks is missing, as before.
+//! bands, nothing like one filter), and lane WID's hidden `width` (2026-12-14: a pass of its own, no links while it
+//! is hidden). A target `dist` the answer lacks is missing, as before.
 //!
 //! The credits are beta, like the tolerances: GR1's disputes tune them. They are ordered, not measured: a close
 //! link keeps the role and most of the controls, a related one keeps the role, a loose one keeps only the slot.
@@ -55,7 +56,7 @@
 use enth_patch::catalogue::ModuleKind;
 use enth_patch::catalogue::ModuleKind::{
     Adsr, Chorus, Comb, Comp, Delay, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc, Ott, Phaser,
-    Reverb, Svf, Vocal, Wt,
+    Reverb, Svf, Vocal, Width, Wt,
 };
 
 /// How much of a module pair's credit a substitute earns: how close the answer's kind is to the target's.
@@ -196,7 +197,7 @@ pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt];
 
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's).
 pub const EFFECTS: &[ModuleKind] = &[
-    Svf, Reverb, Comp, Dist, Ladder, Comb, Formant, Ott, Chorus, Phaser, Delay, Eq, Vocal,
+    Svf, Reverb, Comp, Dist, Ladder, Comb, Formant, Ott, Chorus, Phaser, Delay, Eq, Vocal, Width,
 ];
 
 /// The modulators, in the order their passes run (`adsr` and `lfo` are v1's; the order among them matters, because

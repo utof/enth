@@ -267,7 +267,8 @@ impl Aspect {
     /// the descriptor reads: a `wt` is a pitched, bright, beating oscillator; the filters, `dist`, `eq`, `ott` and
     /// `phaser` reshape the spectrum; an `mseg` is an envelope or an LFO; a `delay` lengthens the tail; a `chorus`
     /// beats a delayed, detuned copy against the dry sound. The compressor, v1's, is named by none of the ten. Lane
-    /// VOX's hidden `vocal` is a `formant` that also makes noise.
+    /// VOX's hidden `vocal` is a `formant` that also makes noise. Lane WID's hidden `width` is named by none either (it
+    /// moves only the stereo image, which the descriptors do not read).
     fn involves(self, kind: ModuleKind) -> bool {
         use ModuleKind::{
             Adsr, Chorus, Comb, Delay, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc, Ott,
@@ -1408,6 +1409,8 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::Delay => "delay",
         ModuleKind::Ladder => "ladder filter",
         ModuleKind::Vocal => "vocal filter",
+        // Lane WID's hidden kinds.
+        ModuleKind::Width => "width stage",
     }
 }
 
@@ -1532,7 +1535,7 @@ mod tests {
             .copied()
             .filter(|k| involved(*k).is_empty())
             .collect();
-        assert_eq!(silent, [Comp], "{silent:?}");
+        assert_eq!(silent, [Comp, Width], "{silent:?}");
         assert_eq!(involved(Chorus), [Aspect::Beating]);
         // v1's rows are unchanged.
         assert_eq!(

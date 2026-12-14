@@ -416,5 +416,121 @@ expression: reserved
     "section": "voice_fx",
     "tier": "advanced",
     "time_based": false
+  },
+  {
+    "desc": "Stereo width by frequency after the voices: keeps the bass mono and widens the highs, without changing the mono fold-down.",
+    "id_prefix": "width",
+    "index": 19,
+    "key": "width",
+    "name": "Width",
+    "params": [
+      {
+        "default": 120.0,
+        "default_text": "120Hz",
+        "desc": "Where the bass ends: below this the low width applies, above it the high width (120 Hz keeps kick and sub mono).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "crossover",
+        "kind": {
+          "k": null,
+          "max": 1000.0,
+          "min": 40.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Crossover",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "hz"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Stereo width below the crossover: 0 % is mono bass, 100 % as it was, 200 % twice as wide.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "low_width",
+        "kind": {
+          "k": null,
+          "max": 200.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Low width",
+        "perceptual": "stereo.width",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Stereo width above the crossover: 0 % is mono, 100 % as it was, 200 % twice as wide.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "high_width",
+        "kind": {
+          "k": null,
+          "max": 200.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "High width",
+        "perceptual": "stereo.width",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Spreads a mono or narrow sound into stereo with a decorrelated copy that cancels exactly in mono; the low width limits it in the bass.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "stereoize",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Stereoize",
+        "perceptual": "stereo.width",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      }
+    ],
+    "section": "fx",
+    "tier": "intermediate",
+    "time_based": false
   }
 ]

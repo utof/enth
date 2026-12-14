@@ -30,4 +30,6 @@ pub mod svf;
 pub mod util;
 pub mod vocal;
 pub mod wavetable;
+// Lane WID (2026-12-14): the bass-mono Width stage.
+pub mod width;
 pub mod wt;

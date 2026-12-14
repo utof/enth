@@ -180,9 +180,16 @@ fn the_widths_cover_the_patch_model_and_the_catalogue() {
         ModuleKind::ALL.len(),
         room(KIND_BITS)
     );
-    // F1e's seven, S2a's eleven and lane VOX's hidden `vocal` (no row yet: the encoder refuses a patch with one).
-    assert_eq!(ModuleKind::S2A.len() + KINDS_F1E + 1, ModuleKind::ALL.len());
+    // F1e's seven, S2a's eleven, lane VOX's hidden `vocal` and lane WID's hidden kinds (no row yet: the encoder
+    // refuses a patch with one).
+    assert_eq!(
+        ModuleKind::S2A.len() + KINDS_F1E + 1 + ModuleKind::WID.len(),
+        ModuleKind::ALL.len()
+    );
     assert_eq!(kind_row(ModuleKind::Vocal), None);
+    for kind in ModuleKind::WID {
+        assert_eq!(kind_row(kind), None, "{kind}");
+    }
     for (i, kind) in ModuleKind::ALL.iter().enumerate() {
         assert_eq!(
             *kind as usize, i,
