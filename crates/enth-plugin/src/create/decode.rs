@@ -204,6 +204,21 @@ pub fn decode_path_up_to(
     stop: &dyn Fn() -> bool,
     max_s: f64,
 ) -> Result<Decoded, DecodeError> {
+    let (reader, size, format, _) = open(path)?;
+    let raw = match format {
+        Format::Wav => wav(reader, stop, max_s)?,
+        Format::Aiff => aiff(reader, stop, max_s)?,
+        Format::Flac => flac(reader, stop, max_s)?,
+        Format::Vorbis => vorbis(reader, stop, max_s)?,
+        Format::Mp3 => mp3(reader, size, stop, max_s)?,
+    };
+    let mut d = finish(raw, format)?;
+    d.limit_s = max_s;
+    Ok(d)
+}
+
+/// The file at `path` opened at its start: the reader, the file's size, its format and its first 64 KiB.
+fn open(path: &Path) -> Result<(BufReader<File>, u64, Format, Vec<u8>), DecodeError> {
     let file = File::open(path).map_err(|e| DecodeError {
         code: "io",
         message: format!("cannot open {}: {e}", path.display()),
@@ -237,16 +252,89 @@ pub fn decode_path_up_to(
         message: format!("cannot read {}: {e}", path.display()),
         hint: "check that the file can be read".to_owned(),
     })?;
-    let raw = match format {
-        Format::Wav => wav(reader, stop, max_s)?,
-        Format::Aiff => aiff(reader, stop, max_s)?,
-        Format::Flac => flac(reader, stop, max_s)?,
-        Format::Vorbis => vorbis(reader, stop, max_s)?,
-        Format::Mp3 => mp3(reader, size, stop, max_s)?,
+    Ok((reader, size, format, head))
+}
+
+/// What [`decode_window`] read: the file's frames `first..first + decoded.frames()`, the same samples
+/// [`decode_path_up_to`] gives at those frames for the same end, with the same facts (`describe`, rates, bits, codec).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Window {
+    /// The window's samples, and the file's facts as [`decode_path_up_to`] reports them.
+    pub decoded: Decoded,
+    /// The file frame the samples start at.
+    pub first: usize,
+}
+
+/// The frame `seconds` into a file at `rate`, rounded: where a listening clip's window starts (lane AUD's
+/// `listen::frames`, the same expression).
+fn frame_at(seconds: f64, rate: u32) -> usize {
+    (seconds * f64::from(rate)).round().max(0.0) as usize
+}
+
+/// The window read of lane CLQ (2026-12-14): `enth audition FILE@START` decodes only from the frame `start_s` rounds
+/// to up to `end_s`, instead of the whole file up to `end_s` ([`decode_path_up_to`]), so a late window costs what an
+/// early one does. Each format seeks where it can do so exactly:
+///
+/// - **WAV and AIFF:** a seek to the frame (PCM; a WAV only when its block align is whole bytes per sample, as hound's
+///   seek assumes).
+/// - **FLAC:** frames are independent. A bisection over the bytes finds the last frame that starts at or before the
+///   frame, by its header (sync code, CRC-8, the stream's channels, bits, rate and block size, the frame or sample
+///   number); claxon decodes from there, checking each block's position.
+/// - **MP3:** nanomp3's own seek (`minimp3_ex`'s): it pre-decodes two frames and refills the bit reservoir (511 bytes
+///   back) before the frame, so the overlap, the synthesis filter and the reservoir hold what a decode from the start
+///   holds, and counts the samples of frames that cannot decode while it skips.
+/// - **Ogg Vorbis:** an Ogg page seek a second or more before the frame; the first packet only primes the overlap,
+///   as at the start of a stream, and the first page end gives the position (its granule position). Only for a stream
+///   whose first page's granule position equals the samples decoded before it (so positions are sample counts from
+///   the start), and only past that first page.
+///
+/// `Ok(None)` means "not here": a file at 192 kHz or more (decimated, so its edges would differ), a window that starts
+/// at or past the end of what [`decode_path_up_to`] reads, a stream whose positions cannot be trusted, or an Ogg
+/// window inside the first second. The caller then decodes with [`decode_path_up_to`], which also gives the errors and
+/// the file length a past-the-end start reports. `stop` is polled as there.
+///
+/// # Errors
+/// Only `cancelled`, once `stop` says so: anything else the window read meets (a file that does not open or decode)
+/// is `Ok(None)`, so the caller's [`decode_path_up_to`] reports it exactly as before.
+pub fn decode_window(
+    path: &Path,
+    stop: &dyn Fn() -> bool,
+    start_s: f64,
+    end_s: f64,
+) -> Result<Option<Window>, DecodeError> {
+    if !(start_s.is_finite() && end_s.is_finite() && start_s >= 0.0 && end_s > start_s) {
+        return Ok(None);
+    }
+    match window(path, stop, start_s, end_s) {
+        Err(e) if e.code != "cancelled" => Ok(None),
+        got => got,
+    }
+}
+
+/// [`decode_window`]'s read, before its errors become "not here".
+fn window(
+    path: &Path,
+    stop: &dyn Fn() -> bool,
+    start_s: f64,
+    end_s: f64,
+) -> Result<Option<Window>, DecodeError> {
+    let (reader, size, format, head) = open(path)?;
+    let got = match format {
+        Format::Wav => wav_window(reader, &head, stop, start_s, end_s)?,
+        Format::Aiff => Some(aiff_from(reader, stop, end_s, start_s)?),
+        Format::Flac => flac_window(reader, size, stop, start_s, end_s)?,
+        Format::Vorbis => vorbis_window(reader, stop, start_s, end_s)?,
+        Format::Mp3 => mp3_window(reader, size, stop, start_s, end_s)?,
     };
+    let Some((raw, first)) = got else {
+        return Ok(None);
+    };
+    if raw.interleaved.is_empty() || !SAMPLE_RATES.contains(&raw.rate) {
+        return Ok(None);
+    }
     let mut d = finish(raw, format)?;
-    d.limit_s = max_s;
-    Ok(d)
+    d.limit_s = end_s;
+    Ok(Some(Window { decoded: d, first }))
 }
 
 /// The format from the first bytes, else from the extension.
@@ -336,6 +424,94 @@ fn wav(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, De
         codec: CodecHint::lossless(Codec::Pcm),
         truncated,
     })
+}
+
+/// The channels and block align of a RIFF WAVE file's `fmt ` chunk, when `head` holds it.
+fn wav_block_align(head: &[u8]) -> Option<(u16, u16)> {
+    if head.len() < 12 || &head[..4] != b"RIFF" {
+        return None;
+    }
+    let mut p = 12usize;
+    while p + 8 <= head.len() {
+        let size =
+            u32::from_le_bytes([head[p + 4], head[p + 5], head[p + 6], head[p + 7]]) as usize;
+        if &head[p..p + 4] == b"fmt " {
+            let b = head.get(p + 8..p + 8 + 16)?;
+            return Some((
+                u16::from_le_bytes([b[2], b[3]]),
+                u16::from_le_bytes([b[12], b[13]]),
+            ));
+        }
+        p = p.checked_add(8 + size + (size & 1))?;
+    }
+    None
+}
+
+/// [`wav`]'s samples from the frame `start_s` rounds to, through `end_s` ([`decode_window`]): hound's seek, which
+/// steps `bits / 8` bytes per sample, so only for a file whose block align says that is how it stores them.
+fn wav_window(
+    reader: impl Read + Seek,
+    head: &[u8],
+    stop: &dyn Fn() -> bool,
+    start_s: f64,
+    end_s: f64,
+) -> Result<Option<(Raw, usize)>, DecodeError> {
+    let mut r = hound::WavReader::new(reader).map_err(|e| bad(Format::Wav, e))?;
+    let spec = r.spec();
+    let channels = usize::from(spec.channels);
+    let whole_bytes = spec.bits_per_sample % 8 == 0
+        && wav_block_align(head)
+            == Some((
+                spec.channels,
+                spec.channels.saturating_mul(spec.bits_per_sample / 8),
+            ));
+    if channels == 0 || !whole_bytes || !SAMPLE_RATES.contains(&spec.sample_rate) {
+        return Ok(None);
+    }
+    let total = r.duration() as usize;
+    let cap = (end_s * f64::from(spec.sample_rate)) as usize;
+    let end = total.min(cap);
+    let first = frame_at(start_s, spec.sample_rate);
+    let Ok(at) = u32::try_from(first) else {
+        return Ok(None);
+    };
+    if first >= end {
+        return Ok(None);
+    }
+    r.seek(at).map_err(|e| bad(Format::Wav, e))?;
+    let want = (end - first) * channels;
+    let mut out = Vec::with_capacity(want);
+    match spec.sample_format {
+        hound::SampleFormat::Float => {
+            for (i, s) in r.samples::<f32>().take(want).enumerate() {
+                if i % POLL == 0 && stop() {
+                    return Err(cancelled());
+                }
+                out.push(s.map_err(|e| bad(Format::Wav, e))?);
+            }
+        }
+        hound::SampleFormat::Int => {
+            let scale = 1.0 / f64::from(1u32 << (spec.bits_per_sample.clamp(1, 32) - 1));
+            for (i, s) in r.samples::<i32>().take(want).enumerate() {
+                if i % POLL == 0 && stop() {
+                    return Err(cancelled());
+                }
+                let v = s.map_err(|e| bad(Format::Wav, e))?;
+                out.push((f64::from(v) * scale) as f32);
+            }
+        }
+    }
+    Ok(Some((
+        Raw {
+            interleaved: out,
+            channels: spec.channels,
+            rate: spec.sample_rate,
+            bits: Some(spec.bits_per_sample),
+            codec: CodecHint::lossless(Codec::Pcm),
+            truncated: total > cap,
+        },
+        first,
+    )))
 }
 
 /// How an AIFF file stores one sample (its `COMM` chunk's sample size and, in AIFF-C, compression type).
@@ -508,11 +684,18 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 /// floats (`fl32`, `fl64`); any other compression is refused as `unknown_format` with a hint. Other chunks (markers,
 /// instruments, comments, `FVER`) are skipped. A file that ends inside its `SSND` keeps the whole frames it holds,
 /// and an `SSND` size a writer never filled in reads to the end.
-fn aiff(
+fn aiff(reader: impl Read + Seek, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, DecodeError> {
+    aiff_from(reader, stop, max_s, 0.0).map(|(raw, _)| raw)
+}
+
+/// [`aiff`] from the frame `start_s` rounds to (lane CLQ, [`decode_window`]; 0 is the whole file): the samples of
+/// frames `first..` up to `max_s`, and `first`. A start past the end reads nothing.
+fn aiff_from(
     mut reader: impl Read + Seek,
     stop: &dyn Fn() -> bool,
     max_s: f64,
-) -> Result<Raw, DecodeError> {
+    start_s: f64,
+) -> Result<(Raw, usize), DecodeError> {
     let io = |e: std::io::Error| bad(Format::Aiff, e);
     let mut form = [0u8; 12];
     reader.read_exact(&mut form).map_err(io)?;
@@ -543,14 +726,15 @@ fn aiff(
     let Some((body, size)) = ssnd else {
         if comm.frames == 0 {
             // A file with no frames may leave its SSND out: `finish` says it holds no audio.
-            return Ok(Raw {
+            let raw = Raw {
                 interleaved: Vec::new(),
                 channels: comm.channels,
                 rate: comm.rate,
                 bits: Some(comm.bits),
                 codec: CodecHint::lossless(Codec::Pcm),
                 truncated: false,
-            });
+            };
+            return Ok((raw, 0));
         }
         return Err(bad(Format::Aiff, "it has no SSND chunk"));
     };
@@ -560,9 +744,6 @@ fn aiff(
     let offset = u64::from(u32::from_be_bytes([
         offset[0], offset[1], offset[2], offset[3],
     ]));
-    reader
-        .seek(SeekFrom::Start(body + 8 + offset))
-        .map_err(io)?;
     let bps = comm.encoding.bytes();
     let channels = usize::from(comm.channels);
     let mut frames = u64::from(comm.frames);
@@ -573,7 +754,12 @@ fn aiff(
         .unwrap_or(usize::MAX)
         .saturating_mul(channels);
     let max = limit(comm.channels, comm.rate, max_s);
-    let want = total.min(max);
+    let first = frame_at(start_s, comm.rate);
+    let skip = first.saturating_mul(channels).min(total.min(max));
+    reader
+        .seek(SeekFrom::Start(body + 8 + offset + (skip * bps) as u64))
+        .map_err(io)?;
+    let want = total.min(max) - skip;
     // Grown as read, never sized from the header alone: a damaged header cannot ask for gigabytes.
     let mut out = Vec::with_capacity(want.min(1 << 20));
     let mut buf = vec![0u8; POLL * bps];
@@ -592,14 +778,15 @@ fn aiff(
             break;
         }
     }
-    Ok(Raw {
+    let raw = Raw {
         interleaved: out,
         channels: comm.channels,
         rate: comm.rate,
         bits: Some(comm.bits),
         codec: CodecHint::lossless(Codec::Pcm),
         truncated: total > max,
-    })
+    };
+    Ok((raw, first))
 }
 
 fn flac(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, DecodeError> {
@@ -634,6 +821,276 @@ fn flac(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, D
         codec: CodecHint::lossless(Codec::Flac),
         truncated,
     })
+}
+
+/// FLAC's frame-header CRC-8 (polynomial x^8 + x^2 + x + 1, initial value 0).
+fn crc8(bytes: &[u8]) -> u8 {
+    let mut crc = 0u8;
+    for &b in bytes {
+        crc ^= b;
+        for _ in 0..8 {
+            crc = if crc & 0x80 == 0 {
+                crc << 1
+            } else {
+                (crc << 1) ^ 0x07
+            };
+        }
+    }
+    crc
+}
+
+/// The first sample of the FLAC frame whose header starts `b`, when `b` starts a header this stream can have: the
+/// sync code, zero reserved bits, the stream's channel count, bits per sample and rate, a block size within its
+/// largest, a well-formed frame or sample number and a matching CRC-8. A fixed-blocksize frame `n` starts at
+/// `n` times the stream's block size (every frame but the last has it).
+fn flac_header(b: &[u8], info: &claxon::metadata::StreamInfo) -> Option<u64> {
+    if b.len() < 6 || b[0] != 0xFF || b[1] & 0xFE != 0xF8 || b[3] & 1 != 0 {
+        return None;
+    }
+    let variable = b[1] & 1 == 1;
+    let (bs_code, sr_code) = (b[2] >> 4, b[2] & 0x0F);
+    let channels = match b[3] >> 4 {
+        c @ 0..=7 => u32::from(c) + 1,
+        8..=10 => 2,
+        _ => return None,
+    };
+    let bits = match (b[3] >> 1) & 7 {
+        0 => info.bits_per_sample,
+        1 => 8,
+        2 => 12,
+        4 => 16,
+        5 => 20,
+        6 => 24,
+        7 => 32,
+        _ => return None,
+    };
+    if bs_code == 0
+        || channels != info.channels
+        || bits != info.bits_per_sample
+        || (!variable && info.min_block_size != info.max_block_size)
+    {
+        return None;
+    }
+    let lead = b[4];
+    let extra = lead.leading_ones() as usize;
+    let (mut number, extra) = match extra {
+        0 => (u64::from(lead), 0),
+        2..=7 => (u64::from(lead & (0x7F >> extra)), extra - 1),
+        _ => return None,
+    };
+    if !variable && extra > 5 {
+        return None;
+    }
+    let mut p = 5;
+    for _ in 0..extra {
+        let c = *b.get(p)?;
+        if c & 0xC0 != 0x80 {
+            return None;
+        }
+        number = (number << 6) | u64::from(c & 0x3F);
+        p += 1;
+    }
+    let byte = |i: usize| b.get(i).copied().map(u32::from);
+    let block = match bs_code {
+        1 => 192,
+        2..=5 => 576 << (bs_code - 2),
+        6 => {
+            p += 1;
+            byte(p - 1)? + 1
+        }
+        7 => {
+            p += 2;
+            (byte(p - 2)? << 8 | byte(p - 1)?) + 1
+        }
+        _ => 256 << (bs_code - 8),
+    };
+    let rate = match sr_code {
+        0 => info.sample_rate,
+        1 => 88_200,
+        2 => 176_400,
+        3 => 192_000,
+        4 => 8_000,
+        5 => 16_000,
+        6 => 22_050,
+        7 => 24_000,
+        8 => 32_000,
+        9 => 44_100,
+        10 => 48_000,
+        11 => 96_000,
+        12 => {
+            p += 1;
+            byte(p - 1)? * 1000
+        }
+        13 | 14 => {
+            p += 2;
+            let v = byte(p - 2)? << 8 | byte(p - 1)?;
+            if sr_code == 13 { v } else { v * 10 }
+        }
+        _ => return None,
+    };
+    if rate != info.sample_rate
+        || block > u32::from(info.max_block_size)
+        || crc8(b.get(..p)?) != *b.get(p)?
+    {
+        return None;
+    }
+    Some(if variable {
+        number
+    } else {
+        number * u64::from(info.max_block_size)
+    })
+}
+
+/// The first FLAC frame header at or after byte `from` and before byte `to`: its offset and first sample.
+fn flac_next_frame(
+    file: &mut (impl Read + Seek),
+    from: u64,
+    to: u64,
+    info: &claxon::metadata::StreamInfo,
+) -> std::io::Result<Option<(u64, u64)>> {
+    const HEADER_MAX: usize = 16;
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut pos = from;
+    while pos < to {
+        file.seek(SeekFrom::Start(pos))?;
+        let n = read_full(file, &mut buf)?;
+        let eof = n < buf.len();
+        let scan = if eof { n } else { n - HEADER_MAX };
+        for i in 0..scan {
+            if pos + i as u64 >= to {
+                return Ok(None);
+            }
+            if buf[i] == 0xFF
+                && let Some(first) = flac_header(&buf[i..n], info)
+            {
+                return Ok(Some((pos + i as u64, first)));
+            }
+        }
+        if eof {
+            return Ok(None);
+        }
+        pos += scan as u64;
+    }
+    Ok(None)
+}
+
+/// Where a FLAC file's first frame starts: after `fLaC` and its metadata blocks.
+fn flac_audio_start(file: &mut (impl Read + Seek)) -> std::io::Result<Option<u64>> {
+    file.seek(SeekFrom::Start(4))?;
+    let mut pos = 4u64;
+    loop {
+        let mut h = [0u8; 4];
+        if read_full(file, &mut h)? < 4 {
+            return Ok(None);
+        }
+        pos += 4 + u64::from(u32::from_be_bytes([0, h[1], h[2], h[3]]));
+        if h[0] & 0x80 != 0 {
+            return Ok(Some(pos));
+        }
+        file.seek(SeekFrom::Start(pos))?;
+    }
+}
+
+/// [`flac`]'s samples from the frame `start_s` rounds to, through `end_s` ([`decode_window`]). FLAC frames decode on
+/// their own, so the window starts at the last frame that starts at or before the frame, found by bisecting the bytes
+/// on frame headers ([`flac_header`]); claxon then checks each frame's CRC-16, and every block's position is checked
+/// against claxon's own (a mismatch gives `None`).
+fn flac_window(
+    mut reader: impl Read + Seek,
+    size: u64,
+    stop: &dyn Fn() -> bool,
+    start_s: f64,
+    end_s: f64,
+) -> Result<Option<(Raw, usize)>, DecodeError> {
+    let io = |e: std::io::Error| bad(Format::Flac, e);
+    let info = claxon::FlacReader::new(&mut reader)
+        .map_err(|e| bad(Format::Flac, e))?
+        .streaminfo();
+    let rate = info.sample_rate;
+    if !SAMPLE_RATES.contains(&rate) || info.channels == 0 || info.max_block_size == 0 {
+        return Ok(None);
+    }
+    let cap = (end_s * f64::from(rate)) as usize;
+    let first = frame_at(start_s, rate);
+    if first >= cap {
+        return Ok(None);
+    }
+    let Some(audio) = flac_audio_start(&mut reader).map_err(io)? else {
+        return Ok(None);
+    };
+    // The first frame starts where the metadata ends, at sample 0: positions count from there.
+    if flac_next_frame(&mut reader, audio, audio + 1, &info).map_err(io)? != Some((audio, 0)) {
+        return Ok(None);
+    }
+    let target = first as u64;
+    let (mut lo, mut lo_first) = (audio, 0u64);
+    let mut hi = size.max(audio + 1);
+    // Down to 4 KiB: the last frame that starts at or before the window starts in `lo..hi`, so decoding from `lo`
+    // passes at most 4 KiB of frames before it.
+    while hi - lo > 4096 {
+        if stop() {
+            return Err(cancelled());
+        }
+        let mid = lo + (hi - lo) / 2;
+        match flac_next_frame(&mut reader, mid, hi, &info).map_err(io)? {
+            Some((off, at)) if at <= target => {
+                if at < lo_first {
+                    return Ok(None);
+                }
+                (lo, lo_first) = (off, at);
+            }
+            _ => hi = mid,
+        }
+    }
+    reader.seek(SeekFrom::Start(lo)).map_err(io)?;
+    let mut frames = claxon::frame::FrameReader::new(claxon::input::BufferedReader::new(reader));
+    let scale = 1.0 / f64::from(1u32 << (info.bits_per_sample.clamp(1, 32) - 1));
+    let nominal = u64::from(info.max_block_size);
+    let end = cap as u64;
+    let mut out = Vec::new();
+    let mut at = lo_first;
+    let mut buffer = Vec::new();
+    // Until a block passes the window's end, or the stream ends: `flac` reports a cut once a sample lies past it.
+    while at <= end {
+        if stop() {
+            return Err(cancelled());
+        }
+        let block = match frames.read_next_or_eof(buffer) {
+            Ok(Some(b)) => b,
+            Ok(None) => break,
+            // A damaged frame: the whole-file read says what it says about it.
+            Err(_) => return Ok(None),
+        };
+        let dur = u64::from(block.duration());
+        // claxon's position: the sample number, or the frame number times this block's size, which is the frame's
+        // start for every block but a short last one of a fixed-blocksize stream.
+        let time = block.time();
+        let placed = time == at
+            || (dur > 0 && dur < nominal && time % dur == 0 && time / dur * nominal == at);
+        if !placed || block.channels() != info.channels {
+            return Ok(None);
+        }
+        for i in target.max(at)..(at + dur).min(end) {
+            let j = (i - at) as u32;
+            for c in 0..info.channels {
+                out.push((f64::from(block.sample(c, j)) * scale) as f32);
+            }
+        }
+        at += dur;
+        buffer = block.into_buffer();
+    }
+    if at <= target {
+        return Ok(None);
+    }
+    let raw = Raw {
+        interleaved: out,
+        channels: u16::try_from(info.channels).unwrap_or(u16::MAX),
+        rate,
+        bits: u16::try_from(info.bits_per_sample).ok(),
+        codec: CodecHint::lossless(Codec::Flac),
+        truncated: at > end,
+    };
+    Ok(Some((raw, first)))
 }
 
 fn vorbis(
@@ -731,6 +1188,318 @@ fn mp3(
         codec: CodecHint::lossy(Codec::Mp3, kbps),
         truncated,
     })
+}
+
+/// Append the frames of `chunk` (interleaved, `ch` per frame, its first frame at file frame `at`) that fall in
+/// `first..end`.
+fn take_frames(chunk: &[f32], ch: usize, at: u64, first: u64, end: u64, out: &mut Vec<f32>) {
+    let len = (chunk.len() / ch) as u64;
+    let from = first.max(at).min(at + len);
+    let to = end.min(at + len).max(from);
+    out.extend_from_slice(&chunk[((from - at) as usize) * ch..((to - at) as usize) * ch]);
+}
+
+/// Where one Ogg page seek of [`vorbis_window`] landed.
+enum Landed {
+    /// The window's samples, and whether the stream went on past its end.
+    Got(Vec<f32>, bool),
+    /// After the window's first frame: seek further back.
+    Late,
+    /// Positions that cannot be trusted, or a stream that does not decode here.
+    Lost,
+}
+
+/// How lewton's sample count stands against an Ogg Vorbis stream's granule positions. lewton returns a packet's
+/// samples up to where the next window's overlap starts; the granule position counts to the window's centre. The two
+/// differ only after a long block whose next block is short, by a quarter of the difference of the block sizes
+/// (448 samples for blocks of 256 and 2048), and catch up on the short block. So after a packet that ends a page,
+/// lewton's count from the stream's start is the page's granule position plus [`lead`]: whether the packet was a long
+/// block (lewton returns `short` samples for every short block, more for a long one; 0 for the first packet after a
+/// start or a seek, which only primes the overlap) and the next packet is a short one.
+struct Blocks {
+    /// The samples lewton returns for a short block: half its size.
+    short: u64,
+    /// lewton's lead after a long block followed by a short one.
+    lead: u64,
+}
+
+impl Blocks {
+    fn of(ident: &lewton::header::IdentHeader) -> Self {
+        let (b0, b1) = (1u64 << ident.blocksize_0, 1u64 << ident.blocksize_1);
+        Self {
+            short: b0 / 2,
+            lead: b1.saturating_sub(b0) / 4,
+        }
+    }
+
+    /// lewton's count past the granule position after a packet of `n` samples that ends a page, the next packet
+    /// returning `next`; `None` for the priming packet, whose block size its 0 samples do not tell.
+    fn lead(&self, n: u64, next: u64) -> Option<u64> {
+        let lead = if n != self.short && next == self.short {
+            self.lead
+        } else {
+            0
+        };
+        (n > 0).then_some(lead)
+    }
+}
+
+/// [`vorbis`]'s samples from the frame `start_s` rounds to, through `end_s` ([`decode_window`]).
+fn vorbis_window(
+    reader: impl Read + Seek,
+    stop: &dyn Fn() -> bool,
+    start_s: f64,
+    end_s: f64,
+) -> Result<Option<(Raw, usize)>, DecodeError> {
+    use lewton::inside_ogg::OggStreamReader;
+    use lewton::samples::InterleavedSamples;
+    let Ok(mut r) = OggStreamReader::new(reader) else {
+        return Ok(None);
+    };
+    let channels = u16::from(r.ident_hdr.audio_channels);
+    let rate = r.ident_hdr.audio_sample_rate;
+    let nominal = r.ident_hdr.bitrate_nominal;
+    let blocks = Blocks::of(&r.ident_hdr);
+    let ch = usize::from(channels);
+    if ch == 0 || !SAMPLE_RATES.contains(&rate) {
+        return Ok(None);
+    }
+    let end = (end_s * f64::from(rate)) as u64;
+    let first = frame_at(start_s, rate) as u64;
+    if first >= end {
+        return Ok(None);
+    }
+    // Granule positions count what decodes from the stream's start only when the first page that ends a packet says
+    // so: a stream cut from a longer one starts past 0, and a decode from the start (which trims nothing) would not
+    // line up with them.
+    let packet = |r: &mut OggStreamReader<_>| -> Result<Option<u64>, DecodeError> {
+        if stop() {
+            return Err(cancelled());
+        }
+        Ok(
+            match r.read_dec_packet_generic::<InterleavedSamples<f32>>() {
+                Ok(Some(p)) => Some((p.samples.len() / ch) as u64),
+                _ => None,
+            },
+        )
+    };
+    let mut decoded = 0u64;
+    let head = loop {
+        let Some(n) = packet(&mut r)? else {
+            return Ok(None);
+        };
+        decoded += n;
+        if let Some(g) = r.get_last_absgp() {
+            let Some(next) = packet(&mut r)? else {
+                return Ok(None);
+            };
+            if blocks.lead(n, next).map(|l| g + l) != Some(decoded) {
+                return Ok(None);
+            }
+            break g;
+        }
+    };
+    let mut preroll = u64::from(rate);
+    for _ in 0..4 {
+        let goal = first.saturating_sub(preroll);
+        if goal <= head {
+            return Ok(None);
+        }
+        let (out, truncated) = match vorbis_from(&mut r, &blocks, ch, goal, first, end, stop)? {
+            Landed::Got(out, truncated) => (out, truncated),
+            Landed::Late => {
+                preroll *= 4;
+                continue;
+            }
+            Landed::Lost => return Ok(None),
+        };
+        let kbps = u32::try_from(nominal)
+            .ok()
+            .filter(|&b| b > 0)
+            .map(|b| (b + 500) / 1000);
+        let raw = Raw {
+            interleaved: out,
+            channels,
+            rate,
+            bits: None,
+            codec: CodecHint::lossy(Codec::Vorbis, kbps),
+            truncated,
+        };
+        return Ok(Some((raw, first as usize)));
+    }
+    Ok(None)
+}
+
+/// One try of [`vorbis_window`]: an Ogg page seek to `goal`, then decode. The first packet only primes the overlap, as
+/// at the stream's start. The first page end gives the position ([`Blocks`]: its granule position, plus lewton's lead
+/// once the next packet tells it), and the samples decoded before it are placed back from there. Every later page end
+/// must agree; and the packet that placed them must not be the stream's last (lewton cuts the last packet to the
+/// granule position, so its length says nothing of its block).
+fn vorbis_from<R: Read + Seek>(
+    r: &mut lewton::inside_ogg::OggStreamReader<R>,
+    blocks: &Blocks,
+    ch: usize,
+    goal: u64,
+    first: u64,
+    end: u64,
+    stop: &dyn Fn() -> bool,
+) -> Result<Landed, DecodeError> {
+    use lewton::samples::InterleavedSamples;
+    if r.seek_absgp_pg(goal).is_err() {
+        return Ok(Landed::Lost);
+    }
+    let mut pending = Vec::new();
+    // The position after the last packet, in lewton's count from the stream's start, once placed.
+    let mut at: Option<u64> = None;
+    // The last packet ended a page: its granule position and its samples, for the next packet to settle.
+    let mut page_end: Option<(u64, u64)> = None;
+    let mut placed_by_last = false;
+    let mut cur = None;
+    let mut out = Vec::new();
+    loop {
+        if !placed_by_last && at.is_some_and(|a| a >= end) {
+            return Ok(Landed::Got(out, true));
+        }
+        if stop() {
+            return Err(cancelled());
+        }
+        let p = match r.read_dec_packet_generic::<InterleavedSamples<f32>>() {
+            Ok(Some(p)) => p.samples,
+            Ok(None) => {
+                return Ok(match at {
+                    Some(a) if !placed_by_last => Landed::Got(out, a >= end),
+                    _ => Landed::Lost,
+                });
+            }
+            Err(_) => return Ok(Landed::Lost),
+        };
+        placed_by_last = false;
+        let n = (p.len() / ch) as u64;
+        if let Some((g, before)) = page_end.take() {
+            let Some(lead) = blocks.lead(before, n) else {
+                return Ok(Landed::Lost);
+            };
+            match at {
+                None => {
+                    let Some(start) = (g + lead).checked_sub((pending.len() / ch) as u64) else {
+                        return Ok(Landed::Lost);
+                    };
+                    if start > first {
+                        return Ok(Landed::Late);
+                    }
+                    take_frames(&pending, ch, start, first, end, &mut out);
+                    at = Some(g + lead);
+                    placed_by_last = true;
+                }
+                Some(a) if a != g + lead => return Ok(Landed::Lost),
+                Some(_) => {}
+            }
+        }
+        match at {
+            Some(a) => {
+                take_frames(&p, ch, a, first, end, &mut out);
+                at = Some(a + n);
+            }
+            None => pending.extend_from_slice(&p),
+        }
+        // lewton adds each packet's samples to its count, and sets it to the granule position at a page end.
+        let now = r.get_last_absgp();
+        if let Some(g) = now
+            && cur.map(|c: u64| c + n) != Some(g)
+        {
+            page_end = Some((g, n));
+        }
+        cur = now;
+    }
+}
+
+/// [`mp3`]'s samples from the frame `start_s` rounds to, through `end_s` ([`decode_window`]), by nanomp3's exact seek.
+/// Its positions count from the first frame (after the encoder delay a LAME tag gives), as a decode from the start
+/// does unless that decode cannot place a frame there (a stream cut from a longer one, whose first frames lean on a bit
+/// reservoir it lacks): so a seek a few frames in is first checked against the decode from the start.
+fn mp3_window(
+    reader: impl Read + Seek,
+    size: u64,
+    stop: &dyn Fn() -> bool,
+    start_s: f64,
+    end_s: f64,
+) -> Result<Option<(Raw, usize)>, DecodeError> {
+    const PROBE: usize = 3000;
+    const PROBE_LEN: usize = 2000;
+    let Ok(mut r) = nanomp3::Reader::<_, f32>::new(reader) else {
+        return Ok(None);
+    };
+    let rate = r.sample_rate();
+    let Some(chs) = r.channels() else {
+        return Ok(None);
+    };
+    let channels = u16::from(chs.num());
+    let ch = usize::from(channels);
+    if ch == 0 || !SAMPLE_RATES.contains(&rate) {
+        return Ok(None);
+    }
+    let end = (end_s * f64::from(rate)) as usize;
+    let first = frame_at(start_s, rate);
+    if first >= end {
+        return Ok(None);
+    }
+    let read_n = |r: &mut nanomp3::Reader<_, f32>, want: usize| -> Option<Vec<f32>> {
+        let mut out = vec![0f32; want];
+        let mut got = 0;
+        while got < want {
+            match r.read(&mut out[got..]) {
+                Ok(0) | Err(_) => return None,
+                Ok(n) => got += n,
+            }
+        }
+        Some(out)
+    };
+    // As `mp3` reads it, before a seek builds the frame index.
+    let kbps = r.total_samples().filter(|&n| n > 0 && rate > 0).map(|n| {
+        let seconds = n as f64 / f64::from(rate);
+        (size as f64 * 8.0 / seconds / 1000.0).round() as u32
+    });
+    let Some(from_start) = read_n(&mut r, (PROBE + PROBE_LEN) * ch) else {
+        return Ok(None);
+    };
+    if r.seek(PROBE as u64).is_err()
+        || read_n(&mut r, PROBE_LEN * ch).as_deref() != Some(&from_start[PROBE * ch..])
+    {
+        return Ok(None);
+    }
+    if r.seek(first as u64).is_err() {
+        return Ok(None);
+    }
+    let want = (end - first) * ch;
+    let mut out = Vec::new();
+    let mut buf = vec![0f32; POLL];
+    let mut truncated = false;
+    loop {
+        if stop() {
+            return Err(cancelled());
+        }
+        let Ok(n) = r.read(&mut buf) else {
+            return Ok(None);
+        };
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&buf[..n]);
+        if out.len() >= want {
+            out.truncate(want);
+            truncated = true;
+            break;
+        }
+    }
+    let raw = Raw {
+        interleaved: out,
+        channels,
+        rate,
+        bits: None,
+        codec: CodecHint::lossy(Codec::Mp3, kbps),
+        truncated,
+    };
+    Ok(Some((raw, first)))
 }
 
 /// Check what a decoder gave and decimate to the analysis's range.
