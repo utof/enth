@@ -554,7 +554,9 @@ fn module_visibility(
         | ModuleKind::Width
         | ModuleKind::ReverbSend
         | ModuleKind::DelaySend
-        | ModuleKind::Spectrum => Visibility::Observable,
+        | ModuleKind::Spectrum
+        // Lane SNP's hidden `partials`: the same placeholder.
+        | ModuleKind::Partials => Visibility::Observable,
     }
 }
 

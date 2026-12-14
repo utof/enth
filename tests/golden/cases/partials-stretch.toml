@@ -1,0 +1,19 @@
+description = "SNP: the hidden partials module's global controls on its default bank (16 partials at a saw's levels, holding): stretch +20 ct per octave, decay tilt 100 % on a 2 s decay set for every partial (d1-d16), detune spread 12 ct, seeded phases; C3 (key 48) and C8 (key 108), whose upper partials pass 0.40 of the sample rate and fade out before Nyquist. Level 40 %, under a gate envelope (attack 0, decay 0, sustain 100 %, release 0). Pins the stretch, the tilt, the seeded detune draws and the alias fade."
+sample_rate = 48000
+seconds = 0.6
+
+[source]
+kind = "patch"
+notes = [
+    { key = 48, velocity = 1.0, on_s = 0.0, off_s = 0.5 },
+    { key = 108, velocity = 1.0, on_s = 0.1, off_s = 0.5 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [
+    { id = "partials1", kind = "partials", params = { phase_mode = "seeded", seed = 7, level = 40, stretch = 20, decay_tilt = 100, detune = 12, d1 = 2000, d2 = 2000, d3 = 2000, d4 = 2000, d5 = 2000, d6 = 2000, d7 = 2000, d8 = 2000, d9 = 2000, d10 = 2000, d11 = 2000, d12 = 2000, d13 = 2000, d14 = 2000, d15 = 2000, d16 = 2000 } },
+]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]

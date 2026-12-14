@@ -52,7 +52,7 @@ enth audition p.patch.json --note A3 --hold 3.5s --dur 4s --out clips
 | `phases` soft | 1,393 Hz | −14.9 | the same spectrum, another shape |
 | `morph` 100 % (B: the square) | 1,180 Hz | −13.3 | the morph keeps the loudness: 0.2 LU from A |
 
-**No stretch.** A stretched (inharmonic) partial is not a harmonic, so a single-cycle table cannot hold it; the glass tone needs real partials (below, "Next"). `enth spectrum` reports such a sound as inharmonic (low confidence, the partials' ratios in `peaks.off_grid`) instead of forcing it onto the harmonics.
+**No stretch.** A stretched (inharmonic) partial is not a harmonic, so a single-cycle table cannot hold it; the glass tone needs real partials (the [`partials`](partials.md) bank, below). `enth spectrum` reports such a sound as inharmonic (low confidence, the partials' ratios in `peaks.off_grid`) instead of forcing it onto the harmonics.
 
 ## Measurements
 
@@ -145,14 +145,9 @@ enth apply p.patch.json --set 'spectrum1.a=-2 -6.7 0 -17 -25.7 -30 -34 -38' --se
 
 Both pitches give the same errors within 0.02 dB (the snapshots taken at C3 played at G4). What is lost: the formant's own shape between the snapshots (a straight lane puts H4 up to 5.8 dB early mid-gesture; 4 points bring it to 3 dB); the breath's band (the white layer is flat, 14 dB too loud at 0.8 kHz and at 9.4 kHz where the original's band falls); the swell's curve (a squared rise drawn with straight segments); and the faint constant air under the note (about $-75$ dB). The hand-set BEFORE never had harmonics 5 to 8 and drops the third harmonic to `off` where the original keeps it at $-13$ dB. Nobody has listened: the kit writes `enth audition` clips (ORIGINAL, BEFORE, AFTER; ORIGINAL, AFTER, AFTER2; ORIGINAL, AFTER2, AFTER3) at both pitches.
 
-## Next: a partial bank for inharmonic tones (not built)
+## Inharmonic tones: the partial bank (built 2026-12-15, lane SNP)
 
-The glass tone of the backlog needs partials that are not harmonics (a free ratio per partial), each with its own decay and a little detune; a single-cycle table cannot hold them. The design, for a later lane:
-
-- **Rotators.** Each partial is a complex rotator `z ← z · e^{iω}` (two multiplies and two adds per sample per real/imaginary pair), `f32x8` lanes of 8 partials, renormalised once per segment (`z / |z|` from `sqrt`, allowed in core crates) so the amplitude never drifts; the start phases from the module's seed. `ω` per partial from the note's pitch times the partial's ratio, recomputed per segment, so pitch bends and `fine` work; a partial above the alias limit is muted at the segment start (no per-sample branch).
-- **Per partial:** ratio (e.g. 1, 2.76, 5.40, 8.93 for a free bar), level in dB, decay time (an exponential per segment, `exp` once per segment per partial, never per sample), detune in cents. 16 partials × 4 = 64 parameters is one over the answer code's 63, so 15 partials, or the decay as a slope per octave (two macros) instead of 16 times.
-- **Cost estimate:** 16 partials = 2 lanes × about 8 instructions per sample, so about 20 instructions per sample and voice, a fifth of `spectrum`'s table read, with no table and no plan-compile time; the price is that every partial is computed even when quiet, so 64 partials would cost about what `spectrum` does.
-- **Spectrum and bank together:** the bank's harmonic case equals `spectrum` (ratio k), so the CLI's list form can stay the same (`bank1.levels`, `bank1.ratios`).
+The glass tone of the backlog needs partials that are not harmonics, each with its own decay; a single-cycle table cannot hold them. The hidden [`partials`](partials.md) module is that bank: 16 sine partials per voice with a free ratio, level and decay each, plus `stretch`, `decay_tilt` and `detune`, set as lists like the spectra here (`partials1.ratios`, `.levels`, `.decays`). `enth spectrum FILE@START --partials` reads a sound's strongest peaks into it. Its comparison kit (a wine glass and a small handbell against the best `spectrum` approximations) is in [partials.md](partials.md#the-comparison-kit-a-wine-glass-and-a-small-handbell).
 
 ## Parameters
 

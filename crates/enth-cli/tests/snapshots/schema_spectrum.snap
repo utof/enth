@@ -148,6 +148,133 @@ expression: v
       ],
       "type": "object"
     },
+    "PartialBankOut": {
+      "additionalProperties": false,
+      "description": "`--partials`: the strongest spectral peaks of the window as the partials of a `partials` module, each one's\nratio to the pitch, its level, and its decay from a second window later in the sound.",
+      "properties": {
+        "decay_at_s": {
+          "description": "Where the second window starts (s; `--decay-at`), when one was read.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "decays": {
+          "description": "The decays as a `partials` list (`<into>.decays`): the T60 of each, `hold` for none; absent without a second\nwindow.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dropped": {
+          "description": "Peaks left out: weaker than the 16 strongest, or with a ratio outside 0.25 to 32.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "f0_hz": {
+          "description": "The pitch the ratios are read against: the snapshot's (Hz).",
+          "format": "double",
+          "type": "number"
+        },
+        "into": {
+          "description": "The `partials` module the lists go to (`--partials ID`; default `partials1`).",
+          "type": "string"
+        },
+        "levels": {
+          "description": "The onset levels as a `partials` list (`<into>.levels`): dB against the loudest, `off` at or below -60.",
+          "type": "string"
+        },
+        "method": {
+          "description": "How the partials, levels and decays were read.",
+          "type": "string"
+        },
+        "ops": {
+          "description": "The ops that set the lists (`enth apply PATCH --ops` takes them as they are).",
+          "items": {
+            "$ref": "#/$defs/SnapshotOpOut"
+          },
+          "type": "array"
+        },
+        "partials": {
+          "description": "The partials, at most 16, in rising frequency.",
+          "items": {
+            "$ref": "#/$defs/PartialOut"
+          },
+          "type": "array"
+        },
+        "ratios": {
+          "description": "The ratios as a `partials` list (`<into>.ratios`).",
+          "type": "string"
+        },
+        "set": {
+          "description": "The same as `--set` sugar, one per list.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "into",
+        "f0_hz",
+        "partials",
+        "dropped",
+        "ratios",
+        "levels",
+        "ops",
+        "set",
+        "method"
+      ],
+      "type": "object"
+    },
+    "PartialOut": {
+      "additionalProperties": false,
+      "description": "One partial.",
+      "properties": {
+        "decay": {
+          "description": "How it decays: `t60` (it falls 60 dB in `t60_s`), `holds` (less than 0.1 dB over the gap), `gone` (under the\nsecond window's floor: it falls 60 dB in at most `t60_s`), `unread` (no second window).",
+          "type": "string"
+        },
+        "hz": {
+          "description": "Its frequency in the first window (Hz).",
+          "format": "double",
+          "type": "number"
+        },
+        "onset_db": {
+          "description": "Its level at the window's start (the decay inside the window added back), dB against the loudest there: what\nthe list holds.",
+          "format": "double",
+          "type": "number"
+        },
+        "ratio": {
+          "description": "Its frequency over the pitch.",
+          "format": "double",
+          "type": "number"
+        },
+        "t60_s": {
+          "description": "Seconds to fall 60 dB (at most this for `gone`).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "window_db": {
+          "description": "Its level in the first window, dB against the loudest there.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "hz",
+        "ratio",
+        "window_db",
+        "onset_db",
+        "decay"
+      ],
+      "type": "object"
+    },
     "SnapshotNoiseOut": {
       "additionalProperties": false,
       "description": "The diffuse noise beside the harmonics.",
@@ -395,6 +522,17 @@ expression: v
     "op": {
       "$ref": "#/$defs/SnapshotOpOut",
       "description": "The op that sets it (`enth apply PATCH --ops` takes it as is)."
+    },
+    "partials": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PartialBankOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "With `--partials`: the window's strongest peaks as a `partials` module's bank (ratios, levels, decays)."
     },
     "peaks": {
       "$ref": "#/$defs/SnapshotPeaksOut",

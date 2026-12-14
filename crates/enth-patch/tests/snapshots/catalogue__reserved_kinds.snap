@@ -3001,5 +3001,1402 @@ expression: reserved
     "section": "generators",
     "tier": "advanced",
     "time_based": false
+  },
+  {
+    "desc": "A pitched tone built from 16 sine partials, each at its own ratio to the note, level and decay: glass, bells, bars and other tones whose partials are not harmonics.",
+    "id_prefix": "partials",
+    "index": 23,
+    "key": "partials",
+    "name": "Partial bank",
+    "params": [
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "Transposition in semitones from the played note; every partial moves with it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "semi",
+        "kind": {
+          "k": null,
+          "max": 48.0,
+          "min": -48.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Semitones",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "semitones"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Fine tuning in cents; against another oscillator a few cents make it beat.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fine",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Fine",
+        "perceptual": "detune.beating_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "cents"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Output level into the voice, as a linear percentage.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Spreads the partials apart (positive) or squeezes them together (negative) by this many cents per octave above the note, as a stiff string or a bar does.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "stretch",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Stretch",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Makes the upper partials die away sooner: at 100 % a partial twice as high rings half as long (every partial falls over the same number of cycles).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "decay_tilt",
+        "kind": {
+          "k": null,
+          "max": 200.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Decay tilt",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves each partial by its own fixed random amount within this many cents, drawn from seed: a little makes the bank shimmer and beat against itself.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "detune",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "free",
+        "desc": "How each note's start phases are chosen: free (random per render seed), reset (every partial at the phase knob, the same every note) or seeded (from seed).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "phase_mode",
+        "kind": {
+          "items": [
+            {
+              "desc": "Each note starts at a random phase that changes with the render seed, like a free-running analog oscillator.",
+              "key": "free",
+              "name": "Free"
+            },
+            {
+              "desc": "Every note starts at the phase knob, so attacks are identical and phase relationships are fixed.",
+              "key": "reset",
+              "name": "Reset"
+            },
+            {
+              "desc": "Each note starts at a random phase drawn from this module's seed, so the patch itself fixes it.",
+              "key": "seeded",
+              "name": "Seeded"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Phase mode",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0deg",
+        "desc": "Every partial's start phase in reset mode (0: sine phase, so a note starts from silence).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": true,
+          "structural": false
+        },
+        "key": "phase",
+        "kind": {
+          "k": null,
+          "max": 360.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Start phase",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "degrees"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0",
+        "desc": "The random seed of detune and of the seeded phase mode; part of the patch, unlike the render seed.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "seed",
+        "kind": {
+          "max": 65535,
+          "min": 0,
+          "type": "int"
+        },
+        "name": "Seed",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 1.0,
+        "default_text": "1",
+        "desc": "Partial 1's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r1",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 1",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 2.0,
+        "default_text": "2",
+        "desc": "Partial 2's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r2",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 2",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 3.0,
+        "default_text": "3",
+        "desc": "Partial 3's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r3",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 3",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 4.0,
+        "default_text": "4",
+        "desc": "Partial 4's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r4",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 4",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 5.0,
+        "default_text": "5",
+        "desc": "Partial 5's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r5",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 5",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 6.0,
+        "default_text": "6",
+        "desc": "Partial 6's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r6",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 6",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 7.0,
+        "default_text": "7",
+        "desc": "Partial 7's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r7",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 7",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 8.0,
+        "default_text": "8",
+        "desc": "Partial 8's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r8",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 8",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 9.0,
+        "default_text": "9",
+        "desc": "Partial 9's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r9",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 9",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 10.0,
+        "default_text": "10",
+        "desc": "Partial 10's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r10",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 10",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 11.0,
+        "default_text": "11",
+        "desc": "Partial 11's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r11",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 11",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 12.0,
+        "default_text": "12",
+        "desc": "Partial 12's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r12",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 12",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 13.0,
+        "default_text": "13",
+        "desc": "Partial 13's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r13",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 13",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 14.0,
+        "default_text": "14",
+        "desc": "Partial 14's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r14",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 14",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 15.0,
+        "default_text": "15",
+        "desc": "Partial 15's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r15",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 15",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 16.0,
+        "default_text": "16",
+        "desc": "Partial 16's frequency as a ratio to the note's (1 is the note, 2 an octave up, 2.32 a wine glass's second mode).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r16",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 16",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Partial 1's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l1",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 1",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -6.0,
+        "default_text": "-6dB",
+        "desc": "Partial 2's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l2",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 2",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -9.5,
+        "default_text": "-9.5dB",
+        "desc": "Partial 3's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l3",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 3",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -12.0,
+        "default_text": "-12dB",
+        "desc": "Partial 4's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l4",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 4",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -14.0,
+        "default_text": "-14dB",
+        "desc": "Partial 5's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l5",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 5",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -15.600000381469727,
+        "default_text": "-15.6dB",
+        "desc": "Partial 6's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l6",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 6",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -16.899999618530273,
+        "default_text": "-16.9dB",
+        "desc": "Partial 7's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l7",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 7",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -18.100000381469727,
+        "default_text": "-18.1dB",
+        "desc": "Partial 8's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l8",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 8",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -19.100000381469727,
+        "default_text": "-19.1dB",
+        "desc": "Partial 9's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l9",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 9",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.0,
+        "default_text": "-20dB",
+        "desc": "Partial 10's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l10",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 10",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.799999237060547,
+        "default_text": "-20.8dB",
+        "desc": "Partial 11's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l11",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 11",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -21.600000381469727,
+        "default_text": "-21.6dB",
+        "desc": "Partial 12's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l12",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 12",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -22.299999237060547,
+        "default_text": "-22.3dB",
+        "desc": "Partial 13's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l13",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 13",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -22.899999618530273,
+        "default_text": "-22.9dB",
+        "desc": "Partial 14's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l14",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 14",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -23.5,
+        "default_text": "-23.5dB",
+        "desc": "Partial 15's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l15",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 15",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -24.100000381469727,
+        "default_text": "-24.1dB",
+        "desc": "Partial 16's level in dB relative to the others; -60 dB is off. The bank plays at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l16",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 16",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 1 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d1",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 1",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 2 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d2",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 2",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 3 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d3",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 3",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 4 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d4",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 4",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 5 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d5",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 5",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 6 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d6",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 6",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 7 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d7",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 7",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 8 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d8",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 8",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 9 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d9",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 9",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 10 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d10",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 10",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 11 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d11",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 11",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 12 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d12",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 12",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 13 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d13",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 13",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 14 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d14",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 14",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 15 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d15",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 15",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long partial 16 takes to fall by 60 dB after the note starts; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d16",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 16",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      }
+    ],
+    "section": "generators",
+    "tier": "advanced",
+    "time_based": false
   }
 ]

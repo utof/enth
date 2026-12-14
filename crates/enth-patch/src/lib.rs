@@ -30,6 +30,8 @@
 //!   the patch with typed, path-carrying errors.
 //! - [`spectra`]: the list form of a `spectrum` module's two spectra (`spectrum1.a` = `"0 -6 -9.5 off"`), which
 //!   [`wire`]'s `set` reads and the CLI's `get` writes (lane SPC).
+//! - [`partial_lists`]: the same for a `partials` module's bank (`partials1.ratios` = `"1 2.32 4.25"`, `.levels`,
+//!   `.decays`; lane SNP).
 //!
 //! Module ids, the order of [`ModuleKind`] discriminants and [`Section::ALL`], and the byte encodings behind the
 //! two hashes are persisted contracts: change them only with a migration or a new hash magic.
@@ -45,6 +47,7 @@ pub mod migrate;
 pub mod model;
 pub mod modulation;
 pub mod ops;
+pub mod partial_lists;
 pub mod spectra;
 pub mod validate;
 pub mod wire;

@@ -1018,5 +1018,7 @@ fn other_series(
     })
 }
 
+pub mod bank;
+
 #[cfg(test)]
 mod tests;

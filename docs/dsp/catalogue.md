@@ -142,6 +142,16 @@ Appended after lane WID's kinds and **hidden** (`ModuleSpec::hidden`: patches, t
 
 `spectrum`'s harmonic levels and macros are structural (a change compiles a new table, about 4–7 ms per module per plan compile); only `morph`, `semi`, `fine` and `level` are modulatable. Its 60 parameters leave 3 of the answer code's 63 free. Its two spectra are set and read as lists in the CLI ([agent-cli.md](../agent-cli.md#files)).
 
+## Lane SNP's hidden kind (2026-12-15)
+
+Appended after `spectrum` and **hidden** the same way, until a listing lane gives it an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `partials` | 23 | generators | 57 (16 ratios, levels and decays; `stretch`, `decay_tilt`, `detune`; `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`) | 16 held partials at a saw's ratios and levels | [partials.md](partials.md) (lane SNP, 2026-12-15) |
+
+A bank of 16 sine partials per voice (complex rotators, renormalised per segment), each with a free ratio, a level and a decay: inharmonic tones (a glass, a bell) that a single-cycle table cannot hold. Nothing is structural; `semi`, `fine` and `level` are modulatable. Its ratios, levels and decays are set and read as lists in the CLI (`partials1.ratios`, `.levels`, `.decays`), and `enth spectrum FILE@START --partials` reads them from a sound ([agent-cli.md](../agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)).
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.

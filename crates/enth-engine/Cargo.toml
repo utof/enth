@@ -124,5 +124,9 @@ harness = false
 name = "spectrum"  # lane SPC: the hidden spectrum oscillator, set up like `wt` so the two compare
 harness = false
 
+[[bench]]
+name = "partials"  # lane SNP: the hidden partial bank, beside `spectrum` and `wt` in the same run
+harness = false
+
 [lints]
 workspace = true

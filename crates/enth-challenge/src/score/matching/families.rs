@@ -51,7 +51,8 @@
 //! passes of their own, no links while they are hidden; whether a send may stand in for its effect is the
 //! coordinator's call, since `reverb` stands alone by design). A target `dist` the answer lacks is missing, as
 //! before. Lane SPC's hidden `spectrum` (2026-12-14) has its pass and no link yet: `osc` ~ `spectrum` and `wt` ~
-//! `spectrum` (the tuning, level and phase keys) are the listing lane's call.
+//! `spectrum` (the tuning, level and phase keys) are the listing lane's call. So for lane SNP's hidden `partials`
+//! (2026-12-15).
 //!
 //! The credits are beta, like the tolerances: GR1's disputes tune them. They are ordered, not measured: a close
 //! link keeps the role and most of the controls, a related one keeps the role, a loose one keeps only the slot.
@@ -59,7 +60,7 @@
 use enth_patch::catalogue::ModuleKind;
 use enth_patch::catalogue::ModuleKind::{
     Adsr, Chorus, Comb, Comp, Delay, DelaySend, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc,
-    Ott, Phaser, Reverb, ReverbSend, Spectrum, Svf, Vocal, Width, Wt,
+    Ott, Partials, Phaser, Reverb, ReverbSend, Spectrum, Svf, Vocal, Width, Wt,
 };
 
 /// How much of a module pair's credit a substitute earns: how close the answer's kind is to the target's.
@@ -196,7 +197,7 @@ pub const LINKS: &[Link] = &[
 ];
 
 /// The generators, in the order their passes run (the first two are generator v1's).
-pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt, Spectrum];
+pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt, Spectrum, Partials];
 
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's).
 pub const EFFECTS: &[ModuleKind] = &[

@@ -36,10 +36,63 @@ pub struct SpectrumSnapshotOut {
     pub peaks: SnapshotPeaksOut,
     /// How sure the reading is.
     pub confidence: ConfidenceOut,
+    /// With `--partials`: the window's strongest peaks as a `partials` module's bank (ratios, levels, decays).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partials: Option<PartialBankOut>,
     /// What else to know (a short file, a window moved to fit it).
     pub notes: Vec<String>,
     /// What to do next.
     pub hint: String,
+}
+
+/// `--partials`: the strongest spectral peaks of the window as the partials of a `partials` module, each one's
+/// ratio to the pitch, its level, and its decay from a second window later in the sound.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PartialBankOut {
+    /// The `partials` module the lists go to (`--partials ID`; default `partials1`).
+    pub into: String,
+    /// The pitch the ratios are read against: the snapshot's (Hz).
+    pub f0_hz: f64,
+    /// Where the second window starts (s; `--decay-at`), when one was read.
+    pub decay_at_s: Option<f64>,
+    /// The partials, at most 16, in rising frequency.
+    pub partials: Vec<PartialOut>,
+    /// Peaks left out: weaker than the 16 strongest, or with a ratio outside 0.25 to 32.
+    pub dropped: u32,
+    /// The ratios as a `partials` list (`<into>.ratios`).
+    pub ratios: String,
+    /// The onset levels as a `partials` list (`<into>.levels`): dB against the loudest, `off` at or below -60.
+    pub levels: String,
+    /// The decays as a `partials` list (`<into>.decays`): the T60 of each, `hold` for none; absent without a second
+    /// window.
+    pub decays: Option<String>,
+    /// The ops that set the lists (`enth apply PATCH --ops` takes them as they are).
+    pub ops: Vec<SnapshotOpOut>,
+    /// The same as `--set` sugar, one per list.
+    pub set: Vec<String>,
+    /// How the partials, levels and decays were read.
+    pub method: String,
+}
+
+/// One partial.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PartialOut {
+    /// Its frequency in the first window (Hz).
+    pub hz: f64,
+    /// Its frequency over the pitch.
+    pub ratio: f64,
+    /// Its level in the first window, dB against the loudest there.
+    pub window_db: f64,
+    /// Its level at the window's start (the decay inside the window added back), dB against the loudest there: what
+    /// the list holds.
+    pub onset_db: f64,
+    /// How it decays: `t60` (it falls 60 dB in `t60_s`), `holds` (less than 0.1 dB over the gap), `gone` (under the
+    /// second window's floor: it falls 60 dB in at most `t60_s`), `unread` (no second window).
+    pub decay: String,
+    /// Seconds to fall 60 dB (at most this for `gone`).
+    pub t60_s: Option<f64>,
 }
 
 /// The window read.

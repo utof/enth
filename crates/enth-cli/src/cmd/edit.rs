@@ -209,6 +209,16 @@ fn get_addr(
         );
         return Ok(());
     }
+    // A `partials` module's ratios, levels or decays (lane SNP): the list `set` takes, partial 1 first.
+    if let Some((id, field)) = enth_patch::partial_lists::group(p, text)
+        && let Some((_, m)) = p.find(&id)
+    {
+        values.insert(
+            format!("{id}.{}", field.list_key()),
+            Reading::Text(enth_patch::partial_lists::text(&m.values, field)),
+        );
+        return Ok(());
+    }
     let addr: ParamAddr = text
         .parse()
         .map_err(|e| error::from_patch_error(text, &PatchError::Addr(e), ctx))?;

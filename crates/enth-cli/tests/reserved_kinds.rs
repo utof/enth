@@ -1,8 +1,9 @@
 //! S2a's kinds (lane S0d, freeze F0m) in the CLI. They were reserved and hidden until lane INT-S2a listed them
 //! (2026-11-29, engine 0.4.0): `enth modules` now lists all eighteen kinds, a near miss suggests an S2a kind, and a
 //! kind that is hidden (lane VOX's `vocal`, lane WID's `width`, `reverb_send` and `delay_send`, and lane SPC's
-//! `spectrum`, since 2026-12-14) is left out of both (docs/phase-s2.md, rule 6) while every op still takes it by key
-//! (`tests/spectrum.rs` for `spectrum`).
+//! `spectrum`, since 2026-12-14; lane SNP's `partials`, since 2026-12-15) is left out of both (docs/phase-s2.md,
+//! rule 6) while every op still takes it by key (`tests/spectrum.rs` for `spectrum`, `tests/partials.rs` for
+//! `partials`).
 
 mod common;
 
@@ -23,8 +24,15 @@ fn modules_lists_every_kind_and_no_hidden_one() {
     let hidden = hidden_keys();
     assert_eq!(
         hidden,
-        ["vocal", "width", "reverb_send", "delay_send", "spectrum"],
-        "S2a's kinds are listed since INT-S2a; lanes VOX's, WID's and SPC's are hidden"
+        [
+            "vocal",
+            "width",
+            "reverb_send",
+            "delay_send",
+            "spectrum",
+            "partials"
+        ],
+        "S2a's kinds are listed since INT-S2a; lanes VOX's, WID's, SPC's and SNP's are hidden"
     );
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();
