@@ -3001,5 +3001,360 @@ expression: reserved
     "section": "generators",
     "tier": "advanced",
     "time_based": false
+  },
+  {
+    "desc": "A singing voice's buzz before the mouth shapes it: one knob from pressed to breathy, with breath and the slight wobble of a real voice; play it into a vocal filter.",
+    "id_prefix": "glottis",
+    "index": 23,
+    "key": "glottis",
+    "name": "Glottal source",
+    "params": [
+      {
+        "default": 1.0,
+        "default_text": "1",
+        "desc": "The voice's shape, from pressed (0.3: bright, tense) through modal (about 1) to breathy (2.7: soft, dark, the fundamental strong).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "rd",
+        "kind": {
+          "k": null,
+          "max": 2.700000047683716,
+          "min": 0.30000001192092896,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Rd",
+        "perceptual": "spectrum.tilt_db_oct",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "Transposition in semitones from the played note.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "semi",
+        "kind": {
+          "k": null,
+          "max": 48.0,
+          "min": -48.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Semitones",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "semitones"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Fine tuning in cents; against another oscillator a few cents make it beat.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fine",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Fine",
+        "perceptual": "detune.beating_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "cents"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Output level into the voice, as a linear percentage.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Darkens the voice by this many dB at 3 kHz with a gentle slope; up to about 12 dB the low harmonics stay as rd set them.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "tilt",
+        "kind": {
+          "k": null,
+          "max": 40.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Tilt",
+        "perceptual": "spectrum.tilt_db_oct",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Air in the voice: noise that pulses with each cycle, as through a breathy glottis; 10 % is as loud as a noise generator at 10 %.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "breath",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Breath",
+        "perceptual": "noise_ratio",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 50.0,
+        "default_text": "50%",
+        "desc": "How much the breath follows the voice's cycles: 0 % a steady hiss, 100 % noise only while the glottis is open.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "breath_pulse",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Breath pulse",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "A slow, irregular pitch wobble, as in a held human note (Klatt's flutter): 25 % is about 11 cents.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "flutter",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Flutter",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "How much each cycle's length differs from the last, as a percentage of the period (local jitter): healthy voices measure about 0.2 to 1 %, rough ones more.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "jitter",
+        "kind": {
+          "k": null,
+          "max": 5.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Jitter",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "advanced",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "How much each cycle's loudness differs from the last, in dB (local shimmer): healthy voices measure about 0.1 to 0.35 dB.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "shimmer",
+        "kind": {
+          "k": null,
+          "max": 3.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Shimmer",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": 0.0,
+        "default_text": "free",
+        "desc": "How each note's start phase and irregularity are chosen: free (random per render seed), reset (the phase knob, the same start every note) or seeded (all of it from seed).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "phase_mode",
+        "kind": {
+          "items": [
+            {
+              "desc": "Each note starts at a random phase that changes with the render seed, like a free-running analog oscillator.",
+              "key": "free",
+              "name": "Free"
+            },
+            {
+              "desc": "Every note starts at the phase knob, so attacks are identical and phase relationships are fixed.",
+              "key": "reset",
+              "name": "Reset"
+            },
+            {
+              "desc": "Each note starts at a random phase drawn from this module's seed, so the patch itself fixes it.",
+              "key": "seeded",
+              "name": "Seeded"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Phase mode",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0deg",
+        "desc": "The start phase in reset mode; 0 is where the glottis is closed, so a note starts quietly.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": true,
+          "structural": false
+        },
+        "key": "phase",
+        "kind": {
+          "k": null,
+          "max": 360.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Start phase",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "degrees"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0",
+        "desc": "The random seed used in seeded phase mode; part of the patch, unlike the render seed.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "seed",
+        "kind": {
+          "max": 65535,
+          "min": 0,
+          "type": "int"
+        },
+        "name": "Seed",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      }
+    ],
+    "section": "generators",
+    "tier": "advanced",
+    "time_based": false
   }
 ]

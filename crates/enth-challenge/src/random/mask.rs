@@ -554,7 +554,8 @@ fn module_visibility(
         | ModuleKind::Width
         | ModuleKind::ReverbSend
         | ModuleKind::DelaySend
-        | ModuleKind::Spectrum => Visibility::Observable,
+        | ModuleKind::Spectrum
+        | ModuleKind::Glottis => Visibility::Observable,
     }
 }
 

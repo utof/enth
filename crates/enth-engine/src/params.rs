@@ -93,6 +93,10 @@ param_index!(WidthParam, ReverbSendParam, DelaySendParam);
 use enth_patch::catalogue::SpectrumParam;
 
 param_index!(SpectrumParam);
+// Lane GLO (the hidden `glottis` kind).
+use enth_patch::catalogue::GlottisParam;
+
+param_index!(GlottisParam);
 
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]

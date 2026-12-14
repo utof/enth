@@ -255,6 +255,8 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     ("delay_send", ModuleAlias::Kind(ModuleKind::DelaySend)),
     // Lane SPC's hidden kind: its key only (`module_ids` reads this table; a hidden kind is suggested by nothing else).
     ("spectrum", ModuleAlias::Kind(ModuleKind::Spectrum)),
+    // Lane GLO's hidden kind, the same way.
+    ("glottis", ModuleAlias::Kind(ModuleKind::Glottis)),
 ];
 
 /// The keys among `keys` that the guessed parameter name `param` may mean.
