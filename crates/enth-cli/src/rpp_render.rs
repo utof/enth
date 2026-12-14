@@ -1,0 +1,593 @@
+//! **Owner: lane CAP** (2026-12-14). A copy of a REAPER project set up for REAPER's own command-line render
+//! (`reaper -renderproject COPY.rpp`) of one passage, as one of three sources (`enth rpp audition`; the I/O is in
+//! `cmd/rpp_audition.rs`). Pure text: the project's lines are kept except the few named here, with its line endings.
+//!
+//! - **The render settings.** Every `RENDER_…` line of the project header and its `<RENDER_CFG` block are replaced
+//!   by ours: the folder and file name, WAV 32-bit float ([`WAV_FLOAT_CFG`]), stereo at the given rate, the bounds
+//!   given (`RENDER_RANGE 0 start end`), the master mix as the source (`RENDER_STEMS 0`), no tail, no dither, nothing
+//!   added to the project.
+//! - **The source.** [`Source::Mix`]: nothing else changes. [`Source::Track`]: the instance's track is soloed
+//!   (`MUTESOLO`'s second field 1, "solo", not "in place", so its sends to other tracks are not heard) and every other
+//!   track unsoloed; the master's FX are switched off (`MASTER_FX 0`), its fader set to 0 dB and centre
+//!   (`MASTER_VOLUME`), its mute and solo cleared (`MASTERMUTESOLO 0`) and its volume, pan and width envelopes made
+//!   inactive (`ACT 0`). [`Source::Synth`]: the same, and every FX after the instance in its chain bypassed (the first
+//!   field of its `BYPASS` line set to 1).
+//!
+//! Why not REAPER's "stems (selected tracks)" (`RENDER_STEMS 2` with the track's `SEL 1`)? REAPER 7.82's command-line
+//! render stops at a "Nothing to render!" dialog on such a project, the one REAPER itself saved too (measured in the
+//! `rpp-audition` scenario, 2026-12-14): the selection is not what it renders from there. A stem is the track before
+//! the master; the solo route gets the same signal through a master made transparent, and says what it cannot take
+//! out (the track's folder parents, see [`Prepared`]).
+
+use crate::rpp::Instance;
+
+/// REAPER's WAV sink settings for 32-bit float (`evaw`, 32 bits, flags as REAPER writes them), base64.
+pub const WAV_FLOAT_CFG: &str = "ZXZhdyAAAQ==";
+
+/// What a render hears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The instance's track with the FX after the instance bypassed: the synth through its track's fader and pan.
+    Synth,
+    /// The instance's track as it is (its FX, fader and pan).
+    Track,
+    /// The master mix.
+    Mix,
+}
+
+impl Source {
+    /// `synth`, `track`, `mix` (what `enth audition --signals` calls them).
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Synth => "synth",
+            Source::Track => "track",
+            Source::Mix => "mix",
+        }
+    }
+
+    /// From its name.
+    pub fn parse(text: &str) -> Option<Source> {
+        match text.trim() {
+            "synth" | "dry" => Some(Source::Synth),
+            "track" => Some(Source::Track),
+            "mix" | "master" => Some(Source::Mix),
+            _ => None,
+        }
+    }
+}
+
+/// One render.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan<'a> {
+    /// The folder REAPER writes into (absolute).
+    pub dir: &'a str,
+    /// The file name, without `.wav`.
+    pub name: &'a str,
+    /// The bounds, project seconds.
+    pub start_s: f64,
+    pub end_s: f64,
+    /// The render's sample rate.
+    pub sample_rate: u32,
+    pub source: Source,
+}
+
+/// A copy, and what the project holds that the render cannot take out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Prepared {
+    /// The copy's text.
+    pub text: String,
+    /// The FX after the instance bypassed in it (`Synth`), as the project names them.
+    pub bypassed: Vec<String>,
+    /// The master's FX switched off in it (`Track`, `Synth`), as the project names them.
+    pub master_fx: Vec<String>,
+    /// The instance's track is muted in the project: a `Track` or `Synth` render of it is silent.
+    pub track_muted: bool,
+    /// The instance's track does not send to its parent or the master (`MAINSEND 0`): ditto.
+    pub no_master_send: bool,
+    /// The folders the instance's track is in (names, outermost first): their FX and faders are in a `Track` or `Synth`
+    /// render.
+    pub folders: Vec<String>,
+    /// The instance's track is a folder: its children play into it, so they are in a `Track` or `Synth` render.
+    pub folder_parent: bool,
+    /// Other tracks soloed in the project (`Track`, `Synth`: unsoloed in the copy).
+    pub unsoloed: usize,
+}
+
+fn head(line: &str) -> &str {
+    line.split_whitespace().next().unwrap_or("")
+}
+
+/// Seconds as the project file holds them: to the nanosecond, no float noise (`0.1`, not `0.09999999999999998`).
+fn seconds(s: f64) -> String {
+    format!("{}", (s * 1e9).round() / 1e9)
+}
+
+/// `"text"` as REAPER quotes a string (it switches to `'` or a backtick when the text holds a `"`).
+fn quoted(text: &str) -> String {
+    if !text.contains('"') {
+        format!("\"{text}\"")
+    } else if !text.contains('\'') {
+        format!("'{text}'")
+    } else {
+        format!("`{text}`")
+    }
+}
+
+/// The first word after the tag, unquoted (`NAME "lead synth"` gives `lead synth`; `<JS utility/volume ""` gives
+/// `utility/volume`).
+fn first_arg(line: &str) -> String {
+    let rest = line.trim().trim_start_matches('<');
+    let mut parts = rest.splitn(2, char::is_whitespace);
+    let tag = parts.next().unwrap_or("");
+    let after = parts.next().unwrap_or("").trim_start();
+    let name = match after.chars().next() {
+        Some(q @ ('"' | '\'' | '`')) => after[1..].split(q).next().unwrap_or("").to_owned(),
+        _ => after.split_whitespace().next().unwrap_or("").to_owned(),
+    };
+    if name.is_empty() {
+        tag.to_owned()
+    } else {
+        name
+    }
+}
+
+/// `line` with its whitespace-separated field `k` (0 is the tag) replaced, its indent and ending kept.
+fn with_field(line: &str, k: usize, value: &str, ending: &str) -> String {
+    let body = line.trim_end_matches(['\n', '\r']);
+    let indent = &body[..body.len() - body.trim_start().len()];
+    let mut words: Vec<&str> = body.split_whitespace().collect();
+    if words.len() > k {
+        words[k] = value;
+    }
+    format!("{indent}{}{ending}", words.join(" "))
+}
+
+const PLUGIN_TAGS: &[&str] = &[
+    "VST",
+    "CLAP",
+    "JS",
+    "AU",
+    "DX",
+    "LV2",
+    "VIDEO_EFFECT",
+    "CONTAINER",
+];
+
+/// A master envelope a `Track` or `Synth` render switches off.
+fn master_envelope(tag: &str) -> bool {
+    ["MASTERVOLENV", "MASTERPANENV", "MASTERWIDTHENV"]
+        .iter()
+        .any(|t| tag.starts_with(t))
+}
+
+/// The project `text` set up for `plan`, for the instance `inst` (a track instance for `Synth` and `Track`).
+///
+/// # Errors
+/// A message when the project's shape is not one this knows: no project header, the instance's track or its
+/// `MUTESOLO` line missing, or an FX after the instance with no `BYPASS` line.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass over the lines, each kind of line it changes in turn"
+)]
+pub fn prepare(text: &str, inst: &Instance, plan: &Plan<'_>) -> Result<Prepared, String> {
+    let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    if !lines
+        .first()
+        .is_some_and(|l| l.trim_start().starts_with("<REAPER_PROJECT"))
+    {
+        return Err(
+            "it does not start with <REAPER_PROJECT: not a project REAPER saved".to_owned(),
+        );
+    }
+    let alone = plan.source != Source::Mix;
+    if alone && (inst.chain != "track" || inst.track_index == 0) {
+        return Err(format!(
+            "the instance is in a {} chain, not on a track: only the mix can be rendered",
+            inst.chain
+        ));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(lines.len() + 12);
+    let mut p = Prepared::default();
+    // Blocks open: their heads, outermost first.
+    let mut stack: Vec<String> = Vec::new();
+    let mut tracks = 0usize;
+    let mut inserted = false;
+    let mut skipping_cfg = 0usize;
+    let mut solo_found = false;
+    let mut master_fx_line = false;
+    // The folders open at the current track (name, depth change), and the current track's name.
+    let mut open_folders: Vec<String> = Vec::new();
+    let mut track_name = String::new();
+    // In the instance's track chain: plugins seen, and the index in `out` of the BYPASS line waiting for the next one.
+    let mut plugins = 0usize;
+    let mut pending_bypass: Option<usize> = None;
+    let ours = |indent: &str| -> Vec<String> {
+        let fmt = |s: String| format!("{indent}{s}{ending}");
+        vec![
+            fmt(format!("RENDER_FILE {}", quoted(plan.dir))),
+            fmt(format!("RENDER_PATTERN {}", quoted(plan.name))),
+            fmt(format!("RENDER_FMT 0 2 {}", plan.sample_rate)),
+            fmt("RENDER_1X 0".to_owned()),
+            fmt(format!(
+                "RENDER_RANGE 0 {} {} 0 1000",
+                seconds(plan.start_s),
+                seconds(plan.end_s)
+            )),
+            fmt("RENDER_RESAMPLE 3 0 1".to_owned()),
+            fmt("RENDER_ADDTOPROJ 0".to_owned()),
+            fmt("RENDER_STEMS 0".to_owned()),
+            fmt("RENDER_DITHER 0".to_owned()),
+            fmt("<RENDER_CFG".to_owned()),
+            format!("{indent}  {WAV_FLOAT_CFG}{ending}"),
+            fmt(">".to_owned()),
+        ]
+    };
+    for raw in &lines {
+        let line = raw.trim_end_matches(['\n', '\r']);
+        let trimmed = line.trim();
+        let indent = &line[..line.len() - line.trim_start().len()];
+        if skipping_cfg > 0 {
+            if trimmed.starts_with('<') {
+                skipping_cfg += 1;
+            } else if trimmed == ">" {
+                skipping_cfg -= 1;
+            }
+            continue;
+        }
+        let depth = stack.len();
+        let word = head(trimmed);
+        // The project header's own lines (depth 1: inside <REAPER_PROJECT, not in a sub-block).
+        if depth == 1 {
+            if trimmed.starts_with("RENDER_") || word == "<RENDER_CFG" {
+                if !inserted {
+                    out.extend(ours(indent));
+                    inserted = true;
+                }
+                if word == "<RENDER_CFG" {
+                    skipping_cfg = 1;
+                }
+                continue;
+            }
+            if alone {
+                match word {
+                    "MASTER_FX" => {
+                        master_fx_line = true;
+                        out.push(with_field(raw, 1, "0", ending));
+                        continue;
+                    }
+                    "MASTER_VOLUME" => {
+                        let v = with_field(raw, 1, "1", ending);
+                        out.push(with_field(&v, 2, "0", ending));
+                        continue;
+                    }
+                    "MASTERMUTESOLO" => {
+                        out.push(with_field(raw, 1, "0", ending));
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some(rest) = trimmed.strip_prefix('<') {
+            let tag = rest.split_whitespace().next().unwrap_or("").to_owned();
+            if depth == 1 && tag == "TRACK" {
+                tracks += 1;
+                track_name.clear();
+            }
+            // A plugin opening directly in the instance's track chain.
+            let in_target_chain = alone
+                && tracks == inst.track_index
+                && depth == 3
+                && stack.get(1).is_some_and(|h| h == "TRACK")
+                && stack.get(2).is_some_and(|h| h == "FXCHAIN");
+            if in_target_chain && PLUGIN_TAGS.contains(&tag.as_str()) {
+                let index = plugins;
+                plugins += 1;
+                let bypass = pending_bypass.take();
+                if plan.source == Source::Synth && index > inst.fx_index {
+                    let Some(at) = bypass else {
+                        return Err(format!(
+                            "FX {} on track {} has no BYPASS line to bypass it with",
+                            index + 1,
+                            inst.track_index
+                        ));
+                    };
+                    out[at] = with_field(&out[at].clone(), 1, "1", ending);
+                    p.bypassed.push(first_arg(trimmed));
+                }
+            }
+            // A plugin in the master's chain (switched off as a whole by MASTER_FX 0).
+            if alone
+                && depth == 2
+                && stack.get(1).is_some_and(|h| h == "MASTERFXLIST")
+                && PLUGIN_TAGS.contains(&tag.as_str())
+            {
+                p.master_fx.push(first_arg(trimmed));
+            }
+            stack.push(tag);
+            out.push((*raw).to_owned());
+            continue;
+        }
+        if trimmed == ">" {
+            stack.pop();
+            out.push((*raw).to_owned());
+            continue;
+        }
+        let in_track = depth == 2 && stack.get(1).is_some_and(|h| h == "TRACK");
+        if alone && in_track {
+            match word {
+                "NAME" => track_name = first_arg(trimmed),
+                // ISBUS 1 1 opens a folder at this track; ISBUS 2 -n closes n after it.
+                "ISBUS" if tracks < inst.track_index => {
+                    let mut f = trimmed.split_whitespace().skip(1);
+                    let (kind, delta) = (
+                        f.next().and_then(|x| x.parse::<i64>().ok()).unwrap_or(0),
+                        f.next().and_then(|x| x.parse::<i64>().ok()).unwrap_or(0),
+                    );
+                    if kind == 1 && delta > 0 {
+                        open_folders.push(if track_name.is_empty() {
+                            format!("track {tracks}")
+                        } else {
+                            track_name.clone()
+                        });
+                    } else if delta < 0 {
+                        for _ in 0..delta.unsigned_abs() {
+                            open_folders.pop();
+                        }
+                    }
+                }
+                "MUTESOLO" => {
+                    let mut f = trimmed.split_whitespace().skip(1);
+                    let mute = f.next().unwrap_or("0");
+                    let solo = f.next().unwrap_or("0");
+                    if tracks == inst.track_index {
+                        solo_found = true;
+                        p.track_muted = mute != "0";
+                        out.push(with_field(raw, 2, "1", ending));
+                    } else {
+                        if solo != "0" {
+                            p.unsoloed += 1;
+                        }
+                        out.push(with_field(raw, 2, "0", ending));
+                    }
+                    continue;
+                }
+                "ISBUS" if tracks == inst.track_index => {
+                    p.folder_parent = trimmed.split_whitespace().nth(1) == Some("1");
+                }
+                "MAINSEND" if tracks == inst.track_index => {
+                    p.no_master_send = trimmed.split_whitespace().nth(1) == Some("0");
+                }
+                _ => {}
+            }
+        }
+        // A master volume, pan or width envelope: inactive.
+        if alone && depth == 2 && stack.get(1).is_some_and(|h| master_envelope(h)) && word == "ACT"
+        {
+            out.push(with_field(raw, 1, "0", ending));
+            continue;
+        }
+        if alone
+            && tracks == inst.track_index
+            && depth == 3
+            && stack.get(2).is_some_and(|h| h == "FXCHAIN")
+            && word == "BYPASS"
+        {
+            pending_bypass = Some(out.len());
+        }
+        out.push((*raw).to_owned());
+    }
+    if !inserted {
+        // No render line at all: ours go right after the header line.
+        let indent = lines
+            .get(1)
+            .map_or("  ", |l| &l[..l.len() - l.trim_start().len()]);
+        let block = ours(indent);
+        out.splice(1..1, block);
+    }
+    if alone && !solo_found {
+        return Err(format!(
+            "track {} has no MUTESOLO line to solo it with",
+            inst.track_index
+        ));
+    }
+    if alone && !p.master_fx.is_empty() && !master_fx_line {
+        return Err("the master has FX but no MASTER_FX line to switch them off with".to_owned());
+    }
+    p.folders = if alone { open_folders } else { Vec::new() };
+    p.text = out.concat();
+    Ok(p)
+}
+
+/// `{project}` in `template` replaced by `path` quoted for `sh` (single quotes; a `'` inside closed, escaped and
+/// reopened).
+pub fn command_line(template: &str, path: &str) -> String {
+    let quoted = format!("'{}'", path.replace('\'', r"'\''"));
+    template.replace("{project}", &quoted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rpp;
+
+    const STARTER: &str = include_str!("../../../xtask/src/preset/starter-clap-saved.rpp");
+
+    /// What an instance is, without where its lines are.
+    fn same(a: &str, b: &str) -> bool {
+        let key = |t: &str| -> Vec<(usize, usize, Option<String>, String, bool)> {
+            rpp::instances(t)
+                .unwrap()
+                .into_iter()
+                .map(|i| (i.track_index, i.fx_index, i.fx_guid, i.patch, i.bypassed))
+                .collect()
+        };
+        key(a) == key(b)
+    }
+
+    fn plan(source: Source) -> Plan<'static> {
+        Plan {
+            dir: "/tmp/renders",
+            name: "clip",
+            start_s: 1.5,
+            end_s: 4.25,
+            sample_rate: 48000,
+            source,
+        }
+    }
+
+    #[test]
+    fn the_mix_replaces_only_the_render_settings() {
+        let insts = rpp::instances(STARTER).unwrap();
+        let p = prepare(STARTER, &insts[1], &plan(Source::Mix)).unwrap();
+        let old: Vec<&str> = STARTER.lines().collect();
+        let new: Vec<&str> = p.text.lines().collect();
+        let kept = |l: &&str| !l.trim().starts_with("RENDER_");
+        // Every line but the render settings and the old <RENDER_CFG block's body is the project's, in order.
+        let strip = |ls: &[&str]| -> Vec<String> {
+            let mut out = Vec::new();
+            let mut skip = 0;
+            for l in ls {
+                let t = l.trim();
+                if skip > 0 {
+                    if t == ">" {
+                        skip -= 1;
+                    }
+                    continue;
+                }
+                if t.starts_with("<RENDER_CFG") {
+                    skip = 1;
+                    continue;
+                }
+                if kept(l) {
+                    out.push((*l).to_owned());
+                }
+            }
+            out
+        };
+        assert_eq!(strip(&old), strip(&new));
+        assert!(p.text.contains("  RENDER_FILE \"/tmp/renders\"\r\n"));
+        assert!(p.text.contains("  RENDER_RANGE 0 1.5 4.25 0 1000\r\n"));
+        assert!(p.text.contains("  RENDER_STEMS 0\r\n"));
+        assert!(p.text.contains(&format!("    {WAV_FLOAT_CFG}\r\n")));
+        assert_eq!(p.text.matches("RENDER_FILE").count(), 1);
+        assert_eq!(p.text.matches("<RENDER_CFG").count(), 1);
+        assert_eq!(p.bypassed, Vec::<String>::new());
+        // The instances read the same.
+        assert!(same(&p.text, STARTER));
+    }
+
+    #[test]
+    fn a_track_render_solos_the_track_through_a_transparent_master() {
+        let insts = rpp::instances(STARTER).unwrap();
+        let inst = &insts[2];
+        // A master with an FX, a fader at -6 dB and a volume envelope; track 1 soloed.
+        let project = STARTER
+            .replacen("  MASTER_VOLUME 1 0 -1 -1 1\r\n", "  MASTER_VOLUME 0.5 0.25 -1 -1 1\r\n  <MASTERVOLENV2\r\n    EGUID {33333333-3333-3333-3333-333333333333}\r\n    ACT 1 -1\r\n    PT 0 1 0\r\n  >\r\n", 1)
+            .replacen("  MASTER_SEL 0\r\n", "  MASTER_SEL 0\r\n  <MASTERFXLIST\r\n    WNDRECT 0 0 0 0\r\n    BYPASS 0 0 0\r\n    <JS \"dynamics/limiter\" \"\"\r\n      0 - -\r\n    >\r\n    WAK 0 0\r\n  >\r\n", 1)
+            .replacen("    MUTESOLO 0 0 0\r\n", "    MUTESOLO 0 2 0\r\n", 1);
+        assert!(project.contains("<MASTERFXLIST") && project.contains("MASTER_VOLUME 0.5"));
+        let p = prepare(&project, inst, &plan(Source::Track)).unwrap();
+        assert!(p.text.contains("  RENDER_STEMS 0\r\n"));
+        let solos: Vec<&str> = p
+            .text
+            .lines()
+            .filter(|l| l.starts_with("    MUTESOLO "))
+            .collect();
+        assert_eq!(
+            solos,
+            [
+                "    MUTESOLO 0 0 0",
+                "    MUTESOLO 0 0 0",
+                "    MUTESOLO 0 1 0",
+                "    MUTESOLO 0 0 0"
+            ]
+        );
+        assert_eq!(p.unsoloed, 1);
+        assert!(p.text.contains("  MASTER_FX 0\r\n"));
+        assert!(p.text.contains("  MASTER_VOLUME 1 0 -1 -1 1\r\n"));
+        assert!(p.text.contains("    ACT 0 -1\r\n"));
+        assert_eq!(p.master_fx, ["dynamics/limiter"]);
+        assert_eq!(p.bypassed, Vec::<String>::new());
+        assert!(!p.track_muted && !p.no_master_send && !p.folder_parent);
+        assert_eq!(p.folders, Vec::<String>::new());
+        assert!(same(&p.text, STARTER));
+        // The mix leaves all of it as the project has it.
+        let m = prepare(&project, inst, &plan(Source::Mix)).unwrap();
+        assert!(m.text.contains("MASTER_VOLUME 0.5 0.25") && m.text.contains("MUTESOLO 0 2 0"));
+        assert!(m.text.contains("  MASTER_FX 1\r\n") && m.text.contains("ACT 1 -1"));
+    }
+
+    #[test]
+    fn folders_mutes_and_sends_are_reported() {
+        let insts = rpp::instances(STARTER).unwrap();
+        // Track 2 opens a folder holding track 3, which is muted and does not send to its parent.
+        let mut lines: Vec<String> = STARTER.split_inclusive('\n').map(str::to_owned).collect();
+        let mut track = 0;
+        for l in &mut lines {
+            if l.starts_with("  <TRACK") {
+                track += 1;
+            }
+            if l.starts_with("    ISBUS ") && track == 2 {
+                *l = "    ISBUS 1 1\r\n".to_owned();
+            }
+            if l.starts_with("    ISBUS ") && track == 3 {
+                *l = "    ISBUS 2 -1\r\n".to_owned();
+            }
+            if l.starts_with("    MUTESOLO ") && track == 3 {
+                *l = "    MUTESOLO 1 0 0\r\n".to_owned();
+            }
+            if l.starts_with("    MAINSEND ") && track == 3 {
+                *l = "    MAINSEND 0 0\r\n".to_owned();
+            }
+        }
+        let project = lines.concat();
+        let p = prepare(&project, &insts[2], &plan(Source::Synth)).unwrap();
+        assert_eq!(p.folders, ["pad"]);
+        assert!(p.track_muted && p.no_master_send && !p.folder_parent);
+        let parent = prepare(&project, &insts[1], &plan(Source::Track)).unwrap();
+        assert!(parent.folder_parent && parent.folders.is_empty());
+        let after = prepare(&project, &insts[3], &plan(Source::Track)).unwrap();
+        assert_eq!(after.folders, Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_synth_render_bypasses_the_fx_after_the_instance() {
+        // The instance on track 1, then two JS stages after it.
+        let with_fx = STARTER.replacen(
+            "      WAK 0 0\r\n",
+            "      WAK 0 0\r\n      BYPASS 0 0 0\r\n      <JS utility/volume \"\"\r\n        -6 0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -\r\n      >\r\n      FLOATPOS 0 0 0 0\r\n      FXID {11111111-1111-1111-1111-111111111111}\r\n      WAK 0 0\r\n      BYPASS 0 1 0\r\n      <JS \"filters/resonantlowpass\" \"\"\r\n        1000 0.8 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -\r\n      >\r\n      FLOATPOS 0 0 0 0\r\n      FXID {22222222-2222-2222-2222-222222222222}\r\n      WAK 0 0\r\n",
+            1,
+        );
+        assert_ne!(with_fx, STARTER, "the fixture has a WAK line to add after");
+        let insts = rpp::instances(&with_fx).unwrap();
+        let p = prepare(&with_fx, &insts[0], &plan(Source::Synth)).unwrap();
+        assert_eq!(p.bypassed, ["utility/volume", "filters/resonantlowpass"]);
+        let bypass: Vec<&str> = p
+            .text
+            .lines()
+            .filter(|l| l.trim().starts_with("BYPASS"))
+            .collect();
+        // The instance's own stays; the two after it are bypassed (an offline flag kept).
+        assert_eq!(bypass[0].trim(), "BYPASS 0 0 0");
+        assert_eq!(bypass[1].trim(), "BYPASS 1 0 0");
+        assert_eq!(bypass[2].trim(), "BYPASS 1 1 0");
+        assert!(bypass[3..].iter().all(|l| l.trim() == "BYPASS 0 0 0"));
+        // A track render leaves them alone.
+        let t = prepare(&with_fx, &insts[0], &plan(Source::Track)).unwrap();
+        assert_eq!(t.bypassed, Vec::<String>::new());
+        assert_eq!(t.text.matches("BYPASS 1").count(), 0);
+    }
+
+    #[test]
+    fn a_command_template_gets_the_path_quoted_for_sh() {
+        assert_eq!(
+            command_line(
+                "reaper -nosplash -newinst -renderproject {project}",
+                "/a b/it's.rpp"
+            ),
+            r"reaper -nosplash -newinst -renderproject '/a b/it'\''s.rpp'"
+        );
+    }
+}

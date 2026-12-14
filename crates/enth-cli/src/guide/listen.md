@@ -59,3 +59,6 @@ with a time selection writes `<fx-guid>.perf.json` beside the patch, and a recei
 (FX after the instance, tempo changes, ...); `enth perf from-reaper` builds them from its capture.
 The patch inside a REAPER project: `enth rpp list song.rpp`, `enth rpp export song.rpp --fx N --out p.json`,
 then `enth rpp apply song.rpp p.json --fx N --fingerprint <from export>` writes a checked copy.
+Candidates in the song, rendered by REAPER itself from copies of the saved project (never the project):
+`enth rpp audition song.rpp c.json --fx N --start 12 --end 18 --reaper PATH --out clips` gives the baseline and
+`c.json` as aligned `synth`, `track` and `mix` clips, each with REAPER's level beside its matching gain.

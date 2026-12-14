@@ -242,6 +242,11 @@ exit: 0
       "describes": "the output of enth rpp apply (a patch written into a copy of a REAPER project)",
       "id": "enth.rpp-apply/1",
       "name": "rpp-apply"
+    },
+    {
+      "describes": "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
+      "id": "enth.rpp-audition/1",
+      "name": "rpp-audition"
     }
   ]
 }

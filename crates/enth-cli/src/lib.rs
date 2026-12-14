@@ -41,6 +41,7 @@ mod patchio;
 pub mod perf;
 pub mod phrase;
 pub mod rpp;
+pub mod rpp_render;
 pub mod schema;
 mod table;
 mod templates;

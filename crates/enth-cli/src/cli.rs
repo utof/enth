@@ -260,6 +260,7 @@ pub enum Cmd {
     /// patch" action writes).
     Perf(crate::cmd::perf::Args),
     /// Patches in a REAPER project: `list` its enth instances, `export` one's patch with a fingerprint, `apply` a
-    /// patch to it in a copy of the project (a stale fingerprint is refused).
+    /// patch to it in a copy of the project (a stale fingerprint is refused), `audition` a passage REAPER renders
+    /// from copies with the patch and candidates, as synth, track or mix clips.
     Rpp(crate::cmd::rpp::Args),
 }

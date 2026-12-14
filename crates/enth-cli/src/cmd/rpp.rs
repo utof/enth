@@ -6,7 +6,10 @@
 //! enth rpp export  PROJECT.rpp [--fx N|{GUID}] [--out p.patch.json]
 //! enth rpp apply   PROJECT.rpp CANDIDATE.patch.json [--fx N|{GUID}] (--fingerprint fnv1a64:… | --force)
 //!                  [--out COPY.rpp [--overwrite] | --in-place]
+//! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] --start S --end E (--reaper PATH | --reaper-command T) --out DIR
 //! ```
+//!
+//! `audition` (lane CAP) is in `cmd/rpp_audition.rs`.
 //!
 //! `apply` reads the candidate as every command does (validated and migrated), writes it as `Patch::to_json()` (what
 //! the plugin saves, so the next export gives the same text) into one instance, and writes the result to a copy
@@ -84,12 +87,16 @@ pub enum Sub {
         #[arg(long)]
         in_place: bool,
     },
+    /// A passage rendered by REAPER itself from copies of the project (never the project), with its patch and with
+    /// candidates, as the synth alone, its track or the mix, handed to `enth audition` as aligned, labelled clips.
+    Audition(super::rpp_audition::Args),
 }
 
 /// Run `enth rpp`.
 pub fn run(args: &Args) -> Res {
     match &args.cmd {
         Sub::List { project } => list(project),
+        Sub::Audition(a) => super::rpp_audition::run(a),
         Sub::Export { project, fx, out } => export(project, fx.as_deref(), out.as_deref()),
         Sub::Apply {
             project,
@@ -114,13 +121,13 @@ pub fn run(args: &Args) -> Res {
 }
 
 /// A project read: its text and instances.
-struct Project {
-    name: String,
-    text: String,
-    instances: Vec<Instance>,
+pub(super) struct Project {
+    pub name: String,
+    pub text: String,
+    pub instances: Vec<Instance>,
 }
 
-fn read(path: &Path) -> Result<Project, CliError> {
+pub(super) fn read(path: &Path) -> Result<Project, CliError> {
     let name = patchio::show(path);
     let bytes = patchio::read_bytes(path)?;
     let text = String::from_utf8(bytes).map_err(|_| {
@@ -146,7 +153,7 @@ fn read(path: &Path) -> Result<Project, CliError> {
     })
 }
 
-fn instance_out(index: usize, i: &Instance) -> RppInstanceOut {
+pub(super) fn instance_out(index: usize, i: &Instance) -> RppInstanceOut {
     let patch_name = serde_json::from_str::<serde_json::Value>(&i.patch)
         .ok()
         .and_then(|v| v["meta"]["name"].as_str().map(str::to_owned));
@@ -168,7 +175,7 @@ fn instance_out(index: usize, i: &Instance) -> RppInstanceOut {
 }
 
 /// `N` (from 1) or a GUID (braces optional, any case).
-fn pick(p: &Project, fx: Option<&str>) -> Result<usize, CliError> {
+pub(super) fn pick(p: &Project, fx: Option<&str>) -> Result<usize, CliError> {
     if p.instances.is_empty() {
         return Err(error::invalid(
             "no_instance",
