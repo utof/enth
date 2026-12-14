@@ -1,5 +1,34 @@
 # ENTH agent feedback backlog
 
+## December 14, 2026 · OpenAI Codex listening review for Sola
+
+Tested local main `e41993d`, engine 0.4.0, with a rebuilt Linux debug CLI and the plugin's MIDI event test. The Bottles installation was left unchanged. This is a musician's priority list for future work. The December 13 entry below records the original requests.
+
+### What worked
+
+- [x] **Native listening.** [`audition`](agent-cli.md#listening-clips-enth-audition) gave me the opening of a FLAC at 2:41.5 and two G4 vowel patches in one call. All three 2.4 s clips measured −20 LUFS. I heard the labelled 24 kHz WAVs directly via `--embed`. Sending only chosen clips and keeping large JSON out of the conversation works well. No streaming service needed for this.
+- [x] **Search to listening.** On an isolated ENTH vowel test, `create --listen` returned a target, best and two alternates after 77 renders with a budget of 80, no bank or model. The best had a brassier attack than the target. Hearing the shortlist was useful even at this small budget. This tested the handoff, not search quality on a mixed song.
+- [x] **Vowel movement.** Saw, noise, light vibrato and [formant](dsp/formant.md) gave distinct sustained vowels. One envelope moving F1 and F2 in opposite directions produced a clear “yoi” gesture. It's immediately useful for an answering synth. My test still sounded like a reed on a sustained note. Try the existing MSEG, noise modulation and unison before expanding the engine.
+
+### Next requests, in musical priority order
+
+1. [ ] **Play the actual pitch curves.** The [plugin MIDI rules](plugin.md#midi-ccs-the-decision) and the passing `the_mod_wheel_comes_from_midi_cc_1_on_any_channel_and_other_ccs_are_ignored` test in [notes.rs](../crates/enth-plugin/src/notes.rs) confirm that MIDI bend is discarded. `enth.perf/1` rejected a note with `cents` as `bad_perf`. Fine tuning an oscillator works for a fixed offset. First support 14-bit bends with an explicit range and reset, then independent pitches via channel-per-note or the [planned MPE work](roadmap.md). Keep CLI performance and CLAP playback equivalent. Test one held pitch while a second moves by 1200/31 cents, a legato ±4-semitone curve, overlapping releases and a following unbent note. Check a REAPER save/reopen and playback from mid-phrase. Scale mapping and static ratios can follow.
+2. [ ] **Preserve the performance and the owner's edits.** Carry timed macro changes, bends, velocity, note identity, tempo and seed with the audition. Test a patch round trip on a copy of one REAPER instance with automation. Detect edits since export, support one undo, verify after reopen. Label dry synth versus post-FX or full mix. Reuse preset loading and the host state path described below.
+3. [ ] **Show the resulting modulation range.** In one `apply`, route env2 to F1 at +1.45 oct and F2 at −1.6 oct, then set the bases from 750/1160 to 300/2200 Hz. The per-op messages correctly describe temporary clamping at 1000/400 Hz. Setting the bases first gives byte-identical patch JSON and messages ending at 819.6/725.7 Hz. `get … routes` shows depths only. Offer a compact final-state range in units for touched routes, distinguishing the single-route excursion from actual combined modulation. Today set bases before routing.
+4. [ ] **Make repeated late windows cheap.** In a local debug run, a 2.4 s audition directly at FLAC offset 161.5 s took 6.22 s on repeat. A prepared 3 s lossless cut starting at 161.4 s with `@0.1` took 0.31 s and produced a byte-identical preview. Cut preparation excluded. [The command](../crates/enth-cli/src/cmd/audition.rs) decodes through the requested end. Repeat in release before prioritizing decoder changes. Compare existing decoder seeking plus preroll against the current path for identical offsets, fades, levels and samples. Reuse a short cut now.
+5. [ ] **Keep the no-file measurement option.** `step --no-wav` still returned `usage` on this checkout. `apply` followed by `describe` or `check` is a usable workaround. Keep the December 13 parity checks. Batch variants only if repeated calls still dominate.
+
+### Sound design experiments
+
+| Priority | Musical control | First comparison |
+| --- | --- | --- |
+| High | Independently shape the pitched vowel, breath and consonant. Try adjustable third formant, separate band gains and bandwidths, and an independently filtered noise path. | Compare the existing two moving formants and fixed 2.7 kHz third peak with a breath into “you” and a soft “th” on the same held note. Listen for a more intelligible transition without brightening the whole line. |
+| High | Morph between two editable harmonic spectra, with per-partial levels, small detuning and decay. | Try stacked sines and the existing [wavetable](dsp/wt.md) first. Match a choir whose third harmonic falls as the fourth rises, then an inharmonic glass tone. Compare automation count and CPU per chord. |
+| Medium | Keep the bass centered while widening only the upper texture. Try parallel dry/wet paths, a crossover or mid/side EQ, and a ducked delay or reverb return with adjustable pre-delay. | Compare existing unison spread, filtered ping-pong delay and room controls with REAPER sends. Test mono bass level, consonant clarity and the tail between phrases. Prioritize a plugin feature when it makes a patch portable. |
+| Later | Playable attacks and evolving textures from imported cycles, short user samples or grains. Explore a tuned resonator bank for mallets and strings. | Start with the planned wavetable import and current key-tracked comb. Compare one attack plus sustained synthesis against a separate sampler in REAPER. Check portable reopening and missing-asset recovery. |
+
+These are listening hypotheses. Keep mixer duties in the DAW when that is easier. The immediate blocker for using one ENTH instance for a Sola chord is independent pitch control.
+
 ## December 13, 2026 · OpenAI Codex, REAPER in Bottles, and Drums75
 
 The owner asked to save these proposals for later and prioritize making music. Use this entry when asked about the December 13 OpenAI agent suggestion, `enth step --no-wav`, the Drums75 kick study, or direct audio feedback for an agent. The existing [CLI-first decision](adr/0003-agent-cli.md) still describes the product interface.
