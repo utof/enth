@@ -254,38 +254,12 @@ fn parse_track(body: &[u8]) -> Result<Track, String> {
                     let status = running.ok_or("a data byte with no running status")?;
                     (status, first)
                 };
-                let channel = status & 0x0f;
-                let two = |r: &mut Reader<'_>| -> Result<u8, String> { Ok(r.byte()? & 0x7f) };
-                let d1 = d1 & 0x7f;
-                Some(match status & 0xf0 {
-                    0x80 => {
-                        two(&mut r)?;
-                        Kind::NoteOff { channel, key: d1 }
-                    }
-                    0x90 => match two(&mut r)? {
-                        0 => Kind::NoteOff { channel, key: d1 },
-                        vel => Kind::NoteOn {
-                            channel,
-                            key: d1,
-                            vel,
-                        },
-                    },
-                    0xa0 => {
-                        two(&mut r)?;
-                        Kind::KeyPressure { channel }
-                    }
-                    0xb0 => Kind::Cc {
-                        channel,
-                        cc: d1,
-                        value: two(&mut r)?,
-                    },
-                    0xc0 => Kind::Program { channel },
-                    0xd0 => Kind::ChannelPressure { channel },
-                    _ => Kind::Bend {
-                        channel,
-                        value: u16::from(d1) | (u16::from(two(&mut r)?) << 7),
-                    },
-                })
+                let d2 = if matches!(status & 0xf0, 0xc0 | 0xd0) {
+                    0
+                } else {
+                    r.byte()?
+                };
+                Some(channel_kind(status, d1, d2))
             }
         };
         if let Some(kind) = kind {
@@ -293,6 +267,70 @@ fn parse_track(body: &[u8]) -> Result<Track, String> {
         }
     }
     Ok(track)
+}
+
+/// The channel message with status byte `status` (`0x80..=0xef`) and data bytes `d1`, `d2` (`d2` unused by program
+/// changes and channel pressure). A note-on at velocity 0 is a note-off.
+fn channel_kind(status: u8, d1: u8, d2: u8) -> Kind {
+    let channel = status & 0x0f;
+    let (d1, d2) = (d1 & 0x7f, d2 & 0x7f);
+    match status & 0xf0 {
+        0x80 => Kind::NoteOff { channel, key: d1 },
+        0x90 => match d2 {
+            0 => Kind::NoteOff { channel, key: d1 },
+            vel => Kind::NoteOn {
+                channel,
+                key: d1,
+                vel,
+            },
+        },
+        0xa0 => Kind::KeyPressure { channel },
+        0xb0 => Kind::Cc {
+            channel,
+            cc: d1,
+            value: d2,
+        },
+        0xc0 => Kind::Program { channel },
+        0xd0 => Kind::ChannelPressure { channel },
+        _ => Kind::Bend {
+            channel,
+            value: u16::from(d1) | (u16::from(d2) << 7),
+        },
+    }
+}
+
+/// One complete message as REAPER's `MIDI_GetAllEvts` hands it out (lane CAP): a channel message with its status
+/// byte, a meta event (`FF type data…`) or system exclusive (`F0 … F7`). `None` when it is too short for its status,
+/// or a system real-time or common message (the performance carries none).
+pub fn decode(msg: &[u8]) -> Option<Kind> {
+    let (&status, rest) = msg.split_first()?;
+    match status {
+        0x80..=0xef => {
+            let needs = if matches!(status & 0xf0, 0xc0 | 0xd0) {
+                1
+            } else {
+                2
+            };
+            (rest.len() >= needs).then(|| {
+                channel_kind(
+                    status,
+                    rest[0],
+                    rest.get(1).copied().filter(|_| needs == 2).unwrap_or(0),
+                )
+            })
+        }
+        0xf0 | 0xf7 => Some(Kind::Sysex),
+        0xff => {
+            let ty = *rest.first()?;
+            Some(match ty {
+                0x51 if rest.len() >= 4 => Kind::Tempo(
+                    (u32::from(rest[1]) << 16) | (u32::from(rest[2]) << 8) | u32::from(rest[3]),
+                ),
+                other => Kind::Meta(other),
+            })
+        }
+        _ => None,
+    }
 }
 
 /// The tempo map of a file: every tempo event of every track, in tick order (same-tick events in track order), with

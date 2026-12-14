@@ -255,9 +255,12 @@ pub enum Cmd {
     /// mono 16-bit WAVs of one length (`--out DIR`, `--embed`).
     Audition(crate::cmd::audition::Args),
     // Lane PRF (2026-12-14), in its own file under `cmd/`.
-    /// Performances from a DAW: `from-midi` reads a MIDI file's notes, bends, mod wheel and tempo into `enth.perf/1`.
+    /// Performances from a DAW: `from-midi` reads a MIDI file's notes, bends, mod wheel and tempo into `enth.perf/1`;
+    /// `from-reaper` reads what an enth instance played over a REAPER time selection (the capture the "enth: export
+    /// patch" action writes).
     Perf(crate::cmd::perf::Args),
     /// Patches in a REAPER project: `list` its enth instances, `export` one's patch with a fingerprint, `apply` a
-    /// patch to it in a copy of the project (a stale fingerprint is refused).
+    /// patch to it in a copy of the project (a stale fingerprint is refused), `audition` a passage REAPER renders
+    /// from copies with the patch and candidates, as synth, track or mix clips.
     Rpp(crate::cmd::rpp::Args),
 }

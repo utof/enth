@@ -1,0 +1,466 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "ChangeOut": {
+      "additionalProperties": false,
+      "description": "One applied change, in words and real units.",
+      "properties": {
+        "from": {
+          "description": "The value before, in real units; absent when there was none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "means": {
+          "description": "For a route: what its depth does to the destination, in the destination's units, over the source's\nswing (an LFO swings both ways unless unipolar), and the range the percentage is of. A musical depth\n(`+12st`, `+1oct`) is stored as that percentage.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "op": {
+          "description": "The verb (`set`, `add`, `remove`, `move`, `route`, `unroute`, `enable`, `amp_env`, `macro`, `slot`, `label`,\n`meta`).",
+          "type": "string"
+        },
+        "target": {
+          "description": "What it changed: an address, a module id, a route `src -> dst`.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The value after, in real units; absent when there is none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "target"
+      ],
+      "type": "object"
+    },
+    "HostClipOut": {
+      "additionalProperties": false,
+      "description": "One clip.",
+      "properties": {
+        "copy": {
+          "description": "The copy of the project REAPER rendered (absent once removed; `--keep-copies` keeps it).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "description": "The clip (`enth audition`'s WAV: mono, 16-bit, its rate, level-matched unless `--no-match`).",
+          "type": "string"
+        },
+        "gain_db": {
+          "description": "The gain the clip got (dB): the level match (to `enth audition`'s target) and any common cut.",
+          "format": "double",
+          "type": "number"
+        },
+        "label": {
+          "description": "What `enth audition` calls it: `<patch> <source>`.",
+          "type": "string"
+        },
+        "original": {
+          "$ref": "#/$defs/LevelOut",
+          "description": "REAPER's render as it is, over the window: its loudness and peak."
+        },
+        "patch": {
+          "description": "The patch's label.",
+          "type": "string"
+        },
+        "render": {
+          "description": "REAPER's own render (32-bit float WAV at the render rate, both channels, no gain).",
+          "type": "string"
+        },
+        "render_s": {
+          "description": "REAPER's run (s, wall clock: start, render, quit).",
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "description": "The source's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "patch",
+        "source",
+        "file",
+        "render",
+        "original",
+        "gain_db",
+        "render_s"
+      ],
+      "type": "object"
+    },
+    "HostPatchOut": {
+      "additionalProperties": false,
+      "description": "One patch rendered.",
+      "properties": {
+        "changes": {
+          "description": "What it changes from the baseline, in real units (`enth diff`'s); empty for the baseline.",
+          "items": {
+            "$ref": "#/$defs/ChangeOut"
+          },
+          "type": "array"
+        },
+        "file": {
+          "description": "The candidate's file; absent for the baseline.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fingerprint": {
+          "description": "Its fingerprint as `enth rpp export` gives it (the baseline's is what `enth rpp apply` checks).",
+          "type": "string"
+        },
+        "label": {
+          "description": "`baseline` (the project's own patch), or the candidate's label (`--labels`, else its file name).",
+          "type": "string"
+        },
+        "same_as_baseline": {
+          "description": "The same sound as the baseline (no change but its name or engine version).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "fingerprint",
+        "changes",
+        "same_as_baseline"
+      ],
+      "type": "object"
+    },
+    "HostRendersOut": {
+      "additionalProperties": false,
+      "description": "How REAPER was run.",
+      "properties": {
+        "count": {
+          "description": "The runs (one per clip).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reaper": {
+          "description": "The REAPER binary (`--reaper`) or the command template (`--reaper-command`).",
+          "type": "string"
+        },
+        "sample_rate": {
+          "description": "The renders' sample rate (Hz).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seconds": {
+          "description": "All of them (s, wall clock).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "count",
+        "seconds",
+        "reaper",
+        "sample_rate"
+      ],
+      "type": "object"
+    },
+    "HostSourceOut": {
+      "additionalProperties": false,
+      "description": "One source: how its renders are made.",
+      "properties": {
+        "bypassed": {
+          "description": "The FX bypassed in the copy, as the project names them: for `synth`, those after the instance on its track; for\n`synth` and `track`, the master's (`master: <name>`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "how": {
+          "description": "How the copy is rendered.",
+          "type": "string"
+        },
+        "includes": {
+          "description": "What else is in it, which a command-line render of a copy cannot take out.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "`synth`, `track` or `mix` (also the clips' `--signals`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "how",
+        "bypassed",
+        "includes"
+      ],
+      "type": "object"
+    },
+    "HostSpanOut": {
+      "additionalProperties": false,
+      "description": "A span (project seconds).",
+      "properties": {
+        "end_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "start_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s",
+        "end_s"
+      ],
+      "type": "object"
+    },
+    "HostWindowOut": {
+      "additionalProperties": false,
+      "description": "The common window (project seconds).",
+      "properties": {
+        "end_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "pre_s": {
+          "description": "Before the span (`--pre`; less when the span starts within it of the project's start).",
+          "format": "double",
+          "type": "number"
+        },
+        "start_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "tail_s": {
+          "description": "After the span (`--tail`): the release, and the tails of the effects.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s",
+        "end_s",
+        "pre_s",
+        "tail_s"
+      ],
+      "type": "object"
+    },
+    "LevelOut": {
+      "additionalProperties": false,
+      "description": "A level reading.",
+      "properties": {
+        "lufs": {
+          "description": "Integrated loudness (LUFS, BS.1770-4); null when silent (-70 LUFS or below).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "peak_dbfs": {
+          "description": "The largest absolute sample (dBFS); null when every sample is 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RppInstanceOut": {
+      "additionalProperties": false,
+      "description": "An enth instance in a REAPER project (`enth rpp`).",
+      "properties": {
+        "bypassed": {
+          "description": "Bypassed in REAPER.",
+          "type": "boolean"
+        },
+        "chain": {
+          "description": "Which chain holds it: `track`, `take`, `input` (record input FX), `master` or `chain` (an FX chain file).",
+          "type": "string"
+        },
+        "envelopes": {
+          "description": "The parameters its automation envelopes drive, as the project names them (`0:macro_1`, …): they keep\nplaying over whatever patch is written.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fingerprint": {
+          "description": "FNV-1a 64 of its saved patch (`fnv1a64:` and 16 hex digits): give it to `enth rpp apply --fingerprint`.",
+          "type": "string"
+        },
+        "format": {
+          "description": "`CLAP` or `VST3`.",
+          "type": "string"
+        },
+        "fx_guid": {
+          "description": "Its FX GUID (`{…}`): `--fx {…}` picks it whatever moves.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fx_index": {
+          "description": "Its place in its chain, from 0 (REAPER's FX index on a track).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fx_name": {
+          "description": "Its own name, when the owner renamed it in REAPER.",
+          "type": "string"
+        },
+        "index": {
+          "description": "Its number in the file, from 1: `--fx N`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offline": {
+          "description": "Offline in REAPER.",
+          "type": "boolean"
+        },
+        "patch_name": {
+          "description": "Its patch's `meta.name`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track": {
+          "description": "Its track's name (empty when the track has none).",
+          "type": "string"
+        },
+        "track_index": {
+          "description": "Its track's number from 1 (0: none).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "format",
+        "chain",
+        "track_index",
+        "track",
+        "fx_index",
+        "bypassed",
+        "offline",
+        "envelopes",
+        "fingerprint"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.rpp-audition/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.rpp-audition/1`: the project's patch and candidates, rendered by REAPER over one window, as clips.",
+  "properties": {
+    "clips": {
+      "description": "One clip per patch and source, in the order heard (each source's patches side by side).",
+      "items": {
+        "$ref": "#/$defs/HostClipOut"
+      },
+      "type": "array"
+    },
+    "hint": {
+      "description": "The next step.",
+      "type": "string"
+    },
+    "instance": {
+      "$ref": "#/$defs/RppInstanceOut",
+      "description": "The instance whose patch is swapped."
+    },
+    "manifest": {
+      "description": "`enth audition`'s manifest (`audition.json`) in `out`: the clips' full description.",
+      "type": "string"
+    },
+    "notes": {
+      "description": "What to know before listening.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "out": {
+      "description": "The folder holding the clips, the manifest and REAPER's own files (`renders/`).",
+      "type": "string"
+    },
+    "patches": {
+      "description": "The project's patch (`baseline`, first) and each candidate, with what it changes.",
+      "items": {
+        "$ref": "#/$defs/HostPatchOut"
+      },
+      "type": "array"
+    },
+    "project": {
+      "description": "The project read. It is never written: every render is of a copy.",
+      "type": "string"
+    },
+    "project_unchanged": {
+      "description": "The project's bytes were the same after the renders as before. False only when something else (REAPER, the\nowner) saved it meanwhile: the clips are then of the project as it was read.",
+      "type": "boolean"
+    },
+    "renders": {
+      "$ref": "#/$defs/HostRendersOut",
+      "description": "How REAPER was run."
+    },
+    "schema": {
+      "const": "enth.rpp-audition/1",
+      "description": "`enth.rpp-audition/1`.",
+      "type": "string"
+    },
+    "sources": {
+      "description": "The sources rendered: how each was made and what else is in it.",
+      "items": {
+        "$ref": "#/$defs/HostSourceOut"
+      },
+      "type": "array"
+    },
+    "span": {
+      "$ref": "#/$defs/HostSpanOut",
+      "description": "The span asked for (project seconds)."
+    },
+    "window": {
+      "$ref": "#/$defs/HostWindowOut",
+      "description": "The one window every clip covers (project seconds): the span with `pre_s` before it and `tail_s` after it,\nso it starts before the passage and carries the release. Every render is of exactly this range."
+    }
+  },
+  "required": [
+    "schema",
+    "project",
+    "project_unchanged",
+    "instance",
+    "span",
+    "window",
+    "patches",
+    "sources",
+    "clips",
+    "renders",
+    "out",
+    "manifest",
+    "notes",
+    "hint"
+  ],
+  "title": "RppAuditionOut",
+  "type": "object"
+}

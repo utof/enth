@@ -21,6 +21,14 @@
 -- since the export), writes the patch inside one undo block ("enth: apply patch", after a checkpoint "enth: state
 -- before apply" that holds the instance as it was, so one undo restores it exactly), and the caller verifies with
 -- `finish_apply` once the plugin has taken it.
+--
+-- With a time selection the export also captures the passage (lane CAP, `enth_capture.lua`), adding
+--   <guid>.capture.json   REAPER's account of what the instance plays there (enth.reaper-capture/1)
+--   <guid>.perf.json      the performance `enth perf from-reaper` builds from it (enth.perf/1)
+--   <guid>.receipt.json   where it came from and what it cannot carry (enth.perf-from-reaper/1)
+--
+-- Loading the actions: Actions > Show action list > New action > Load ReaScript, once for `enth_export_patch.lua` and
+-- once for `enth_apply_patch.lua`, with this file and `enth_capture.lua` in the same folder (REAPER 6.71 or later).
 
 local M = {}
 
@@ -223,6 +231,9 @@ function M.read(track, fx)
   local ps, pe = member(json, fs, "patch")
   if not ps or json:byte(ps) ~= 34 then return nil, "the state has no patch" end
   local patch = M.json_unescape(json:sub(ps + 1, pe - 2))
+  -- The `enth` field (the instance's own settings: its bend range is in its `midi` object), for the capture.
+  local es, ee = member(json, fs, "enth")
+  local enth = (es and json:byte(es) == 34) and M.json_unescape(json:sub(es + 1, ee - 2)) or ""
   return {
     format = format,
     key = key,
@@ -232,6 +243,7 @@ function M.read(track, fx)
     ps = ps,
     pe = pe,
     patch = patch,
+    enth = enth,
     fingerprint = M.fingerprint(patch),
   }
 end
