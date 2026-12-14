@@ -1544,7 +1544,10 @@ pub fn category_of_kind(kind: Option<ModuleKind>) -> Category {
             | ModuleKind::Chorus
             | ModuleKind::Phaser
             | ModuleKind::Eq
-            | ModuleKind::Delay,
+            | ModuleKind::Delay
+            | ModuleKind::Width
+            | ModuleKind::ReverbSend
+            | ModuleKind::DelaySend,
         ) => Category::Effects,
         None => Category::Structure,
     }
@@ -3214,12 +3217,15 @@ mod tests {
             (ModuleKind::Phaser, Category::Effects),
             (ModuleKind::Eq, Category::Effects),
             (ModuleKind::Delay, Category::Effects),
+            (ModuleKind::Width, Category::Effects),
+            (ModuleKind::ReverbSend, Category::Effects),
+            (ModuleKind::DelaySend, Category::Effects),
         ] {
             assert_eq!(category_of_kind(Some(kind)), category, "{kind}");
         }
         assert_eq!(
             ModuleKind::ALL.len(),
-            19,
+            22,
             "a new kind needs a category above"
         );
         assert_eq!(

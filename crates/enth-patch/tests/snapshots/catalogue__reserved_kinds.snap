@@ -416,5 +416,1111 @@ expression: reserved
     "section": "voice_fx",
     "tier": "advanced",
     "time_based": false
+  },
+  {
+    "desc": "Stereo width by frequency after the voices: keeps the bass mono and widens the highs, without changing the mono fold-down.",
+    "id_prefix": "width",
+    "index": 19,
+    "key": "width",
+    "name": "Width",
+    "params": [
+      {
+        "default": 120.0,
+        "default_text": "120Hz",
+        "desc": "Where the bass ends: below this the low width applies, above it the high width (120 Hz keeps kick and sub mono).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "crossover",
+        "kind": {
+          "k": null,
+          "max": 1000.0,
+          "min": 40.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Crossover",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "hz"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Stereo width below the crossover: 0 % is mono bass, 100 % as it was, 200 % twice as wide.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "low_width",
+        "kind": {
+          "k": null,
+          "max": 200.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Low width",
+        "perceptual": "stereo.width",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Stereo width above the crossover: 0 % is mono, 100 % as it was, 200 % twice as wide.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "high_width",
+        "kind": {
+          "k": null,
+          "max": 200.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "High width",
+        "perceptual": "stereo.width",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Spreads a mono or narrow sound into stereo with a decorrelated copy that cancels exactly in mono; the low width limits it in the bass.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "stereoize",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Stereoize",
+        "perceptual": "stereo.width",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      }
+    ],
+    "section": "fx",
+    "tier": "intermediate",
+    "time_based": false
+  },
+  {
+    "desc": "The reverb with a pre-delay on its input and its tail ducked by the dry sound, so the tail blooms in the gaps.",
+    "id_prefix": "reverb_send",
+    "index": 20,
+    "key": "reverb_send",
+    "name": "Reverb send",
+    "params": [
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Level of the untouched signal passing through; -60 dB is off, for a fully wet sound.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "dry",
+        "kind": {
+          "k": null,
+          "max": 6.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Dry",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": -6.0,
+        "default_text": "-6dB",
+        "desc": "Level of the reverb tail: more wet sounds further away; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "wet",
+        "kind": {
+          "k": null,
+          "max": 6.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Wet",
+        "perceptual": "stereo.width",
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "db"
+      },
+      {
+        "default": 80.0,
+        "default_text": "80ms",
+        "desc": "Size of the space, as a delay time (1 ms is about a foot): small rooms to large halls.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "room",
+        "kind": {
+          "k": null,
+          "max": 200.0,
+          "min": 10.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Room size",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "ms"
+      },
+      {
+        "default": 3000.0,
+        "default_text": "3s",
+        "desc": "How long the tail takes to fall by 60 dB (RT60).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "decay",
+        "kind": {
+          "k": null,
+          "max": 30000.0,
+          "min": 100.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay",
+        "perceptual": "envelope.release_ms",
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "ms"
+      },
+      {
+        "default": 150.0,
+        "default_text": "150%",
+        "desc": "Level of the first reflections, which tell the ear the size of the room.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "early",
+        "kind": {
+          "k": null,
+          "max": 250.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Early reflections",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "percent"
+      },
+      {
+        "default": 2.0,
+        "default_text": "2",
+        "desc": "How much the pitch wobbles inside the tail (about cents per pass at a 1 s room): smears metallic ringing, chorus-like when high.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "detune",
+        "kind": {
+          "k": 3.0,
+          "max": 50.0,
+          "min": 0.0,
+          "scale": "power",
+          "type": "float"
+        },
+        "name": "Detune",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 80.0,
+        "default_text": "80Hz",
+        "desc": "Removes lows below this frequency from the reverb, keeping bass clean.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "low_cut",
+        "kind": {
+          "k": null,
+          "max": 500.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Low cut",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 20.0
+        },
+        "tier": "intermediate",
+        "unit": "hz"
+      },
+      {
+        "default": 12000.0,
+        "default_text": "12kHz",
+        "desc": "Removes highs above this frequency from the reverb: lower sounds darker and softer.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "high_cut",
+        "kind": {
+          "k": null,
+          "max": 20000.0,
+          "min": 1000.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "High cut",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 20.0
+        },
+        "tier": "intermediate",
+        "unit": "hz"
+      },
+      {
+        "default": 1.5,
+        "default_text": "1.5",
+        "desc": "How much faster low frequencies die away than the decay time (1 = the same).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "low_damp",
+        "kind": {
+          "k": null,
+          "max": 10.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Low damping",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 20.0
+        },
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 2.5,
+        "default_text": "2.5",
+        "desc": "How much faster high frequencies die away than the decay time (1 = the same): higher is darker.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "high_damp",
+        "kind": {
+          "k": null,
+          "max": 10.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "High damping",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 20.0
+        },
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 30.0,
+        "default_text": "30ms",
+        "desc": "A gap before the reverb starts, when pre-sync is off: the dry attack stays clear and the room sounds larger.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "pre_delay",
+        "kind": {
+          "k": null,
+          "max": 250.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Pre-delay",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "ms"
+      },
+      {
+        "default": 0.0,
+        "default_text": "off",
+        "desc": "On: the pre-delay is a note division of the song's tempo. Off: it is milliseconds.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "pre_sync",
+        "kind": {
+          "type": "toggle"
+        },
+        "name": "Pre-delay sync",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 2.0,
+        "default_text": "thirty_second",
+        "desc": "The pre-delay when pre-sync is on, from 1/64 to an eighth note.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "pre_beats",
+        "kind": {
+          "items": [
+            {
+              "desc": "A sixty-fourth note: a sixteenth of a beat, at the edge of audio rate.",
+              "key": "sixty_fourth",
+              "name": "1/64"
+            },
+            {
+              "desc": "A thirty-second-note triplet: a twelfth of a beat.",
+              "key": "thirty_second_triplet",
+              "name": "1/32T"
+            },
+            {
+              "desc": "A thirty-second note: an eighth of a beat.",
+              "key": "thirty_second",
+              "name": "1/32"
+            },
+            {
+              "desc": "A sixteenth-note triplet: a sixth of a beat.",
+              "key": "sixteenth_triplet",
+              "name": "1/16T"
+            },
+            {
+              "desc": "A dotted thirty-second note: three sixteenths of a beat.",
+              "key": "thirty_second_dotted",
+              "name": "1/32D"
+            },
+            {
+              "desc": "A sixteenth note: a quarter of a beat.",
+              "key": "sixteenth",
+              "name": "1/16"
+            },
+            {
+              "desc": "An eighth-note triplet: a third of a beat.",
+              "key": "eighth_triplet",
+              "name": "1/8T"
+            },
+            {
+              "desc": "A dotted sixteenth note: three eighths of a beat.",
+              "key": "sixteenth_dotted",
+              "name": "1/16D"
+            },
+            {
+              "desc": "An eighth note: half a beat.",
+              "key": "eighth",
+              "name": "1/8"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Pre-delay beats",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 9.0,
+        "default_text": "9dB",
+        "desc": "How far the reverb is turned down while the dry sound plays, so it blooms in the gaps: 0 dB never ducks.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "duck",
+        "kind": {
+          "k": null,
+          "max": 30.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Duck",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "db"
+      },
+      {
+        "default": -30.0,
+        "default_text": "-30dB",
+        "desc": "The dry level at which the full duck applies; quieter dry sound ducks less, in proportion.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "duck_threshold",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Duck threshold",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": 5.0,
+        "default_text": "5ms",
+        "desc": "How fast the reverb goes down when the dry sound starts.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "duck_attack",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.10000000149011612,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Duck attack",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 300.0,
+        "default_text": "300ms",
+        "desc": "How fast the reverb comes back when the dry sound stops: longer blooms more slowly.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "duck_release",
+        "kind": {
+          "k": null,
+          "max": 2000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Duck release",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      }
+    ],
+    "section": "fx",
+    "tier": "advanced",
+    "time_based": true
+  },
+  {
+    "desc": "The delay with a pre-delay on its input and its echoes ducked by the dry sound, so they come up in the gaps.",
+    "id_prefix": "delay_send",
+    "index": 21,
+    "key": "delay_send",
+    "name": "Delay send",
+    "params": [
+      {
+        "default": 1.0,
+        "default_text": "on",
+        "desc": "On: the delay time is beats of the song's tempo. Off: it is time, in milliseconds.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "sync",
+        "kind": {
+          "type": "toggle"
+        },
+        "name": "Sync",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "none"
+      },
+      {
+        "default": 300.0,
+        "default_text": "300ms",
+        "desc": "The delay time when tempo sync is off: under 30 ms thickens, 80-150 ms is a slapback, longer is an echo.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "time",
+        "kind": {
+          "k": null,
+          "max": 2000.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Time",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 10.0,
+        "default_text": "eighth_dotted",
+        "desc": "The delay time when tempo sync is on, as a note division up to a bar: 1/8D is the classic bouncing echo.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "beats",
+        "kind": {
+          "items": [
+            {
+              "desc": "A sixty-fourth note: a sixteenth of a beat, at the edge of audio rate.",
+              "key": "sixty_fourth",
+              "name": "1/64"
+            },
+            {
+              "desc": "A thirty-second-note triplet: a twelfth of a beat.",
+              "key": "thirty_second_triplet",
+              "name": "1/32T"
+            },
+            {
+              "desc": "A thirty-second note: an eighth of a beat.",
+              "key": "thirty_second",
+              "name": "1/32"
+            },
+            {
+              "desc": "A sixteenth-note triplet: a sixth of a beat.",
+              "key": "sixteenth_triplet",
+              "name": "1/16T"
+            },
+            {
+              "desc": "A dotted thirty-second note: three sixteenths of a beat.",
+              "key": "thirty_second_dotted",
+              "name": "1/32D"
+            },
+            {
+              "desc": "A sixteenth note: a quarter of a beat.",
+              "key": "sixteenth",
+              "name": "1/16"
+            },
+            {
+              "desc": "An eighth-note triplet: a third of a beat.",
+              "key": "eighth_triplet",
+              "name": "1/8T"
+            },
+            {
+              "desc": "A dotted sixteenth note: three eighths of a beat.",
+              "key": "sixteenth_dotted",
+              "name": "1/16D"
+            },
+            {
+              "desc": "An eighth note: half a beat.",
+              "key": "eighth",
+              "name": "1/8"
+            },
+            {
+              "desc": "A quarter-note triplet: two thirds of a beat.",
+              "key": "quarter_triplet",
+              "name": "1/4T"
+            },
+            {
+              "desc": "A dotted eighth note: three quarters of a beat, a syncopated bounce.",
+              "key": "eighth_dotted",
+              "name": "1/8D"
+            },
+            {
+              "desc": "A quarter note: one beat.",
+              "key": "quarter",
+              "name": "1/4"
+            },
+            {
+              "desc": "A half-note triplet: four thirds of a beat.",
+              "key": "half_triplet",
+              "name": "1/2T"
+            },
+            {
+              "desc": "A dotted quarter note: a beat and a half.",
+              "key": "quarter_dotted",
+              "name": "1/4D"
+            },
+            {
+              "desc": "A half note: two beats.",
+              "key": "half",
+              "name": "1/2"
+            },
+            {
+              "desc": "A whole-note triplet: two thirds of a bar.",
+              "key": "bar_triplet",
+              "name": "1 bar T"
+            },
+            {
+              "desc": "A dotted half note: three beats.",
+              "key": "half_dotted",
+              "name": "1/2D"
+            },
+            {
+              "desc": "A whole note: one bar of four beats.",
+              "key": "bar",
+              "name": "1 bar"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Beats",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "none"
+      },
+      {
+        "default": 35.0,
+        "default_text": "35%",
+        "desc": "How much of each echo returns for another: more is more repeats; 100 % repeats for ever.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "feedback",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Feedback",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "off",
+        "desc": "Bounces the echoes between the left and right channels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "ping_pong",
+        "kind": {
+          "type": "toggle"
+        },
+        "name": "Ping-pong",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 150.0,
+        "default_text": "150Hz",
+        "desc": "Removes lows from every repeat, so echoes stay off the bass; each repeat gets thinner.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "low_cut",
+        "kind": {
+          "k": null,
+          "max": 2000.0,
+          "min": 20.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Low cut",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "hz"
+      },
+      {
+        "default": 6000.0,
+        "default_text": "6kHz",
+        "desc": "Removes highs from every repeat: each echo gets darker, like tape.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "high_cut",
+        "kind": {
+          "k": null,
+          "max": 20000.0,
+          "min": 1000.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "High cut",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "hz"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ms",
+        "desc": "Extra time before the first echo, when pre-sync is off: an offset on top of the delay time.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "pre_delay",
+        "kind": {
+          "k": null,
+          "max": 250.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Pre-delay",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 0.0,
+        "default_text": "off",
+        "desc": "On: the pre-delay is a note division of the song's tempo. Off: it is milliseconds.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "pre_sync",
+        "kind": {
+          "type": "toggle"
+        },
+        "name": "Pre-delay sync",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 2.0,
+        "default_text": "thirty_second",
+        "desc": "The pre-delay when pre-sync is on, from 1/64 to an eighth note.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "pre_beats",
+        "kind": {
+          "items": [
+            {
+              "desc": "A sixty-fourth note: a sixteenth of a beat, at the edge of audio rate.",
+              "key": "sixty_fourth",
+              "name": "1/64"
+            },
+            {
+              "desc": "A thirty-second-note triplet: a twelfth of a beat.",
+              "key": "thirty_second_triplet",
+              "name": "1/32T"
+            },
+            {
+              "desc": "A thirty-second note: an eighth of a beat.",
+              "key": "thirty_second",
+              "name": "1/32"
+            },
+            {
+              "desc": "A sixteenth-note triplet: a sixth of a beat.",
+              "key": "sixteenth_triplet",
+              "name": "1/16T"
+            },
+            {
+              "desc": "A dotted thirty-second note: three sixteenths of a beat.",
+              "key": "thirty_second_dotted",
+              "name": "1/32D"
+            },
+            {
+              "desc": "A sixteenth note: a quarter of a beat.",
+              "key": "sixteenth",
+              "name": "1/16"
+            },
+            {
+              "desc": "An eighth-note triplet: a third of a beat.",
+              "key": "eighth_triplet",
+              "name": "1/8T"
+            },
+            {
+              "desc": "A dotted sixteenth note: three eighths of a beat.",
+              "key": "sixteenth_dotted",
+              "name": "1/16D"
+            },
+            {
+              "desc": "An eighth note: half a beat.",
+              "key": "eighth",
+              "name": "1/8"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Pre-delay beats",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 9.0,
+        "default_text": "9dB",
+        "desc": "How far the echoes are turned down while the dry sound plays, so they come up in the gaps: 0 dB never ducks.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "duck",
+        "kind": {
+          "k": null,
+          "max": 30.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Duck",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "db"
+      },
+      {
+        "default": -30.0,
+        "default_text": "-30dB",
+        "desc": "The dry level at which the full duck applies; quieter dry sound ducks less, in proportion.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "duck_threshold",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Duck threshold",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": 5.0,
+        "default_text": "5ms",
+        "desc": "How fast the echoes go down when the dry sound starts.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "duck_attack",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.10000000149011612,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Duck attack",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 300.0,
+        "default_text": "300ms",
+        "desc": "How fast the echoes come back when the dry sound stops: longer swells more slowly.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "duck_release",
+        "kind": {
+          "k": null,
+          "max": 2000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Duck release",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 0.0,
+        "default_text": "off",
+        "desc": "Also ducks the repeats inside the loop, so the echoes of a busy phrase pile up less.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "duck_feedback",
+        "kind": {
+          "type": "toggle"
+        },
+        "name": "Duck feedback",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "How loud the echoes are against the dry sound, which always passes unchanged: 100 % makes the first echo as loud as the dry; 0 % is no echo at all.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "mix",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Mix",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      }
+    ],
+    "section": "fx",
+    "tier": "advanced",
+    "time_based": true
   }
 ]

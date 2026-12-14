@@ -155,7 +155,8 @@ fn catalogue() {
 }
 
 /// The hidden (reserved) kinds. S2a's eleven lived here from F0m until lane INT-S2a listed them (2026-11-29); lane
-/// VOX's `vocal` (2026-12-14) is here until it is listed.
+/// VOX's `vocal` (2026-12-14) is here until it is listed, and WID's three (`width`, `reverb_send`, `delay_send`,
+/// 2026-12-14) until a listener has heard them.
 #[test]
 fn reserved_kinds() {
     let reserved: Vec<Value> = CATALOGUE
@@ -366,15 +367,16 @@ fn print_markdown() {
     );
 }
 
-/// Prints the S2a kinds' tables, one per kind, for the "Parameters" section of each `docs/dsp/<kind>.md`
-/// (lane CAT, F1m). Regenerate with `cargo test -p enth-patch --test catalogue -- --ignored --nocapture
-/// print_reserved_markdown`.
+/// Prints the S2a kinds' tables and those of the hidden kinds after them (lane VOX's `vocal`, lane WID's), one per kind,
+/// for the "Parameters" section of each `docs/dsp/<kind>.md` (lane CAT, F1m; `vocal.md`; `width.md` and `send.md` for
+/// WID's). Regenerate with `cargo test -p enth-patch --test catalogue -- --ignored --nocapture print_reserved_markdown`.
 #[test]
-#[ignore = "prints the S2a kinds' tables (and the hidden vocal's) for docs/dsp/<kind>.md; run by hand"]
+#[ignore = "prints the S2a kinds' tables (and the hidden vocal's and WID's) for docs/dsp/<kind>.md; run by hand"]
 fn print_reserved_markdown() {
     let kinds = enth_patch::ModuleKind::S2A
         .iter()
-        .chain([&enth_patch::ModuleKind::Vocal]);
+        .chain([&enth_patch::ModuleKind::Vocal])
+        .chain(enth_patch::ModuleKind::WID.iter());
     for m in kinds.map(|k| k.spec()) {
         md_table(
             &format!(
