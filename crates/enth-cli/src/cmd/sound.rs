@@ -534,6 +534,7 @@ pub fn bench(patch: Option<&Path>, voices: u32, seconds: f64) -> Res {
         notes,
         dur_s: seconds,
         source: crate::perf::Source::Flag,
+        pitch: crate::perf::PerfPitch::default(),
     };
     let ev = Evaluator::new(&perf, DEFAULT_SEED, Want::CORE);
     let t0 = std::time::Instant::now();

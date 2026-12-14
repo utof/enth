@@ -22,8 +22,23 @@ expression: v
     },
     "PerfFile": {
       "additionalProperties": false,
-      "description": "`enth.perf/1`: what is played. Given to `--perf` as a file or inline JSON (`schema` may be left out), and stored\nin the `enth` chunk of every WAV that `enth render` writes.",
+      "description": "`enth.perf/1`: what is played. Given to `--perf` as a file or inline JSON (`schema` may be left out), and stored\nin the `enth` chunk of every WAV that `enth render` writes. The pitch fields (`bend`, `bend_range`, a note's `cents`\nand `pitch`; lane PB) are optional and left out when empty, so a performance without them reads and prints as\nbefore.",
       "properties": {
+        "bend": {
+          "description": "Pitch bend of every note (MIDI pitch bend on channel 0, which the plugin plays the same): a curve of points in\ncents, linear between points, held before the first and after the last, rounded to the 14-bit MIDI grid of\n`bend_range`. It moves every note, playing or started later, and adds to each note's own `cents` and `pitch`.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "bend_range": {
+          "description": "What a full MIDI bend means, in semitones (default 2, the plugin's default; MPE's per-note convention is 48):\n`bend` must stay within it. Set it to the plugin's bend range to play the same bits as a MIDI bend there.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "dur_s": {
           "description": "Length of the render in seconds; it should cover the release you want measured.",
           "format": "double",
@@ -54,6 +69,14 @@ expression: v
       "additionalProperties": false,
       "description": "One note of a performance.",
       "properties": {
+        "cents": {
+          "description": "A fixed pitch offset of this note in cents (`38.71` is 1200/31 cents), on top of the bend; up to +-9600.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "note": {
           "$ref": "#/$defs/NoteRef",
           "description": "A note name (`C3`, `A#4`, `Db2`; A4 = 440 Hz) or a MIDI key number (60 = C4)."
@@ -69,6 +92,13 @@ expression: v
           "format": "double",
           "type": "number"
         },
+        "pitch": {
+          "description": "This note's own pitch curve in cents (CLAP note expression tuning in the plugin): points with times from the\nstart of the clip, linear between, held before the first and after the last, added to `cents` and the bend.\nIt applies from the note-on through the release; another note is never moved by it.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
         "vel": {
           "default": 100,
           "description": "MIDI velocity 1-127 (default 100).",
@@ -81,6 +111,27 @@ expression: v
       "required": [
         "note",
         "off_s"
+      ],
+      "type": "object"
+    },
+    "PitchPointFile": {
+      "additionalProperties": false,
+      "description": "A point of a pitch curve: at `time_s` (seconds from the start of the clip), `cents`.",
+      "properties": {
+        "cents": {
+          "description": "The pitch offset in cents (100 to a semitone).",
+          "format": "double",
+          "type": "number"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "cents"
       ],
       "type": "object"
     }

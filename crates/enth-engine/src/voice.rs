@@ -22,8 +22,9 @@
 //! **Glide** (`voice.glide` ms, 0 = off): linear in semitones at constant time, `max(1, round(glide · sr / 1000 /
 //! 32))` segments from the current pitch to the new one, whatever the interval; a new note mid-glide starts a new
 //! glide from where the pitch is. `glide_mode = always` glides every new note (in poly mode, from the previous
-//! note-on's pitch); `legato` only when another key is held at the note-on. Writes `NoteState::pitch_prev` (the
-//! pitch at the segment start) and `pitch_cur` (at its end); modules ramp between them.
+//! note-on's pitch); `legato` only when another key is held at the note-on. Writes the [`KeyPitch`] (the key pitch at
+//! the segment start and at its end); the engine adds the pitch offsets ([`crate::pitch`]: bends and note tuning) to
+//! give `NoteState::pitch_prev` and `pitch_cur`, between which modules ramp.
 //!
 //! **Choke** (CLAP `NOTE_CHOKE`): matching voices fade out over 64 frames like a steal.
 //!
@@ -35,7 +36,7 @@
 use enth_patch::catalogue::{GlideMode, VoiceMode};
 
 use crate::event::NoteKey;
-use crate::module::{MAX_VOICES, NoteState, SEG, VoiceIdx};
+use crate::module::{MAX_VOICES, SEG, VoiceIdx};
 
 /// What a voice slot is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -607,6 +608,38 @@ impl VoiceManager {
     }
 }
 
+/// The key pitch of every voice slot, in semitones (MIDI note number, fractional while gliding), before the pitch
+/// offsets ([`crate::pitch`]): at the start of the segment and at its end. Written by [`Glide`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeyPitch {
+    /// At the start of this segment.
+    pub prev: [f32; MAX_VOICES],
+    /// At the end of this segment.
+    pub cur: [f32; MAX_VOICES],
+}
+
+impl KeyPitch {
+    /// Every slot at 0.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            prev: [0.0; MAX_VOICES],
+            cur: [0.0; MAX_VOICES],
+        }
+    }
+
+    /// A new segment starts where the last one ended.
+    pub fn begin(&mut self) {
+        self.prev = self.cur;
+    }
+}
+
+impl Default for KeyPitch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Glide state per voice: linear in semitones at constant time (see the module docs).
 #[derive(Clone, Debug)]
 pub struct Glide {
@@ -653,16 +686,14 @@ impl Glide {
         action: NoteOn,
         mode: GlideMode,
         segments: u32,
-        notes: &NoteState,
+        key: &KeyPitch,
     ) -> Option<f32> {
         if segments == 0 || (mode == GlideMode::Legato && !action.overlapping()) {
             return None;
         }
         match action {
             NoteOn::Start { .. } => self.last_pitch,
-            NoteOn::Retrigger { voice, .. } | NoteOn::Legato { voice } => {
-                Some(notes.pitch_cur[voice])
-            }
+            NoteOn::Retrigger { voice, .. } | NoteOn::Legato { voice } => Some(key.cur[voice]),
         }
     }
 
@@ -675,22 +706,22 @@ impl Glide {
         from: Option<f32>,
         segments: u32,
         fresh: bool,
-        notes: &mut NoteState,
+        key: &mut KeyPitch,
     ) {
         self.last_pitch = Some(pitch);
         match from {
             Some(start) if segments > 0 && start.to_bits() != pitch.to_bits() => {
                 if fresh {
-                    notes.pitch_prev[v] = start;
+                    key.prev[v] = start;
                 }
-                notes.pitch_cur[v] = start;
+                key.cur[v] = start;
                 self.target[v] = pitch;
                 self.left[v] = segments;
                 self.step[v] = (pitch - start) / segments as f32;
             }
             _ => {
-                notes.pitch_prev[v] = pitch;
-                notes.pitch_cur[v] = pitch;
+                key.prev[v] = pitch;
+                key.cur[v] = pitch;
                 self.left[v] = 0;
             }
         }
@@ -698,14 +729,14 @@ impl Glide {
 
     /// Advance every gliding active voice by one segment (after the segment's note events); the last step lands on
     /// the target exactly.
-    pub fn advance(&mut self, voices: &[VoiceIdx], notes: &mut NoteState) {
+    pub fn advance(&mut self, voices: &[VoiceIdx], key: &mut KeyPitch) {
         for &v in voices {
             if self.left[v] > 0 {
                 self.left[v] -= 1;
-                notes.pitch_cur[v] = if self.left[v] == 0 {
+                key.cur[v] = if self.left[v] == 0 {
                     self.target[v]
                 } else {
-                    notes.pitch_cur[v] + self.step[v]
+                    key.cur[v] + self.step[v]
                 };
             }
         }
@@ -954,18 +985,18 @@ mod tests {
             "any glide is at least one segment"
         );
         let mut g = Glide::new();
-        let mut notes = NoteState::new();
+        let mut notes = KeyPitch::new();
         g.go(0, 60.0, None, 4, true, &mut notes);
-        assert_eq!((notes.pitch_prev[0], notes.pitch_cur[0]), (60.0, 60.0));
+        assert_eq!((notes.prev[0], notes.cur[0]), (60.0, 60.0));
         let action = NoteOn::Legato { voice: 0 };
         let from = g.origin(action, GlideMode::Always, 4, &notes);
         assert_eq!(from, Some(60.0));
         g.go(0, 72.0, from, 4, false, &mut notes);
         let mut seen = Vec::new();
         for _ in 0..6 {
-            notes.pitch_prev[0] = notes.pitch_cur[0];
+            notes.begin();
             g.advance(&[0], &mut notes);
-            seen.push(notes.pitch_cur[0]);
+            seen.push(notes.cur[0]);
         }
         assert_eq!(seen, [63.0, 66.0, 69.0, 72.0, 72.0, 72.0]);
         // Legato glide mode: only overlapping notes glide.

@@ -93,7 +93,9 @@ pub struct ErrorItem {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `enth.perf/1`: what is played. Given to `--perf` as a file or inline JSON (`schema` may be left out), and stored
-/// in the `enth` chunk of every WAV that `enth render` writes.
+/// in the `enth` chunk of every WAV that `enth render` writes. The pitch fields (`bend`, `bend_range`, a note's `cents`
+/// and `pitch`; lane PB) are optional and left out when empty, so a performance without them reads and prints as
+/// before.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PerfFile {
@@ -104,6 +106,25 @@ pub struct PerfFile {
     pub notes: Vec<PerfNote>,
     /// Length of the render in seconds; it should cover the release you want measured.
     pub dur_s: f64,
+    /// Pitch bend of every note (MIDI pitch bend on channel 0, which the plugin plays the same): a curve of points in
+    /// cents, linear between points, held before the first and after the last, rounded to the 14-bit MIDI grid of
+    /// `bend_range`. It moves every note, playing or started later, and adds to each note's own `cents` and `pitch`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bend: Vec<PitchPointFile>,
+    /// What a full MIDI bend means, in semitones (default 2, the plugin's default; MPE's per-note convention is 48):
+    /// `bend` must stay within it. Set it to the plugin's bend range to play the same bits as a MIDI bend there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bend_range: Option<f64>,
+}
+
+/// A point of a pitch curve: at `time_s` (seconds from the start of the clip), `cents`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PitchPointFile {
+    /// Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).
+    pub time_s: f64,
+    /// The pitch offset in cents (100 to a semitone).
+    pub cents: f64,
 }
 
 /// One note of a performance.
@@ -120,6 +141,14 @@ pub struct PerfNote {
     pub on_s: f64,
     /// Note-off time in seconds.
     pub off_s: f64,
+    /// A fixed pitch offset of this note in cents (`38.71` is 1200/31 cents), on top of the bend; up to +-9600.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cents: Option<f64>,
+    /// This note's own pitch curve in cents (CLAP note expression tuning in the plugin): points with times from the
+    /// start of the clip, linear between, held before the first and after the last, added to `cents` and the bend.
+    /// It applies from the note-on through the release; another note is never moved by it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pitch: Vec<PitchPointFile>,
 }
 
 fn default_vel() -> u8 {

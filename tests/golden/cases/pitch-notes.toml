@@ -1,0 +1,36 @@
+description = "Lane PB: per-note pitch (CLAP note expression tuning). A held C4 (note 0) stays put while a G4 (note 1) rises by one step of 31-tone equal temperament (1200/31 cents) in ten steps 10 ms apart; note 1 is released at 0.5 s and moved down half a semitone during its 200 ms release, while note 2 (E4, from 0.55 s) starts unbent in a voice of its own and moves by +4 and -4 semitones (10 ms slides) before returning. cli-equal sends the moves as CLAP note expression tuning events by note id."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 60, velocity = 0.8, on_s = 0.0, off_s = 0.9 },
+    { key = 67, velocity = 0.8, on_s = 0.0, off_s = 0.5 },
+    { key = 64, velocity = 0.8, on_s = 0.55, off_s = 0.9 },
+]
+note_pitch = [
+    { time_s = 0.1, note = 1, semitones = 0.0 },
+    { time_s = 0.11, note = 1, semitones = 0.0387097 },
+    { time_s = 0.12, note = 1, semitones = 0.0774194 },
+    { time_s = 0.13, note = 1, semitones = 0.116129 },
+    { time_s = 0.14, note = 1, semitones = 0.1548387 },
+    { time_s = 0.15, note = 1, semitones = 0.1935484 },
+    { time_s = 0.16, note = 1, semitones = 0.2322581 },
+    { time_s = 0.17, note = 1, semitones = 0.2709677 },
+    { time_s = 0.18, note = 1, semitones = 0.3096774 },
+    { time_s = 0.19, note = 1, semitones = 0.3483871 },
+    { time_s = 0.2, note = 1, semitones = 0.3870968 },
+    { time_s = 0.52, note = 1, semitones = -0.5 },
+    { time_s = 0.6, note = 2, semitones = 4.0 },
+    { time_s = 0.7, note = 2, semitones = -4.0 },
+    { time_s = 0.8, note = 2, semitones = 0.0 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "sine", phase_mode = "reset" } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 2, decay = 0, sustain = 100, release = 200 } }]
