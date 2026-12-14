@@ -33,6 +33,12 @@
 //! | `delay` | `delay.rs` | global processor | built (S2a) | DLY |
 //! | `ladder` | `ladder.rs` | voice processor (per-voice effect) | built (S2a) | FLT |
 //!
+//! After S2a, behind `ModuleSpec::hidden` (accepted by key, listed nowhere):
+//!
+//! | Kind | File | Role | Status | Lane |
+//! | --- | --- | --- | --- | --- |
+//! | `vocal` | `vocal.rs` | voice processor (per-voice effect) | built (2026-12-14), hidden | VOX |
+//!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
 //! the engine changes when a module lands.
@@ -54,6 +60,7 @@ pub mod ott;
 pub mod phaser;
 pub mod reverb;
 pub mod svf;
+pub mod vocal;
 pub mod wt;
 
 #[cfg(test)]
@@ -78,6 +85,7 @@ pub use ott::Ott;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
 pub use svf::Svf;
+pub use vocal::Vocal;
 pub use wt::Wt;
 
 use crate::module::{
@@ -124,6 +132,8 @@ pub enum VoiceProcessorImpl {
     Formant(Formant),
     /// `ladder` (S2a, reserved).
     Ladder(Ladder),
+    /// `vocal` (lane VOX, hidden).
+    Vocal(Vocal),
 }
 
 /// The voice modulators.
@@ -223,6 +233,9 @@ impl ModuleImpl {
             }
             ModuleKind::Ladder => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Ladder(Ladder::new(values, cfg)))
+            }
+            ModuleKind::Vocal => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Vocal(Vocal::new(values, cfg)))
             }
             ModuleKind::Mseg => match kind.rate(values) {
                 Rate::Voice => {
@@ -336,6 +349,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(_) => ModuleKind::Comb,
             VoiceProcessorImpl::Formant(_) => ModuleKind::Formant,
             VoiceProcessorImpl::Ladder(_) => ModuleKind::Ladder,
+            VoiceProcessorImpl::Vocal(_) => ModuleKind::Vocal,
         }
     }
 
@@ -352,6 +366,7 @@ impl VoiceProcessorImpl {
                 a.copy_state_from(b);
             }
             (VoiceProcessorImpl::Ladder(a), VoiceProcessorImpl::Ladder(b)) => a.copy_state_from(b),
+            (VoiceProcessorImpl::Vocal(a), VoiceProcessorImpl::Vocal(b)) => a.copy_state_from(b),
             _ => return false,
         }
         true
@@ -368,6 +383,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(m) => m.start_voice(start),
             VoiceProcessorImpl::Formant(m) => m.start_voice(start),
             VoiceProcessorImpl::Ladder(m) => m.start_voice(start),
+            VoiceProcessorImpl::Vocal(m) => m.start_voice(start),
         }
     }
 
@@ -382,6 +398,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(m) => m.process(cx),
             VoiceProcessorImpl::Formant(m) => m.process(cx),
             VoiceProcessorImpl::Ladder(m) => m.process(cx),
+            VoiceProcessorImpl::Vocal(m) => m.process(cx),
         }
     }
 
@@ -422,6 +439,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(m) => m.subnormals(),
             VoiceProcessorImpl::Formant(m) => m.subnormals(),
             VoiceProcessorImpl::Ladder(m) => m.subnormals(),
+            VoiceProcessorImpl::Vocal(m) => m.subnormals(),
         }
     }
 }
@@ -711,7 +729,7 @@ mod tests {
             }
         }
         // Each (role, kind) pair below is one variant of a role enum: 3 + 2 + 1 + 2, plus S2a's reserved kinds
-        // (5 + 2 + 5).
+        // (5 + 2 + 5), and lane VOX's hidden `vocal`.
         let expected: std::collections::BTreeSet<_> = [
             (Role::VoiceProcessor, ModuleKind::Osc),
             (Role::VoiceProcessor, ModuleKind::Noise),
@@ -726,6 +744,7 @@ mod tests {
             (Role::VoiceProcessor, ModuleKind::Comb),
             (Role::VoiceProcessor, ModuleKind::Formant),
             (Role::VoiceProcessor, ModuleKind::Ladder),
+            (Role::VoiceProcessor, ModuleKind::Vocal),
             (Role::VoiceModulator, ModuleKind::Mseg),
             (Role::GlobalModulator, ModuleKind::Mseg),
             (Role::GlobalProcessor, ModuleKind::Ott),

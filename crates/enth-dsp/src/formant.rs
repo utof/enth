@@ -156,10 +156,15 @@ impl State {
             .fold(0.0, |m, v| m.max(v.abs()))
     }
 
-    fn flush(&mut self) {
+    pub(crate) fn flush(&mut self) {
         for v in self.ic1.iter_mut().chain(self.ic2.iter_mut()) {
             *v = flush(*v);
         }
+    }
+
+    /// The two integrators of each section, for `vocal`'s noisy path, which runs this bank with a separate dry input.
+    pub(crate) fn integrators_mut(&mut self) -> (&mut [f32; SECTIONS], &mut [f32; SECTIONS]) {
+        (&mut self.ic1, &mut self.ic2)
     }
 }
 
