@@ -10,6 +10,7 @@ mod agent_eval;
 mod bank;
 mod bench;
 mod bundle;
+mod cost;
 mod ear;
 mod engine;
 mod golden;
@@ -188,6 +189,8 @@ const USAGE: &str = "usage: cargo xtask <command>
   golden --challenges [--only <c>]  the golden challenges of tests/golden/challenges (same flags; --update only adds
                                     pins, a pinned result changes with its scorer id; R1/S1 lane GC)
   bench [-p <pkg>] [--bench <name>] gungraun instruction budgets (default package enth-engine; alias: budget)
+  cost [--write] [--from F] [--save F] the CPU budget table: instructions per module kind and per reference patch at
+                                    16 voices (callgrind; docs/dsp/cost.md; --write updates the page; lane SAF)
   agent-eval [--dry-run] [...]      the agent-eval harness: agents design sounds with `enth` (--dry-run: scripted fake
                                     agent, no model call; a real run needs --confirm-spend); see `agent-eval --help`
 
@@ -225,6 +228,7 @@ fn main() -> ExitCode {
         Some("wasm-hash") => engine::wasm_hash(&args[1..]),
         Some("golden") => golden::golden(&args[1..]),
         Some("bench" | "budget") => bench::bench(&args[1..]),
+        Some("cost") => cost::cost(&args[1..]),
         Some("agent-eval") => agent_eval::agent_eval(&args[1..]),
         _ => Err(USAGE.to_owned()),
     };

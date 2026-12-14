@@ -1523,7 +1523,7 @@ fn playable(
 /// - the modulation: `lfo` and `mseg` (an MSEG is an LFO or an envelope by its mode, but is met as the shape a
 ///   player draws, with the LFOs);
 /// - the effects: `reverb`, `comp`, and `dist`, `ott`, `chorus`, `phaser`, `eq`, `delay`. A distortion is a per-voice
-///   effect but not a filter, so it unlocks with the effects.
+///   effect but not a filter, so it unlocks with the effects. Lane SAF's hidden `safety` stage sits with them.
 pub fn category_of_kind(kind: Option<ModuleKind>) -> Category {
     match kind {
         Some(ModuleKind::Osc | ModuleKind::Noise | ModuleKind::Wt) => Category::Oscillators,
@@ -1540,7 +1540,8 @@ pub fn category_of_kind(kind: Option<ModuleKind>) -> Category {
             | ModuleKind::Chorus
             | ModuleKind::Phaser
             | ModuleKind::Eq
-            | ModuleKind::Delay,
+            | ModuleKind::Delay
+            | ModuleKind::Safety,
         ) => Category::Effects,
         None => Category::Structure,
     }
@@ -3209,12 +3210,13 @@ mod tests {
             (ModuleKind::Phaser, Category::Effects),
             (ModuleKind::Eq, Category::Effects),
             (ModuleKind::Delay, Category::Effects),
+            (ModuleKind::Safety, Category::Effects),
         ] {
             assert_eq!(category_of_kind(Some(kind)), category, "{kind}");
         }
         assert_eq!(
             ModuleKind::ALL.len(),
-            18,
+            19,
             "a new kind needs a category above"
         );
         assert_eq!(

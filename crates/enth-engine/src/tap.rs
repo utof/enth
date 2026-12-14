@@ -77,7 +77,7 @@ impl Default for TapCapacity {
 const NO_VOICE: u32 = u32::MAX;
 
 /// The [`EngineStats`] fields, in declaration order.
-const STATS: usize = 10;
+const STATS: usize = 11;
 
 /// How many times [`Tap::read`] tries for a consistent frame before it gives up and shows nothing routed. A publish
 /// takes a few microseconds and a try about a tenth of that, so only a preempted audio thread exhausts it.
@@ -304,6 +304,7 @@ impl Tap {
             swaps: s[7],
             crossfades: s[8],
             dropped_note_ends: s[9],
+            non_finite_samples: s[10],
         };
         out.dropped = self.dropped.load(Ordering::Relaxed);
     }
@@ -359,6 +360,7 @@ impl Tap {
             s.swaps,
             s.crossfades,
             s.dropped_note_ends,
+            s.non_finite_samples,
         ];
         for (a, x) in self.stats.iter().zip(v) {
             a.store(x, Ordering::Relaxed);

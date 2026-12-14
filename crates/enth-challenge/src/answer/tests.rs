@@ -180,7 +180,15 @@ fn the_widths_cover_the_patch_model_and_the_catalogue() {
         ModuleKind::ALL.len(),
         room(KIND_BITS)
     );
-    assert_eq!(ModuleKind::S2A.len() + KINDS_F1E, ModuleKind::ALL.len());
+    // P1's and S2a's kinds have their rows; a kind appended since (lane SAF's `safety`) may stay without one while it
+    // is hidden: the encoder refuses a patch that holds it, and the decoder reads its kind as `answer_too_new`.
+    assert_eq!(ModuleKind::S2A.len() + KINDS_F1E, 18);
+    for kind in &ModuleKind::ALL[18..] {
+        assert!(
+            kind.is_hidden() || kind_row(*kind).is_some(),
+            "{kind} is listed, so it needs its row in RESULT_PARAMS_V1"
+        );
+    }
     for (i, kind) in ModuleKind::ALL.iter().enumerate() {
         assert_eq!(
             *kind as usize, i,

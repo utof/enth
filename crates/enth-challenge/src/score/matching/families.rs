@@ -55,7 +55,7 @@
 use enth_patch::catalogue::ModuleKind;
 use enth_patch::catalogue::ModuleKind::{
     Adsr, Chorus, Comb, Comp, Delay, Dist, Eq, Formant, Ladder, Lfo, Mseg, Noise, Osc, Ott, Phaser,
-    Reverb, Svf, Wt,
+    Reverb, Safety, Svf, Wt,
 };
 
 /// How much of a module pair's credit a substitute earns: how close the answer's kind is to the target's.
@@ -187,9 +187,10 @@ pub const LINKS: &[Link] = &[
 /// The generators, in the order their passes run (the first two are generator v1's).
 pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt];
 
-/// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's).
+/// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's;
+/// lane SAF's hidden `safety` last, linked to nothing).
 pub const EFFECTS: &[ModuleKind] = &[
-    Svf, Reverb, Comp, Dist, Ladder, Comb, Formant, Ott, Chorus, Phaser, Delay, Eq,
+    Svf, Reverb, Comp, Dist, Ladder, Comb, Formant, Ott, Chorus, Phaser, Delay, Eq, Safety,
 ];
 
 /// The modulators, in the order their passes run (`adsr` and `lfo` are v1's; the order among them matters, because

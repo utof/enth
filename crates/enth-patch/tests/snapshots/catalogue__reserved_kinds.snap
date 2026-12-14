@@ -2,4 +2,117 @@
 source: crates/enth-patch/tests/catalogue.rs
 expression: reserved
 ---
-[]
+[
+  {
+    "desc": "Keeps every output sample under a ceiling with no delay, for ears and speakers; it runs last, after the master level, and changes nothing below its knee.",
+    "id_prefix": "safety",
+    "index": 18,
+    "key": "safety",
+    "name": "Safety limiter",
+    "params": [
+      {
+        "default": -1.0,
+        "default_text": "-1dB",
+        "desc": "The highest level any output sample may reach; -1 dB leaves room for the peaks between samples.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "ceiling",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -24.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Ceiling",
+        "perceptual": "loudness.peak_dbfs",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": 3.0,
+        "default_text": "3dB",
+        "desc": "How far below the ceiling the stage starts to act, rounding peaks off softly; below that it changes nothing. 0 dB is a hard limiter.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "knee",
+        "kind": {
+          "k": null,
+          "max": 12.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Knee",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": 20.0,
+        "default_text": "20ms",
+        "desc": "How long a peak's gain reduction is held before it lets go; long enough to cover a bass note's cycle, so the gain does not wobble with it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "hold",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Hold",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 200.0,
+        "default_text": "200ms",
+        "desc": "How long a 20 dB gain reduction takes to recover completely once the hold is over.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "release",
+        "kind": {
+          "k": null,
+          "max": 2000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Release",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      }
+    ],
+    "section": "fx",
+    "tier": "intermediate",
+    "time_based": false
+  }
+]

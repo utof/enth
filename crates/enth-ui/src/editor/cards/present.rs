@@ -78,6 +78,7 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Eq => "EQ",
         ModuleKind::Delay => "Delay",
         ModuleKind::Ladder => "Ladder",
+        ModuleKind::Safety => "Safety",
     }
 }
 

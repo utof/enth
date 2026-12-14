@@ -33,6 +33,12 @@
 //! | `delay` | `delay.rs` | global processor | built (S2a) | DLY |
 //! | `ladder` | `ladder.rs` | voice processor (per-voice effect) | built (S2a) | FLT |
 //!
+//! Hidden kinds after S2a (listed nowhere until the coordinator clears `ModuleSpec::hidden`):
+//!
+//! | Kind | File | Role | Status | Lane |
+//! | --- | --- | --- | --- | --- |
+//! | `safety` | `safety.rs` | global processor, run after `master.level` | built | SAF |
+//!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
 //! the engine changes when a module lands.
@@ -53,6 +59,7 @@ pub mod osc;
 pub mod ott;
 pub mod phaser;
 pub mod reverb;
+pub mod safety;
 pub mod svf;
 pub mod wt;
 
@@ -77,6 +84,7 @@ pub use osc::Osc;
 pub use ott::Ott;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
+pub use safety::Safety;
 pub use svf::Svf;
 pub use wt::Wt;
 
@@ -172,6 +180,8 @@ pub enum GlobalProcessorImpl {
     Eq(Eq),
     /// `delay` (S2a, reserved).
     Delay(Delay),
+    /// `safety` (lane SAF, hidden): the plan runs it after `master.level`.
+    Safety(Safety),
 }
 
 impl ModuleImpl {
@@ -246,6 +256,9 @@ impl ModuleImpl {
             }
             ModuleKind::Delay => {
                 ModuleImpl::GlobalProcessor(GlobalProcessorImpl::Delay(Delay::new(values, cfg)))
+            }
+            ModuleKind::Safety => {
+                ModuleImpl::GlobalProcessor(GlobalProcessorImpl::Safety(Safety::new(values, cfg)))
             }
         }
     }
@@ -552,6 +565,15 @@ impl GlobalModulatorImpl {
 }
 
 impl GlobalProcessorImpl {
+    /// The safety stage, if this is one (its reading and ceiling, for [`crate::Engine::safety`]).
+    #[must_use]
+    pub fn as_safety(&self) -> Option<&Safety> {
+        match self {
+            GlobalProcessorImpl::Safety(m) => Some(m),
+            _ => None,
+        }
+    }
+
     /// The catalogue kind.
     #[must_use]
     pub fn kind(&self) -> ModuleKind {
@@ -563,6 +585,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(_) => ModuleKind::Phaser,
             GlobalProcessorImpl::Eq(_) => ModuleKind::Eq,
             GlobalProcessorImpl::Delay(_) => ModuleKind::Delay,
+            GlobalProcessorImpl::Safety(_) => ModuleKind::Safety,
         }
     }
 
@@ -582,6 +605,9 @@ impl GlobalProcessorImpl {
             }
             (GlobalProcessorImpl::Eq(a), GlobalProcessorImpl::Eq(b)) => a.copy_state_from(b),
             (GlobalProcessorImpl::Delay(a), GlobalProcessorImpl::Delay(b)) => a.copy_state_from(b),
+            (GlobalProcessorImpl::Safety(a), GlobalProcessorImpl::Safety(b)) => {
+                a.copy_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -604,6 +630,9 @@ impl GlobalProcessorImpl {
             }
             (GlobalProcessorImpl::Eq(a), GlobalProcessorImpl::Eq(b)) => a.take_state_from(b),
             (GlobalProcessorImpl::Delay(a), GlobalProcessorImpl::Delay(b)) => a.take_state_from(b),
+            (GlobalProcessorImpl::Safety(a), GlobalProcessorImpl::Safety(b)) => {
+                a.take_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -619,6 +648,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.reset(start),
             GlobalProcessorImpl::Eq(m) => m.reset(start),
             GlobalProcessorImpl::Delay(m) => m.reset(start),
+            GlobalProcessorImpl::Safety(m) => m.reset(start),
         }
     }
 
@@ -632,6 +662,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.process(cx),
             GlobalProcessorImpl::Eq(m) => m.process(cx),
             GlobalProcessorImpl::Delay(m) => m.process(cx),
+            GlobalProcessorImpl::Safety(m) => m.process(cx),
         }
     }
 
@@ -646,6 +677,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.is_silent(),
             GlobalProcessorImpl::Eq(m) => m.is_silent(),
             GlobalProcessorImpl::Delay(m) => m.is_silent(),
+            GlobalProcessorImpl::Safety(m) => m.is_silent(),
         }
     }
 
@@ -660,6 +692,7 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.subnormals(),
             GlobalProcessorImpl::Eq(m) => m.subnormals(),
             GlobalProcessorImpl::Delay(m) => m.subnormals(),
+            GlobalProcessorImpl::Safety(m) => m.subnormals(),
         }
     }
 }
@@ -733,6 +766,8 @@ mod tests {
             (Role::GlobalProcessor, ModuleKind::Phaser),
             (Role::GlobalProcessor, ModuleKind::Eq),
             (Role::GlobalProcessor, ModuleKind::Delay),
+            // Lane SAF (hidden).
+            (Role::GlobalProcessor, ModuleKind::Safety),
         ]
         .into_iter()
         .collect();

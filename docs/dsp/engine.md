@@ -150,7 +150,7 @@ Events wait in a fixed-capacity queue (`segment::EVENT_CAPACITY` = 4,096). When 
 5. Voice modulators, in patch order, each after its own modulated parameters, over the active voices.
 6. The remaining modulated parameters (see "Modulation").
 7. Voices: each voice bus is zeroed, generators write a scratch bus and are summed in patch order (the first enabled `osc` first writes the hard-sync timing that later generators read; with audio routes the generators run in route order, each into its own buffer, and are summed in patch order afterwards: "Audio routes between generators"; a stereo generator also writes a right buffer and the sum runs per channel: "Stereo voice path"), then the `voice_fx` chain, then the amp stage (times the steal fade of a stolen voice) and the pan into the stereo sum in ascending voice order.
-8. `fx` in order (a processor that `is_silent` with an all-zero input is skipped, which must be bit-identical to running it; the monitor bypass fades `time_based` ones out over 20 ms and then skips them), then `master.level`.
+8. `fx` in order (a processor that `is_silent` with an all-zero input is skipped, which must be bit-identical to running it; the monitor bypass fades `time_based` ones out over 20 ms and then skips them), then `master.level`, then every `safety` module (lane SAF, 2026-12-14: the hidden master safety stage, [safety.md](safety.md); it runs here, after the master level, wherever it sits in `fx`, and the bypass never touches it).
 9. Voices whose amplitude envelope reports `voice_finished` (in every plan that runs), or whose steal fade is over, are freed and reported (`Engine::note_ends`). Modules flush their own state; nothing in the engine recurses.
 10. The FIFO is filled (a debug assertion checks every sample is finite).
 
@@ -292,6 +292,7 @@ The render seed comes from `RenderSpec::seed` (default `0x0E17_5EED`); the engin
 
 - Transcendentals only through `enth_dsp::util::math` (wrappers named like `libm`: `sinf`/`sin`, `exp2f`/`exp2`, …), plus `tanh_approx`, `db_to_gain`, `midi_to_hz` and `constant_power_pan`.
 - `process` never allocates, frees, locks, logs or does I/O, and does not panic on any input (mismatched channel lengths, offsets past the block, NaN, unknown ids, a full queue). Tested under `assert_no_alloc`.
+- **No NaN or infinity leaves the engine** (lane SAF, 2026-12-14). Each rendered segment is scanned (branch-free) before it enters the FIFO; a non-finite sample becomes 0.0 and is counted in `EngineStats::non_finite_samples` (published by the tap too). Debug builds still stop at the `debug_assert` first, since a non-finite sample is a module bug; release builds used to pass it to the host and to WAVs. A sound patch never makes one, so the guard changes no golden bit.
 - Renders are the same under FTZ off, FTZ only and FTZ+DAZ (the test sets MXCSR/FPCR to emulate hosts).
 
 ## `enth-render`

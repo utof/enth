@@ -134,6 +134,8 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Eq => "EQ 1",
         ModuleKind::Delay => "Delay 1",
         ModuleKind::Ladder => "Ladder 1",
+        // Lane SAF's hidden kind: not in the Add menu, so `listed()` never asks.
+        ModuleKind::Safety => "Safety 1",
     }
 }
 

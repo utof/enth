@@ -85,6 +85,11 @@ use enth_patch::catalogue::{ChorusParam, PhaserParam};
 
 param_index!(ChorusParam, PhaserParam);
 
+// Lane SAF: its own invocation and import, for the same reason.
+use enth_patch::catalogue::SafetyParam;
+
+param_index!(SafetyParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {

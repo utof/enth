@@ -635,6 +635,26 @@ pub struct RenderOut {
     pub patch_hash: String,
     /// The render seed.
     pub seed: u64,
+    /// What the patch's `safety` stage did (a hidden `fx` kind that the engine runs last; lane SAF). Left out when
+    /// the patch has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety: Option<SafetyOut>,
+}
+
+/// What a render's `safety` stage did: its ceiling, how far it turned the sound down and for how long.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SafetyOut {
+    /// The ceiling, dBFS: no output sample goes above it.
+    pub ceiling_db: f64,
+    /// The deepest gain reduction, dB (0: it never acted, and the render is bit for bit the one without it).
+    pub max_reduction_db: f64,
+    /// How long it acted: seconds with the gain below 1.
+    pub reduced_s: f64,
+    /// The same as a share of the render, percent.
+    pub reduced_pct: f64,
+    /// Non-finite samples (NaN, infinity) that reached it and were replaced by silence.
+    pub non_finite: u64,
 }
 
 /// `enth.describe/2`: perceptual descriptors of one sound. Null means not measurable (see `missing`).

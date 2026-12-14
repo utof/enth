@@ -25,6 +25,7 @@ pub mod ott;
 pub mod phaser;
 pub mod resample;
 pub mod reverb;
+pub mod safety;
 pub mod smoothing;
 pub mod svf;
 pub mod util;

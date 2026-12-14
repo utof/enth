@@ -1,6 +1,7 @@
 //! S2a's kinds (lane S0d, freeze F0m) in the CLI. They were reserved and hidden until lane INT-S2a listed them
 //! (2026-11-29, engine 0.4.0): `enth modules` now lists all eighteen kinds, a near miss suggests an S2a kind, and a
-//! kind that is hidden (none today) would still be left out of both (docs/phase-s2.md, rule 6).
+//! kind that is hidden (lane SAF's `safety`, appended since) is left out of both (docs/phase-s2.md, rule 6) but works
+//! by its key and its address in every command.
 
 mod common;
 
@@ -19,7 +20,11 @@ fn hidden_keys() -> Vec<&'static str> {
 #[test]
 fn modules_lists_every_kind_and_no_hidden_one() {
     let hidden = hidden_keys();
-    assert_eq!(hidden.len(), 0, "S2a's kinds are listed since INT-S2a");
+    assert!(
+        ModuleKind::ALL[..18].iter().all(|k| !k.is_hidden()),
+        "S2a's kinds are listed since INT-S2a"
+    );
+    assert!(hidden.contains(&"safety"), "lane SAF's stage is hidden");
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();
     assert_eq!(
@@ -92,4 +97,41 @@ fn the_ops_guides_s2a_examples_apply() {
         let o = run(&["apply", &p, "--dry-run", "--ops", bad]);
         assert_eq!(o.code, 3, "{bad}: {}", o.stdout);
     }
+}
+
+/// Lane SAF's hidden `safety` stage by key and by address: `apply` adds it and sets its parameters, `get` reads
+/// them, and `render` reports what it did (`enth.render/1`'s `safety` object, left out when a patch has none).
+#[test]
+fn the_hidden_safety_stage_works_by_key_and_address() {
+    use enth_cli::schema::RenderOut;
+    let s = common::Scratch::new("hidden_safety");
+    let p = s.new_patch("init", "p.patch.json");
+    let plain: RenderOut = round_trip(&run(&["render", &p]));
+    assert_eq!(plain.safety, None, "no stage, no reading");
+    let o = run(&[
+        "apply",
+        &p,
+        "--ops",
+        r#"[{"set": "master.level", "to": "+12dB"}, {"add": "safety"}]"#,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let o = run(&["apply", &p, "--set", "safety1.ceiling=-3dB"]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let o = run(&["get", &p, "safety1.ceiling"]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert!(o.stdout.contains("-3"), "{}", o.stdout);
+    let hot: RenderOut = round_trip(&run(&[
+        "render",
+        &p,
+        "--perf",
+        "note=C2,vel=127,hold=1s,dur=2s",
+    ]));
+    let safety = hot.safety.expect("the stage reports");
+    assert_eq!(safety.ceiling_db, -3.0);
+    assert!(hot.peak_dbfs <= -3.0 + 1e-6, "{}", hot.peak_dbfs);
+    assert!(
+        safety.max_reduction_db > 0.0 && safety.reduced_s > 0.0,
+        "{safety:?}"
+    );
+    assert_eq!(safety.non_finite, 0);
 }

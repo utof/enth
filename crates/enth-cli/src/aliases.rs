@@ -245,6 +245,11 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     ("ladder", ModuleAlias::Kind(ModuleKind::Ladder)),
     ("ladder_filter", ModuleAlias::Kind(ModuleKind::Ladder)),
     ("moog", ModuleAlias::Kind(ModuleKind::Ladder)),
+    // Lane SAF's hidden master safety stage.
+    ("safety", ModuleAlias::Kind(ModuleKind::Safety)),
+    ("limiter", ModuleAlias::Kind(ModuleKind::Safety)),
+    ("safety_limiter", ModuleAlias::Kind(ModuleKind::Safety)),
+    ("clipper", ModuleAlias::Kind(ModuleKind::Safety)),
 ];
 
 /// The keys among `keys` that the guessed parameter name `param` may mean.

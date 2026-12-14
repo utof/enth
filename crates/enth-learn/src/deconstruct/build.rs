@@ -887,6 +887,7 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Eq => numbered(patch, m, "EQ", n),
         ModuleKind::Delay => numbered(patch, m, "delay", n),
         ModuleKind::Ladder => numbered(patch, m, "ladder filter", n),
+        ModuleKind::Safety => numbered(patch, m, "safety limiter", n),
     }
 }
 

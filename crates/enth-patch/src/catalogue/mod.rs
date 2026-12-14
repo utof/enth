@@ -51,6 +51,15 @@
 //! | 16 | `delay` | `fx` | `delay` | global | DLY | `sync`, `time`, `beats`, `feedback`, `ping_pong`, `low_cut`, `high_cut`, `mix` |
 //! | 17 | `ladder` | `voice_fx` | `ladder` | voice | FLT | `mode`, `cutoff`, `resonance`, `keytrack`, `drive`, `mix` |
 //!
+//! # Hidden kinds after S2a
+//!
+//! | Discriminant | Kind | Section | Id prefix | Rate | Lane | Parameters, in spec order |
+//! | --- | --- | --- | --- | --- | --- | --- |
+//! | 18 | `safety` | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
+//!
+//! `safety` has no `mix` (rule 4's second documented exception, beside `delay`'s own): a dry share would pass what the
+//! stage exists to stop. The engine runs it after `master.level`, wherever it sits in `fx` (`safety.rs`).
+//!
 //! # Rules for new kinds and parameters (S2 rules 1–4; lane CAT, F1m)
 //!
 //! 1. **Never add an item to a pinned enum.** Generator v1 (`random/catalogue-v1.txt`) and R3b's layout 1 pin the
@@ -155,6 +164,7 @@ mod osc;
 mod ott;
 mod phaser;
 mod reverb;
+mod safety;
 mod svf;
 mod wt;
 
@@ -183,6 +193,7 @@ pub use osc::{OSC_PARAMS, OscParam, WAVES, WAVETABLES, Wave, Wavetable};
 pub use ott::{OTT_PARAMS, OttParam};
 pub use phaser::{PHASER_PARAMS, PhaserParam};
 pub use reverb::{REVERB_PARAMS, ReverbParam};
+pub use safety::{SAFETY_PARAMS, SafetyParam};
 pub use svf::{FILTER_MODES, FilterMode, SVF_PARAMS, SvfParam};
 pub use wt::{WARPS, WT_PARAMS, WT_TABLES, Warp, WtParam, WtTable};
 
@@ -357,6 +368,9 @@ pub enum ModuleKind {
     Delay = 16,
     /// Four-pole ladder low-pass per voice (S2a lane FLT; first on the cut list).
     Ladder = 17,
+    /// The master safety stage, global, **hidden** (lane SAF, 2026-12-14): a zero-latency limiter that keeps every
+    /// output sample under its ceiling; the engine runs it after every other effect and after `master.level`.
+    Safety = 18,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -641,6 +655,20 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         },
         hidden: false,
     },
+    ModuleSpec {
+        kind: ModuleKind::Safety,
+        key: "safety",
+        name: "Safety limiter",
+        id_prefix: "safety",
+        section: Section::Fx,
+        time_based: false,
+        params: &SAFETY_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Intermediate,
+            desc: "Keeps every output sample under a ceiling with no delay, for ears and speakers; it runs last, after the master level, and changes nothing below its knee.",
+        },
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -664,6 +692,7 @@ impl ModuleKind {
         ModuleKind::Eq,
         ModuleKind::Delay,
         ModuleKind::Ladder,
+        ModuleKind::Safety,
     ];
 
     /// S2a's eleven kinds, in discriminant order (7–17; lane S0d appended them at freeze F0m). Tests that hold for
@@ -759,7 +788,8 @@ impl ModuleKind {
             | ModuleKind::Chorus
             | ModuleKind::Phaser
             | ModuleKind::Eq
-            | ModuleKind::Delay => Rate::Global,
+            | ModuleKind::Delay
+            | ModuleKind::Safety => Rate::Global,
             ModuleKind::Lfo => match values
                 .get(LfoParam::Scope.index())
                 .copied()
@@ -1014,15 +1044,20 @@ mod tests {
             assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
-        assert_eq!(ModuleKind::ALL.len(), 18);
+        // Kinds after S2a's are appended behind them (lane SAF's `safety` is 18).
+        assert!(ModuleKind::ALL.len() >= 18);
+        assert_eq!(ModuleKind::from_key("safety"), Some(ModuleKind::Safety));
+        assert_eq!(ModuleKind::Safety as u8, 18);
     }
 
-    /// The hide flag after INT-S2a: no kind is hidden, so the listed kinds are every kind, in discriminant order, and
-    /// the unknown-kind message names them all.
+    /// The hide flag after INT-S2a: no kind of P1 or S2a is hidden, so they are the listed kinds, in discriminant
+    /// order, and the unknown-kind message names them all. The kinds appended since (lane SAF's `safety`) are hidden
+    /// until the coordinator lists them.
     #[test]
     fn every_kind_is_listed_since_s2a() {
         let listed: Vec<ModuleKind> = ModuleKind::listed().collect();
-        assert_eq!(listed, ModuleKind::ALL);
+        assert_eq!(listed, ModuleKind::ALL[..18]);
+        assert!(ModuleKind::ALL[18..].iter().all(|k| k.is_hidden()));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(

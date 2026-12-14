@@ -1389,6 +1389,7 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::Eq => "EQ",
         ModuleKind::Delay => "delay",
         ModuleKind::Ladder => "ladder filter",
+        ModuleKind::Safety => "safety limiter",
     }
 }
 
@@ -1513,7 +1514,8 @@ mod tests {
             .copied()
             .filter(|k| involved(*k).is_empty())
             .collect();
-        assert_eq!(silent, [Comp], "{silent:?}");
+        // `comp` and lane SAF's `safety` set level, which no aspect is about.
+        assert_eq!(silent, [Comp, ModuleKind::Safety], "{silent:?}");
         assert_eq!(involved(Chorus), [Aspect::Beating]);
         // v1's rows are unchanged.
         assert_eq!(
