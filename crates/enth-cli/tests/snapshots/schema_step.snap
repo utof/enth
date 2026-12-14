@@ -475,14 +475,16 @@ expression: v
       "type": "string"
     },
     "wav": {
-      "description": "The WAV written.",
-      "type": "string"
+      "description": "The WAV written; absent with `--no-wav` (the readings are the same).",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
     "schema",
     "patch",
-    "wav",
     "applied",
     "inverse",
     "perf",

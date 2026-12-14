@@ -11,8 +11,8 @@ mod common;
 
 use common::{Scratch, json, record, round_trip, run, run_stdin, run_tty};
 use enth_cli::schema::{
-    ApplyOut, BenchOut, CheckOut, DescribeOut, DiffOut, GetOut, GuideOut, ModulesOut, NewOut,
-    ParamsOut, RenderOut, SchemaListOut, StepOut, TemplatesOut,
+    ApplyOut, BenchOut, CheckOut, DescribeOut, DiffOut, ErrorOut, GetOut, GuideOut, ModulesOut,
+    NewOut, ParamsOut, RenderOut, SchemaListOut, StepOut, TemplatesOut,
 };
 use insta::assert_snapshot;
 
@@ -413,7 +413,7 @@ fn step_applies_renders_and_checks() {
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let st: StepOut = round_trip(&o);
-    assert_eq!(st.wav, s.path("p2.wav"));
+    assert_eq!(st.wav, Some(s.path("p2.wav")));
     assert!(st.check.as_ref().is_some_and(|c| c.pass));
     assert!(st.describe.contains_key("envelope.sustain_db"));
     assert!(
@@ -426,6 +426,116 @@ fn step_applies_renders_and_checks() {
     let full = run(&["step", &out, "--full"]);
     let sf: StepOut = round_trip(&full);
     assert!(sf.check.is_none() && sf.describe.contains_key("noise_ratio"));
+}
+
+/// `step --no-wav` (the December 13 and 14 agent requests): the same patch and the same readings, check and fix
+/// as the default for the same performance, tempo, seed and ops, field by field; only `wav` is absent, and no WAV
+/// is written. `--no-wav` with `--wav` is a usage error that writes nothing.
+#[test]
+fn step_no_wav_reports_what_the_default_reports() {
+    let s = Scratch::new("step_no_wav");
+    let p = s.new_patch("pad_2osc", "p.patch.json");
+    let out = s.path("p2.patch.json");
+    let args = |extra: &[&'static str]| -> Vec<String> {
+        let mut v: Vec<String> = [
+            "step",
+            p.as_str(),
+            "--set",
+            "filter1.cutoff=900Hz,env1.attack=80ms",
+            "--ops",
+            r#"[{"route": "lfo1 -> osc1.fine", "depth": "10%"}]"#,
+            "--expect",
+            "brightness > 3kHz, attack < 60ms, pitch.note ~ A3",
+            "--perf",
+            "note=A3,vel=90,hold=1.2s,dur=2.2s",
+            "--seed",
+            "11",
+            "--bpm",
+            "96",
+            "--full",
+            "--out",
+            out.as_str(),
+        ]
+        .iter()
+        .map(|a| (*a).to_owned())
+        .collect();
+        v.extend(extra.iter().map(|a| (*a).to_owned()));
+        v
+    };
+    let run_v = |v: &[String]| run(&v.iter().map(String::as_str).collect::<Vec<_>>());
+
+    let quiet = run_v(&args(&["--no-wav"]));
+    assert_eq!(quiet.code, 1, "the list fails: {}", quiet.stdout);
+    let q: StepOut = round_trip(&quiet);
+    assert_eq!(q.wav, None);
+    assert!(!std::path::Path::new(&s.path("p2.wav")).exists(), "no WAV");
+    let written_quiet = std::fs::read(&out).unwrap();
+    assert!(q.check.as_ref().is_some_and(|c| c.fix.is_some()), "a fix");
+
+    let loud = run_v(&args(&[]));
+    assert_eq!(loud.code, quiet.code);
+    let l: StepOut = round_trip(&loud);
+    assert_eq!(l.wav, Some(s.path("p2.wav")));
+    assert!(std::path::Path::new(&s.path("p2.wav")).exists());
+    assert_eq!(
+        std::fs::read(&out).unwrap(),
+        written_quiet,
+        "the same patch"
+    );
+    // The default WAV is still `render`'s, byte for byte.
+    let rendered = s.path("render.wav");
+    let r = run(&[
+        "render",
+        &out,
+        "--perf",
+        "note=A3,vel=90,hold=1.2s,dur=2.2s",
+        "--seed",
+        "11",
+        "--bpm",
+        "96",
+        "--out",
+        &rendered,
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(
+        std::fs::read(s.path("p2.wav")).unwrap(),
+        std::fs::read(&rendered).unwrap()
+    );
+
+    // Field by field, everything but `wav`.
+    let (mut lv, qv) = (json(&loud), json(&quiet));
+    let (lm, qm) = (lv.as_object_mut().unwrap(), qv.as_object().unwrap());
+    assert!(lm.remove("wav").is_some() && !qm.contains_key("wav"));
+    assert_eq!(lm.len(), qm.len());
+    for (k, v) in lm.iter() {
+        assert_eq!(Some(v), qm.get(k), "{k}");
+    }
+    assert_eq!((quiet.stderr.as_str(), loud.stderr.as_str()), ("", ""));
+
+    // `--no-wav` with `--wav`: a usage error with a hint, before anything is written.
+    let other = s.path("other.patch.json");
+    let both = run(&[
+        "step",
+        &p,
+        "--set",
+        "env1.attack=5ms",
+        "--out",
+        &other,
+        "--no-wav",
+        "--wav",
+        &s.path("x.wav"),
+    ]);
+    assert_eq!(both.code, 2, "{}", both.stdout);
+    let e: ErrorOut = round_trip(&both);
+    assert_eq!(e.error, "usage");
+    assert!(
+        e.hint.contains("--no-wav") && e.hint.contains("--wav"),
+        "{}",
+        e.hint
+    );
+    assert!(
+        !std::path::Path::new(&other).exists() && !std::path::Path::new(&s.path("x.wav")).exists()
+    );
 }
 
 /// The templates' modulation is audible to the analysis: the pluck's filter envelope darkens the note over its

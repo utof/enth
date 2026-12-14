@@ -872,8 +872,9 @@ pub struct StepOut {
     pub schema: String,
     /// The patch written.
     pub patch: String,
-    /// The WAV written.
-    pub wav: String,
+    /// The WAV written; absent with `--no-wav` (the readings are the same).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wav: Option<String>,
     /// What changed (empty when no ops were given).
     pub applied: Vec<ChangeOut>,
     /// The ops that undo this step, exact.
