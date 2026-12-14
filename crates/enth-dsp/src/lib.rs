@@ -26,6 +26,7 @@ pub mod phaser;
 pub mod resample;
 pub mod reverb;
 pub mod smoothing;
+pub mod spectral;
 pub mod svf;
 pub mod util;
 pub mod wavetable;

@@ -34,7 +34,7 @@ The coefficients are a Remez exchange computed in 50-digit arithmetic (the scrip
 
 ## Wavetables
 
-Five tables, generated in code at module-prepare time (no audio assets; the data is the same on every platform, which the unit test pins with one FNV-1a fingerprint per table over the `f32` bits).
+Five tables, generated in code at module-prepare time (no audio assets; the data is the same on every platform, which the unit test pins with one FNV-1a fingerprint per table over the `f32` bits). Since 2026-12-14 they are built by the spectral compiler ([spectral.md](spectral.md)), which sums level 0 once and copies the lower levels out of the running sum: the same additions in the same order, so the same bits, in about half the time for sparse tables.
 
 ### Layout (measured change from report 02)
 
