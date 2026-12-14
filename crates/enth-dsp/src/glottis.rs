@@ -89,7 +89,7 @@ use crate::spectral::{Frames, Normalise, compile_fn};
 use crate::util::flush::flush;
 use crate::util::math;
 use crate::util::rng::{Rng, derive};
-use crate::wavetable::{Cursor, MAX_HARMONIC, fingerprint_of, level_for};
+use crate::wavetable::{Cursor, LEVELS, MAX_HARMONIC, cursor_rows, fingerprint_of, level_for};
 
 #[cfg(test)]
 mod tests;
@@ -527,6 +527,24 @@ impl Table {
         }
     }
 
+    /// The frame pair under every position from `lo` to `hi` when they share one (the same clamp and index as
+    /// [`Table::at`]), so a segment whose position moves inside it looks the rows up once.
+    #[inline(always)]
+    fn pair(&self, level: usize, lo: f32, hi: f32) -> Option<Pair<'_>> {
+        let last = FRAMES - 1;
+        let index = |fp: f32| (fp.max(0.0).min(last as f32) as usize).min(last);
+        let fi = index(lo);
+        let lv = level.min(LEVELS - 1);
+        (fi == index(hi)).then(|| Pair {
+            a: self.frames.row(fi, lv),
+            b: self.frames.row((fi + 1).min(last), lv),
+            env_a: self.env_row(fi),
+            env_b: self.env_row((fi + 1).min(last)),
+            fi: fi as f32,
+            level: lv,
+        })
+    }
+
     /// `1 / RMS` of the envelope `(1 − d) + d·u` over a cycle at frame position `fp` (moments interpolated linearly).
     #[must_use]
     pub fn breath_norm(&self, fp: f32, d: f32) -> f32 {
@@ -540,6 +558,31 @@ impl Table {
         let c = 1.0 - d;
         let ms = c * c + 2.0 * c * d * m1 + d * d * m2;
         1.0 / ms.sqrt()
+    }
+}
+
+/// The rows of one frame pair at one level (see [`Table::pair`]).
+#[derive(Clone, Copy)]
+struct Pair<'a> {
+    a: &'a [f32],
+    b: &'a [f32],
+    env_a: &'a [f32],
+    env_b: &'a [f32],
+    fi: f32,
+    level: usize,
+}
+
+impl<'a> Pair<'a> {
+    /// [`Table::at`] at `fp`, which lies in this pair: only the weight is computed.
+    #[inline(always)]
+    fn at(&self, fp: f32) -> At<'a> {
+        let weight = fp.max(0.0).min((FRAMES - 1) as f32) - self.fi;
+        At {
+            pulse: cursor_rows(self.a, self.b, weight, self.level),
+            env_a: self.env_a,
+            env_b: self.env_b,
+            weight,
+        }
     }
 }
 
@@ -598,6 +641,11 @@ pub struct Segment<'a, const N: usize> {
 
 /// "No level yet" (a voice that has not rendered).
 const NO_LEVEL: u8 = u8::MAX;
+
+/// [`Voice::run`]'s position modes: still, moving between two frames, crossing a frame.
+const STILL: u8 = 0;
+const IN_PAIR: u8 = 1;
+const ACROSS: u8 = 2;
 
 /// One voice: the phase, the cycle's period factor and gains, the tilt's state, the flutter and the four streams.
 #[derive(Clone, Copy, Debug)]
@@ -725,28 +773,44 @@ impl Voice {
         let fade = self.level != NO_LEVEL && usize::from(self.level) != level;
         let old = if fade { usize::from(self.level) } else { level };
         let moving = s.frame_pos[0].to_bits() != s.frame_pos[1].to_bits();
-        match (moving, fade) {
-            (false, false) => self.run::<N, false, false>(s, inc, level, old, out),
-            (false, true) => self.run::<N, false, true>(s, inc, level, old, out),
-            (true, false) => self.run::<N, true, false>(s, inc, level, old, out),
-            (true, true) => self.run::<N, true, true>(s, inc, level, old, out),
+        // A moving position usually stays between two frames for a whole segment: the first and last positions the
+        // loop reads bound the rest (the ramp is monotonic), so one lookup serves every sample.
+        let (p0, dp) = (s.frame_pos[0], s.frame_pos[1] - s.frame_pos[0]);
+        let pair = if moving {
+            s.table.pair(
+                level,
+                p0 + dp * Ramp::<N>::W[0],
+                p0 + dp * Ramp::<N>::W[N - 1],
+            )
+        } else {
+            None
+        };
+        match (moving, pair, fade) {
+            (false, _, false) => self.run::<N, STILL, false>(s, inc, level, old, None, out),
+            (false, _, true) => self.run::<N, STILL, true>(s, inc, level, old, None, out),
+            (true, Some(_), false) => self.run::<N, IN_PAIR, false>(s, inc, level, old, pair, out),
+            (true, Some(_), true) => self.run::<N, IN_PAIR, true>(s, inc, level, old, pair, out),
+            (true, None, false) => self.run::<N, ACROSS, false>(s, inc, level, old, None, out),
+            (true, None, true) => self.run::<N, ACROSS, true>(s, inc, level, old, None, out),
         }
         self.level = level as u8;
         self.tilt = flush(self.tilt);
         self.phase = flush(self.phase);
     }
 
-    /// The sample loop. `MOVING`: the frame position moves across the segment; `FADE`: cross-fade the mip level
-    /// `old` into `level`.
+    /// The sample loop. `MOVE`: [`STILL`], [`IN_PAIR`] (the position moves between the frames of `pair`) or
+    /// [`ACROSS`] (it crosses a frame); `FADE`: cross-fade the mip level `old` into `level`.
     #[inline(always)]
-    fn run<const N: usize, const MOVING: bool, const FADE: bool>(
+    fn run<const N: usize, const MOVE: u8, const FADE: bool>(
         &mut self,
         s: &Segment<'_, N>,
         inc: [f32; 2],
         level: usize,
         old: usize,
+        pair: Option<Pair<'_>>,
         out: &mut [f32; N],
     ) {
+        const { assert!(MOVE <= ACROSS) };
         let t = s.table;
         let (p0, dp) = (s.frame_pos[0], s.frame_pos[1] - s.frame_pos[0]);
         let fixed = t.at(level, s.frame_pos[1]);
@@ -764,17 +828,17 @@ impl Voice {
         let (mut phase, mut jit, mut g, mut y1) = (self.phase, self.jit, self.gain, self.tilt);
         for (i, o) in out.iter_mut().enumerate() {
             let w = Ramp::<N>::W[i];
-            let at = if MOVING {
-                t.at(level, p0 + dp * w)
-            } else {
-                fixed
+            let at = match (MOVE, pair) {
+                (IN_PAIR, Some(pair)) => pair.at(p0 + dp * w),
+                (STILL, _) => fixed,
+                _ => t.at(level, p0 + dp * w),
             };
             let mut x = at.pulse.read(phase);
             if FADE {
-                let c = if MOVING {
-                    t.frames.cursor(old, p0 + dp * w)
-                } else {
+                let c = if MOVE == STILL {
                     fixed_old
+                } else {
+                    t.frames.cursor(old, p0 + dp * w)
                 };
                 let o = c.read(phase);
                 x = o + (x - o) * w;
