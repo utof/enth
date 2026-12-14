@@ -57,7 +57,7 @@ fn onset(x: &[f32], rate: u32, from: f64, threshold: f32) -> Option<f64> {
 }
 
 /// The sandbox's REAPER as a command template: as `run_reaper` launches it (Xvfb, no real display, an empty home).
-fn template(sb: &Sandbox, label: &str) -> Result<String, String> {
+pub(super) fn template(sb: &Sandbox, label: &str) -> Result<String, String> {
     let home = sb.out.join(format!("{label}.home"));
     std::fs::create_dir_all(&home).map_err(|e| format!("{label}: {e}"))?;
     let q = |p: &Path| format!("'{}'", show(p).replace('\'', r"'\''"));

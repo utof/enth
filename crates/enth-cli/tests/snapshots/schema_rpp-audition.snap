@@ -141,6 +141,48 @@ expression: v
       ],
       "type": "object"
     },
+    "HostPerfOut": {
+      "additionalProperties": false,
+      "description": "The performance an audition was made against (lane EXC, 2026-12-15).",
+      "properties": {
+        "file": {
+          "description": "The file read.",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "The performance fingerprint (`fnv1a64:`, as the receipt's `fingerprints.perf`).",
+          "type": "string"
+        },
+        "from": {
+          "description": "`receipt` (`enth perf from-reaper`'s receipt, as the export action writes it with a time selection) or `perf`\n(an `enth.perf/1` file).",
+          "type": "string"
+        },
+        "patch_fingerprint": {
+          "description": "The patch fingerprint the receipt was captured with; null for a performance file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostSpanOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The span it was captured over (project seconds); null for a performance file, which has none."
+        }
+      },
+      "required": [
+        "from",
+        "file",
+        "fingerprint"
+      ],
+      "type": "object"
+    },
     "HostRendersOut": {
       "additionalProperties": false,
       "description": "How REAPER was run.",
@@ -440,6 +482,17 @@ expression: v
       },
       "type": "array"
     },
+    "performance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostPerfOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The performance the clips were made against (`--receipt` or `--perf`; lane EXC), or null when none was given:\n`enth rpp check` then cannot say whether the playing changed since."
+    },
     "project": {
       "description": "The project read. It is never written: every render is of a copy.",
       "type": "string"
@@ -447,6 +500,10 @@ expression: v
     "project_unchanged": {
       "description": "The project's bytes were the same after the renders as before. False only when something else (REAPER, the\nowner) saved it meanwhile: the clips are then of the project as it was read.",
       "type": "boolean"
+    },
+    "record": {
+      "description": "This object, saved in `out` as `rpp-audition.json`: what `enth rpp check` reads to say whether the clips still\nstand for the project (lane EXC).",
+      "type": "string"
     },
     "renders": {
       "$ref": "#/$defs/HostRendersOut",
@@ -484,6 +541,7 @@ expression: v
     "sources",
     "clips",
     "renders",
+    "record",
     "out",
     "manifest",
     "notes",

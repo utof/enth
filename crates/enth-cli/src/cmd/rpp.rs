@@ -95,6 +95,9 @@ pub enum Sub {
     /// A passage rendered by REAPER itself from copies of the project (never the project), with its patch and with
     /// candidates, as the synth alone, its track or the mix, handed to `enth audition` as aligned, labelled clips.
     Audition(super::rpp_audition::Args),
+    /// Whether an audition's clips still stand for the project, clip by clip: fresh, or stale because the patch, the
+    /// performance or the span changed since.
+    Check(super::rpp_check::Args),
 }
 
 /// Run `enth rpp`.
@@ -102,6 +105,7 @@ pub fn run(args: &Args) -> Res {
     match &args.cmd {
         Sub::List { project } => list(project),
         Sub::Audition(a) => super::rpp_audition::run(a),
+        Sub::Check(a) => super::rpp_check::run(a),
         Sub::Export { project, fx, out } => export(project, fx.as_deref(), out.as_deref()),
         Sub::Apply {
             project,

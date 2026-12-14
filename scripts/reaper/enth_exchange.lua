@@ -22,7 +22,13 @@
 -- The exchange folder (ExtState "enth"/"exchange_dir" if set, else `enth-exchange` beside the project, else in
 -- REAPER's resource folder) holds, per instance, named after its FX GUID:
 --   <guid>.patch.json      the patch: exported here, edited or replaced by the agent, applied from here
---   <guid>.exchange.json   {"schema":"enth.exchange/1","fingerprint":…,"fx_guid":…,"format":…,"track":…,"fx_index":…}
+--   <guid>.exchange.json   {"schema":"enth.exchange/2","fingerprint":…,"fx_guid":…,"format":…,"track":…,"fx_index":…,
+--                           "host_params":[…],"event":"export"|"apply","at":"…Z","applied":null|{…}}
+--     `fingerprint` is the instance's after the event; `host_params` the parameters (0-71) automation drives, which the
+--     fingerprint leaves out; `applied` (after an apply) {"wrote": the applied patch's fingerprint, "before": the
+--     instance's before it, "exact": the plugin kept the file's text, "forced": written over a changed instance}.
+--     `enth rpp check AUDITION --exchange <guid>.exchange.json` says from it which clips of an audition are stale
+--     (lane EXC; /1 had none of the last four and a scheme-1 fingerprint).
 -- Apply refuses when the instance's fingerprint is no longer the one in the record (the sound was changed in REAPER
 -- since the export), writes the patch inside one undo block ("enth: apply patch", after a checkpoint "enth: state
 -- before apply" that holds the instance as it was, so one undo restores it exactly), and the caller verifies with
@@ -458,12 +464,20 @@ local function slurp(path)
   return text
 end
 
-local function record(track, fx, st, fingerprint)
+-- The exchange record (enth.exchange/2) after `event` ("export" or "apply"), `applied` the apply's facts or nil.
+local function record(track, fx, st, event, applied)
   local _, name = reaper.GetTrackName(track)
   local _, guid = M.id(track, fx)
+  local ap = "null"
+  if applied then
+    ap = string.format('{"wrote":"%s","before":"%s","exact":%s,"forced":%s}', applied.wrote, applied.before,
+      tostring(applied.exact), tostring(applied.forced))
+  end
   return string.format(
-    '{"schema":"enth.exchange/1","fingerprint":"%s","fx_guid":"%s","format":"%s","track":"%s","fx_index":%d}\n',
-    fingerprint, M.json_escape(guid), st.format, M.json_escape(name or ""), fx)
+    '{"schema":"enth.exchange/2","fingerprint":"%s","fx_guid":"%s","format":"%s","track":"%s","fx_index":%d,'
+      .. '"host_params":[%s],"event":"%s","at":"%s","applied":%s}\n',
+    st.fingerprint, M.json_escape(guid), st.format, M.json_escape(name or ""), fx, table.concat(st.driven or {}, ","),
+    event, os.date("!%Y-%m-%dT%H:%M:%SZ"), ap)
 end
 
 -- Writes <dir>/<guid>.patch.json (the patch as the plugin saved it) and <dir>/<guid>.exchange.json. Returns a table
@@ -475,7 +489,7 @@ function M.export_to(dir, track, fx)
   local base = dir .. "/" .. id
   local ok, err = write(base .. ".patch.json", st.patch)
   if not ok then return nil, err end
-  ok, err = write(base .. ".exchange.json", record(track, fx, st, st.fingerprint))
+  ok, err = write(base .. ".exchange.json", record(track, fx, st, "export"))
   if not ok then return nil, err end
   return { patch_file = base .. ".patch.json", record_file = base .. ".exchange.json", fingerprint = st.fingerprint,
     format = st.format }
@@ -516,7 +530,8 @@ function M.apply_from(dir, track, fx, force)
   local ok = reaper.TrackFX_SetNamedConfigParm(track, fx, st.key, M.state_with(st, patch))
   reaper.Undo_EndBlock2(0, M.UNDO_NAME, M.UNDO_STATE_FX)
   if not ok then return nil, "REAPER refused the state" end
-  return { before = st.fingerprint, wrote = M.fingerprint(patch, st.driven), base = base }
+  return { before = st.fingerprint, wrote = M.fingerprint(patch, st.driven), base = base,
+    forced = expected ~= st.fingerprint }
 end
 
 -- After `apply_from`: true and the new fingerprint once the plugin holds a patch other than the one it had (or the
@@ -526,7 +541,8 @@ function M.finish_apply(track, fx, applied)
   if not st then return false end
   if st.fingerprint == applied.before and applied.wrote ~= applied.before then return false end
   write(applied.base .. ".patch.json", st.patch)
-  write(applied.base .. ".exchange.json", record(track, fx, st, st.fingerprint))
+  write(applied.base .. ".exchange.json", record(track, fx, st, "apply", {
+    wrote = applied.wrote, before = applied.before, exact = st.fingerprint == applied.wrote, forced = applied.forced }))
   return true, st.fingerprint, st.fingerprint == applied.wrote
 end
 

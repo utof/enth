@@ -1,0 +1,249 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "CheckClipOut": {
+      "additionalProperties": false,
+      "description": "One clip's verdict.",
+      "properties": {
+        "file": {
+          "description": "The clip's file.",
+          "type": "string"
+        },
+        "is_patch_now": {
+          "description": "Its patch is the instance's patch now (the baseline before any edit, or the candidate applied since).",
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "patch": {
+          "description": "The patch's label (`baseline` or a candidate's).",
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "state": {
+          "description": "`fresh` (nothing checked changed) or `stale`.",
+          "type": "string"
+        },
+        "unchecked": {
+          "description": "What could not be checked: `performance` (none recorded at the audition, or none given now), `span` (a\nperformance file has no span).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "why": {
+          "description": "Why it is stale: `patch_changed` (the instance's patch, for the baseline; the candidate file, for a candidate),\n`performance_changed`, `span_changed` (the performance now covers another span than the clips),\n`instance_missing` (the project has no such instance now).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "patch",
+        "source",
+        "file",
+        "state",
+        "why",
+        "unchecked",
+        "is_patch_now"
+      ],
+      "type": "object"
+    },
+    "CheckPatchNowOut": {
+      "additionalProperties": false,
+      "description": "The instance's patch as it is now.",
+      "properties": {
+        "applied": {
+          "description": "For `exchange` after an apply: the label of the audition's patch that the instance holds now, when it is one of\nthem.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event": {
+          "description": "For `exchange`: `export` or `apply`, and when (UTC) the live action wrote the record.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "description": "The file read.",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "The instance's patch fingerprint (`fp2:`), or null when the project no longer holds the instance.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "`project` (the saved project: `--project`, else the one the audition rendered) or `exchange` (the record the\nlive actions keep, `--exchange`: as of its last export or apply).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "file"
+      ],
+      "type": "object"
+    },
+    "HostPerfOut": {
+      "additionalProperties": false,
+      "description": "The performance an audition was made against (lane EXC, 2026-12-15).",
+      "properties": {
+        "file": {
+          "description": "The file read.",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "The performance fingerprint (`fnv1a64:`, as the receipt's `fingerprints.perf`).",
+          "type": "string"
+        },
+        "from": {
+          "description": "`receipt` (`enth perf from-reaper`'s receipt, as the export action writes it with a time selection) or `perf`\n(an `enth.perf/1` file).",
+          "type": "string"
+        },
+        "patch_fingerprint": {
+          "description": "The patch fingerprint the receipt was captured with; null for a performance file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostSpanOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The span it was captured over (project seconds); null for a performance file, which has none."
+        }
+      },
+      "required": [
+        "from",
+        "file",
+        "fingerprint"
+      ],
+      "type": "object"
+    },
+    "HostSpanOut": {
+      "additionalProperties": false,
+      "description": "A span (project seconds).",
+      "properties": {
+        "end_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "start_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s",
+        "end_s"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.rpp-check/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.rpp-check/1` (lane EXC, 2026-12-15): whether an audition's clips still stand for the project, clip by clip.\nA clip is stale when what it rendered is not what would be rendered now: its patch (the project's for the\nbaseline, the candidate file's for a candidate, with the automated values left out as the fingerprint does), the\nperformance (by its fingerprint) or the span.",
+  "properties": {
+    "all_fresh": {
+      "description": "Every clip is fresh (nothing that was checked changed; see each clip's `unchecked`).",
+      "type": "boolean"
+    },
+    "audition": {
+      "description": "The audition record read (`rpp-audition.json`).",
+      "type": "string"
+    },
+    "clips": {
+      "description": "One entry per clip, in the audition's order.",
+      "items": {
+        "$ref": "#/$defs/CheckClipOut"
+      },
+      "type": "array"
+    },
+    "fresh": {
+      "description": "How many clips are fresh and how many stale.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "hint": {
+      "description": "The next step.",
+      "type": "string"
+    },
+    "instance": {
+      "description": "The instance's FX GUID (or its number when it has none), as the audition names it.",
+      "type": "string"
+    },
+    "notes": {
+      "description": "What to know.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "patch_now": {
+      "$ref": "#/$defs/CheckPatchNowOut",
+      "description": "The instance's patch now, and where that comes from."
+    },
+    "performance_now": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostPerfOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The performance now (`--receipt` or `--perf`), or null when none was given."
+    },
+    "schema": {
+      "const": "enth.rpp-check/1",
+      "description": "`enth.rpp-check/1`.",
+      "type": "string"
+    },
+    "stale": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema",
+    "audition",
+    "instance",
+    "patch_now",
+    "clips",
+    "fresh",
+    "stale",
+    "all_fresh",
+    "notes",
+    "hint"
+  ],
+  "title": "RppCheckOut",
+  "type": "object"
+}

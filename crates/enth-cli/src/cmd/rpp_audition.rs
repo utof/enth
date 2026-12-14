@@ -6,7 +6,8 @@
 //! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] [--fx N|{GUID}] --start S --end E [--pre S] [--tail S]
 //!                   [--sources synth,track,mix] [--labels A,B] (--reaper PATH | --reaper-command 'TEMPLATE {project}')
 //!                   [--wine] [--path-map POSIX=WINDOWS …] [--reaper-config FILE.ini] [--timeout S] [--render-rate HZ]
-//!                   [--rate HZ] [--no-match] --out DIR [--overwrite] [--keep-copies]
+//!                   [--performance RECEIPT.json|PERF.json] [--rate HZ] [--no-match] --out DIR [--overwrite]
+//!                   [--keep-copies]
 //! ```
 //!
 //! The safe route: the project is read and never written. For every patch (the baseline, the project's own, first)
@@ -16,13 +17,16 @@
 //! caller's template) into `DIR/renders/`, the copy is removed, and the files go to `enth audition` with their
 //! `--signals` and one window. The project's bytes are read again at the end (`project_unchanged`).
 //!
+//! The output is saved in `DIR` as `rpp-audition.json` too, with the patches' fingerprints and, given
+//! `--performance`, the performance's: `enth rpp check` (`cmd/rpp_check.rs`) sets them against the project later.
+//!
 //! A Windows REAPER under Wine (`--wine`, `--path-map`; lane EXC, 2026-12-15) is given Windows paths: the copy's and
 //! the render folder in it ([`PathMap`]). It writes into the same folder seen through the prefix's drive, so the
 //! renders are read back from here.
 //!
 //! **Errors:** exit 2 `no_reaper`, `bad_template`, `bad_path_map`, `unmapped_path`, `bad_span`, `bad_sources`,
 //! `bad_labels`, `too_many_candidates`, `not_on_a_track`, `out_exists`, `bad_timeout`, `bad_rate`, `which_fx`,
-//! `unknown_fx`; exit 3 `bad_rpp`,
+//! `unknown_fx`, `other_instance`; exit 3 `bad_performance`; exit 3 `bad_rpp`,
 //! `no_instance`, a candidate's own codes; exit 4 `render_failed`, `render_timeout`, `write_failed`, `verify_failed`;
 //! exit 5 `file_not_found`; `enth audition`'s own.
 
@@ -38,9 +42,81 @@ use crate::perf::{PerfArgs, parse_time};
 use crate::rpp::{self, Instance};
 use crate::rpp_render::{self, PathMap, Plan, Source};
 use crate::schema::{
-    AuditionOut, HostClipOut, HostPatchOut, HostRendersOut, HostSourceOut, HostSpanOut,
-    HostWindowOut, RppAuditionOut, ids,
+    AuditionOut, HostClipOut, HostPatchOut, HostPerfOut, HostRendersOut, HostSourceOut,
+    HostSpanOut, HostWindowOut, PerfFile, PerfFromReaperOut, RppAuditionOut, ids,
 };
+
+/// The file every audition leaves in its `--out` (this command's output): what `enth rpp check` reads.
+pub const RECORD: &str = "rpp-audition.json";
+
+/// Two spans are the same to the half millisecond (REAPER's time selection and a typed time differ in the last bits).
+pub(super) fn same_span(a: &HostSpanOut, b: &HostSpanOut) -> bool {
+    (a.start_s - b.start_s).abs() <= 5e-4 && (a.end_s - b.end_s).abs() <= 5e-4
+}
+
+/// An FX GUID without braces, upper case.
+pub(super) fn bare_guid(g: &str) -> String {
+    g.trim().trim_matches(['{', '}']).to_ascii_uppercase()
+}
+
+/// `--performance`: a receipt (`enth.perf-from-reaper/1`, for the instance `guid` when it has one) or a performance
+/// file (`enth.perf/1`), and its fingerprint.
+pub(super) fn read_performance(path: &Path, guid: Option<&str>) -> Result<HostPerfOut, CliError> {
+    let bytes = patchio::read_bytes(path)?;
+    let shown = patchio::show(&absolute(path));
+    let bad = |why: String| {
+        error::invalid(
+            "bad_performance",
+            format!("{shown}: {why}"),
+            "give the receipt the export action wrote with a time selection (<fx-guid>.receipt.json) or an enth.perf/1 file",
+        )
+        .in_file(shown.clone())
+    };
+    let v: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| bad(format!("not JSON: {e}")))?;
+    match v.get("schema").and_then(serde_json::Value::as_str) {
+        Some(ids::PERF_FROM_REAPER) => {
+            let r: PerfFromReaperOut = serde_json::from_value(v)
+                .map_err(|e| bad(format!("not a receipt this reads: {e}")))?;
+            if let Some(g) = guid
+                && bare_guid(g) != bare_guid(&r.instance.fx_guid)
+            {
+                return Err(error::usage(
+                    "other_instance",
+                    format!(
+                        "{shown} is a receipt of instance {}, not {g}",
+                        r.instance.fx_guid
+                    ),
+                    "give the receipt the export action wrote for this instance (named after its FX GUID)",
+                ));
+            }
+            Ok(HostPerfOut {
+                from: "receipt".to_owned(),
+                file: shown,
+                fingerprint: r.fingerprints.perf,
+                span: Some(HostSpanOut {
+                    start_s: r.span.start_s,
+                    end_s: r.span.end_s,
+                }),
+                patch_fingerprint: Some(r.fingerprints.patch),
+            })
+        }
+        Some(ids::PERF) | None => {
+            let f: PerfFile = serde_json::from_value(v)
+                .map_err(|e| bad(format!("not an enth.perf/1 performance: {e}")))?;
+            Ok(HostPerfOut {
+                from: "perf".to_owned(),
+                file: shown,
+                fingerprint: crate::capture::perf_fingerprint(&f),
+                span: None,
+                patch_fingerprint: None,
+            })
+        }
+        Some(other) => Err(bad(format!(
+            "its schema is {other}: neither a receipt nor a performance"
+        ))),
+    }
+}
 
 /// At most this many candidates beside the baseline.
 pub const MAX_CANDIDATES: usize = 3;
@@ -110,6 +186,12 @@ pub struct Args {
     /// `{config}`.
     #[arg(long, value_name = "FILE.ini")]
     pub reaper_config: Option<PathBuf>,
+    /// The performance the clips are made against: the receipt the export action writes with a time selection
+    /// (`<fx-guid>.receipt.json`, `enth perf from-reaper`'s) or an `enth.perf/1` file. Its fingerprint is recorded, so
+    /// `enth rpp check` can tell later whether the playing changed (REAPER renders the project's own playing either
+    /// way).
+    #[arg(long, value_name = "RECEIPT.json|PERF.json")]
+    pub performance: Option<PathBuf>,
     /// Give up on one REAPER run after this many seconds, ending its process group (default 120).
     #[arg(long, value_name = "SECONDS", default_value_t = 120)]
     pub timeout: u64,
@@ -563,6 +645,36 @@ pub fn run(a: &Args) -> Res {
         ));
     }
     let (baseline, _) = patchio::parse(inst.patch.as_bytes(), "the project's patch")?;
+    let mut notes: Vec<String> = Vec::new();
+    let performance = match &a.performance {
+        Some(f) => {
+            let perf = read_performance(f, inst.fx_guid.as_deref())?;
+            if let Some(span) = &perf.span
+                && !same_span(
+                    span,
+                    &HostSpanOut {
+                        start_s: start,
+                        end_s: end,
+                    },
+                )
+            {
+                notes.push(format!(
+                    "the performance was captured over {}-{} s and the clips cover {start}-{end} s: enth rpp check compares performances of the same span only",
+                    span.start_s, span.end_s
+                ));
+            }
+            if let Some(fp) = &perf.patch_fingerprint
+                && *fp != inst.fingerprint()
+            {
+                notes.push(format!(
+                    "the performance was captured with patch {fp}; the project's instance has {}",
+                    inst.fingerprint()
+                ));
+            }
+            Some(perf)
+        }
+        None => None,
+    };
     let mut patches = vec![HostPatchOut {
         label: "baseline".to_owned(),
         file: None,
@@ -571,7 +683,6 @@ pub fn run(a: &Args) -> Res {
         same_as_baseline: true,
     }];
     let mut texts = vec![None];
-    let mut notes: Vec<String> = Vec::new();
     for (path, label) in a.candidates.iter().zip(&names) {
         let (patch, n) = patchio::load(path)?;
         notes.extend(n.into_iter().map(|x| format!("{label}: {x}")));
@@ -595,7 +706,7 @@ pub fn run(a: &Args) -> Res {
         }
         patches.push(HostPatchOut {
             label: label.clone(),
-            file: Some(patchio::show(path)),
+            file: Some(patchio::show(&absolute(path))),
             fingerprint: inst.fingerprint_of(&json),
             changes,
             same_as_baseline: same,
@@ -872,9 +983,10 @@ pub fn run(a: &Args) -> Res {
             patchio::show(&out_dir)
         )
     };
+    let record = out_dir.join(RECORD);
     let out = RppAuditionOut {
         schema: ids::RPP_AUDITION.to_owned(),
-        project: p.name.clone(),
+        project: patchio::show(&project_abs),
         project_unchanged: unchanged,
         instance: instance_out(k, inst),
         span: HostSpanOut {
@@ -904,12 +1016,20 @@ pub fn run(a: &Args) -> Res {
             path_map: paths.shown(),
             config,
         },
+        performance,
+        record: patchio::show(&record),
         out: patchio::show(&out_dir),
         manifest,
         notes,
         hint,
     };
-    let mut reply = Reply::new(&out);
+    // The record keeps every number exact (the spans `enth rpp check` compares); the reply rounds as usual, except
+    // the spans and the window.
+    let text = serde_json::to_string_pretty(&crate::out::to_exact_value(&out))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    std::fs::write(&record, format!("{text}\n"))
+        .map_err(|e| error::write_failed(&patchio::show(&record), &e))?;
+    let mut reply = Reply::keeping(&out, &["span", "window"]);
     for n in &out.notes {
         reply = reply.note(&format!("note: {n}"));
     }

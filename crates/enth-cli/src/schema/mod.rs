@@ -126,6 +126,8 @@ pub mod ids {
     pub const RPP_APPLY: &str = "enth.rpp-apply/2";
     /// `enth rpp audition` (lane CAP; /2, lane EXC: the instance as `rpp-list/2`).
     pub const RPP_AUDITION: &str = "enth.rpp-audition/2";
+    /// `enth rpp check` (lane EXC): whether an audition's clips still stand for the project.
+    pub const RPP_CHECK: &str = "enth.rpp-check/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -446,6 +448,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::RPP_AUDITION,
         describes: "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
         generate: gen_schema::<RppAuditionOut>,
+    },
+    Entry {
+        name: "rpp-check",
+        id: ids::RPP_CHECK,
+        describes: "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
+        generate: gen_schema::<RppCheckOut>,
     },
 ];
 

@@ -142,6 +142,7 @@ local function build()
     4, 0.1, function(loaded)
     check("patch-loaded", loaded, "the plugin holds the capture patch")
     reaper.Main_SaveProjectEx(0, OUT .. "/capture-" .. tag .. ".rpp", 0)
+    data("project", OUT .. "/capture-" .. tag .. ".rpp")
     if not capture(1, enth, fx) then return finish() end
     -- After the capture: REAPER puts macro 1's envelope value at the edit cursor (0.2) into the instance when it gets
     -- to it, and a host move folds into the saved patch, so the fingerprint read before could be the injected text's.
@@ -153,6 +154,11 @@ local function build()
       if math.abs(t - 2.2) < 1e-6 then reaper.SetEnvelopePoint(m2, i, t, 0.4, shape, tension, false, true) end
     end
     reaper.Envelope_SortPoints(m2)
+    -- Lane EXC: the project with the moved point, for `enth rpp check` (an audition of the first save is then stale
+    -- for the performance and not for the patch).
+    local moved = OUT .. "/capture-" .. tag .. "-moved.rpp"
+    reaper.Main_SaveProjectEx(0, moved, 0)
+    data("moved-project", moved)
     capture(2, enth, fx)
 
     -- A JS gain stage after the instance and a JS MIDI transposer before it.

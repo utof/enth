@@ -118,6 +118,18 @@ end
 -- fingerprint counted, lane CAP's finding); the fingerprint must not. Saves exchange-<tag>-cursor0.rpp and -cursor3.rpp
 -- for the CLI's half (xtask/src/reaper/exchange.rs).
 local SLOT_2 = 9 -- the host parameter of slot 2 (osc1's pulse width in A and B, which a sine ignores)
+-- Macro 1's value and osc1's pulse width as the patch text holds them.
+local function host_values(patch)
+  return patch:match('"macros":%[{"value":([^,}]*)'), patch:match('"pw":([^,}]*)')
+end
+-- The instance holds the envelopes' values at `t` (0 or 3 s): macro 1 0 then 1 (0 until 2 s, 1 from 2.5 s), slot 2
+-- 0.25 then 0.75 (osc1.pw 27.5 then 72.5 %). The plugin folds a host value into the text it saves a little after
+-- REAPER sets it, so the phase waits for these, not for the first change.
+local function holds(track, fx, t)
+  local m1, pw = host_values(X.read(track, fx).patch)
+  if t == 0 then return m1 == "0.0" and pw == "27.5" end
+  return m1 == "1.0" and pw == "72.5"
+end
 local function cursor_phase(track, fx, dir, a_text, done_fn)
   reaper.SetEditCurPos(0, false, false)
   wait_until(function() local s = X.read(track, fx); return s and s.patch == a_text end, 4, 0.1, function(at_a)
@@ -129,20 +141,21 @@ local function cursor_phase(track, fx, dir, a_text, done_fn)
     reaper.InsertEnvelopePoint(env, 0, 0.25, 0, 0, false, true)
     reaper.InsertEnvelopePoint(env, 3, 0.75, 0, 0, false, true)
     reaper.Envelope_SortPoints(env)
-    wait_until(function() return X.read(track, fx).fingerprint ~= st_a.fingerprint end, 4, 0.1, function(edited)
+    wait_until(function() return X.read(track, fx).fingerprint ~= st_a.fingerprint and holds(track, fx, 0) end, 4, 0.1,
+      function(edited)
       local st0 = X.read(track, fx)
       check("new-envelope-is-an-edit", edited and table.concat(st0.driven, ",") == "0,9",
-        st_a.fingerprint .. " -> " .. st0.fingerprint .. ", driven " .. table.concat(st0.driven, ","))
+        st_a.fingerprint .. " -> " .. st0.fingerprint .. ", driven " .. table.concat(st0.driven, ",")
+          .. string.format(", at 0 s macro 1 %s and osc1.pw %s", host_values(st0.patch)))
       data("cursor0-fingerprint", st0.fingerprint)
       data("cursor0-scheme1", X.fnv1a64(st0.patch))
       reaper.Main_SaveProjectEx(0, OUT .. "/exchange-" .. tag .. "-cursor0.rpp", 0)
       local t0 = reaper.time_precise()
       reaper.SetEditCurPos(3.0, false, false)
-      wait_until(function() local s = X.read(track, fx); return s and s.patch ~= st0.patch end, 4, 0.1, function(moved)
+      wait_until(function() return holds(track, fx, 3) end, 4, 0.1, function(moved)
         local st3 = X.read(track, fx)
         data("cursor-push-s", string.format("%.2f", reaper.time_precise() - t0))
-        local m1 = st3.patch:match('"macros":%[{"value":([^,}]*)')
-        local pw = st3.patch:match('"pw":([^,}]*)')
+        local m1, pw = host_values(st3.patch)
         check("cursor-moves-the-patch-text", moved and X.fnv1a64(st3.patch) ~= X.fnv1a64(st0.patch),
           string.format("at 3 s macro 1 is %s and osc1.pw %s; scheme 1 %s -> %s", tostring(m1), tostring(pw),
             X.fnv1a64(st0.patch), X.fnv1a64(st3.patch)))
@@ -224,7 +237,12 @@ local function build()
         wait_until(function() return X.finish_apply(track, fx, result) end, 4, 0.1, function(took)
           local now = X.read(track, fx)
           check("apply-takes-patch", took and now.patch == b_text, now.fingerprint)
-          check("record-updated", slurp(result.base .. ".exchange.json"):find(now.fingerprint, 1, true) ~= nil, result.base)
+          local rec = slurp(result.base .. ".exchange.json")
+          -- Lane EXC: the record says what was applied (enth.exchange/2), so `enth rpp check --exchange` can use it.
+          check("record-updated", rec:find('"fingerprint":"' .. now.fingerprint .. '"', 1, true) ~= nil
+            and rec:find('"schema":"enth.exchange/2"', 1, true) ~= nil and rec:find('"event":"apply"', 1, true) ~= nil
+            and rec:find('"applied":{"wrote":"' .. result.wrote .. '","before":"' .. result.before .. '","exact":true,"forced":false}', 1, true) ~= nil
+            and rec:find('"host_params":[0]', 1, true) ~= nil, rec)
           data("live-fingerprint-b", now.fingerprint)
           check("envelope-kept-live", envelope_points(track, fx) == 3, envelope_points(track, fx) .. " points")
           render_to("render-exchange-" .. tag .. "-live")
