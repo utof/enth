@@ -1,0 +1,319 @@
+//! **Owner: lane EXC** (2026-12-15). `enth rpp check`: whether the clips of an earlier `enth rpp audition` still stand
+//! for the project, clip by clip (docs/agent-cli.md, "Are the clips still current?").
+//!
+//! ```text
+//! enth rpp check AUDITION [--project PROJECT.rpp | --exchange FX.exchange.json] [--performance RECEIPT.json|PERF.json]
+//! ```
+//!
+//! `AUDITION` is the audition's `--out` folder or the `rpp-audition.json` in it. A clip is **stale** when what it
+//! rendered is not what would be rendered now:
+//!
+//! - `patch_changed`: for the baseline, the instance's patch fingerprint now (the saved project, or the exchange record
+//!   the live actions keep) is not the one rendered; for a candidate, its file's (missing, or another fingerprint,
+//!   counted with the parameters automation drives now).
+//! - `performance_changed`: the performance given now (`--performance`) has another fingerprint than the one recorded.
+//! - `span_changed`: that performance covers another span than the clips.
+//! - `instance_missing`: the project no longer holds the instance.
+//!
+//! What cannot be checked is said per clip (`unchecked`): the performance, when the audition recorded none or none is
+//! given now; the span, for a performance file (it has none). Everything else about the project (other tracks, their
+//! effects, the master) is not compared: a `mix` clip can be out of date for reasons this does not see.
+//!
+//! **Errors:** exit 2 `other_instance`, `fingerprint_scheme` (an exchange record by an older script), `usage`; exit 3
+//! `bad_audition`, `bad_record`, `bad_performance`, `bad_rpp`; exit 5 `file_not_found`.
+
+use std::path::{Path, PathBuf};
+
+use super::rpp::read;
+use super::rpp_audition::{RECORD, bare_guid, read_performance, same_span};
+use super::{Reply, Res};
+use crate::error::{self, CliError};
+use crate::patchio;
+use crate::rpp;
+use crate::schema::{CheckClipOut, CheckPatchNowOut, RppAuditionOut, RppCheckOut, ids};
+
+/// `enth rpp check`'s arguments.
+#[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
+pub struct Args {
+    /// The audition's `--out` folder, or the `rpp-audition.json` in it.
+    #[arg(value_name = "AUDITION")]
+    pub audition: PathBuf,
+    /// The project as it is now (default: the one the audition rendered).
+    #[arg(long, value_name = "PROJECT.rpp", conflicts_with = "exchange")]
+    pub project: Option<PathBuf>,
+    /// The exchange record the live actions keep for the instance (`<fx-guid>.exchange.json`): the instance's patch as
+    /// of its last export or apply in the running REAPER, instead of the saved project.
+    #[arg(long, value_name = "FX.exchange.json")]
+    pub exchange: Option<PathBuf>,
+    /// The performance now: a new receipt from the export action (same time selection) or an `enth.perf/1` file.
+    #[arg(long, value_name = "RECEIPT.json|PERF.json")]
+    pub performance: Option<PathBuf>,
+}
+
+/// The instance's patch now: its fingerprint (none when the instance is gone) and the parameters automation drives.
+struct Now {
+    out: CheckPatchNowOut,
+    driven: Vec<usize>,
+}
+
+fn read_audition(path: &Path) -> Result<(PathBuf, RppAuditionOut), CliError> {
+    let file = if path.is_dir() {
+        path.join(RECORD)
+    } else {
+        path.to_path_buf()
+    };
+    let bytes = patchio::read_bytes(&file)?;
+    let shown = patchio::show(&file);
+    let bad = |why: String| {
+        error::invalid(
+            "bad_audition",
+            format!("{shown}: {why}"),
+            "give the --out folder of an enth rpp audition run (it holds rpp-audition.json)",
+        )
+        .in_file(shown.clone())
+    };
+    let v: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| bad(format!("not JSON: {e}")))?;
+    match v.get("schema").and_then(serde_json::Value::as_str) {
+        Some(ids::RPP_AUDITION) => {}
+        Some(other) => {
+            return Err(bad(format!(
+                "its schema is {other}, not {}: an audition before 2026-12-15 recorded no fingerprints this can check; render it again",
+                ids::RPP_AUDITION
+            )));
+        }
+        None => return Err(bad("no schema".to_owned())),
+    }
+    let a: RppAuditionOut = serde_json::from_value(v).map_err(|e| bad(e.to_string()))?;
+    Ok((file, a))
+}
+
+/// The instance's patch in the saved project.
+fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
+    let p = read(path)?;
+    let found = match a.instance.fx_guid.as_deref() {
+        Some(g) => p.instances.iter().find(|i| {
+            i.fx_guid
+                .as_deref()
+                .is_some_and(|x| bare_guid(x) == bare_guid(g))
+        }),
+        None => p.instances.get(a.instance.index.saturating_sub(1)),
+    };
+    Ok(Now {
+        out: CheckPatchNowOut {
+            from: "project".to_owned(),
+            file: patchio::show(path),
+            fingerprint: found.map(rpp::Instance::fingerprint),
+            event: None,
+            at: None,
+            applied: None,
+        },
+        driven: found.map(|i| i.driven.clone()).unwrap_or_default(),
+    })
+}
+
+/// The instance's patch as the live actions' exchange record has it (`enth.exchange/2`).
+fn from_exchange(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
+    let bytes = patchio::read_bytes(path)?;
+    let shown = patchio::show(path);
+    let bad = |why: String| {
+        error::invalid(
+            "bad_record",
+            format!("{shown}: {why}"),
+            "give the <fx-guid>.exchange.json the export or apply action wrote",
+        )
+        .in_file(shown.clone())
+    };
+    let v: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| bad(format!("not JSON: {e}")))?;
+    let text = |k: &str| v.get(k).and_then(serde_json::Value::as_str);
+    match text("schema") {
+        Some("enth.exchange/2") => {}
+        Some("enth.exchange/1") => {
+            return Err(error::usage(
+                "fingerprint_scheme",
+                format!(
+                    "{shown} was written by an older enth action (enth.exchange/1): its fingerprint is of scheme 1, which counted automated values"
+                ),
+                "run the \"enth: export patch\" action again (scripts/reaper of this enth), then check",
+            ));
+        }
+        other => return Err(bad(format!("not an exchange record ({other:?})"))),
+    }
+    let fingerprint = text("fingerprint")
+        .filter(|f| rpp::fingerprint_scheme(f) == Some(2))
+        .ok_or_else(|| bad("no fp2: fingerprint".to_owned()))?
+        .to_owned();
+    let guid = text("fx_guid").unwrap_or("");
+    if let Some(g) = a.instance.fx_guid.as_deref()
+        && bare_guid(g) != bare_guid(guid)
+    {
+        return Err(error::usage(
+            "other_instance",
+            format!("{shown} is the record of instance {guid}, not {g}"),
+            "give the record named after the audition's instance (its FX GUID)",
+        ));
+    }
+    let driven = v
+        .get("host_params")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| bad("no host_params".to_owned()))?
+        .iter()
+        .map(|x| {
+            x.as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n < rpp::HOST_PARAMS)
+                .ok_or_else(|| bad(format!("host_params holds {x}")))
+        })
+        .collect::<Result<Vec<usize>, CliError>>()?;
+    let applied = a
+        .patches
+        .iter()
+        .find(|p| p.fingerprint == fingerprint)
+        .map(|p| p.label.clone())
+        .filter(|_| text("event") == Some("apply"));
+    Ok(Now {
+        out: CheckPatchNowOut {
+            from: "exchange".to_owned(),
+            file: shown,
+            fingerprint: Some(fingerprint),
+            event: text("event").map(str::to_owned),
+            at: text("at").map(str::to_owned),
+            applied,
+        },
+        driven,
+    })
+}
+
+pub fn run(args: &Args) -> Res {
+    let (file, a) = read_audition(&args.audition)?;
+    let now = match (&args.exchange, &args.project) {
+        (Some(x), _) => from_exchange(x, &a)?,
+        (None, Some(p)) => from_project(p, &a)?,
+        (None, None) => from_project(Path::new(&a.project), &a)?,
+    };
+    let performance_now = args
+        .performance
+        .as_deref()
+        .map(|f| read_performance(f, a.instance.fx_guid.as_deref()))
+        .transpose()?;
+    let mut notes = Vec::new();
+    if now.out.from == "project" {
+        notes.push(format!(
+            "the patch now is {}'s as saved: edits in REAPER since its last save are not in it",
+            now.out.file
+        ));
+    } else {
+        notes.push(format!(
+            "the patch now is the live action's record ({} at {}): edits in REAPER since are not in it; run the export action for the newest",
+            now.out.event.as_deref().unwrap_or("?"),
+            now.out.at.as_deref().unwrap_or("?")
+        ));
+    }
+    if a.performance.is_none() {
+        notes.push("the audition recorded no performance (rpp audition --performance): whether the playing changed is not checked".to_owned());
+    } else if performance_now.is_none() {
+        notes.push("no --performance given now: whether the playing changed is not checked (capture the same span again with the export action and give its receipt)".to_owned());
+    }
+    notes.push("other tracks, their effects and the master are not compared: a track or mix clip can be out of date for reasons this does not see".to_owned());
+
+    // Each patch's fingerprint now: the instance's for the baseline, the file's for a candidate.
+    let mut patch_now: Vec<(String, Option<String>)> = Vec::new();
+    for p in &a.patches {
+        let fp = match &p.file {
+            None => now.out.fingerprint.clone(),
+            Some(f) => patchio::load(Path::new(f))
+                .ok()
+                .map(|(patch, _)| rpp::fingerprint(&patch.to_json(), &now.driven)),
+        };
+        if p.file.is_some() && fp.is_none() {
+            notes.push(format!(
+                "{}: {} cannot be read now",
+                p.label,
+                p.file.as_deref().unwrap_or("")
+            ));
+        }
+        patch_now.push((p.label.clone(), fp));
+    }
+    let perf_changed = match (&a.performance, &performance_now) {
+        (Some(was), Some(is)) => Some(was.fingerprint != is.fingerprint),
+        _ => None,
+    };
+    let span_changed = performance_now
+        .as_ref()
+        .and_then(|p| p.span.as_ref())
+        .map(|s| !same_span(s, &a.span));
+    let mut clips = Vec::with_capacity(a.clips.len());
+    for c in &a.clips {
+        let rendered = a.patches.iter().find(|p| p.label == c.patch);
+        let fp_now = patch_now
+            .iter()
+            .find(|(l, _)| *l == c.patch)
+            .and_then(|(_, f)| f.clone());
+        let mut why = Vec::new();
+        let mut unchecked = Vec::new();
+        if now.out.fingerprint.is_none() {
+            why.push("instance_missing".to_owned());
+        } else if rendered.is_none_or(|p| fp_now.as_deref() != Some(p.fingerprint.as_str())) {
+            why.push("patch_changed".to_owned());
+        }
+        match perf_changed {
+            Some(true) => why.push("performance_changed".to_owned()),
+            Some(false) => {}
+            None => unchecked.push("performance".to_owned()),
+        }
+        match span_changed {
+            Some(true) => why.push("span_changed".to_owned()),
+            None if performance_now.is_some() => unchecked.push("span".to_owned()),
+            Some(false) | None => {}
+        }
+        clips.push(CheckClipOut {
+            label: c.label.clone(),
+            patch: c.patch.clone(),
+            source: c.source.clone(),
+            file: c.file.clone(),
+            state: if why.is_empty() { "fresh" } else { "stale" }.to_owned(),
+            why,
+            unchecked,
+            is_patch_now: rendered
+                .is_some_and(|p| now.out.fingerprint.as_deref() == Some(p.fingerprint.as_str())),
+        });
+    }
+    let stale = clips.iter().filter(|c| c.state == "stale").count();
+    let fresh = clips.len() - stale;
+    let hint = if stale == 0 {
+        "the clips stand for the project as checked; listen on".to_owned()
+    } else {
+        format!(
+            "render them again from the project as it is now: enth rpp audition {} … --out NEW (the same candidates and span{})",
+            now.out.file,
+            if a.performance.is_some() {
+                ", --performance with the new receipt"
+            } else {
+                ""
+            }
+        )
+    };
+    let out = RppCheckOut {
+        schema: ids::RPP_CHECK.to_owned(),
+        audition: patchio::show(&file),
+        instance: a
+            .instance
+            .fx_guid
+            .clone()
+            .unwrap_or_else(|| a.instance.index.to_string()),
+        patch_now: now.out,
+        performance_now,
+        clips,
+        fresh,
+        stale,
+        all_fresh: stale == 0,
+        notes,
+        hint,
+    };
+    let mut reply = Reply::keeping(&out, &["span"]);
+    for n in &out.notes {
+        reply = reply.note(&format!("note: {n}"));
+    }
+    Ok(reply)
+}

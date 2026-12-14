@@ -422,7 +422,7 @@ expression: v
           "type": "string"
         },
         "fingerprint": {
-          "description": "FNV-1a 64 of `patch` (`fnv1a64:` and 16 hex digits), as `enth rpp` and the exchange record compute it.",
+          "description": "The patch fingerprint as `enth rpp` and the exchange record compute it (`fp2:`, scheme 2: the values of the\nparameters an active envelope drives left out; an older action's `fnv1a64:`, scheme 1, is read too).",
           "type": "string"
         },
         "patch": {

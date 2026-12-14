@@ -9,14 +9,26 @@
 -- Only the `patch` string inside the JSON is replaced; the host parameter values and every other field stay (the patch
 -- wins when the plugin loads it).
 --
--- The fingerprint of an instance is FNV-1a 64 of its `patch` text, `fnv1a64:` and 16 hex digits: the same as
--- `enth rpp export` and `enth rpp apply --fingerprint` compute from a saved project, so a patch exported live can be
--- written back from a project file and the other way round.
+-- The fingerprint of an instance (scheme 2, lane EXC, 2026-12-15) is `fp2:` and 16 hex digits: FNV-1a 64 of its
+-- `patch` text with the value of every host-driven parameter replaced by `null`. A host parameter (0-7 the macros,
+-- 8-71 the slots) is host-driven when an active automation envelope drives it: REAPER puts the envelope's value at
+-- the edit cursor into the instance and the plugin saves it into the patch, so that value tells where the cursor
+-- stood, not what the owner edited. For a macro it is `macros[N].value`; for a slot, the value of the parameter the
+-- slot points at. `enth rpp export` and `enth rpp apply --fingerprint` compute the same from a saved project
+-- (crates/enth-cli/src/rpp.rs; xtask/reaper/fingerprint-vectors.json holds cases both must give), so a patch exported
+-- live can be written back from a project file and the other way round. Scheme 1 (`fnv1a64:` of the whole text) is
+-- refused as another scheme: export again.
 --
 -- The exchange folder (ExtState "enth"/"exchange_dir" if set, else `enth-exchange` beside the project, else in
 -- REAPER's resource folder) holds, per instance, named after its FX GUID:
 --   <guid>.patch.json      the patch: exported here, edited or replaced by the agent, applied from here
---   <guid>.exchange.json   {"schema":"enth.exchange/1","fingerprint":…,"fx_guid":…,"format":…,"track":…,"fx_index":…}
+--   <guid>.exchange.json   {"schema":"enth.exchange/2","fingerprint":…,"fx_guid":…,"format":…,"track":…,"fx_index":…,
+--                           "host_params":[…],"event":"export"|"apply","at":"…Z","applied":null|{…}}
+--     `fingerprint` is the instance's after the event; `host_params` the parameters (0-71) automation drives, which the
+--     fingerprint leaves out; `applied` (after an apply) {"wrote": the applied patch's fingerprint, "before": the
+--     instance's before it, "exact": the plugin kept the file's text, "forced": written over a changed instance}.
+--     `enth rpp check AUDITION --exchange <guid>.exchange.json` says from it which clips of an audition are stale
+--     (lane EXC; /1 had none of the last four and a scheme-1 fingerprint).
 -- Apply refuses when the instance's fingerprint is no longer the one in the record (the sound was changed in REAPER
 -- since the export), writes the patch inside one undo block ("enth: apply patch", after a checkpoint "enth: state
 -- before apply" that holds the instance as it was, so one undo restores it exactly), and the caller verifies with
@@ -75,19 +87,28 @@ function M.b64_encode(bytes)
   return table.concat(out)
 end
 
--- ---- the fingerprint -----------------------------------------------------------------------------------------------
+-- ---- the hash ------------------------------------------------------------------------------------------------------
 
--- FNV-1a 64 of the text's bytes (Lua 5.4 integers wrap, as the hash wants).
-function M.fingerprint(text)
+M.FP2 = "fp2:"
+M.HOST_PARAMS = 72
+M.MACROS = 8
+
+local function fnv(text)
   local h = 0xcbf29ce484222325
   for i = 1, #text do
     h = h ~ text:byte(i)
     h = h * 0x100000001b3
   end
-  return string.format("fnv1a64:%016x", h)
+  return h
 end
 
--- ---- JSON: just enough to find and replace one string ----------------------------------------------------------------
+-- FNV-1a 64 of the text's bytes (Lua 5.4 integers wrap, as the hash wants): `fnv1a64:` and 16 hex digits (scheme 1's
+-- patch fingerprint).
+function M.fnv1a64(text)
+  return string.format("fnv1a64:%016x", fnv(text))
+end
+
+-- ---- JSON: just enough to find and replace one value -----------------------------------------------------------------
 
 local function ws(s, i)
   while true do
@@ -198,7 +219,136 @@ local function member(s, i, key)
   end
 end
 
+-- In the array at i, element k (from 0): its first index and the index just past it.
+local function element(s, i, k)
+  i = ws(s, i)
+  if s:byte(i) ~= 91 then error("bad JSON: an array expected") end
+  i = i + 1
+  local n = 0
+  while true do
+    i = ws(s, i)
+    local c = s:byte(i)
+    if c == 93 or c == nil then return nil end
+    if c == 44 then
+      i = i + 1
+    else
+      local vs, ve = skip_value(s, i)
+      if n == k then return vs, ve end
+      n = n + 1
+      i = ve
+    end
+  end
+end
+
+-- The scanners, for the REAPER scenario's checks (xtask/reaper/exchange.lua reads the shared fingerprint vectors).
+M.json_member = member
+M.json_element = element
+
+-- ---- the fingerprint -----------------------------------------------------------------------------------------------
+
+-- Slot `slot`'s address (from 1) in the patch text, or nil.
+local function slot_address(s, slot)
+  local ss = member(s, 1, "slots")
+  if not ss then return nil end
+  local vs, ve = member(s, ss, tostring(slot))
+  if not vs or s:byte(vs) ~= 34 then return nil end
+  return M.json_unescape(s:sub(vs + 1, ve - 2))
+end
+
+-- Where host parameter p's value is in the patch text (from 0: 0-7 the macros, 8-71 the slots), or nil.
+local function host_value_span(s, p)
+  if p < M.MACROS then
+    local ms = member(s, 1, "macros")
+    if not ms then return nil end
+    local es = element(s, ms, p)
+    if not es then return nil end
+    return member(s, es, "value")
+  end
+  if p >= M.HOST_PARAMS then return nil end
+  local addr = slot_address(s, p - M.MACROS + 1)
+  if not addr then return nil end
+  local target, param = addr:match("^([^.]*)%.(.*)$")
+  if not target then return nil end
+  if target == "voice" or target == "master" then
+    local ts = member(s, 1, target)
+    if not ts then return nil end
+    return member(s, ts, param)
+  end
+  for _, section in ipairs({ "generators", "voice_fx", "fx", "modulators" }) do
+    local ss = member(s, 1, section)
+    if ss then
+      local k = 0
+      while true do
+        local es = element(s, ss, k)
+        if not es then break end
+        local is, ie = member(s, es, "id")
+        if is and s:byte(is) == 34 and M.json_unescape(s:sub(is + 1, ie - 2)) == target then
+          local ps = member(s, es, "params")
+          if not ps then return nil end
+          return member(s, ps, param)
+        end
+        k = k + 1
+      end
+    end
+  end
+  return nil
+end
+
+-- The patch text with the value of each host parameter in `driven` (0-71) replaced by `null`: what the fingerprint is
+-- taken over. A value the text does not hold changes nothing.
+function M.host_normalised(patch, driven)
+  local spans = {}
+  for _, p in ipairs(driven or {}) do
+    local ok, vs, ve = pcall(host_value_span, patch, p)
+    if ok and vs then spans[#spans + 1] = { vs, ve } end
+  end
+  table.sort(spans, function(a, b)
+    if a[1] ~= b[1] then return a[1] < b[1] end
+    return a[2] < b[2]
+  end)
+  local out, at = {}, 1
+  for _, sp in ipairs(spans) do
+    if sp[1] >= at then
+      out[#out + 1] = patch:sub(at, sp[1] - 1)
+      out[#out + 1] = "null"
+      at = sp[2]
+    end
+  end
+  out[#out + 1] = patch:sub(at)
+  return table.concat(out)
+end
+
+-- The patch fingerprint, scheme 2: `fp2:` and FNV-1a 64 of the normalised text, 16 hex digits.
+function M.fingerprint(patch, driven)
+  return string.format("%s%016x", M.FP2, fnv(M.host_normalised(patch, driven)))
+end
+
+-- 2 for `fp2:` and 16 hex digits, 1 for `fnv1a64:` and 16, else nil.
+function M.fingerprint_scheme(text)
+  if not text then return nil end
+  if text:match("^fp2:%x+$") and #text == 20 then return 2 end
+  if text:match("^fnv1a64:%x+$") and #text == 24 then return 1 end
+  return nil
+end
+
 -- ---- the instance ----------------------------------------------------------------------------------------------------
+
+local function envelope_active(env)
+  local ok, chunk = reaper.GetEnvelopeStateChunk(env, "", false)
+  if not ok then return true end
+  return chunk:match("\nACT (%d)") ~= "0"
+end
+
+-- The host parameters (0-71) an active automation envelope drives, sorted.
+function M.driven(track, fx)
+  local out = {}
+  local n = math.min(M.HOST_PARAMS, reaper.TrackFX_GetNumParams(track, fx))
+  for p = 0, n - 1 do
+    local env = reaper.GetFXEnvelope(track, fx, p, false)
+    if env and envelope_active(env) then out[#out + 1] = p end
+  end
+  return out
+end
 
 -- "CLAP" or "VST3" when the FX is enth, else nil.
 function M.format_of(track, fx)
@@ -234,6 +384,7 @@ function M.read(track, fx)
   -- The `enth` field (the instance's own settings: its bend range is in its `midi` object), for the capture.
   local es, ee = member(json, fs, "enth")
   local enth = (es and json:byte(es) == 34) and M.json_unescape(json:sub(es + 1, ee - 2)) or ""
+  local driven = M.driven(track, fx)
   return {
     format = format,
     key = key,
@@ -244,7 +395,8 @@ function M.read(track, fx)
     pe = pe,
     patch = patch,
     enth = enth,
-    fingerprint = M.fingerprint(patch),
+    driven = driven,
+    fingerprint = M.fingerprint(patch, driven),
   }
 end
 
@@ -312,12 +464,20 @@ local function slurp(path)
   return text
 end
 
-local function record(track, fx, st, fingerprint)
+-- The exchange record (enth.exchange/2) after `event` ("export" or "apply"), `applied` the apply's facts or nil.
+local function record(track, fx, st, event, applied)
   local _, name = reaper.GetTrackName(track)
   local _, guid = M.id(track, fx)
+  local ap = "null"
+  if applied then
+    ap = string.format('{"wrote":"%s","before":"%s","exact":%s,"forced":%s}', applied.wrote, applied.before,
+      tostring(applied.exact), tostring(applied.forced))
+  end
   return string.format(
-    '{"schema":"enth.exchange/1","fingerprint":"%s","fx_guid":"%s","format":"%s","track":"%s","fx_index":%d}\n',
-    fingerprint, M.json_escape(guid), st.format, M.json_escape(name or ""), fx)
+    '{"schema":"enth.exchange/2","fingerprint":"%s","fx_guid":"%s","format":"%s","track":"%s","fx_index":%d,'
+      .. '"host_params":[%s],"event":"%s","at":"%s","applied":%s}\n',
+    st.fingerprint, M.json_escape(guid), st.format, M.json_escape(name or ""), fx, table.concat(st.driven or {}, ","),
+    event, os.date("!%Y-%m-%dT%H:%M:%SZ"), ap)
 end
 
 -- Writes <dir>/<guid>.patch.json (the patch as the plugin saved it) and <dir>/<guid>.exchange.json. Returns a table
@@ -329,7 +489,7 @@ function M.export_to(dir, track, fx)
   local base = dir .. "/" .. id
   local ok, err = write(base .. ".patch.json", st.patch)
   if not ok then return nil, err end
-  ok, err = write(base .. ".exchange.json", record(track, fx, st, st.fingerprint))
+  ok, err = write(base .. ".exchange.json", record(track, fx, st, "export"))
   if not ok then return nil, err end
   return { patch_file = base .. ".patch.json", record_file = base .. ".exchange.json", fingerprint = st.fingerprint,
     format = st.format }
@@ -346,9 +506,15 @@ function M.apply_from(dir, track, fx, force)
   patch = patch:gsub("^%s+", ""):gsub("%s+$", "")
   if patch:sub(1, 1) ~= "{" then return nil, base .. ".patch.json is not a patch" end
   local rec = slurp(base .. ".exchange.json") or ""
-  local expected = rec:match('"fingerprint"%s*:%s*"(fnv1a64:%x+)"')
+  local expected = rec:match('"fingerprint"%s*:%s*"([^"]*)"')
   if not force then
     if not expected then return nil, "no fingerprint in " .. base .. ".exchange.json: export first" end
+    local scheme = M.fingerprint_scheme(expected)
+    if scheme ~= 2 then
+      return nil, string.format("the export's fingerprint %s is %s: export again with this script and apply the "
+        .. "agent's patch to that export (nothing was written)", expected,
+        scheme == 1 and "of scheme 1 (an older enth), which counted automated values" or "not one enth gives")
+    end
     if expected ~= st.fingerprint then
       return nil, string.format("stale fingerprint: the instance has %s, the export had %s; its patch changed in REAPER since. "
         .. "Export again and merge, or force", st.fingerprint, expected)
@@ -364,7 +530,8 @@ function M.apply_from(dir, track, fx, force)
   local ok = reaper.TrackFX_SetNamedConfigParm(track, fx, st.key, M.state_with(st, patch))
   reaper.Undo_EndBlock2(0, M.UNDO_NAME, M.UNDO_STATE_FX)
   if not ok then return nil, "REAPER refused the state" end
-  return { before = st.fingerprint, wrote = M.fingerprint(patch), base = base }
+  return { before = st.fingerprint, wrote = M.fingerprint(patch, st.driven), base = base,
+    forced = expected ~= st.fingerprint }
 end
 
 -- After `apply_from`: true and the new fingerprint once the plugin holds a patch other than the one it had (or the
@@ -374,7 +541,8 @@ function M.finish_apply(track, fx, applied)
   if not st then return false end
   if st.fingerprint == applied.before and applied.wrote ~= applied.before then return false end
   write(applied.base .. ".patch.json", st.patch)
-  write(applied.base .. ".exchange.json", record(track, fx, st, st.fingerprint))
+  write(applied.base .. ".exchange.json", record(track, fx, st, "apply", {
+    wrote = applied.wrote, before = applied.before, exact = st.fingerprint == applied.wrote, forced = applied.forced }))
   return true, st.fingerprint, st.fingerprint == applied.wrote
 end
 

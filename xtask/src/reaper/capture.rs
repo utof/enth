@@ -114,6 +114,8 @@ pub(super) fn run(
         ),
     );
 
+    stale_check(sb, report, format, &bin, &log, (&b1, &b2), (&r1, &r2));
+
     // The chain: before the edit nothing is reported; with the JS stages, both are.
     let codes = |r: &serde_json::Value| -> Vec<(String, String)> {
         r["unrepresented"]
@@ -495,6 +497,157 @@ fn compare(report: &mut Report, scope: &str, r: &Wav, c: &Wav) {
         format!(
             "whole passage {:.1} dB below REAPER's level at lag 0",
             db(rms(&diff) / rms(reaper).max(1e-12))
+        ),
+    );
+}
+
+/// Lane EXC: `enth rpp audition` of the first save, made against capture 1's receipt, then `enth rpp check`: against
+/// the same project and receipt every clip is fresh; against the project saved after one envelope point moved and
+/// capture 2's receipt every clip is stale because the performance changed, and only that (the patch fingerprint is
+/// the same).
+fn stale_check(
+    sb: &Sandbox,
+    report: &mut Report,
+    format: Format,
+    bin: &Path,
+    log: &super::Log,
+    (b1, b2): (&Path, &Path),
+    (r1, r2): (&serde_json::Value, &serde_json::Value),
+) {
+    let tag = format.tag();
+    let scope = format!("{tag}/capture");
+    let file = |b: &Path, ext: &str| PathBuf::from(format!("{}.{ext}", b.display()));
+    let (Some(project), Some(moved)) = (log.data.get("project"), log.data.get("moved-project"))
+    else {
+        report.add(&scope, "stale-check", false, "the script saved no projects");
+        return;
+    };
+    let candidate = sb.out.join(format!("capture-b-{tag}.patch.json"));
+    let out = sb.out.join(format!("capture-audition-{tag}"));
+    let _ = std::fs::remove_dir_all(&out);
+    let Ok(command) = super::rpp_audition::template(sb, &format!("{tag}-capture-audition-reaper"))
+    else {
+        return;
+    };
+    if std::fs::write(&candidate, PATCH_B).is_err() {
+        report.add(&scope, "stale-check", false, "cannot write the candidate");
+        return;
+    }
+    let span = |k: &str| r1["span"][k].as_f64().unwrap_or(0.0).to_string();
+    let (start, end) = (span("start_s"), span("end_s"));
+    let (code, v) = enth(
+        bin,
+        &[
+            "rpp",
+            "audition",
+            project,
+            &show(&candidate),
+            "--labels",
+            "shimmer",
+            "--sources",
+            "mix",
+            "--start",
+            &start,
+            "--end",
+            &end,
+            "--performance",
+            &show(&file(b1, "receipt.json")),
+            "--reaper-command",
+            &command,
+            "--out",
+            &show(&out),
+        ],
+    );
+    report.add(
+        &scope,
+        "audition-records-fingerprints",
+        code == 0
+            && v["performance"]["fingerprint"] == r1["fingerprints"]["perf"]
+            && v["patches"][0]["fingerprint"] == r1["fingerprints"]["patch"]
+            && out.join("rpp-audition.json").exists(),
+        format!(
+            "exit {code} {} {}; performance {}, baseline {}",
+            v["error"],
+            v["message"],
+            v["performance"]["fingerprint"],
+            v["patches"][0]["fingerprint"]
+        ),
+    );
+    if code != 0 {
+        return;
+    }
+    let verdict = |c: &serde_json::Value| -> Vec<String> {
+        c["clips"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|x| {
+                        format!(
+                            "{} {} {} {}",
+                            x["label"].as_str().unwrap_or(""),
+                            x["state"].as_str().unwrap_or(""),
+                            x["why"],
+                            x["unchecked"]
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (code, same) = enth(
+        bin,
+        &[
+            "rpp",
+            "check",
+            &show(&out),
+            "--performance",
+            &show(&file(b1, "receipt.json")),
+        ],
+    );
+    report.add(
+        &scope,
+        "check-fresh-when-nothing-changed",
+        code == 0
+            && same["schema"] == "enth.rpp-check/1"
+            && same["all_fresh"] == true
+            && same["clips"].as_array().is_some_and(|c| {
+                c.len() == 2
+                    && c.iter()
+                        .all(|x| x["unchecked"].as_array().is_some_and(Vec::is_empty))
+            }),
+        format!("exit {code} {}; {:?}", same["error"], verdict(&same)),
+    );
+    let (code, after) = enth(
+        bin,
+        &[
+            "rpp",
+            "check",
+            &show(&out),
+            "--project",
+            moved,
+            "--performance",
+            &show(&file(b2, "receipt.json")),
+        ],
+    );
+    report.add(
+        &scope,
+        "check-stale-for-the-performance-only",
+        code == 0
+            && after["stale"] == 2
+            && after["clips"].as_array().is_some_and(|c| {
+                c.iter()
+                    .all(|x| x["why"] == serde_json::json!(["performance_changed"]))
+            })
+            && after["patch_now"]["fingerprint"] == v["patches"][0]["fingerprint"]
+            && r2["fingerprints"]["patch"] == r1["fingerprints"]["patch"],
+        format!(
+            "exit {code} {}; {:?}; patch now {} (rendered {}); performance {} -> {}",
+            after["error"],
+            verdict(&after),
+            after["patch_now"]["fingerprint"],
+            v["patches"][0]["fingerprint"],
+            r1["fingerprints"]["perf"],
+            r2["fingerprints"]["perf"]
         ),
     );
 }

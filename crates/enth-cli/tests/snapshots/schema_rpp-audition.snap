@@ -121,7 +121,7 @@ expression: v
           ]
         },
         "fingerprint": {
-          "description": "Its fingerprint as `enth rpp export` gives it (the baseline's is what `enth rpp apply` checks).",
+          "description": "Its fingerprint in the instance, as `enth rpp export` gives it (the baseline's is what `enth rpp apply`\nchecks; a candidate's is what the instance has once it is applied).",
           "type": "string"
         },
         "label": {
@@ -141,15 +141,75 @@ expression: v
       ],
       "type": "object"
     },
+    "HostPerfOut": {
+      "additionalProperties": false,
+      "description": "The performance an audition was made against (lane EXC, 2026-12-15).",
+      "properties": {
+        "file": {
+          "description": "The file read.",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "The performance fingerprint (`fnv1a64:`, as the receipt's `fingerprints.perf`).",
+          "type": "string"
+        },
+        "from": {
+          "description": "`receipt` (`enth perf from-reaper`'s receipt, as the export action writes it with a time selection) or `perf`\n(an `enth.perf/1` file).",
+          "type": "string"
+        },
+        "patch_fingerprint": {
+          "description": "The patch fingerprint the receipt was captured with; null for a performance file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostSpanOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The span it was captured over (project seconds); null for a performance file, which has none."
+        }
+      },
+      "required": [
+        "from",
+        "file",
+        "fingerprint"
+      ],
+      "type": "object"
+    },
     "HostRendersOut": {
       "additionalProperties": false,
       "description": "How REAPER was run.",
       "properties": {
+        "config": {
+          "description": "The configuration file REAPER ran with (`--reaper-config`, as REAPER was given it: `-cfgfile`), or null for\nits own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "count": {
           "description": "The runs (one per clip).",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "path_map": {
+          "description": "For `windows`, each folder's Windows path as `POSIX=WINDOWS`, the longest first, `/=Z:\\` (Wine's default\ndrive) last unless moved; empty for `native`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "paths": {
+          "description": "How REAPER was given paths: `native` (this system's), or `windows` (a Windows REAPER under Wine: `--wine`,\n`--path-map`).",
+          "type": "string"
         },
         "reaper": {
           "description": "The REAPER binary (`--reaper`) or the command template (`--reaper-command`).",
@@ -171,7 +231,9 @@ expression: v
         "count",
         "seconds",
         "reaper",
-        "sample_rate"
+        "sample_rate",
+        "paths",
+        "path_map"
       ],
       "type": "object"
     },
@@ -303,7 +365,7 @@ expression: v
           "type": "array"
         },
         "fingerprint": {
-          "description": "FNV-1a 64 of its saved patch (`fnv1a64:` and 16 hex digits): give it to `enth rpp apply --fingerprint`.",
+          "description": "Its patch's fingerprint (`fp2:` and 16 hex digits: FNV-1a 64 of the saved patch with the `host_driven` values\nas `null`): give it to `enth rpp apply --fingerprint`.",
           "type": "string"
         },
         "format": {
@@ -326,6 +388,13 @@ expression: v
         "fx_name": {
           "description": "Its own name, when the owner renamed it in REAPER.",
           "type": "string"
+        },
+        "host_driven": {
+          "description": "The host parameters an active envelope drives, by what they are in the patch (`macro1`,\n`slot3 filter1.cutoff`, `slot5 (empty)`): their values in the saved patch are REAPER's (the envelope at the\nedit cursor), so the fingerprint leaves them out (version 2).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "index": {
           "description": "Its number in the file, from 1: `--fx N`.",
@@ -365,15 +434,16 @@ expression: v
         "bypassed",
         "offline",
         "envelopes",
+        "host_driven",
         "fingerprint"
       ],
       "type": "object"
     }
   },
-  "$id": "enth.rpp-audition/1",
+  "$id": "enth.rpp-audition/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.rpp-audition/1`: the project's patch and candidates, rendered by REAPER over one window, as clips.",
+  "description": "`enth.rpp-audition/2`: the project's patch and candidates, rendered by REAPER over one window, as clips.",
   "properties": {
     "clips": {
       "description": "One clip per patch and source, in the order heard (each source's patches side by side).",
@@ -412,6 +482,17 @@ expression: v
       },
       "type": "array"
     },
+    "performance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostPerfOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The performance the clips were made against (`--receipt` or `--perf`; lane EXC), or null when none was given:\n`enth rpp check` then cannot say whether the playing changed since."
+    },
     "project": {
       "description": "The project read. It is never written: every render is of a copy.",
       "type": "string"
@@ -420,13 +501,17 @@ expression: v
       "description": "The project's bytes were the same after the renders as before. False only when something else (REAPER, the\nowner) saved it meanwhile: the clips are then of the project as it was read.",
       "type": "boolean"
     },
+    "record": {
+      "description": "This object, saved in `out` as `rpp-audition.json`: what `enth rpp check` reads to say whether the clips still\nstand for the project (lane EXC).",
+      "type": "string"
+    },
     "renders": {
       "$ref": "#/$defs/HostRendersOut",
       "description": "How REAPER was run."
     },
     "schema": {
-      "const": "enth.rpp-audition/1",
-      "description": "`enth.rpp-audition/1`.",
+      "const": "enth.rpp-audition/2",
+      "description": "`enth.rpp-audition/2`.",
       "type": "string"
     },
     "sources": {
@@ -456,6 +541,7 @@ expression: v
     "sources",
     "clips",
     "renders",
+    "record",
     "out",
     "manifest",
     "notes",

@@ -401,14 +401,179 @@ pub fn prepare(text: &str, inst: &Instance, plan: &Plan<'_>) -> Result<Prepared,
 }
 
 /// `{project}` in `template` replaced by `path` quoted for `sh` (single quotes; a `'` inside closed, escaped and
-/// reopened).
+/// reopened). A Windows path keeps its backslashes: inside single quotes `sh` takes them as they are.
 pub fn command_line(template: &str, path: &str) -> String {
-    let quoted = format!("'{}'", path.replace('\'', r"'\''"));
-    template.replace("{project}", &quoted)
+    template.replace("{project}", &sh_quoted(path))
+}
+
+/// `text` in single quotes for `sh` (a `'` inside closed, escaped and reopened).
+pub fn sh_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// The Windows path Wine gives this system's root by default: drive `Z:`.
+pub const WINE_ROOT: &str = "Z:\\";
+
+/// How the paths handed to REAPER are written (lane EXC, 2026-12-15): the copy's path (`{project}`, or the argument
+/// after `-renderproject`) and the render folder in the copy (`RENDER_FILE`). A native REAPER gets this system's
+/// paths. A Windows REAPER under Wine gets Windows paths: each POSIX folder mapped to a Windows one, the longest
+/// prefix (by whole path components) first, and `/` to `Z:\` (Wine's default drive) unless a map says otherwise.
+/// REAPER writes its renders into the Windows path, which is the same folder seen from here, so they are read back
+/// from the POSIX side.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PathMap {
+    /// (POSIX folder, Windows path without a trailing `\`), the most components first; empty for a native REAPER.
+    maps: Vec<(String, String)>,
+}
+
+impl PathMap {
+    /// A native REAPER's: paths as they are.
+    pub fn native() -> Self {
+        Self::default()
+    }
+
+    /// A Windows REAPER's under Wine: `given` (from [`PathMap::parse_map`]) and `/` as `Z:\` unless `given` maps `/`.
+    pub fn wine(given: &[(String, String)]) -> Self {
+        let mut maps: Vec<(String, String)> = Vec::new();
+        for (posix, win) in given {
+            if let Some(m) = maps.iter_mut().find(|(p, _)| p == posix) {
+                m.1.clone_from(win);
+            } else {
+                maps.push((posix.clone(), win.clone()));
+            }
+        }
+        if !maps.iter().any(|(p, _)| p == "/") {
+            maps.push(("/".to_owned(), WINE_ROOT.trim_end_matches('\\').to_owned()));
+        }
+        maps.sort_by_key(|(p, _)| std::cmp::Reverse(components(p).len()));
+        Self { maps }
+    }
+
+    /// One `--path-map POSIX=WINDOWS`: an absolute POSIX folder and a Windows path on a drive (`D:\Music`; `/` is taken
+    /// as `\`) or a share (`\\server\share`).
+    ///
+    /// # Errors
+    /// What is wrong with it, for the user.
+    pub fn parse_map(spec: &str) -> Result<(String, String), String> {
+        let (posix, win) = spec
+            .split_once('=')
+            .ok_or_else(|| format!("'{spec}' is not POSIX=WINDOWS"))?;
+        let posix = posix.trim();
+        if !posix.starts_with('/') {
+            return Err(format!("'{posix}' is not an absolute POSIX folder"));
+        }
+        let posix = if posix == "/" {
+            "/".to_owned()
+        } else {
+            format!("/{}", components(posix).join("/"))
+        };
+        let win = win.trim().replace('/', "\\");
+        let b = win.as_bytes();
+        let drive = b.len() >= 2
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && (b.len() == 2 || b[2] == b'\\');
+        let share =
+            win.starts_with("\\\\") && win[2..].split('\\').filter(|x| !x.is_empty()).count() >= 2;
+        if !(drive || share) {
+            return Err(format!(
+                "'{win}' is not a Windows path on a drive (D:\\Music) or a share (\\\\server\\share)"
+            ));
+        }
+        let start = if drive {
+            2
+        } else {
+            2 + win[2..].find('\\').unwrap_or(0) + 1
+        };
+        if let Some(bad) = win[start..]
+            .split('\\')
+            .filter(|c| !c.is_empty())
+            .find(|c| !windows_name(c))
+        {
+            return Err(format!("'{bad}' in '{win}' cannot be a Windows file name"));
+        }
+        Ok((posix, win.trim_end_matches('\\').to_owned()))
+    }
+
+    /// Windows paths (a Windows REAPER under Wine).
+    pub fn is_windows(&self) -> bool {
+        !self.maps.is_empty()
+    }
+
+    /// The maps as given back, `POSIX=WINDOWS`, longest first (empty for a native REAPER).
+    pub fn shown(&self) -> Vec<String> {
+        self.maps
+            .iter()
+            .map(|(p, w)| format!("{p}={}", windows_root(w)))
+            .collect()
+    }
+
+    /// `path` (absolute) as REAPER is to be given it.
+    ///
+    /// # Errors
+    /// A path that is not absolute, not UTF-8, or (for Windows) holds a name Windows cannot have.
+    pub fn path(&self, path: &std::path::Path) -> Result<String, String> {
+        let text = path
+            .to_str()
+            .ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
+        if !text.starts_with('/') {
+            return Err(format!("{text} is not absolute"));
+        }
+        if !self.is_windows() {
+            return Ok(text.to_owned());
+        }
+        let parts = components(text);
+        let (prefix, win) = self
+            .maps
+            .iter()
+            .find(|(p, _)| {
+                let pc = components(p);
+                parts.len() >= pc.len() && parts[..pc.len()] == pc[..]
+            })
+            .ok_or_else(|| format!("{text}: no --path-map covers it"))?;
+        let rest = &parts[components(prefix).len()..];
+        if let Some(bad) = rest.iter().find(|c| !windows_name(c)) {
+            return Err(format!(
+                "{text}: '{bad}' cannot be a Windows file name (it holds one of < > : \" | ? * \\ or a control character)"
+            ));
+        }
+        Ok(if rest.is_empty() {
+            windows_root(win)
+        } else {
+            format!("{win}\\{}", rest.join("\\"))
+        })
+    }
+}
+
+/// A POSIX path's names (no empty ones, no `.`).
+fn components(posix: &str) -> Vec<&str> {
+    posix
+        .split('/')
+        .filter(|c| !c.is_empty() && *c != ".")
+        .collect()
+}
+
+/// `Z:` as the folder `Z:\`; anything else as it is.
+fn windows_root(win: &str) -> String {
+    if win.len() == 2 && win.ends_with(':') {
+        format!("{win}\\")
+    } else {
+        win.to_owned()
+    }
+}
+
+/// A name Windows can have in a path (`..` included).
+fn windows_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name
+            .chars()
+            .any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\\') || c.is_control())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::rpp;
 
@@ -578,6 +743,124 @@ mod tests {
         let t = prepare(&with_fx, &insts[0], &plan(Source::Track)).unwrap();
         assert_eq!(t.bypassed, Vec::<String>::new());
         assert_eq!(t.text.matches("BYPASS 1").count(), 0);
+    }
+
+    #[test]
+    fn a_wine_reaper_gets_windows_paths() {
+        let p = Path::new;
+        let native = PathMap::native();
+        assert!(!native.is_windows());
+        assert_eq!(
+            native.path(p("/home/u/a b/song.rpp")).unwrap(),
+            "/home/u/a b/song.rpp"
+        );
+        assert!(native.path(p("song.rpp")).is_err());
+        // The default: / is Z:\.
+        let wine = PathMap::wine(&[]);
+        assert!(wine.is_windows());
+        assert_eq!(wine.shown(), ["/=Z:\\"]);
+        assert_eq!(
+            wine.path(p("/home/u/My Songs/song.enth-audition-1.rpp"))
+                .unwrap(),
+            r"Z:\home\u\My Songs\song.enth-audition-1.rpp"
+        );
+        assert_eq!(wine.path(p("/")).unwrap(), r"Z:\");
+        assert_eq!(wine.path(p("/tmp//x/./y/")).unwrap(), r"Z:\tmp\x\y");
+        // Names Windows cannot have are refused, never mangled.
+        for bad in [
+            "/tmp/a:b/x.rpp",
+            "/tmp/what?.rpp",
+            "/tmp/back\\slash.rpp",
+            "/tmp/q\"uote",
+        ] {
+            assert!(
+                wine.path(p(bad))
+                    .unwrap_err()
+                    .contains("cannot be a Windows file name"),
+                "{bad}"
+            );
+        }
+        // Given maps: the longest prefix by whole components wins; / can be moved too.
+        let maps: Vec<(String, String)> = [
+            "/home/u/Music=D:\\Music\\",
+            "/home/u=C:/users/u",
+            "/mnt/nas/=\\\\nas\\share",
+        ]
+        .iter()
+        .map(|m| PathMap::parse_map(m).unwrap())
+        .collect();
+        assert_eq!(
+            maps[0],
+            ("/home/u/Music".to_owned(), r"D:\Music".to_owned())
+        );
+        assert_eq!(maps[1], ("/home/u".to_owned(), r"C:\users\u".to_owned()));
+        assert_eq!(maps[2], ("/mnt/nas".to_owned(), r"\\nas\share".to_owned()));
+        let m = PathMap::wine(&maps);
+        assert_eq!(
+            m.shown(),
+            [
+                "/home/u/Music=D:\\Music",
+                "/home/u=C:\\users\\u",
+                "/mnt/nas=\\\\nas\\share",
+                "/=Z:\\"
+            ]
+        );
+        assert_eq!(
+            m.path(p("/home/u/Music/a/s.rpp")).unwrap(),
+            r"D:\Music\a\s.rpp"
+        );
+        assert_eq!(
+            m.path(p("/home/u/Musicx/s.rpp")).unwrap(),
+            r"C:\users\u\Musicx\s.rpp"
+        );
+        assert_eq!(m.path(p("/home/u/Music")).unwrap(), r"D:\Music");
+        assert_eq!(m.path(p("/mnt/nas/x.rpp")).unwrap(), r"\\nas\share\x.rpp");
+        assert_eq!(m.path(p("/opt/x.rpp")).unwrap(), r"Z:\opt\x.rpp");
+        let moved = PathMap::wine(&[PathMap::parse_map("/=Y:").unwrap()]);
+        assert_eq!(moved.shown(), ["/=Y:\\"]);
+        assert_eq!(moved.path(p("/a")).unwrap(), r"Y:\a");
+        // A later map for the same folder replaces the earlier.
+        let twice = PathMap::wine(&[
+            PathMap::parse_map("/srv=D:").unwrap(),
+            PathMap::parse_map("/srv/=E:\\").unwrap(),
+        ]);
+        assert_eq!(twice.path(p("/srv/a")).unwrap(), r"E:\a");
+        for bad in [
+            "/x",
+            "x=D:",
+            "/x=Music",
+            "/x=1:\\a",
+            "/x=\\\\nas",
+            "/x=D:\\a|b",
+            "/x=D:x",
+        ] {
+            assert!(PathMap::parse_map(bad).is_err(), "{bad}");
+        }
+        // The copy as a Windows REAPER reads it: RENDER_FILE holds the Windows folder; the line endings are the
+        // project's (CRLF here), which REAPER reads on every system.
+        let inst = &rpp::instances(STARTER).unwrap()[2];
+        let dir = wine
+            .path(p("/home/u/clips/renders/01-baseline-mix"))
+            .unwrap();
+        let mut pl = plan(Source::Mix);
+        pl.dir = &dir;
+        let prepared = prepare(STARTER, inst, &pl).unwrap();
+        assert!(
+            prepared
+                .text
+                .contains("  RENDER_FILE \"Z:\\home\\u\\clips\\renders\\01-baseline-mix\"\r\n")
+        );
+        assert_eq!(
+            prepared.text.matches('\n').count(),
+            prepared.text.matches("\r\n").count()
+        );
+        assert_eq!(
+            command_line(
+                "wine reaper.exe -renderproject {project}",
+                &wine.path(p("/s/it's.rpp")).unwrap()
+            ),
+            r"wine reaper.exe -renderproject 'Z:\s\it'\''s.rpp'"
+        );
     }
 
     #[test]
