@@ -154,8 +154,8 @@ fn catalogue() {
     insta::assert_json_snapshot!(catalogue_json());
 }
 
-/// The hidden (reserved) kinds. S2a's eleven lived here from F0m until lane INT-S2a listed them (2026-11-29), so the
-/// snapshot is empty today; the next phase's reserved kinds show up here.
+/// The hidden (reserved) kinds. S2a's eleven lived here from F0m until lane INT-S2a listed them (2026-11-29); lane
+/// VOX's `vocal` (2026-12-14) is here until it is listed.
 #[test]
 fn reserved_kinds() {
     let reserved: Vec<Value> = CATALOGUE
@@ -370,9 +370,12 @@ fn print_markdown() {
 /// (lane CAT, F1m). Regenerate with `cargo test -p enth-patch --test catalogue -- --ignored --nocapture
 /// print_reserved_markdown`.
 #[test]
-#[ignore = "prints the S2a kinds' tables for docs/dsp/<kind>.md; run by hand"]
+#[ignore = "prints the S2a kinds' tables (and the hidden vocal's) for docs/dsp/<kind>.md; run by hand"]
 fn print_reserved_markdown() {
-    for m in enth_patch::ModuleKind::S2A.iter().map(|k| k.spec()) {
+    let kinds = enth_patch::ModuleKind::S2A
+        .iter()
+        .chain([&enth_patch::ModuleKind::Vocal]);
+    for m in kinds.map(|k| k.spec()) {
         md_table(
             &format!(
                 "`{}` — {} ({}, ids `{}1`, `{}2`…; {} parameters)",

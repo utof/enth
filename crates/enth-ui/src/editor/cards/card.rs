@@ -276,6 +276,7 @@ fn has_picture(kind: ModuleKind) -> bool {
             | ModuleKind::Eq
             | ModuleKind::Delay
             | ModuleKind::Ladder
+            | ModuleKind::Vocal
     )
 }
 
@@ -357,7 +358,8 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
         | ModuleKind::Phaser
         | ModuleKind::Eq
         | ModuleKind::Delay
-        | ModuleKind::Ladder => {}
+        | ModuleKind::Ladder
+        | ModuleKind::Vocal => {}
     }
 }
 

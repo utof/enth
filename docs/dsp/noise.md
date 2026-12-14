@@ -1,6 +1,7 @@
 # Noise (`noise`)
 
 - Lane: P1a D1. The catalogue entry is `crates/enth-patch/src/catalogue/noise.rs` (frozen at F1, listed in [catalogue.md](catalogue.md)); the module contract is in [engine.md](engine.md).
+- **Noise with a path of its own (lane VOX, 2026-12-14).** A `noise` generator is summed with the oscillators before the voice effects, so a breath or a consonant takes whatever filter the voice takes. The hidden [`vocal`](vocal.md) filter has its own white noise (this page's xorshift32, seeded per note from the module's id) and sends it two ways: `breath` through the vowel's formants and `consonant` through a band of its own beside them.
 - Code: DSP in `crates/enth-dsp/src/noise.rs`; the module in `crates/enth-engine/src/modules/noise.rs`. Tests: the DSP file (white-box), `crates/enth-engine/tests/d1_modules.rs`, `d1_engine.rs` and `d1_noalloc.rs`. Goldens: `tests/golden/cases/noise-*.toml`. Bench: `crates/enth-engine/benches/noise.rs`.
 - Decisions behind it: research report 02 (`_local/sessions/2026-10-19-p1a-headless-core/02-dsp-modules.md`, Q2).
 - Sources: all own code. The generator is George Marsaglia's xorshift32 (below) and the pink filter uses the coefficients Julius O. Smith III published in *Spectral Audio Signal Processing*; algorithms and published numbers need no notice entry (`THIRD_PARTY_NOTICES.md` lists ported source), but both are cited here.
