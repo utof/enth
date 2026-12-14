@@ -6,6 +6,7 @@
 //! tests keeps the schemas honest instead.
 
 pub mod audition;
+pub mod capture;
 pub mod create;
 pub mod duel;
 pub mod ear;
@@ -19,6 +20,7 @@ use schemars::generate::SchemaSettings;
 use serde_json::Value;
 
 pub use audition::*;
+pub use capture::*;
 pub use create::*;
 pub use duel::*;
 pub use ear::*;
@@ -109,6 +111,10 @@ pub mod ids {
     pub const AUDITION: &str = "enth.audition/2";
     /// `enth perf from-midi` (lane PRF).
     pub const PERF_FROM_MIDI: &str = "enth.perf-from-midi/1";
+    /// `enth perf from-reaper` and its receipt (lane CAP).
+    pub const PERF_FROM_REAPER: &str = "enth.perf-from-reaper/1";
+    /// What REAPER's capture action writes, read by `enth perf from-reaper` (lane CAP).
+    pub const REAPER_CAPTURE: &str = "enth.reaper-capture/1";
     /// `enth rpp list` (lane PRF).
     pub const RPP_LIST: &str = "enth.rpp-list/1";
     /// `enth rpp export` (lane PRF).
@@ -399,6 +405,18 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::PERF_FROM_MIDI,
         describes: "the output of enth perf from-midi (a performance read from a MIDI file, with what was dropped)",
         generate: gen_schema::<PerfFromMidiOut>,
+    },
+    Entry {
+        name: "perf-from-reaper",
+        id: ids::PERF_FROM_REAPER,
+        describes: "the output of enth perf from-reaper and its receipt (the performance an instance played over a REAPER time selection, its lead-in, fingerprints and what REAPER does that it cannot carry)",
+        generate: gen_schema::<PerfFromReaperOut>,
+    },
+    Entry {
+        name: "reaper-capture",
+        id: ids::REAPER_CAPTURE,
+        describes: "what REAPER's capture action writes (scripts/reaper/enth_capture.lua), read by enth perf from-reaper",
+        generate: gen_schema::<ReaperCapture>,
     },
     Entry {
         name: "rpp-list",

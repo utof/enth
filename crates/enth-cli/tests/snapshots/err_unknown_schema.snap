@@ -54,6 +54,8 @@ exit: 3
     "duel-open",
     "audition",
     "perf-from-midi",
+    "perf-from-reaper",
+    "reaper-capture",
     "rpp-list",
     "rpp-export",
     "rpp-apply"

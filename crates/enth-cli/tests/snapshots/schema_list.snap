@@ -219,6 +219,16 @@ exit: 0
       "name": "perf-from-midi"
     },
     {
+      "describes": "the output of enth perf from-reaper and its receipt (the performance an instance played over a REAPER time selection, its lead-in, fingerprints and what REAPER does that it cannot carry)",
+      "id": "enth.perf-from-reaper/1",
+      "name": "perf-from-reaper"
+    },
+    {
+      "describes": "what REAPER's capture action writes (scripts/reaper/enth_capture.lua), read by enth perf from-reaper",
+      "id": "enth.reaper-capture/1",
+      "name": "reaper-capture"
+    },
+    {
       "describes": "the output of enth rpp list (the enth instances in a REAPER project)",
       "id": "enth.rpp-list/1",
       "name": "rpp-list"

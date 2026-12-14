@@ -2,6 +2,9 @@
 -- as one undo step ("enth: apply patch"), if the instance still has the patch it had at the export (its fingerprint in
 -- <fx-guid>.exchange.json). If the sound was changed in REAPER since, nothing is written: export again and merge. Set
 -- the ExtState "enth"/"apply_force" to "1" to write anyway. See enth_exchange.lua for the details.
+--
+-- Load: Actions > Show action list > New action > Load ReaScript, with enth_exchange.lua in the same folder (REAPER 6.71
+-- or later).
 local here = ({ reaper.get_action_context() })[2]:match("^(.*)[/\\]")
 local X = dofile(here .. "/enth_exchange.lua")
 

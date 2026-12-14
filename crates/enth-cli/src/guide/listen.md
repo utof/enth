@@ -54,6 +54,8 @@ interval by ear; `enth schema perf` has the fields.
 Macro and mod-wheel moves go in `"controls"` (`{"control":"macro1","time_s":1,"value":0.8,"ramp":true}`), and
 `"bpm"` and `"seed"` ride along; the flags win.
 A phrase played in a DAW: `enth perf from-midi phrase.mid --out p.json` (notes, bends, CC 1, tempo; it lists
-what it drops), then `--perf p.json`.
+what it drops), then `--perf p.json`. What an enth instance played in REAPER: the "enth: export patch" action
+with a time selection writes `<fx-guid>.perf.json` beside the patch, and a receipt of what it could not carry
+(FX after the instance, tempo changes, ...); `enth perf from-reaper` builds them from its capture.
 The patch inside a REAPER project: `enth rpp list song.rpp`, `enth rpp export song.rpp --fx N --out p.json`,
 then `enth rpp apply song.rpp p.json --fx N --fingerprint <from export>` writes a checked copy.

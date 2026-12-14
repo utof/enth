@@ -26,6 +26,7 @@
 )]
 
 mod aliases;
+pub mod capture;
 mod cli;
 mod cmd;
 pub mod error;
@@ -38,6 +39,7 @@ pub mod midi;
 pub mod out;
 mod patchio;
 pub mod perf;
+pub mod phrase;
 pub mod rpp;
 pub mod schema;
 mod table;
