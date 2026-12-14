@@ -31,6 +31,9 @@ allow = [
   "Unicode-3.0",
   "CC0-1.0",
   "BSD-1-Clause",   # nice-assert-no-alloc (nice-plug's assert_process_allocs) and assert_no_alloc; accepted 2026-10-19, ADR-0004
+  "Unlicense",      # a public-domain dedication with a permissive fallback (e.g. midly); accepted 2026-12-14, ADR-0004
+  "0BSD",           # BSD with no conditions at all, OSI-approved (e.g. the MTS-ESP client bindings); accepted 2026-12-14, ADR-0004
+  "WTFPL",          # "do what you want", no conditions (e.g. the HIIR half-band filters); accepted by the owner 2026-12-14, ADR-0004
 ]
 # Font licences only for the crate that ships egui's default fonts (same scoping as clack's deny.toml).
 exceptions = [
