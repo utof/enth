@@ -13,7 +13,9 @@
 //!
 //! The noise stream of a note starts from [`VoiceStart::seed`] (the render seed, the module id and the note index), as
 //! `noise`'s does, so no parameter ever reseeds it. A stereo plan runs the right channel's twin as a second `process`
-//! (the trait's default pair), from the same seed: the breath and the consonant are the same on both channels.
+//! (the trait's default pair) from the right channel's seed (`crate::stereo::channel_key`): there the breath and the
+//! consonant are another noise stream than the left's, decorrelated as the stereo path intends for a seeded effect;
+//! the voice through the formants stays the same on both channels.
 
 use enth_dsp::vocal::{self, Bandwidth, Segment, Shape, State, Structure, Tuning};
 use enth_patch::catalogue::{VocalBandwidth, VocalParam, VocalStructure};

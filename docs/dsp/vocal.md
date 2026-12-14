@@ -120,6 +120,7 @@ Not measured with callgrind (no bench or budget yet: the kind is hidden). By con
 - **No layout slot.** Layout 1, layout 2, `catalogue-v2.txt`, template 1, the S2a bank and the model do not know it; a model never proposes it. Whether a future layout 3 should hold it is open.
 - **The peaks are `M` above the input** (+13.5 dB at the default, +25.5 dB with a level at +12 dB); a consonant at 100 % adds a full-scale band of noise. No limiter. The cascade's static peak gain is at most +24.6 dB, but see [Fast sweeps](#stability-aliasing-determinism).
 - **A voice start cuts the ring and restarts the noise stream** from the note's seed.
+- **In a stereo plan** (a unison `wt` in the patch) the right channel's instance has the right channel's seed (engine.md, "Stereo voice path"), so its breath and consonant are another noise stream: a wider breath, while the voice through the formants is the same on both channels. The mono path, and so every render without a unison `wt`, has one stream. The alternative, the same noise on both channels so that `spread` 0 equals mono with a breath too, needs a channel-free seed in `VoiceStart`; not done (the coordinator's call).
 - **The editor shows its card** as it shows every kind's (knobs from the catalogue, no picture, as `formant`'s): nothing was laid out by hand; the only additions are short labels in `present.rs`'s tables (`Level 1`, `Cons freq`; `Form 1`, `C width` in the dense layout's 48 px cells), as `formant` has. Not in the Add menu while hidden.
 
 ## What it leaves out
