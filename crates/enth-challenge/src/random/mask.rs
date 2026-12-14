@@ -549,7 +549,11 @@ fn module_visibility(
         | ModuleKind::Phaser
         | ModuleKind::Eq
         | ModuleKind::Delay
-        | ModuleKind::Ladder => Visibility::Observable,
+        | ModuleKind::Ladder
+        // Lane WID's hidden kinds: never drawn by a generator, the same placeholder.
+        | ModuleKind::Width
+        | ModuleKind::ReverbSend
+        | ModuleKind::DelaySend => Visibility::Observable,
     }
 }
 

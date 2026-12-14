@@ -1,0 +1,24 @@
+description = "Lane WID width: a seven-copy unison saw pad at full spread with low notes (C1, C2 and a C3 triad) through width at its defaults (crossover 120 Hz, low width 0 %, high width 100 %): the bass made mono, the highs as they were. Guards the LR4 side split, the mid's all-pass and the hidden kind's id and table."
+sample_rate = 48000
+seconds = 1.5
+
+[source]
+kind = "patch"
+notes = [
+    { key = 24, velocity = 0.9, on_s = 0.0, off_s = 1.0 },
+    { key = 36, velocity = 0.9, on_s = 0.0, off_s = 1.0 },
+    { key = 48, velocity = 0.8, on_s = 0.05, off_s = 1.0 },
+    { key = 52, velocity = 0.8, on_s = 0.05, off_s = 1.0 },
+    { key = 55, velocity = 0.8, on_s = 0.05, off_s = 1.0 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1", polyphony = 8 }
+master = { level = -6 }
+generators = [
+    { id = "wt1", kind = "wt", params = { position = 67, unison = 7, detune = 25, spread = 100, phase_mode = "seeded", level = 50 } },
+]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 20, decay = 0, sustain = 100, release = 300 } }]
+fx = [{ id = "width1", kind = "width" }]

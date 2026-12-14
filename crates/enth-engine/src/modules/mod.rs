@@ -38,6 +38,9 @@
 //! | Kind | File | Role | Status | Lane |
 //! | --- | --- | --- | --- | --- |
 //! | `vocal` | `vocal.rs` | voice processor (per-voice effect) | built (2026-12-14), hidden | VOX |
+//! | `width` | `width.rs` | global processor | built (2026-12-14), hidden | WID |
+//! | `reverb_send` | `reverb_send.rs` | global processor | built (2026-12-14), hidden | WID |
+//! | `delay_send` | `delay_send.rs` | global processor | built (2026-12-14), hidden | WID |
 //!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
@@ -62,6 +65,10 @@ pub mod reverb;
 pub mod svf;
 pub mod vocal;
 pub mod wt;
+// Lane WID (2026-12-14).
+pub mod delay_send;
+pub mod reverb_send;
+pub mod width;
 
 #[cfg(test)]
 pub(crate) mod pair_test;
@@ -86,6 +93,10 @@ pub use phaser::Phaser;
 pub use reverb::Reverb;
 pub use svf::Svf;
 pub use vocal::Vocal;
+// Lane WID (2026-12-14).
+pub use delay_send::DelaySend;
+pub use reverb_send::ReverbSend;
+pub use width::Width;
 pub use wt::Wt;
 
 use crate::module::{
@@ -182,6 +193,12 @@ pub enum GlobalProcessorImpl {
     Eq(Eq),
     /// `delay` (S2a, reserved).
     Delay(Delay),
+    /// `width` (lane WID, hidden).
+    Width(Width),
+    /// `reverb_send` (lane WID, hidden).
+    ReverbSend(ReverbSend),
+    /// `delay_send` (lane WID, hidden).
+    DelaySend(DelaySend),
 }
 
 impl ModuleImpl {
@@ -260,6 +277,15 @@ impl ModuleImpl {
             ModuleKind::Delay => {
                 ModuleImpl::GlobalProcessor(GlobalProcessorImpl::Delay(Delay::new(values, cfg)))
             }
+            ModuleKind::Width => {
+                ModuleImpl::GlobalProcessor(GlobalProcessorImpl::Width(Width::new(values, cfg)))
+            }
+            ModuleKind::ReverbSend => ModuleImpl::GlobalProcessor(GlobalProcessorImpl::ReverbSend(
+                ReverbSend::new(values, cfg),
+            )),
+            ModuleKind::DelaySend => ModuleImpl::GlobalProcessor(GlobalProcessorImpl::DelaySend(
+                DelaySend::new(values, cfg),
+            )),
         }
     }
 
@@ -581,6 +607,9 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(_) => ModuleKind::Phaser,
             GlobalProcessorImpl::Eq(_) => ModuleKind::Eq,
             GlobalProcessorImpl::Delay(_) => ModuleKind::Delay,
+            GlobalProcessorImpl::Width(_) => ModuleKind::Width,
+            GlobalProcessorImpl::ReverbSend(_) => ModuleKind::ReverbSend,
+            GlobalProcessorImpl::DelaySend(_) => ModuleKind::DelaySend,
         }
     }
 
@@ -600,6 +629,13 @@ impl GlobalProcessorImpl {
             }
             (GlobalProcessorImpl::Eq(a), GlobalProcessorImpl::Eq(b)) => a.copy_state_from(b),
             (GlobalProcessorImpl::Delay(a), GlobalProcessorImpl::Delay(b)) => a.copy_state_from(b),
+            (GlobalProcessorImpl::Width(a), GlobalProcessorImpl::Width(b)) => a.copy_state_from(b),
+            (GlobalProcessorImpl::ReverbSend(a), GlobalProcessorImpl::ReverbSend(b)) => {
+                a.copy_state_from(b);
+            }
+            (GlobalProcessorImpl::DelaySend(a), GlobalProcessorImpl::DelaySend(b)) => {
+                a.copy_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -622,6 +658,13 @@ impl GlobalProcessorImpl {
             }
             (GlobalProcessorImpl::Eq(a), GlobalProcessorImpl::Eq(b)) => a.take_state_from(b),
             (GlobalProcessorImpl::Delay(a), GlobalProcessorImpl::Delay(b)) => a.take_state_from(b),
+            (GlobalProcessorImpl::Width(a), GlobalProcessorImpl::Width(b)) => a.take_state_from(b),
+            (GlobalProcessorImpl::ReverbSend(a), GlobalProcessorImpl::ReverbSend(b)) => {
+                a.take_state_from(b);
+            }
+            (GlobalProcessorImpl::DelaySend(a), GlobalProcessorImpl::DelaySend(b)) => {
+                a.take_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -637,6 +680,9 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.reset(start),
             GlobalProcessorImpl::Eq(m) => m.reset(start),
             GlobalProcessorImpl::Delay(m) => m.reset(start),
+            GlobalProcessorImpl::Width(m) => m.reset(start),
+            GlobalProcessorImpl::ReverbSend(m) => m.reset(start),
+            GlobalProcessorImpl::DelaySend(m) => m.reset(start),
         }
     }
 
@@ -650,6 +696,9 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.process(cx),
             GlobalProcessorImpl::Eq(m) => m.process(cx),
             GlobalProcessorImpl::Delay(m) => m.process(cx),
+            GlobalProcessorImpl::Width(m) => m.process(cx),
+            GlobalProcessorImpl::ReverbSend(m) => m.process(cx),
+            GlobalProcessorImpl::DelaySend(m) => m.process(cx),
         }
     }
 
@@ -664,6 +713,9 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.is_silent(),
             GlobalProcessorImpl::Eq(m) => m.is_silent(),
             GlobalProcessorImpl::Delay(m) => m.is_silent(),
+            GlobalProcessorImpl::Width(m) => m.is_silent(),
+            GlobalProcessorImpl::ReverbSend(m) => m.is_silent(),
+            GlobalProcessorImpl::DelaySend(m) => m.is_silent(),
         }
     }
 
@@ -678,6 +730,9 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.subnormals(),
             GlobalProcessorImpl::Eq(m) => m.subnormals(),
             GlobalProcessorImpl::Delay(m) => m.subnormals(),
+            GlobalProcessorImpl::Width(m) => m.subnormals(),
+            GlobalProcessorImpl::ReverbSend(m) => m.subnormals(),
+            GlobalProcessorImpl::DelaySend(m) => m.subnormals(),
         }
     }
 }
@@ -729,7 +784,7 @@ mod tests {
             }
         }
         // Each (role, kind) pair below is one variant of a role enum: 3 + 2 + 1 + 2, plus S2a's reserved kinds
-        // (5 + 2 + 5), and lane VOX's hidden `vocal`.
+        // (5 + 2 + 5), lane VOX's hidden `vocal` and lane WID's three hidden global processors.
         let expected: std::collections::BTreeSet<_> = [
             (Role::VoiceProcessor, ModuleKind::Osc),
             (Role::VoiceProcessor, ModuleKind::Noise),
@@ -752,6 +807,9 @@ mod tests {
             (Role::GlobalProcessor, ModuleKind::Phaser),
             (Role::GlobalProcessor, ModuleKind::Eq),
             (Role::GlobalProcessor, ModuleKind::Delay),
+            (Role::GlobalProcessor, ModuleKind::Width),
+            (Role::GlobalProcessor, ModuleKind::ReverbSend),
+            (Role::GlobalProcessor, ModuleKind::DelaySend),
         ]
         .into_iter()
         .collect();
