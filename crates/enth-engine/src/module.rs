@@ -102,9 +102,11 @@ impl PrepareCfg {
 /// segment boundary (step 2), read-only for modules. New fields may be added (additive only after F2).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NoteState {
-    /// Pitch at the start of this segment, in semitones (MIDI note number; fractional once glide or tuning apply).
+    /// Pitch at the start of this segment, in semitones (MIDI note number; fractional once glide or a pitch offset
+    /// apply): the sounding pitch, the key pitch after glide plus the voice's bend and note offset ([`crate::pitch`]).
     pub pitch_prev: [f32; MAX_VOICES],
-    /// Pitch at the end of this segment. Equal to `pitch_prev` unless the voice glides (lane S2b).
+    /// Pitch at the end of this segment. Equal to `pitch_prev` unless the voice glides (lane S2b) or its pitch
+    /// offset moves (lane PB).
     pub pitch_cur: [f32; MAX_VOICES],
     /// Note-on velocity, 0–1.
     pub velocity: [f32; MAX_VOICES],

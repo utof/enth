@@ -44,3 +44,9 @@ differences you hear reliably before you trust your ear on them.
 `enth audition ref.flac@2:42 a.patch.json b.patch.json --out DIR` (or `--embed` for `data_uri`s) does the
 above: one length, mono 16-bit 24 kHz, level-matched to -20 LUFS with each clip's gain reported (`--no-match`),
 `--band 1.5k-`, `--side`, `--concat`. `enth create --listen DIR` writes the target and its candidates the same way.
+
+## Pitch curves
+A performance can move pitch: a note's `"cents":38.71` (or `cents=38.7` in the short form) and its own
+`"pitch":[{"time_s":0.3,"cents":0},{"time_s":0.6,"cents":400}]`, and `"bend"` (the same curve for every note,
+within `"bend_range"` semitones, default 2). Hear a chord with one moving voice, or a slide, before judging an
+interval by ear; `enth schema perf` has the fields.

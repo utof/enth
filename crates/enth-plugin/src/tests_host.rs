@@ -20,7 +20,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use enth_engine::{EventKind, NoteKey};
 use enth_patch::{MacroIndex, ParamAddr, Patch, SlotIndex};
-use enth_render::{Automation, Control, Controller, Note, Performance, RenderSpec};
+use enth_render::{
+    Automation, Bend, Control, Controller, Note, NotePitch, Performance, RenderSpec, bend_semitones,
+};
 use enth_session::HostParam;
 use nice_plug::context::process::SendEventError;
 use nice_plug::midi::{Channel, Key, NoteEvent, VoiceID};
@@ -137,6 +139,9 @@ enum HostEvent {
     /// The host's transport reports this tempo from the block that starts at this frame on (lane TMP): like a
     /// parameter change it splits the block, because the host gives one tempo per block.
     Tempo(f64),
+    /// The host's transport is playing (or stopped) from the block that starts at this frame on (lane PB); it splits
+    /// the block like a tempo.
+    Playing(bool),
 }
 
 #[derive(Clone, Debug)]
@@ -182,6 +187,8 @@ fn with_timing(e: &Ev, timing: u32) -> Ev {
         | NoteEvent::NoteOff { timing: t, .. }
         | NoteEvent::Choke { timing: t, .. }
         | NoteEvent::PolyModulation { timing: t, .. }
+        | NoteEvent::PolyTuning { timing: t, .. }
+        | NoteEvent::MidiPitchBend { timing: t, .. }
         | NoteEvent::MidiCC { timing: t, .. } => *t = timing,
         other => panic!("not used here: {other:?}"),
     }
@@ -298,7 +305,12 @@ impl Host {
             // Split at parameter changes, as nice-plug does with sample-accurate automation.
             let mut cuts: Vec<usize> = todo
                 .iter()
-                .filter(|a| matches!(a.event, HostEvent::Param(..) | HostEvent::Tempo(_)))
+                .filter(|a| {
+                    matches!(
+                        a.event,
+                        HostEvent::Param(..) | HostEvent::Tempo(_) | HostEvent::Playing(_)
+                    )
+                })
                 .map(|a| a.frame as usize)
                 .filter(|&f| f > b0)
                 .collect();
@@ -313,6 +325,9 @@ impl Host {
                         HostEvent::Param(p, v) => self.set_param(p, v),
                         HostEvent::Tempo(bpm) => {
                             self.ctx.transport.as_mut().expect("a transport").tempo = Some(bpm);
+                        }
+                        HostEvent::Playing(playing) => {
+                            self.ctx.transport.as_mut().expect("a transport").playing = playing;
                         }
                         _ => {}
                     }
@@ -1374,4 +1389,257 @@ fn removing_and_adding_an_audio_route_in_the_editor_sound_like_the_host_loading_
         assert!(same(&edited, &loaded), "addition, block {block}");
         assert!(!same(&edited, &without), "it was added");
     }
+}
+
+// Lane PB: pitch bend, note expression tuning, the bend range and the resets.
+
+fn bend(frame: u64, channel: u8, raw: u16) -> At {
+    at(
+        frame,
+        HostEvent::Note(NoteEvent::MidiPitchBend {
+            timing: 0,
+            channel,
+            value: f32::from(raw) / 16_383.0,
+        }),
+    )
+}
+
+fn tuning(frame: u64, id: i32, key: u8, semitones: f32) -> At {
+    at(
+        frame,
+        HostEvent::Note(NoteEvent::PolyTuning {
+            timing: 0,
+            voice_id: VoiceID::ID(id),
+            channel: Channel::Number(0),
+            key: Key::Number(key),
+            tuning: semitones,
+        }),
+    )
+}
+
+fn cc(frame: u64, channel: u8, cc: u8) -> At {
+    at(
+        frame,
+        HostEvent::Note(NoteEvent::MidiCC {
+            timing: 0,
+            channel,
+            cc,
+            value: 0.0,
+        }),
+    )
+}
+
+/// The CLI's bend for a 14-bit MIDI bend at `frame`, read with `range`.
+fn cli_bend(frame: u64, raw: u16, range: f32) -> Bend {
+    Bend {
+        time_s: frame as f64 / f64::from(SR),
+        semitones: bend_semitones(raw, range),
+    }
+}
+
+#[test]
+fn pitch_bend_and_note_tuning_render_like_the_cli_at_every_block_size() {
+    let patch = golden();
+    let text = patch.to_json();
+    let sr = f64::from(SR);
+    let frames = 14_400;
+    // A wheel moved every 5 ms (240 frames) from the centre to the top, then two jumps; two notes, each tuned on its
+    // own by note id (CLAP note expression), the second one through its release.
+    let mut schedule = vec![on(0, 48, 0, 1.0), on(960, 55, 1, 0.5)];
+    let mut bends = Vec::new();
+    for k in 0..21u16 {
+        let frame = 2_000 + u64::from(k) * 240;
+        let raw = (8_192 + k * 410).min(16_383);
+        schedule.push(bend(frame, 0, raw));
+        bends.push(cli_bend(frame, raw, 2.0));
+    }
+    schedule.extend([
+        tuning(3_001, 1, 55, 0.387_096_8),
+        tuning(7_000, 0, 48, -1.0),
+        bend(8_000, 0, 2_000),
+        off(9_600, 55, 1),
+        tuning(10_000, 1, 55, -0.5),
+        bend(11_000, 0, 8_192),
+        off(12_000, 48, 0),
+    ]);
+    schedule.sort_by_key(|a| a.frame);
+    bends.extend([cli_bend(8_000, 2_000, 2.0), cli_bend(11_000, 8_192, 2.0)]);
+    let pitch = |frame: u64, note, semitones| NotePitch {
+        time_s: frame as f64 / sr,
+        note,
+        semitones,
+    };
+    let perf = Performance {
+        notes: vec![
+            Note::new(48, 1.0, 0.0, 12_000.0 / sr),
+            Note::new(55, 0.5, 960.0 / sr, 9_600.0 / sr),
+        ],
+        bends,
+        note_pitch: vec![
+            pitch(3_001, 1, 0.387_096_8),
+            pitch(7_000, 0, -1.0),
+            pitch(10_000, 1, -0.5),
+        ],
+        duration_s: f64::from(frames as u32) / sr,
+        ..Performance::default()
+    };
+    let expected = cli(&patch, &perf);
+    assert!(loud(&expected));
+    let unbent = cli(
+        &patch,
+        &Performance {
+            bends: Vec::new(),
+            note_pitch: Vec::new(),
+            ..perf.clone()
+        },
+    );
+    assert!(!same(&expected, &unbent), "the pitch is really played");
+    for block in BLOCKS {
+        let mut host = Host::new(Some(&text), None);
+        let got = host.render(frames, block, &schedule);
+        assert!(same(&got, &expected), "block {block}");
+    }
+}
+
+#[test]
+fn the_bend_range_comes_from_the_instance_state_and_the_session() {
+    let patch = golden();
+    let text = patch.to_json();
+    let sr = f64::from(SR);
+    let frames = 9_600;
+    let schedule = [
+        on(0, 57, 0, 1.0),
+        bend(2_400, 0, 16_383),
+        bend(4_800, 0, 0),
+        off(7_200, 57, 0),
+    ];
+    let perf = |range: f32| Performance {
+        notes: vec![Note::new(57, 1.0, 0.0, 0.15)],
+        bends: vec![cli_bend(2_400, 16_383, range), cli_bend(4_800, 0, range)],
+        duration_s: f64::from(frames as u32) / sr,
+        ..Performance::default()
+    };
+    // No `midi` object (every state saved before lane PB): +-2 semitones.
+    let mut host = Host::new(Some(&text), None);
+    assert!(same(
+        &host.render(frames, 64, &schedule),
+        &cli(&patch, &perf(2.0))
+    ));
+    // Saved at 12.
+    let enth = r#"{"schema":"enth.plugin-state/1","midi":{"bend_range":12}}"#;
+    let mut host = Host::new(Some(&text), Some(enth));
+    assert!(same(
+        &host.render(frames, 64, &schedule),
+        &cli(&patch, &perf(12.0))
+    ));
+    // Set through the session (an editor or an agent's state edit): read from the next block on, saved with the
+    // state.
+    let mut host = Host::new(Some(&text), None);
+    let _ = host.plugin.shared().with_session(|s| s.set_bend_range(48));
+    assert!(same(
+        &host.render(frames, 100, &schedule),
+        &cli(&patch, &perf(48.0))
+    ));
+    let saved = host.plugin.shared().with_session(|s| s.save_instance()).0;
+    assert!(saved.contains(r#""midi":{"bend_range":48}"#), "{saved}");
+    // 0 ignores the bend.
+    let _ = host.plugin.shared().with_session(|s| s.set_bend_range(0));
+    host.activate();
+    let plain = Performance {
+        bends: Vec::new(),
+        ..perf(2.0)
+    };
+    assert!(same(
+        &host.render(frames, 100, &schedule),
+        &cli(&patch, &plain)
+    ));
+}
+
+#[test]
+fn a_transport_start_and_cc_121_centre_the_bend_and_cc_123_does_not() {
+    let patch = golden();
+    let text = patch.to_json();
+    let sr = f64::from(SR);
+    let frames = 19_200;
+    // Bent while stopped; the transport starts at 4,800: centred. Bent again at 7,200; CC 121 on another channel
+    // leaves it, on its own channel at 9,600 centres it. Bent at 12,000; CC 123 (all notes off) at 14,400 ends the
+    // note and leaves the bend, which the next note (16,800) starts with.
+    let schedule = [
+        on(0, 60, 0, 1.0),
+        bend(0, 0, 16_383),
+        at(4_800, HostEvent::Playing(true)),
+        bend(7_200, 0, 4_096),
+        cc(8_400, 3, 121),
+        cc(9_600, 0, 121),
+        bend(12_000, 0, 12_288),
+        cc(14_400, 0, 123),
+        off(14_400, 60, 0),
+        on(16_800, 64, 1, 1.0),
+    ];
+    let perf = Performance {
+        notes: vec![
+            Note::new(60, 1.0, 0.0, 14_400.0 / sr),
+            Note::new(64, 1.0, 16_800.0 / sr, 1.0),
+        ],
+        bends: vec![
+            cli_bend(0, 16_383, 2.0),
+            cli_bend(4_800, 8_192, 2.0),
+            cli_bend(7_200, 4_096, 2.0),
+            cli_bend(9_600, 8_192, 2.0),
+            cli_bend(12_000, 12_288, 2.0),
+        ],
+        duration_s: f64::from(frames as u32) / sr,
+        ..Performance::default()
+    };
+    let expected = cli(&patch, &perf);
+    for block in BLOCKS {
+        let mut host = Host::new(Some(&text), None);
+        assert!(
+            same(&host.render(frames, block, &schedule), &expected),
+            "block {block}"
+        );
+    }
+    // Transport starts and stops alone change no bits.
+    let plain = [
+        at(0, HostEvent::Playing(true)),
+        on(0, 60, 0, 1.0),
+        at(4_800, HostEvent::Playing(false)),
+        at(9_600, HostEvent::Playing(true)),
+        cc(9_600, 0, 121),
+        off(14_400, 60, 0),
+    ];
+    let unbent = Performance {
+        notes: vec![Note::new(60, 1.0, 0.0, 14_400.0 / sr)],
+        duration_s: f64::from(frames as u32) / sr,
+        ..Performance::default()
+    };
+    let mut host = Host::new(Some(&text), None);
+    assert!(same(
+        &host.render(frames, 64, &plain),
+        &cli(&patch, &unbent)
+    ));
+}
+
+#[test]
+fn a_reset_centres_every_bend() {
+    let mut host = Host::new(Some(GOLDEN), None);
+    let schedule = [
+        bend(0, 0, 0),
+        bend(0, 5, 16_383),
+        on(0, 60, 0, 0.8),
+        at(4_800, HostEvent::Reset),
+        on(4_800, 64, 2, 0.8),
+        off(14_400, 64, 2),
+    ];
+    let (l, r) = host.render(24_000, 64, &schedule);
+    // After the reset the later note plays unbent, like a fresh render.
+    let perf = Performance {
+        notes: vec![Note::new(64, 0.8, 0.0, 0.2)],
+        duration_s: 0.4,
+        ..Performance::default()
+    };
+    assert!(same(
+        &(l[4_800..].to_vec(), r[4_800..].to_vec()),
+        &cli(&golden(), &perf)
+    ));
 }

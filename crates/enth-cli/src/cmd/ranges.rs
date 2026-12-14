@@ -8,7 +8,8 @@
 //! once after the sum. Depths in octaves, semitones or plain units are all distances along the destination's own
 //! normalised range (a Log parameter's octaves add, a linear one's units add). The sources run as the engine runs
 //! them: envelopes, velocity, macros and the mod wheel 0..1; an LFO or an MSEG -1..1 when bipolar, else 0..1; `key`
-//! `(note - 60) / 120` (notes 0 to 127). A route from a bypassed modulator adds nothing, a bypassed destination
+//! `(pitch - 60) / 120` (notes 0 to 127; the engine's `key` follows the sounding pitch, so a pitch bend takes it
+//! further, up to 96 semitones either way, which the figures leave out). A route from a bypassed modulator adds nothing, a bypassed destination
 //! module is not played, and an audio route is no move along a range at all: the compiler's own rules.
 
 use std::collections::BTreeSet;
@@ -45,7 +46,7 @@ fn ends(p: &Patch, src: &ModSource) -> (f32, f32, String) {
                 lo,
                 hi,
                 format!(
-                    "{}..{} (key, notes 0..127)",
+                    "{}..{} (key, notes 0..127 unbent)",
                     round4(f64::from(lo)),
                     round4(f64::from(hi))
                 ),
@@ -427,7 +428,7 @@ mod tests {
             r#"[{FORMANT}, {{"route": "key -> formant1.f1", "depth": "60%"}}]"#
         ));
         let a = alone(&p, the_route(&p, "key -> formant1.f1")).unwrap();
-        assert_eq!(a.swing, "-0.5..0.5583 (key, notes 0..127)");
+        assert_eq!(a.swing, "-0.5..0.5583 (key, notes 0..127 unbent)");
         let top = played(&p, "formant1.f1", 127, 1.0, 0.02);
         let bottom = played(&p, "formant1.f1", 0, 1.0, 0.02);
         assert_eq!(top.last().unwrap().to_bits(), a.to.to_bits());

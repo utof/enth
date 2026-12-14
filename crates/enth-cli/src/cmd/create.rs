@@ -553,6 +553,8 @@ impl Named {
                     "note" => n.key = true,
                     "vel" | "velocity" => n.vel = true,
                     "hold" => n.hold = true,
+                    // Pitch is reported by `override_perf` from the parsed performance.
+                    "cents" => {}
                     _ => n.times = true,
                 }
             }
@@ -596,6 +598,12 @@ fn override_perf(target: &mut Target, perf: Option<&Perf>, args: &Args) -> Vec<S
     {
         target.perf.hold_s = (off - first.on_s).max(0.0);
     }
+    if !perf.pitch.is_empty() {
+        notes.push(
+            "--perf's pitch (cents, pitch curves, bend) is not used: create plays one steady note at the key"
+                .to_owned(),
+        );
+    }
     if named.times {
         if perf.notes.len() > 1 {
             notes.push(format!(
@@ -628,8 +636,12 @@ fn played(record: &CreateRecord) -> PerfFile {
             vel,
             on_s: p.on_s,
             off_s: p.on_s + p.hold_s,
+            cents: None,
+            pitch: Vec::new(),
         }],
         dur_s: p.duration_s,
+        bend: Vec::new(),
+        bend_range: None,
     }
 }
 

@@ -160,7 +160,7 @@ expression: v
           "type": "string"
         },
         "swing": {
-          "description": "The source's full swing as the engine runs it: `0..1` (envelopes, velocity, macros, the mod wheel, a\nunipolar LFO or MSEG), `-1..1` (bipolar), `-0.5..0.5583` (`key`, notes 0 to 127).",
+          "description": "The source's full swing as the engine runs it: `0..1` (envelopes, velocity, macros, the mod wheel, a\nunipolar LFO or MSEG), `-1..1` (bipolar), `-0.5..0.5583` (`key`, notes 0 to 127 unbent; a pitch bend takes\nit further).",
           "type": [
             "string",
             "null"

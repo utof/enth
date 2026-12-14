@@ -84,7 +84,7 @@ mod tests_model;
 mod tests_review;
 
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 use enth_engine::Engine;
@@ -126,6 +126,9 @@ pub struct Shared {
     pub pump_wanted: AtomicBool,
     /// The monitor FX bypass `process()` hands the engine (ADR-0006).
     pub monitor_bypass: AtomicBool,
+    /// The MIDI pitch-bend range in semitones `process()` reads pitch bend with (lane PB; the instance state's
+    /// `midi.bend_range`, [`enth_session::DEFAULT_BEND_RANGE`] until a state or the session says otherwise).
+    pub bend_range: AtomicU8,
     /// A state load happened: `process()` takes the values it restored ([`Shared::restored`]) as its "last sent"
     /// without sending them, so values restored with the state never override the loaded patch in the engine, while
     /// a host change after the load still reaches it (docs/plugin.md).
@@ -172,6 +175,7 @@ impl Shared {
             session: Mutex::new(session),
             pump_wanted: AtomicBool::new(false),
             monitor_bypass: AtomicBool::new(false),
+            bend_range: AtomicU8::new(enth_session::DEFAULT_BEND_RANGE),
             rebaseline: AtomicBool::new(false),
             restored: process::Restored::new(),
             editor_closed: AtomicBool::new(false),
@@ -304,6 +308,7 @@ impl Shared {
         for request in requests {
             match request {
                 ShellRequest::MonitorBypass(on) => self.monitor_bypass.store(on, Ordering::Release),
+                ShellRequest::BendRange(range) => self.bend_range.store(range, Ordering::Release),
                 ShellRequest::RenameParams => {
                     if let Some(requests) = self.host.get() {
                         requests.request_param_info_rescan();
@@ -470,14 +475,16 @@ impl Plugin for Enth {
             // only records).
             s.fold_host(&host);
             let bypass = s.instance().monitor.fx_bypass;
-            s.activate(activation).map(|engine| (engine, bypass))
+            let range = s.instance().bend_range();
+            s.activate(activation).map(|engine| (engine, bypass, range))
         });
         debug_assert_eq!(writes.len(), 0, "only editor edits make host writes");
         // Only a sample rate outside the engine's range (8–384 kHz) fails: a valid patch always compiles. Then the
         // plugin plays silence rather than refuse to activate (clap-validator sweeps 1 kHz to 768 kHz); the session
         // stays detached and edits still work. The previous engine, if any, is dropped here on the main thread.
-        self.engine = result.ok().map(|(engine, bypass)| {
+        self.engine = result.ok().map(|(engine, bypass, range)| {
             self.shared.monitor_bypass.store(bypass, Ordering::Release);
+            self.shared.bend_range.store(range, Ordering::Release);
             engine
         });
         // CLAP voice info: the patch's voice count (its polyphony, or one in mono and legato), on the main thread.
@@ -568,9 +575,14 @@ impl Vst3Plugin for Enth {
         &[Vst3SubCategory::Instrument, Vst3SubCategory::Synth];
     // The MIDI controllers `notes::engine_event` reads, and no others (the fork's patch 7): VST3 delivers a CC only
     // through a parameter that `IMidiMapping` maps it to, one per controller and MIDI channel, and REAPER lists every
-    // one. CC 1 on 16 channels is 16 parameters, where nice-plug's default (all 130 controllers) is 2,080. A test keeps
-    // this list and `engine_event` in step; add pitch bend (129) here when the engine takes it.
-    const VST3_MIDI_CONTROLLERS: &'static [u8] = &[nice_plug::midi::control_change::MODULATION_MSB];
+    // one. CC 1 (the mod wheel), CC 121 (reset all controllers: centres the bend) and pitch bend (129, lane PB) on 16
+    // channels are 48 parameters, where nice-plug's default (all 130 controllers) is 2,080. A test keeps this list
+    // and `engine_event` in step.
+    const VST3_MIDI_CONTROLLERS: &'static [u8] = &[
+        nice_plug::midi::control_change::MODULATION_MSB,
+        nice_plug::midi::control_change::RESET_ALL_CONTROLLERS,
+        129, // kPitchBend
+    ];
 }
 
 /// The CLAP and VST3 entry points. In a module of their own so the allow below covers only nice-plug's expansion.
@@ -696,7 +708,7 @@ mod tests {
                     value: 0.5,
                 },
             };
-            notes::engine_event(&event).is_some()
+            notes::engine_event(&event, enth_session::DEFAULT_BEND_RANGE).is_some()
         };
         let read: Vec<u8> = (0..130).filter(|&c| reads(c)).collect();
         assert_eq!(read, <Enth as Vst3Plugin>::VST3_MIDI_CONTROLLERS);

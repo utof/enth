@@ -1,0 +1,47 @@
+description = "Lane PB: MIDI pitch bend on channel 0 (14-bit values read at the default +-2 semitone range, as the plugin reads a MIDI bend). A two-note chord (keys 48 and 55) through an svf at 100 % key tracking, so the filter follows the bent pitch: a drawn ramp from no bend to +2 semitones in 21 steps 5 ms apart (the engine joins them by straight lines), then jumps to -1 and -2 semitones and +1.42 (10 ms slides), back to no bend at 0.5 s, and a following note (key 60) at 0.6 s that plays unbent. cli-equal sends the bends as MIDI pitch bend."
+sample_rate = 48000
+seconds = 0.9
+
+[source]
+kind = "patch"
+notes = [
+    { key = 48, velocity = 0.8, on_s = 0.0, off_s = 0.55 },
+    { key = 55, velocity = 0.8, on_s = 0.02, off_s = 0.55 },
+    { key = 60, velocity = 0.8, on_s = 0.6, off_s = 0.85 },
+]
+bends = [
+    { time_s = 0.1, value = 8192 },
+    { time_s = 0.105, value = 8602 },
+    { time_s = 0.11, value = 9011 },
+    { time_s = 0.115, value = 9421 },
+    { time_s = 0.12, value = 9830 },
+    { time_s = 0.125, value = 10240 },
+    { time_s = 0.13, value = 10649 },
+    { time_s = 0.135, value = 11059 },
+    { time_s = 0.14, value = 11468 },
+    { time_s = 0.145, value = 11878 },
+    { time_s = 0.15, value = 12288 },
+    { time_s = 0.155, value = 12697 },
+    { time_s = 0.16, value = 13107 },
+    { time_s = 0.165, value = 13516 },
+    { time_s = 0.17, value = 13926 },
+    { time_s = 0.175, value = 14335 },
+    { time_s = 0.18, value = 14745 },
+    { time_s = 0.185, value = 15154 },
+    { time_s = 0.19, value = 15564 },
+    { time_s = 0.195, value = 15973 },
+    { time_s = 0.2, value = 16383 },
+    { time_s = 0.3, value = 4096 },
+    { time_s = 0.35, value = 0 },
+    { time_s = 0.42, value = 14000 },
+    { time_s = 0.5, value = 8192 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "filter1", kind = "svf", params = { cutoff = 1200, keytrack = 100 } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 2, decay = 0, sustain = 100, release = 30 } }]
