@@ -1,0 +1,227 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "I know: saw, parallel",
+    "description": "'I know' (a soft vowel onset, [aI] to 300 ms, [n] 320-400 ms, [oU] from 400 ms) from lane VOX's saw into a parallel vocal at speech bandwidths."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "level": 0,
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "vocal1",
+      "kind": "vocal",
+      "params": {
+        "f1": 730,
+        "f2": 1090,
+        "f3": 2440,
+        "resonance": 50,
+        "bandwidth": "speech",
+        "structure": "parallel"
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 5,
+        "decay": 0,
+        "sustain": 100,
+        "release": 200
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 5.5
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 7,
+        "time1": 0,
+        "level1": 0,
+        "time2": 4,
+        "level2": 100,
+        "time3": 32,
+        "level3": 100,
+        "time4": 35,
+        "level4": 35,
+        "time5": 40,
+        "level5": 35,
+        "time6": 43,
+        "level6": 100,
+        "time7": 100,
+        "level7": 100
+      }
+    },
+    {
+      "id": "mseg2",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 8,
+        "level2": 0,
+        "time3": 30,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    },
+    {
+      "id": "mseg3",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 6,
+        "time1": 0,
+        "level1": 0,
+        "time2": 31,
+        "level2": 0,
+        "time3": 34,
+        "level3": 100,
+        "time4": 40,
+        "level4": 100,
+        "time5": 44,
+        "level5": 0,
+        "time6": 100,
+        "level6": 0
+      }
+    },
+    {
+      "id": "mseg4",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 40,
+        "level2": 0,
+        "time3": 50,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    },
+    {
+      "id": "mseg6",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 55,
+        "level2": 0,
+        "time3": 85,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "mseg1",
+      "dst": "osc1.level",
+      "depth": 100
+    },
+    {
+      "src": "mseg2",
+      "dst": "vocal1.f1",
+      "depth": -27.23
+    },
+    {
+      "src": "mseg2",
+      "dst": "vocal1.f2",
+      "depth": 26.14
+    },
+    {
+      "src": "mseg2",
+      "dst": "vocal1.f3",
+      "depth": 3.18
+    },
+    {
+      "src": "mseg3",
+      "dst": "vocal1.f1",
+      "depth": -15.97
+    },
+    {
+      "src": "mseg3",
+      "dst": "vocal1.f2",
+      "depth": -6.84
+    },
+    {
+      "src": "mseg3",
+      "dst": "vocal1.f3",
+      "depth": -1.43
+    },
+    {
+      "src": "mseg4",
+      "dst": "vocal1.f1",
+      "depth": 16.48
+    },
+    {
+      "src": "mseg4",
+      "dst": "vocal1.f2",
+      "depth": -37.46
+    },
+    {
+      "src": "mseg4",
+      "dst": "vocal1.f3",
+      "depth": -4.07
+    },
+    {
+      "src": "mseg6",
+      "dst": "vocal1.f1",
+      "depth": -11.24
+    },
+    {
+      "src": "mseg6",
+      "dst": "vocal1.f2",
+      "depth": 8.43
+    },
+    {
+      "src": "mseg6",
+      "dst": "vocal1.f3",
+      "depth": -5.28
+    },
+    {
+      "src": "lfo1",
+      "dst": "osc1.fine",
+      "depth": 6
+    }
+  ]
+}

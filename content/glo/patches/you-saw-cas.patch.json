@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "you: saw, cascade",
+    "description": "'you' (voicing 110-190 ms, the vowel gliding [y] -> [u] from 180 to 480 ms) from lane VOX's saw into a cascade vocal at speech bandwidths."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "level": 0,
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "vocal1",
+      "kind": "vocal",
+      "params": {
+        "f1": 260,
+        "f2": 2070,
+        "f3": 3020,
+        "resonance": 50,
+        "bandwidth": "speech",
+        "consonant_freq": 5000,
+        "consonant_width": 2,
+        "structure": "cascade"
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 5,
+        "decay": 0,
+        "sustain": 100,
+        "release": 200
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 5.5
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 11,
+        "level2": 0,
+        "time3": 19,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    },
+    {
+      "id": "mseg2",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 5,
+        "time1": 0,
+        "level1": 0,
+        "time2": 2,
+        "level2": 100,
+        "time3": 16,
+        "level3": 100,
+        "time4": 30,
+        "level4": 10,
+        "time5": 100,
+        "level5": 10
+      }
+    },
+    {
+      "id": "mseg3",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 18,
+        "level2": 0,
+        "time3": 48,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    },
+    {
+      "id": "mseg4",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 5,
+        "time1": 0,
+        "level1": 0,
+        "time2": 2,
+        "level2": 100,
+        "time3": 12,
+        "level3": 100,
+        "time4": 22,
+        "level4": 0,
+        "time5": 100,
+        "level5": 0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "mseg1",
+      "dst": "osc1.level",
+      "depth": 100
+    },
+    {
+      "src": "mseg2",
+      "dst": "vocal1.breath",
+      "depth": 60
+    },
+    {
+      "src": "mseg4",
+      "dst": "vocal1.consonant",
+      "depth": 12
+    },
+    {
+      "src": "mseg3",
+      "dst": "vocal1.f2",
+      "depth": -36.17
+    },
+    {
+      "src": "mseg3",
+      "dst": "vocal1.f1",
+      "depth": 9.02
+    },
+    {
+      "src": "mseg3",
+      "dst": "vocal1.f3",
+      "depth": -22.86
+    },
+    {
+      "src": "lfo1",
+      "dst": "osc1.fine",
+      "depth": 6
+    }
+  ]
+}

@@ -59,6 +59,8 @@ Try a voiced source with controllable pulse shape, spectral tilt, air leakage an
 
 **Pass test.** Compare “you”, “there” and “I know” at C3 and G4, then on a bent phrase. Level-match, randomize order and listen without the word labels first. Check how well the consonant joins the vowel, how natural the held sound feels and whether it survives the room effect.
 
+**2026-12-15 (lane GLO): built, not yet heard.** A hidden generator, `glottis` ([docs/dsp/glottis.md](dsp/glottis.md)): the LF glottal pulse with Fant's `Rd` as the one shape control (pressed to breathy), Klatt's `TL` tilt, breath that pulses with the glottal cycle, and seeded flutter, jitter and shimmer. `content/glo/` is the pass test above as a kit: "you", "there" and "I know" at C3 and G4 and "you" on a bent phrase, lane VOX's saw into `vocal` against the glottis into the same `vocal` (parallel and cascade), plus a `key` → `f1` variant at G4, a nasal notch (an svf notch moved to 1.6 kHz in the [n]) and three onset recipes; `blind.py` shuffles each set behind neutral letters with a separate key and one level-matched audition per set; `measure.py` reports tilt, noise over the glottal cycle, pitch statistics and the low harmonics. Not tested through the room effect.
+
 ## Later, when a real sound calls for it
 
 - **Impacts, mallets and strings.** Try a tunable bank of ringing modes excited by a short noise burst or a user-supplied transient. Separate each mode's pitch ratio and decay. Compare with the existing comb and a REAPER sampler first.
