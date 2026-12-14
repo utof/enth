@@ -60,6 +60,7 @@ fn kinds(session: &mut Session) -> Vec<&'static str> {
             ShellRequest::Host(_) => "host",
             ShellRequest::RenameParams => "rename",
             ShellRequest::MonitorBypass(_) => "monitor",
+            ShellRequest::BendRange(_) => "bend",
             ShellRequest::PatchEdited => "dirty",
         })
         .collect()

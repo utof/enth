@@ -9,7 +9,9 @@ use std::ffi::CStr;
 use std::time::Instant;
 
 use clack_extensions::state::PluginState;
-use clack_host::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent};
+use clack_host::events::event_types::{
+    MidiEvent, NoteExpressionEvent, NoteExpressionType, NoteOffEvent, NoteOnEvent, ParamValueEvent,
+};
 use clack_host::events::spaces::CoreEventSpace;
 use clack_host::prelude::*;
 use serde_json::{Value, json};
@@ -420,6 +422,25 @@ impl JobRunner {
                     time,
                     0,
                     [0xB0 | (channel & 0x0F), *cc & 0x7F, *value & 0x7F],
+                )),
+                Kind::MidiBend { channel, value } => self.events_in.push(&MidiEvent::new(
+                    time,
+                    0,
+                    [
+                        0xE0 | (channel & 0x0F),
+                        (*value & 0x7F) as u8,
+                        ((*value >> 7) & 0x7F) as u8,
+                    ],
+                )),
+                Kind::NoteTuning {
+                    key,
+                    note_id,
+                    semitones,
+                } => self.events_in.push(&NoteExpressionEvent::new(
+                    time,
+                    Pckn::new(0u16, 0u16, *key, *note_id),
+                    NoteExpressionType::Tuning,
+                    *semitones,
                 )),
             }
         }

@@ -3,7 +3,8 @@
 # "Macro N", the mod wheel as MIDI CC 1) and the plugin takes MIDI CCs (`MidiConfig::MidiCCs`).
 # The cases the test host skips itself (seeds other than the default, the stand-in sine, engine-address automation)
 # are listed too: they are reported as skipped, never compared (`wt-automation` is one). Since lane SKS (S2a) the 14
-# `wt-*` cases are in, audio routes included. Run with --min-compared 60.
+# `wt-*` cases are in, audio routes included. Since lane PB `pitch-bend` (MIDI pitch bend, 14-bit, the default range of
+# 2 semitones) and `pitch-notes` (CLAP note expression tuning by note id) are in. Run with --min-compared 60.
 cases = [
     "adsr-long-release",
     "adsr-pad",
@@ -59,6 +60,8 @@ cases = [
     "osc-tri-440",
     "osc-tri-55",
     "osc-wave-switch",
+    "pitch-bend",
+    "pitch-notes",
     "ref-saw-1v",
     "ref-saw-gate",
     "reverb-chord",
