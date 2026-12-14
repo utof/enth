@@ -100,6 +100,48 @@ pub struct InstanceState {
         deserialize_with = "crate::learn::lenient_learn"
     )]
     pub learn: Option<crate::learn::LearnState>,
+    /// MIDI input settings (lane PB): the pitch-bend range. Optional and omitted when `None`, which means the
+    /// defaults ([`MidiState::default`], a range of [`DEFAULT_BEND_RANGE`]); the session stores `None` for the default,
+    /// so a state that never changed it saves the same bytes as before the field existed (state version 1). Read
+    /// leniently: a `midi` object this build cannot decode gives the defaults and never fails the rest of the field.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_midi"
+    )]
+    pub midi: Option<MidiState>,
+}
+
+/// The pitch-bend range of an instance that never set one, in semitones: a full MIDI bend (14-bit 0 or 16,383) is
+/// ±2 semitones, the General MIDI default and `enth.perf/1`'s default `bend_range`.
+pub const DEFAULT_BEND_RANGE: u8 = 2;
+
+/// The widest pitch-bend range, in semitones (the engine clamps every pitch offset to ±96).
+pub const MAX_BEND_RANGE: u8 = 96;
+
+/// MIDI input settings (lane PB).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MidiState {
+    /// What a full MIDI pitch bend means, in whole semitones, 0 to [`MAX_BEND_RANGE`] (a larger value reads as 96):
+    /// 2 is the General MIDI default, 12 an octave, 48 MPE's per-note convention; 0 ignores pitch bend. A 14-bit
+    /// value `v` bends by `(v − 8192) / 8192 × range` below the centre and `(v − 8192) / 8191 × range` above it
+    /// (`enth_engine::bend_semitones`), exactly what `enth render` plays for a performance's `bend` with the same
+    /// `bend_range`. An integer, so the saved bytes never depend on float formatting.
+    pub bend_range: u8,
+}
+
+impl Default for MidiState {
+    fn default() -> Self {
+        MidiState {
+            bend_range: DEFAULT_BEND_RANGE,
+        }
+    }
+}
+
+/// `midi`, leniently: anything this build cannot decode is `None` (the defaults).
+fn lenient_midi<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<MidiState>, D::Error> {
+    let value = Option::<Value>::deserialize(d)?;
+    Ok(value.and_then(|v| serde_json::from_value(v).ok()))
 }
 
 /// Monitoring switches (ADR-0006).
@@ -144,6 +186,14 @@ struct InstanceFile<'a> {
 }
 
 impl InstanceState {
+    /// The pitch-bend range in semitones: the `midi` object's (at most [`MAX_BEND_RANGE`]), or
+    /// [`DEFAULT_BEND_RANGE`] without one.
+    pub fn bend_range(&self) -> u8 {
+        self.midi
+            .as_ref()
+            .map_or(DEFAULT_BEND_RANGE, |m| m.bend_range.min(MAX_BEND_RANGE))
+    }
+
     /// The `enth` field's text: compact JSON, schema first, byte-deterministic.
     pub fn to_json(&self) -> String {
         let file = InstanceFile {
@@ -500,8 +550,8 @@ impl Session {
         }
     }
 
-    /// Load an `enth` field: on error the defaults, reported. Pushes [`ShellRequest::MonitorBypass`] with the
-    /// loaded value. Never touches the patch or the history. **Host main thread** (nice-plug's field `set`), never
+    /// Load an `enth` field: on error the defaults, reported. Pushes [`ShellRequest::MonitorBypass`] and
+    /// [`ShellRequest::BendRange`] with the loaded values. Never touches the patch or the history. **Host main thread** (nice-plug's field `set`), never
     /// the audio thread: the editor never calls `GuiContext::set_state`.
     ///
     /// A field written by a **newer** build (`schema_too_new`) is kept as text and written back unchanged by every
@@ -531,6 +581,8 @@ impl Session {
         self.learn_reconcile_load(live_lesson);
         self.requests
             .push(ShellRequest::MonitorBypass(self.instance.monitor.fx_bypass));
+        self.requests
+            .push(ShellRequest::BendRange(self.instance.bend_range()));
         report
     }
 

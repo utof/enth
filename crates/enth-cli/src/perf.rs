@@ -5,16 +5,25 @@
 //! wrote carries its performance in the `enth` chunk.
 //!
 //! `--perf` takes, in this order: `-` (stdin), inline JSON (`enth.perf/1`, `schema` optional), a file holding that
-//! JSON, or the short form `note=A3,vel=100,hold=1.5s,dur=2.5s`. `--note`, `--vel`, `--hold` and `--dur` change one
-//! field of a single-note performance (the default, or the one `--perf` gave).
+//! JSON, or the short form `note=A3,vel=100,hold=1.5s,dur=2.5s,cents=38.7`. `--note`, `--vel`, `--hold` and `--dur`
+//! change one field of a single-note performance (the default, or the one `--perf` gave).
+//!
+//! **Pitch (lane PB).** A note may carry a fixed `cents` offset and its own `pitch` curve, and the performance a
+//! `bend` curve with its `bend_range` ([`PerfPitch`]). [`Perf::to_render`] plays them through `enth_render`'s
+//! [`curve_moves`]: every curve is sampled at each 32-frame segment boundary (at 48 kHz) and the engine joins the
+//! samples by straight lines, so the pitch follows the curve one segment (0.67 ms) behind; the bend is rounded to the
+//! 14-bit MIDI grid of its range, so a plugin given the same MIDI bend plays the same bits.
 
 use std::path::Path;
 
 use enth_analysis::NoteTiming;
-use enth_render::{Note as RenderNote, Performance};
+use enth_render::{
+    Bend, DEFAULT_SAMPLE_RATE, MAX_PITCH_OFFSET, Note as RenderNote, NotePitch as RenderNotePitch,
+    Performance, PitchPoint, bend_semitones, bend_value, curve_moves,
+};
 
 use crate::error::{self, CliError};
-use crate::schema::{NoteOut, NoteRef, PerfFile, PerfNote, PerfOut, ids};
+use crate::schema::{NoteOut, NoteRef, PerfFile, PerfNote, PerfOut, PitchPointFile, ids};
 
 /// The default note, C3 (MIDI 48).
 pub const DEFAULT_NOTE: u8 = 48;
@@ -36,6 +45,15 @@ const NOTE_NAMES: [&str; 12] = [
 ];
 
 const PERF_HINT: &str = "--perf takes a file, inline JSON like {\"notes\":[{\"note\":\"A3\",\"vel\":100,\"on_s\":0,\"off_s\":1.5}],\"dur_s\":2.5}, or note=A3,vel=100,hold=1.5s,dur=2.5s; see `enth schema perf`";
+
+/// The hint of a pitch error (lane PB).
+const PITCH_HINT: &str = "a note takes \"cents\":38.7 (or cents=38.7 in the short form) and a curve \"pitch\":[{\"time_s\":0.2,\"cents\":0},{\"time_s\":0.5,\"cents\":400}]; \"bend\" is such a curve for every note, within \"bend_range\" semitones (default 2); see `enth schema perf`";
+
+/// The bend range a performance's `bend` is read with when it gives none, in semitones: the plugin's default.
+pub const DEFAULT_BEND_RANGE: f64 = 2.0;
+
+/// The largest pitch offset in cents (the engine's ±96 semitones).
+const MAX_CENTS: f64 = MAX_PITCH_OFFSET as f64 * 100.0;
 
 /// Where a performance came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +105,101 @@ pub struct Perf {
     pub dur_s: f64,
     /// Where it came from.
     pub source: Source,
+    /// Pitch offsets and curves (lane PB); empty for most performances.
+    pub pitch: PerfPitch,
+}
+
+/// One note's pitch (lane PB): a fixed offset and a curve, in cents.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NotePitch {
+    /// The fixed offset, cents.
+    pub cents: Option<f64>,
+    /// The note's own curve (times from the start of the clip).
+    pub curve: Vec<PitchPoint>,
+}
+
+impl NotePitch {
+    fn is_empty(&self) -> bool {
+        self.cents.is_none() && self.curve.is_empty()
+    }
+}
+
+/// A performance's pitch (lane PB): each note's own pitch and the bend of every note.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PerfPitch {
+    /// Per note, in the order of [`Perf::notes`]; a note past the end has none.
+    pub notes: Vec<NotePitch>,
+    /// The bend curve, cents.
+    pub bend: Vec<PitchPoint>,
+    /// The bend range, semitones ([`DEFAULT_BEND_RANGE`] when `None`).
+    pub bend_range: Option<f64>,
+}
+
+impl PerfPitch {
+    /// No pitch data at all.
+    pub fn is_empty(&self) -> bool {
+        self.notes.iter().all(NotePitch::is_empty)
+            && self.bend.is_empty()
+            && self.bend_range.is_none()
+    }
+
+    /// Note `i`'s pitch (none past the end).
+    pub fn note(&self, i: usize) -> Option<&NotePitch> {
+        self.notes.get(i).filter(|n| !n.is_empty())
+    }
+
+    fn note_mut(&mut self, i: usize) -> &mut NotePitch {
+        if self.notes.len() <= i {
+            self.notes.resize_with(i + 1, NotePitch::default);
+        }
+        &mut self.notes[i]
+    }
+
+    /// The bend range in semitones.
+    pub fn bend_range(&self) -> f64 {
+        self.bend_range.unwrap_or(DEFAULT_BEND_RANGE)
+    }
+}
+
+fn points_from_file(points: &[PitchPointFile]) -> Vec<PitchPoint> {
+    points
+        .iter()
+        .map(|p| PitchPoint {
+            time_s: p.time_s,
+            cents: p.cents,
+        })
+        .collect()
+}
+
+fn points_to_file(points: &[PitchPoint]) -> Vec<PitchPointFile> {
+    points
+        .iter()
+        .map(|p| PitchPointFile {
+            time_s: p.time_s,
+            cents: p.cents,
+        })
+        .collect()
+}
+
+/// Cents from `38.7`, `+38.7` or `38.7c`/`38.7ct`/`38.7cents`.
+fn parse_cents(text: &str) -> Result<f64, CliError> {
+    let t = text.trim();
+    let lower = t.to_ascii_lowercase();
+    let num = lower
+        .strip_suffix("cents")
+        .or_else(|| lower.strip_suffix("ct"))
+        .or_else(|| lower.strip_suffix('c'))
+        .unwrap_or(&lower);
+    num.trim()
+        .trim_start_matches('+')
+        .parse::<f64>()
+        .ok()
+        .filter(|x| x.is_finite() && x.abs() <= MAX_CENTS)
+        .ok_or_else(|| {
+            bad_pitch(format!(
+                "'{t}' is not a pitch offset in cents within +-{MAX_CENTS} (38.7, -50, +1200)"
+            ))
+        })
 }
 
 /// The performance flags of `render`, `describe`, `check`, `step` and `diff --describe`.
@@ -161,6 +274,10 @@ fn bad(message: impl Into<String>) -> CliError {
     error::usage("bad_perf", message, PERF_HINT)
 }
 
+fn bad_pitch(message: impl Into<String>) -> CliError {
+    error::usage("bad_perf", message, PITCH_HINT)
+}
+
 fn parse_key(text: &str) -> Result<u8, CliError> {
     let t = text.trim();
     if let Ok(n) = t.parse::<u8>() {
@@ -223,6 +340,7 @@ impl Perf {
             }],
             dur_s: DEFAULT_DUR_S,
             source: Source::Default,
+            pitch: PerfPitch::default(),
         }
     }
 
@@ -232,6 +350,7 @@ impl Perf {
             notes: Vec::new(),
             dur_s,
             source: Source::None,
+            pitch: PerfPitch::default(),
         }
     }
 
@@ -246,6 +365,7 @@ impl Perf {
             }],
             dur_s,
             source: Source::Inferred,
+            pitch: PerfPitch::default(),
         }
     }
 
@@ -314,10 +434,26 @@ impl Perf {
                 })
             })
             .collect::<Result<Vec<_>, CliError>>()?;
+        let mut pitch = PerfPitch {
+            notes: f
+                .notes
+                .iter()
+                .map(|n| NotePitch {
+                    cents: n.cents,
+                    curve: points_from_file(&n.pitch),
+                })
+                .collect(),
+            bend: points_from_file(&f.bend),
+            bend_range: f.bend_range,
+        };
+        if pitch.notes.iter().all(NotePitch::is_empty) {
+            pitch.notes.clear();
+        }
         let p = Perf {
             notes,
             dur_s: f.dur_s,
             source,
+            pitch,
         };
         p.validate()?;
         Ok(p)
@@ -342,7 +478,67 @@ impl Perf {
                 )));
             }
         }
-        Ok(())
+        self.validate_pitch()
+    }
+
+    /// The pitch data: finite numbers, curves in time order, offsets within +-9600 cents, the bend within its range.
+    fn validate_pitch(&self) -> Result<(), CliError> {
+        let p = &self.pitch;
+        if p.notes.len() > self.notes.len() {
+            return Err(bad_pitch(format!(
+                "pitch data for {} notes, but the performance has {}",
+                p.notes.len(),
+                self.notes.len()
+            )));
+        }
+        let curve_ok = |what: &str, points: &[PitchPoint], limit: f64, base: f64| {
+            let mut last = 0.0f64;
+            for (k, pt) in points.iter().enumerate() {
+                if !(pt.time_s.is_finite() && pt.time_s >= 0.0 && pt.time_s >= last) {
+                    return Err(bad_pitch(format!(
+                        "{what} point {k}: time {} s; times are finite, >= 0 and in order",
+                        pt.time_s
+                    )));
+                }
+                last = pt.time_s;
+                if !(pt.cents.is_finite() && (base + pt.cents).abs() <= limit) {
+                    return Err(bad_pitch(format!(
+                        "{what} point {k}: {} cents{}; the limit is +-{limit} cents",
+                        pt.cents,
+                        if base == 0.0 {
+                            String::new()
+                        } else {
+                            format!(" on top of {base} cents")
+                        }
+                    )));
+                }
+            }
+            Ok(())
+        };
+        for (i, n) in p.notes.iter().enumerate() {
+            let cents = n.cents.unwrap_or(0.0);
+            if !(cents.is_finite() && cents.abs() <= MAX_CENTS) {
+                return Err(bad_pitch(format!(
+                    "note {i}: cents {cents} is outside +-{MAX_CENTS}"
+                )));
+            }
+            curve_ok(&format!("note {i} pitch"), &n.curve, MAX_CENTS, cents)?;
+        }
+        let range = p.bend_range();
+        if !(range.is_finite() && range > 0.0 && range <= f64::from(MAX_PITCH_OFFSET)) {
+            return Err(bad_pitch(format!(
+                "bend_range {range} is outside 0 < range <= {MAX_PITCH_OFFSET} semitones"
+            )));
+        }
+        curve_ok("bend", &p.bend, range * 100.0, 0.0).map_err(|e| {
+            if p.bend.iter().any(|pt| pt.cents.abs() > range * 100.0) {
+                bad_pitch(format!(
+                    "the bend goes beyond its range of +-{range} semitones: raise bend_range (and the plugin's) or bend less"
+                ))
+            } else {
+                e
+            }
+        })
     }
 
     /// The JSON form (`enth.perf/1`). Only for complete performances (flag, default, wav).
@@ -352,14 +548,22 @@ impl Perf {
             notes: self
                 .notes
                 .iter()
-                .map(|n| PerfNote {
-                    note: NoteRef::Name(note_name(n.key.unwrap_or(DEFAULT_NOTE))),
-                    vel: n.vel.unwrap_or(DEFAULT_VEL),
-                    on_s: n.on_s,
-                    off_s: n.off_s.unwrap_or(self.dur_s),
+                .enumerate()
+                .map(|(i, n)| {
+                    let pitch = self.pitch.note(i);
+                    PerfNote {
+                        note: NoteRef::Name(note_name(n.key.unwrap_or(DEFAULT_NOTE))),
+                        vel: n.vel.unwrap_or(DEFAULT_VEL),
+                        on_s: n.on_s,
+                        off_s: n.off_s.unwrap_or(self.dur_s),
+                        cents: pitch.and_then(|p| p.cents),
+                        pitch: pitch.map_or_else(Vec::new, |p| points_to_file(&p.curve)),
+                    }
                 })
                 .collect(),
             dur_s: self.dur_s,
+            bend: points_to_file(&self.pitch.bend),
+            bend_range: self.pitch.bend_range,
         }
     }
 
@@ -385,8 +589,40 @@ impl Perf {
         }
     }
 
-    /// The render performance. Only for complete performances.
+    /// The render performance. Only for complete performances. Pitch curves become step moves at every segment
+    /// boundary at 48 kHz ([`curve_moves`]); the bend is rounded to the 14-bit grid of its range.
     pub fn to_render(&self) -> Performance {
+        let sr = DEFAULT_SAMPLE_RATE;
+        let range = self.pitch.bend_range();
+        let bends = curve_moves(&self.pitch.bend, 0.0, 0.0, self.dur_s, sr, |st| {
+            bend_semitones(bend_value(st, range), range as f32)
+        })
+        .into_iter()
+        .map(|(time_s, semitones)| Bend { time_s, semitones })
+        .collect();
+        let mut note_pitch = Vec::new();
+        for (i, n) in self.notes.iter().enumerate() {
+            let Some(p) = self.pitch.note(i) else {
+                continue;
+            };
+            let moves = curve_moves(
+                &p.curve,
+                p.cents.unwrap_or(0.0),
+                n.on_s,
+                self.dur_s,
+                sr,
+                |st| st as f32,
+            );
+            note_pitch.extend(
+                moves
+                    .into_iter()
+                    .map(|(time_s, semitones)| RenderNotePitch {
+                        time_s,
+                        note: i,
+                        semitones,
+                    }),
+            );
+        }
         Performance {
             notes: self
                 .notes
@@ -401,6 +637,8 @@ impl Perf {
                 })
                 .collect(),
             duration_s: self.dur_s,
+            bends,
+            note_pitch,
             ..Performance::default()
         }
     }
@@ -465,9 +703,10 @@ fn parse_short(text: &str) -> Result<Perf, CliError> {
                 p.dur_s = parse_time(v)?;
                 dur_given = true;
             }
+            "cents" => p.pitch.note_mut(0).cents = Some(parse_cents(v)?),
             other => {
                 return Err(bad(format!(
-                    "unknown performance key '{other}'; the keys are note, vel, hold, dur"
+                    "unknown performance key '{other}'; the keys are note, vel, hold, dur, cents"
                 )));
             }
         }
@@ -553,6 +792,7 @@ mod tests {
             ],
             dur_s: 3.0,
             source: Source::Flag,
+            pitch: PerfPitch::default(),
         };
         // The earliest note-on (ties in order) and its own note-off, not the last one.
         assert_eq!(
@@ -586,5 +826,54 @@ mod tests {
         let back = Perf::from_file(&p.to_file(), Source::Default).unwrap();
         assert_eq!(back, p);
         assert_eq!(p.to_render().notes[0].key, DEFAULT_NOTE);
+    }
+
+    #[test]
+    fn pitch_round_trips_and_plays_as_moves() {
+        let text = r#"{"notes":[{"note":"A3","on_s":0.1,"off_s":1,"cents":38.71},
+                                {"note":"E4","on_s":0,"off_s":1,"pitch":[{"time_s":0.2,"cents":0},{"time_s":0.3,"cents":-50}]}],
+                       "bend":[{"time_s":0.5,"cents":0},{"time_s":0.5,"cents":120}],"bend_range":12,"dur_s":1.5}"#;
+        let p = Perf::from_args(&args(Some(text), None, None), "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            Perf::from_file(&p.to_file(), Source::Flag).unwrap().pitch,
+            p.pitch
+        );
+        let r = p.to_render();
+        // Note 0: one fixed move at its note-on.
+        let n0: Vec<_> = r.note_pitch.iter().filter(|m| m.note == 0).collect();
+        assert_eq!(n0.len(), 1);
+        assert_eq!((n0[0].time_s, n0[0].semitones), (0.1, 0.3871));
+        // Note 1: a ramp of 100 ms at one move per 32 frames, ending at -0.5.
+        let n1: Vec<_> = r.note_pitch.iter().filter(|m| m.note == 1).collect();
+        assert_eq!(n1.len(), 150);
+        assert_eq!(n1.last().unwrap().semitones, -0.5);
+        // The bend: one step, on the 14-bit grid of +-12 semitones.
+        assert_eq!(r.bends.len(), 1);
+        assert_eq!(
+            r.bends[0].semitones,
+            bend_semitones(bend_value(1.2, 12.0), 12.0)
+        );
+        // Without pitch, nothing is added: the old file shape and the old render.
+        let plain = Perf::default_perf();
+        let f = serde_json::to_string(&plain.to_file()).unwrap();
+        assert!(!f.contains("cents") && !f.contains("bend"), "{f}");
+        assert!(plain.to_render().bends.is_empty() && plain.to_render().note_pitch.is_empty());
+    }
+
+    #[test]
+    fn the_short_form_takes_cents() {
+        let p = Perf::from_args(&args(Some("note=A3,cents=+38.7"), None, None), "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(p.pitch.note(0).and_then(|n| n.cents), Some(38.7));
+        for (text, cents) in [("-50c", -50.0), ("12ct", 12.0), ("1200cents", 1200.0)] {
+            assert_eq!(parse_cents(text).unwrap(), cents, "{text}");
+        }
+        for bad in ["cents=lots", "cents=9601", "cents=nan"] {
+            let e = Perf::from_args(&args(Some(bad), None, None), "").unwrap_err();
+            assert_eq!(e.code(), "bad_perf", "{bad}");
+        }
     }
 }

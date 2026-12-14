@@ -15,10 +15,7 @@
 use enth_golden::patch::patch_from_file;
 use enth_golden::{Case, Source, root};
 use enth_patch::catalogue::VoiceParam;
-use enth_render::{
-    Automation, Control, Controller, DEFAULT_BLOCK, Note, Performance, RenderSpec, StereoMode,
-    render_with_stereo,
-};
+use enth_render::{DEFAULT_BLOCK, RenderSpec, StereoMode, render_with_stereo};
 
 fn bits(x: &[f32]) -> Vec<u32> {
     x.iter().map(|v| v.to_bits()).collect()
@@ -44,42 +41,16 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         let case: Case = toml::from_str(&std::fs::read_to_string(&path).unwrap())
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let Source::Patch {
-            seed,
-            notes,
-            automation,
-            controls,
-            patch,
-        } = &case.source
-        else {
+        let Source::Patch { seed, patch, .. } = &case.source else {
             continue; // the harness's own sine: no engine
         };
         patches += 1;
         let patch = patch_from_file(patch).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let perf = Performance {
-            notes: notes
-                .iter()
-                .map(|n| Note::new(n.key, n.velocity, n.on_s, n.off_s))
-                .collect(),
-            automation: automation
-                .iter()
-                .map(|a| Automation {
-                    time_s: a.time_s,
-                    addr: a.addr.parse().unwrap(),
-                    value: a.value,
-                })
-                .collect(),
-            controls: controls
-                .iter()
-                .map(|c| Control {
-                    time_s: c.time_s,
-                    controller: c.source.parse::<Controller>().unwrap(),
-                    value: c.value,
-                })
-                .collect(),
-            duration_s: case.frames() as f64 / f64::from(case.sample_rate),
-            ..Performance::default()
-        };
+        let perf = case
+            .source
+            .performance(case.sample_rate, case.frames())
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .unwrap();
         let spec = RenderSpec::new(case.sample_rate, seed.unwrap_or(enth_render::DEFAULT_SEED));
         let auto = render_with_stereo(&patch, &perf, &spec, DEFAULT_BLOCK, StereoMode::Auto)
             .unwrap_or_else(|e| panic!("{name}: {e}"));

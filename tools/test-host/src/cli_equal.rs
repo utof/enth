@@ -15,7 +15,11 @@
 //!    note's index as its note id. Velocities go over as the exact `f64` of the case's `f32`. A case's `controls`
 //!    (lane PL) go over as a host would play them: `macroN` as the host parameter named `Macro N` (the value is
 //!    already the normalised 0–1 position), `modwheel` as MIDI CC 1 on channel 0 with `round(value * 127)`. A mod
-//!    wheel value that is not exactly `k / 127` in `f32` (the plugin receives `cc / 127`) skips the case.
+//!    wheel value that is not exactly `k / 127` in `f32` (the plugin receives `cc / 127`) skips the case. A case's
+//!    `bends` (lane PB: 14-bit values) go over as MIDI pitch bend on channel 0, after the controls, and its
+//!    `note_pitch` as CLAP note expression tuning (the exact `f64` of the case's `f32` semitones) for the note's id,
+//!    after the notes: the engine's order. The plugin reads bends with its instance's range, 2 semitones in a
+//!    state without a `midi` object, so a case with another `bend_range` is skipped.
 //! 3. It renders `round(seconds * sample_rate)` frames at each host block size (default 1, 64, 100 and 4096: a
 //!    block of 1 and one that does not divide the length are where block-quantised event handling shows), dropping
 //!    the part of the last block past the end.
@@ -69,6 +73,21 @@ pub struct CaseAutomation {
     pub value: f32,
 }
 
+/// A MIDI pitch bend of channel 0 (lane PB): the 14-bit `value`, 8192 the centre.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaseBend {
+    pub time_s: f64,
+    pub value: u16,
+}
+
+/// A move of one note's own pitch (lane PB): note `note` (its index) to `semitones`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaseNotePitch {
+    pub time_s: f64,
+    pub note: usize,
+    pub semitones: f32,
+}
+
 /// A macro or mod-wheel move (`source` is `macro1`…`macro8` or `modwheel`; value 0–1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CaseControl {
@@ -84,6 +103,11 @@ pub enum Source {
         notes: Vec<CaseNote>,
         automation: Vec<CaseAutomation>,
         controls: Vec<CaseControl>,
+        /// Pitch bends (lane PB), read with `bend_range` semitones (default 2).
+        bends: Vec<CaseBend>,
+        bend_range: f64,
+        /// Note pitch moves (lane PB).
+        note_pitch: Vec<CaseNotePitch>,
         /// The `[source.patch]` table as JSON.
         patch: Value,
     },
@@ -176,11 +200,52 @@ pub fn parse_case(name: &str, text: &str) -> Result<Case, String> {
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        let bends = source["bends"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                Ok(CaseBend {
+                    time_s: number(&b["time_s"], &format!("bend {i}: `time_s`"))?,
+                    value: b["value"]
+                        .as_u64()
+                        .and_then(|v| u16::try_from(v).ok())
+                        .filter(|v| *v <= 16_383)
+                        .ok_or_else(|| format!("bend {i}: `value` is not 0..=16383"))?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let note_pitch = source["note_pitch"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                Ok(CaseNotePitch {
+                    time_s: number(&p["time_s"], &format!("note_pitch {i}: `time_s`"))?,
+                    note: p["note"]
+                        .as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                        .filter(|n| *n < notes.len())
+                        .ok_or_else(|| format!("note_pitch {i}: `note` is not a note index"))?,
+                    semitones: number(&p["semitones"], &format!("note_pitch {i}: `semitones`"))?
+                        as f32,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         Source::Patch {
             seed: source["seed"].as_u64(),
             notes,
             automation,
             controls,
+            bends,
+            bend_range: if source["bend_range"].is_null() {
+                2.0
+            } else {
+                number(&source["bend_range"], "`source.bend_range`")?
+            },
+            note_pitch,
             patch: source["patch"].clone(),
         }
     } else {
@@ -400,6 +465,50 @@ pub fn controls_as_host_events(
             Ok(Scheduled { frame, kind })
         })
         .collect()
+}
+
+/// A case's pitch as the host events a host would send (see the module docs): the bends as MIDI pitch bend on
+/// channel 0, the note pitch moves as note expression tuning of the note's id. `Err` names why the case cannot go
+/// through the plugin (a skip): a bend range other than the plugin's default of 2 semitones.
+pub fn pitch_as_host_events(
+    bends: &[CaseBend],
+    bend_range: f64,
+    note_pitch: &[CaseNotePitch],
+    notes: &[CaseNote],
+    sample_rate: u32,
+) -> Result<(Vec<Scheduled>, Vec<Scheduled>), String> {
+    if !bends.is_empty() && bend_range != 2.0 {
+        return Err(format!(
+            "bend_range {bend_range}: the plugin reads pitch bend with its instance's range, 2 semitones by default"
+        ));
+    }
+    let sr = f64::from(sample_rate);
+    let bends = bends
+        .iter()
+        .map(|b| {
+            Ok(Scheduled {
+                frame: seconds_to_frame(b.time_s, sr)?,
+                kind: Kind::MidiBend {
+                    channel: 0,
+                    value: b.value,
+                },
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let tuning = note_pitch
+        .iter()
+        .map(|p| {
+            Ok(Scheduled {
+                frame: seconds_to_frame(p.time_s, sr)?,
+                kind: Kind::NoteTuning {
+                    key: u16::from(notes[p.note].key),
+                    note_id: u32::try_from(p.note).unwrap_or(u32::MAX),
+                    semitones: f64::from(p.semitones),
+                },
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok((bends, tuning))
 }
 
 /// A fault the host makes on purpose, so a run can show that the check is able to fail.
@@ -693,6 +802,9 @@ fn run_one(
         notes,
         automation,
         controls,
+        bends,
+        bend_range,
+        note_pitch,
         patch,
     } = &case.source
     else {
@@ -740,17 +852,28 @@ fn run_one(
         );
     }
 
-    let controls = match controls_as_host_events(controls, case.sample_rate, resolve) {
+    let mut controls = match controls_as_host_events(controls, case.sample_rate, resolve) {
         Ok(c) => c,
         Err(reason) => return CaseReport::skipped(name, reason),
     };
-    let events = schedule(
+    // Lane PB: the bends follow the controls, the tuning follows the notes (the engine's order on one frame).
+    let (bends, tuning) =
+        match pitch_as_host_events(bends, *bend_range, note_pitch, notes, case.sample_rate) {
+            Ok(p) => p,
+            Err(reason) => return CaseReport::skipped(name, reason),
+        };
+    controls.extend(bends);
+    let mut events = schedule(
         notes,
         &host_automation,
         &controls,
         case.sample_rate,
         frames as u64,
     );
+    events
+        .events
+        .extend(tuning.into_iter().filter(|e| e.frame < frames as u64));
+    events.events.sort_by_key(|e| e.frame);
     let patch_text = patch.to_string();
     let state_bytes = match state::wrap_patch(&patch_text, &opts.state_field, version) {
         Ok(b) => b,
@@ -870,6 +993,7 @@ voice = { amp_env = "env1" }
             automation,
             controls,
             patch,
+            ..
         } = &case.source
         else {
             panic!("a patch source");
@@ -893,6 +1017,64 @@ voice = { amp_env = "env1" }
         )
         .unwrap();
         assert_eq!(sine.source, Source::Other("sine".to_owned()));
+    }
+
+    #[test]
+    fn pitch_goes_over_as_midi_bend_and_note_tuning_in_the_engines_order() {
+        let case = parse_case(
+            "p",
+            r#"
+sample_rate = 48000
+seconds = 1
+[source]
+kind = "patch"
+notes = [ { key = 60, on_s = 0.0, off_s = 0.5 }, { key = 67, on_s = 0.25, off_s = 0.5 } ]
+bends = [ { time_s = 0.25, value = 16383 }, { time_s = 0.0, value = 8192 } ]
+note_pitch = [ { time_s = 0.25, note = 1, semitones = 0.3870968 } ]
+[source.patch]
+voice = { amp_env = "env1" }
+"#,
+        )
+        .unwrap();
+        let Source::Patch {
+            notes,
+            bends,
+            bend_range,
+            note_pitch,
+            ..
+        } = &case.source
+        else {
+            panic!("a patch source");
+        };
+        assert_eq!(*bend_range, 2.0);
+        let (b, t) = pitch_as_host_events(bends, *bend_range, note_pitch, notes, 48_000).unwrap();
+        assert!(
+            matches!(t[0].kind, Kind::NoteTuning { key: 67, note_id: 1, semitones } if semitones as f32 == 0.3870968f32)
+        );
+        let mut s = schedule(notes, &[], &b, 48_000, 48_000);
+        s.events.extend(t);
+        s.events.sort_by_key(|e| e.frame);
+        // At 12,000: the bend, then note 1's on, then its tuning.
+        let at: Vec<&Kind> = s
+            .events
+            .iter()
+            .filter(|e| e.frame == 12_000)
+            .map(|e| &e.kind)
+            .collect();
+        assert!(
+            matches!(
+                at[0],
+                Kind::MidiBend {
+                    channel: 0,
+                    value: 16_383
+                }
+            ),
+            "{at:?}"
+        );
+        assert!(matches!(at[1], Kind::NoteOn { note_id: 1, .. }));
+        assert!(matches!(at[2], Kind::NoteTuning { .. }));
+        // Another range cannot be played by a plugin in its default state.
+        assert!(pitch_as_host_events(bends, 12.0, note_pitch, notes, 48_000).is_err());
     }
 
     #[test]

@@ -61,6 +61,7 @@ pub use presets::{
     PresetStore, Query, RawPreset, SaveRequest, Source,
 };
 pub use state::{
-    InstanceState, LoadReport, MonitorState, STATE_SCHEMA, SavedState, StateError, UiState,
+    DEFAULT_BEND_RANGE, InstanceState, LoadReport, MAX_BEND_RANGE, MidiState, MonitorState,
+    STATE_SCHEMA, SavedState, StateError, UiState,
 };
 pub use telemetry::{TelemetryFrame, TelemetryMap, TelemetryReader, TelemetrySource};

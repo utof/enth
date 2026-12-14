@@ -151,7 +151,13 @@ fn load_instance_reports_the_bypass_to_the_shell() {
     let mut session = Session::default();
     session.load_instance(&common::custom_instance().to_json());
     let requests: Vec<_> = session.drain_requests().collect();
-    assert_eq!(requests, vec![ShellRequest::MonitorBypass(true)]);
+    assert_eq!(
+        requests,
+        vec![
+            ShellRequest::MonitorBypass(true),
+            ShellRequest::BendRange(2)
+        ]
+    );
 }
 
 #[test]
@@ -862,5 +868,61 @@ fn hostile_shapes_are_typed_errors_not_panics() {
             assert_ne!(e.hint(), "", "{:?}", &text[..text.len().min(60)]);
         }
         assert_usable(&mut session, &text[..text.len().min(60)]);
+    }
+}
+
+/// Lane PB: the pitch-bend range is saved in an optional `midi` object, absent at the default (so every v1 fixture
+/// keeps its bytes), reported to the shell when it changes and on every load, clamped to 96, and read leniently.
+#[test]
+fn the_bend_range_is_saved_only_when_it_is_not_the_default() {
+    let mut session = Session::default();
+    assert_eq!(session.instance().bend_range(), 2);
+    session.set_bend_range(2);
+    assert_eq!(session.drain_requests().count(), 0, "no change, no request");
+    session.set_bend_range(48);
+    session.set_bend_range(48);
+    let requests: Vec<_> = session.drain_requests().collect();
+    assert_eq!(requests, vec![ShellRequest::BendRange(48)]);
+    let text = session.instance().to_json();
+    assert_eq!(
+        text,
+        r#"{"schema":"enth.plugin-state/1","monitor":{"fx_bypass":false},"ui":{"layout":"lanes","scale_percent":100,"advanced":false},"midi":{"bend_range":48}}"#
+    );
+    let mut other = Session::default();
+    other.load_instance(&text);
+    assert_eq!(other.instance().bend_range(), 48);
+    let requests: Vec<_> = other.drain_requests().collect();
+    assert_eq!(
+        requests,
+        vec![
+            ShellRequest::MonitorBypass(false),
+            ShellRequest::BendRange(48)
+        ]
+    );
+    // Back to the default: the object goes, the bytes are the old ones.
+    session.set_bend_range(2);
+    assert_eq!(
+        session.instance().to_json(),
+        InstanceState::default().to_json()
+    );
+    session.set_bend_range(200);
+    assert_eq!(session.instance().bend_range(), 96, "clamped");
+    // A range from a hand-edited or newer state: too wide reads as 96; unreadable gives the default and the rest of
+    // the field still loads.
+    for (tail, range) in [
+        (r#","midi":{"bend_range":120}"#, 96),
+        (r#","midi":{"bend_range":"wide"}"#, 2),
+        (r#","midi":{"bend_range":12,"later":true}"#, 12),
+        (r#","midi":null"#, 2),
+        ("", 2),
+    ] {
+        let text =
+            format!(r#"{{"schema":"enth.plugin-state/1","monitor":{{"fx_bypass":true}}{tail}}}"#);
+        let (state, _) = InstanceState::from_json(&text).unwrap();
+        assert_eq!(
+            (state.bend_range(), state.monitor.fx_bypass),
+            (range, true),
+            "{tail}"
+        );
     }
 }

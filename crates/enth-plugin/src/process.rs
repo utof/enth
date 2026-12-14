@@ -21,7 +21,9 @@
 //!    round plays Target ▶ or Mine ▶** (the A/B switch is not off) the tempo sent is [`DEFAULT_TEMPO_BPM`] instead,
 //!    whatever the host says: the round's score, Target ▶ and Mine's loudness render offline at 140, and Mine ▶ plays
 //!    the phrase live through this engine, so it must run at the tempo it is judged at. With the switch off, the
-//!    host's tempo is sent again.
+//!    host's tempo is sent again. **When the host's transport starts** (lane PB), every channel's bend is centred
+//!    at offset 0, before the host's events ([`Audio`]'s `transport_events`); the host's pitch bends, CC 121 and
+//!    note expression tuning then come with the notes in step 3, read with the instance's bend range.
 //! 2. After a CLAP `reset` (which frees the engine's voices and empties its queue without a report), report every
 //!    live host note's `NOTE_END` at frame 0 ([`crate::ledger`]).
 //! 3. Translate the block's note events ([`crate::notes::engine_event`]) into the preallocated event list and render
@@ -73,10 +75,10 @@ use crate::{Enth, Task, notes};
 /// The shortest gap between two background pumps `process()` schedules, in seconds of audio.
 pub const PUMP_INTERVAL_S: f64 = 0.05;
 
-/// The event list's capacity: nice-plug's input capacity plus all 72 parameters and the tempo event. A block with
-/// more events is rendered in chunks (each chunk ends at the frame of the event that did not fit), so none is
-/// dropped.
-pub const EVENT_CAPACITY: usize = <Enth as Plugin>::INPUT_EVENT_CAPACITY + HOST_PARAMS + 1;
+/// The event list's capacity: nice-plug's input capacity plus all 72 parameters, the tempo event and the bend reset
+/// at a transport start. A block with more events is rendered in chunks (each chunk ends at the frame of the event
+/// that did not fit), so none is dropped.
+pub const EVENT_CAPACITY: usize = <Enth as Plugin>::INPUT_EVENT_CAPACITY + HOST_PARAMS + 2;
 
 /// The host values nice-plug restored with a state, as the `patch` field's load saw them (host main thread), for the
 /// next block to take as its "last sent" values ([`crate::Shared::rebaseline`]). Only these are adopted silently: a
@@ -160,6 +162,8 @@ pub struct Audio {
     voices: u32,
     /// Times the event list filled up inside a block, so the block was rendered in chunks (tests).
     chunks: u64,
+    /// The host's transport was playing at the last block (lane PB: a start centres every bend).
+    playing: bool,
 }
 
 impl Default for Audio {
@@ -183,6 +187,7 @@ impl Audio {
             reset_pending: false,
             voices: 0,
             chunks: 0,
+            playing: false,
         }
     }
 
@@ -201,6 +206,7 @@ impl Audio {
         self.reset_pending = false;
         self.voices = voices;
         self.tempo = DEFAULT_TEMPO_BPM;
+        self.playing = false;
     }
 
     /// At a CLAP `reset` (audio thread), which frees the engine's voices and empties its queue without a report:
@@ -223,6 +229,24 @@ impl Audio {
                 kind: EventKind::Tempo { bpm: want },
             });
         }
+    }
+
+    /// Step 1's bend reset (lane PB): when the host's transport starts (stopped at the last block, playing now), one
+    /// `Bend { channel: −1, semitones: 0 }` at offset 0, before the block's host events, so a bend left over from where
+    /// playback stopped never bends the first notes, while a bend the host sends at the start (a chased value) still
+    /// wins. A bend of 0 on an engine that never bent changes nothing (`enth_engine::pitch`), so a transport start
+    /// alone leaves the bits alone.
+    fn transport_events(&mut self, playing: bool) {
+        if playing && !self.playing {
+            self.events.push(Event {
+                offset: 0,
+                kind: EventKind::Bend {
+                    channel: -1,
+                    semitones: 0.0,
+                },
+            });
+        }
+        self.playing = playing;
     }
 
     /// Step 1: the host values that changed since the last block as engine events. After a load, `restored` (the
@@ -335,6 +359,7 @@ impl Enth {
         } else {
             Some(DEFAULT_TEMPO_BPM)
         });
+        audio.transport_events(context.transport().playing);
         self.params.read_modulated(&mut audio.now);
         if self.shared.rebaseline.swap(false, Ordering::AcqRel) {
             let mut restored = HostValues::default();
@@ -362,8 +387,9 @@ impl Enth {
         engine.set_monitor_bypass(self.shared.monitor_bypass.load(Ordering::Acquire));
         let last = frames.saturating_sub(1);
         let mut start = 0;
+        let bend_range = self.shared.bend_range.load(Ordering::Acquire);
         while let Some(event) = context.next_event() {
-            let Some(e) = notes::engine_event(&event) else {
+            let Some(e) = notes::engine_event(&event, bend_range) else {
                 continue;
             };
             let at = (e.offset as usize).min(last).max(start);
@@ -573,8 +599,8 @@ mod tests {
         assert!(audio.events.capacity() >= EVENT_CAPACITY);
         assert_eq!(
             EVENT_CAPACITY,
-            1024 + 72 + 1,
-            "input events, 72 parameters, the tempo"
+            1024 + 72 + 2,
+            "input events, 72 parameters, the tempo, the bend reset at a transport start"
         );
     }
 

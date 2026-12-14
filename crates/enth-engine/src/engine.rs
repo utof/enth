@@ -8,8 +8,8 @@
 //!    added or removed, or an audible audio route removed; remembered host slot values re-applied), epoch-tagged
 //!    value and depth events (stale ones dropped), macros, events sent from the main thread (audition notes);
 //! 2. apply the events due at this boundary, in arrival order (notes through the voice manager, parameter values,
-//!    slot values, macros and their per-voice offsets, the mod wheel, chokes, the tempo), then advance glides one
-//!    segment;
+//!    slot values, macros and their per-voice offsets, the mod wheel, chokes, the tempo, pitch bends and per-note
+//!    pitch), then advance glides and the pitch offsets one segment ([`crate::pitch`]) and write the sounding pitch;
 //! 3. advance the smoothers (normalised domain; settled parameters deliver the exact plain value) and the route
 //!    depth ramps;
 //! 4. global modulators, in patch order, each after its own modulated parameters;
@@ -48,13 +48,14 @@ use crate::module::{
     VoiceCx, VoiceIdx, VoiceModCx,
 };
 use crate::params::ParamId;
+use crate::pitch::PitchOffsets;
 use crate::plan::Plan;
 use crate::segment::{EVENT_CAPACITY, EventQueue, Fifo};
 use crate::stereo::{Gains, StereoPath, mix_voice};
 use crate::swap::{AudioLink, Cmd, Link, LinkCapacity, rings};
 use crate::tap::{Tap, store_f32};
 use crate::tempo::{self, DEFAULT_TEMPO_BPM};
-use crate::voice::{Glide, NoteEnd, NoteOn, VoiceManager, VoiceState, glide_segments};
+use crate::voice::{Glide, KeyPitch, NoteEnd, NoteOn, VoiceManager, VoiceState, glide_segments};
 
 /// Frames a plan-swap crossfade lasts (only when modules were added or removed, or an audible audio route removed).
 pub const CROSSFADE_FRAMES: usize = 256;
@@ -141,6 +142,10 @@ pub struct Engine {
     voices: VoiceManager,
     notes: NoteState,
     glide: Glide,
+    /// The key pitch after glide, before the pitch offsets.
+    key_pitch: KeyPitch,
+    /// Pitch bends and per-note pitch ([`crate::pitch`]): engine state, not plan state, so a swap keeps them.
+    pitch: PitchOffsets,
     buses: Box<Buses>,
     fifo: Fifo,
     queue: EventQueue,
@@ -186,6 +191,7 @@ impl Engine {
         let fade_frames =
             f64::from(MONITOR_BYPASS_FADE_MS) * f64::from(plan.cfg.sample_rate) / 1000.0;
         let bypass_segments = (fade_frames / SEG as f64).round().clamp(1.0, 1e6) as u32;
+        let pitch = PitchOffsets::new(plan.cfg.sample_rate);
         Self {
             render_seed,
             plan,
@@ -195,6 +201,8 @@ impl Engine {
             voices,
             notes: NoteState::new(),
             glide: Glide::new(),
+            key_pitch: KeyPitch::new(),
+            pitch,
             buses: Box::new(Buses {
                 voice: [[0.0; SEG]; MAX_VOICES],
                 voice_r: [[0.0; SEG]; MAX_VOICES],
@@ -292,7 +300,8 @@ impl Engine {
     /// (host and editor values), the remembered slot values, the commands queued in the ring, the monitor bypass
     /// (snapped, no fade), the tap, and the link counters (stale events, swaps, crossfades) and dropped events. A
     /// crossfade in progress ends: the replaced plan goes back on the return ring, or waits in the pending slot, never
-    /// freed here. The tempo returns to [`DEFAULT_TEMPO_BPM`] (the host sends its tempo again). Never allocates.
+    /// freed here. The tempo returns to [`DEFAULT_TEMPO_BPM`] (the host sends its tempo again), and every pitch bend and
+    /// note offset to 0 ([`crate::pitch`]). Never allocates.
     pub fn reset(&mut self) {
         if self.old.is_some() {
             self.xfade_seg = CROSSFADE_SEGMENTS;
@@ -302,6 +311,8 @@ impl Engine {
         self.voices = VoiceManager::with_mode(self.plan.mode, self.plan.polyphony);
         self.notes = NoteState::new();
         self.glide = Glide::new();
+        self.key_pitch = KeyPitch::new();
+        self.pitch = PitchOffsets::new(self.plan.cfg.sample_rate);
         self.fifo = Fifo::new();
         self.queue.clear();
         self.position = 0;
@@ -382,6 +393,12 @@ impl Engine {
     #[must_use]
     pub fn notes(&self) -> &NoteState {
         &self.notes
+    }
+
+    /// The pitch offsets: the channel bends and each voice's offset ([`crate::pitch`]).
+    #[must_use]
+    pub fn pitch(&self) -> &PitchOffsets {
+        &self.pitch
     }
 
     /// The running plan's base value of parameter `id` (the patch value or the latest value event), before smoothing
@@ -504,7 +521,9 @@ impl Engine {
             a.len()
         };
         let active = &active_buf[..n_active];
-        self.glide.advance(active, &mut self.notes);
+        self.glide.advance(active, &mut self.key_pitch);
+        self.pitch.advance(frame, active, &self.voices);
+        self.pitch.compose(&self.key_pitch, &mut self.notes);
         if self.poly_dirty {
             self.poly_dirty = false;
             self.poly_active = self
@@ -641,6 +660,8 @@ impl Engine {
             voices,
             notes,
             glide,
+            key_pitch,
+            pitch,
             render_seed,
             buses,
             host_slots,
@@ -657,6 +678,8 @@ impl Engine {
                 voices,
                 notes,
                 glide,
+                key_pitch,
+                pitch,
                 render_seed: *render_seed,
                 frame,
                 host_slots,
@@ -788,6 +811,7 @@ impl Engine {
         n.release = [false; MAX_VOICES];
         n.phrase_start = false;
         n.pitch_prev = n.pitch_cur;
+        self.key_pitch.begin();
     }
 
     /// End of `process`: publish this block into the enabled tap (reads engine state only).
@@ -946,6 +970,8 @@ struct NoteCx<'a> {
     voices: &'a mut VoiceManager,
     notes: &'a mut NoteState,
     glide: &'a mut Glide,
+    key_pitch: &'a mut KeyPitch,
+    pitch: &'a mut PitchOffsets,
     render_seed: u64,
     frame: u64,
     host_slots: &'a mut [f32; SLOTS],
@@ -983,6 +1009,12 @@ impl NoteCx<'_> {
                 if let Some(bpm) = tempo::sanitize(bpm) {
                     *self.tempo_bpm = bpm;
                 }
+            }
+            EventKind::Bend { channel, semitones } => {
+                self.pitch.set_bend(channel, semitones, self.frame);
+            }
+            EventKind::NotePitch { key, semitones } => {
+                self.pitch.set_note(key, semitones, self.voices, self.frame);
             }
         }
     }
@@ -1050,8 +1082,11 @@ impl NoteCx<'_> {
             }
         }
         let (segments, mode) = self.glide_settings();
-        let from = self.glide.origin(action, mode, segments, self.notes);
+        let from = self.glide.origin(action, mode, segments, self.key_pitch);
+        // Whatever the action, a note landed on the voice: its pitch offset jumps to the new note's.
+        self.pitch.land(v, self.frame);
         let n = &mut *self.notes;
+        let key_pitch = &mut *self.key_pitch;
         match action {
             NoteOn::Start { .. } => {
                 n.velocity[v] = velocity;
@@ -1060,7 +1095,10 @@ impl NoteCx<'_> {
                 n.fresh[v] = true;
                 n.release[v] = false;
                 n.note_index[v] = note_index;
-                self.glide.go(v, pitch, from, segments, true, n);
+                self.glide.go(v, pitch, from, segments, true, key_pitch);
+                // The voice's key pitch, for `start_voice` (the pitch offsets are added after the events).
+                n.pitch_prev[v] = key_pitch.prev[v];
+                n.pitch_cur[v] = key_pitch.cur[v];
                 self.plan.start_voice(v, n, self.render_seed);
                 if let Some(old) = self.old.as_deref_mut() {
                     old.start_voice(v, n, self.render_seed);
@@ -1071,9 +1109,9 @@ impl NoteCx<'_> {
                 n.gate[v] = true;
                 n.trigger[v] = true;
                 n.release[v] = false;
-                self.glide.go(v, pitch, from, segments, false, n);
+                self.glide.go(v, pitch, from, segments, false, key_pitch);
             }
-            NoteOn::Legato { .. } => self.glide.go(v, pitch, from, segments, false, n),
+            NoteOn::Legato { .. } => self.glide.go(v, pitch, from, segments, false, key_pitch),
         }
     }
 
@@ -1086,9 +1124,12 @@ impl NoteCx<'_> {
         // Mono and legato: back to the newest held key, gliding (the keys overlap) if glide is on.
         if let Some((v, k)) = back {
             let (segments, _) = self.glide_settings();
-            let from = (segments > 0).then_some(self.notes.pitch_cur[v]);
+            let from = (segments > 0).then_some(self.key_pitch.cur[v]);
             let pitch = f32::from(k.key.clamp(0, 127));
-            self.glide.go(v, pitch, from, segments, false, self.notes);
+            self.glide
+                .go(v, pitch, from, segments, false, self.key_pitch);
+            // The voice plays another note now: its channel's bend, without the released note's offset.
+            self.pitch.land(v, self.frame);
         }
     }
 }

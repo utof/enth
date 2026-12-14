@@ -14,9 +14,17 @@
 //!   offset until it sends the next one.
 //! - MIDI CC 1 (the mod wheel's MSB), on any channel, becomes `EventKind::ModWheel` with nice-plug's value
 //!   (`cc / 127`). nice-plug delivers CCs only with `MidiConfig::MidiCCs` (docs/plugin.md, the `MidiCCs` decision);
-//!   other CCs, CC 33 (the wheel's LSB), pitch bend and pressure are ignored: the engine has no input for them.
+//!   other CCs (except 121, below), CC 33 (the wheel's LSB) and pressure are ignored: the engine has no input for
+//!   them.
+//! - **Pitch (lane PB).** MIDI pitch bend on channel `c` becomes `EventKind::Bend { channel: c }`: nice-plug's value
+//!   (`raw / 16383`) back to the 14-bit `raw`, then [`bend_semitones`] with the instance's bend range (whole
+//!   semitones, saved in the instance state; `enth_session::MidiState`), the mapping `enth render` uses for a
+//!   performance's `bend`. CC 121 (reset all controllers) centres its channel's bend; CC 123 (all notes off) does not
+//!   (the MIDI rule: it only ends notes). CLAP note expression tuning (`PolyTuning`, semitones) becomes
+//!   `EventKind::NotePitch` for the note tuple it names (port 0, wildcards kept), the path a performance's per-note
+//!   `cents` and `pitch` take.
 
-use enth_engine::{Event, EventKind, NoteEnd, NoteKey};
+use enth_engine::{Event, EventKind, NoteEnd, NoteKey, bend_semitones};
 use enth_patch::model::MACROS;
 use enth_session::AUDITION_PORT;
 use nice_plug::midi::{Channel, Key, NoteEvent, VoiceID, control_change};
@@ -36,8 +44,14 @@ fn id_of(voice_id: VoiceID) -> i32 {
     voice_id.id().unwrap_or(-1)
 }
 
-/// The engine event for a host note event, or `None` for the kinds the engine does not take.
-pub fn engine_event<S>(event: &NoteEvent<S>) -> Option<Event> {
+/// nice-plug's pitch-bend value (`raw / 16383`, 0–1) as the 14-bit value it came from; `None` for NaN.
+fn bend_raw(value: f32) -> Option<u16> {
+    (!value.is_nan()).then(|| (value.clamp(0.0, 1.0) * 16_383.0).round() as u16)
+}
+
+/// The engine event for a host note event, or `None` for the kinds the engine does not take. `bend_range` is what
+/// a full MIDI pitch bend means, in semitones (the instance's; 0 ignores bends).
+pub fn engine_event<S>(event: &NoteEvent<S>, bend_range: u8) -> Option<Event> {
     let (offset, kind) = match *event {
         NoteEvent::NoteOn {
             timing,
@@ -122,6 +136,47 @@ pub fn engine_event<S>(event: &NoteEvent<S>) -> Option<Event> {
             value,
             ..
         } => (timing, EventKind::ModWheel { value }),
+        NoteEvent::MidiCC {
+            timing,
+            channel,
+            cc: control_change::RESET_ALL_CONTROLLERS,
+            ..
+        } => (
+            timing,
+            EventKind::Bend {
+                channel: i16::from(channel),
+                semitones: 0.0,
+            },
+        ),
+        NoteEvent::MidiPitchBend {
+            timing,
+            channel,
+            value,
+        } => (
+            timing,
+            EventKind::Bend {
+                channel: i16::from(channel),
+                semitones: bend_semitones(bend_raw(value)?, f32::from(bend_range)),
+            },
+        ),
+        NoteEvent::PolyTuning {
+            timing,
+            voice_id,
+            channel,
+            key,
+            tuning,
+        } => (
+            timing,
+            EventKind::NotePitch {
+                key: NoteKey {
+                    port: HOST_PORT,
+                    channel: channel_of(channel),
+                    key: key_of(key),
+                    note_id: id_of(voice_id),
+                },
+                semitones: tuning,
+            },
+        ),
         _ => return None,
     };
     Some(Event { offset, kind })
@@ -165,7 +220,7 @@ mod tests {
             key: Key::Number(60),
             velocity: 0.5,
         };
-        let e = engine_event(&on).unwrap();
+        let e = engine_event(&on, 2).unwrap();
         assert_eq!(e.offset, 17);
         assert_eq!(
             e.kind,
@@ -186,7 +241,7 @@ mod tests {
             key: Key::Number(61),
             velocity: 1.0,
         };
-        let EventKind::NoteOn { key, .. } = engine_event(&anonymous).unwrap().kind else {
+        let EventKind::NoteOn { key, .. } = engine_event(&anonymous, 2).unwrap().kind else {
             panic!()
         };
         assert_eq!((key.channel, key.note_id), (0, -1));
@@ -197,7 +252,7 @@ mod tests {
             key: Key::Wildcard,
             velocity: 1.0,
         };
-        assert_eq!(engine_event(&keyless), None);
+        assert_eq!(engine_event(&keyless, 2), None);
     }
 
     #[test]
@@ -209,7 +264,7 @@ mod tests {
             key: Key::Wildcard,
             velocity: 0.0,
         };
-        let EventKind::NoteOff { key, .. } = engine_event(&off).unwrap().kind else {
+        let EventKind::NoteOff { key, .. } = engine_event(&off, 2).unwrap().kind else {
             panic!()
         };
         assert_eq!(
@@ -236,7 +291,7 @@ mod tests {
             key: Key::Number(64),
         };
         assert!(matches!(
-            engine_event(&choke).unwrap().kind,
+            engine_event(&choke, 2).unwrap().kind,
             EventKind::Choke { .. }
         ));
     }
@@ -250,7 +305,7 @@ mod tests {
             normalized_offset: -0.25,
         };
         assert_eq!(
-            engine_event(&poly).unwrap().kind,
+            engine_event(&poly, 2).unwrap().kind,
             EventKind::MacroVoice {
                 key: NoteKey::note_id(77),
                 index: 2,
@@ -263,20 +318,20 @@ mod tests {
             poly_modulation_id: 8,
             normalized_offset: 0.5,
         };
-        assert_eq!(engine_event(&other), None);
+        assert_eq!(engine_event(&other, 2), None);
         let wildcard: Ev = NoteEvent::PolyModulation {
             timing: 5,
             voice_id: -1,
             poly_modulation_id: 0,
             normalized_offset: 0.5,
         };
-        assert_eq!(engine_event(&wildcard), None, "never every voice");
+        assert_eq!(engine_event(&wildcard, 2), None, "never every voice");
         let mono: Ev = NoteEvent::MonoAutomation {
             timing: 0,
             poly_modulation_id: 0,
             normalized_value: 0.5,
         };
-        assert_eq!(engine_event(&mono), None);
+        assert_eq!(engine_event(&mono, 2), None);
     }
 
     #[test]
@@ -290,26 +345,123 @@ mod tests {
             }
         };
         assert_eq!(
-            engine_event(&cc(0, 1, 1.0)),
+            engine_event(&cc(0, 1, 1.0), 2),
             Some(Event {
                 offset: 9,
                 kind: EventKind::ModWheel { value: 1.0 }
             })
         );
         assert_eq!(
-            engine_event(&cc(15, 1, 64.0 / 127.0)).map(|e| e.kind),
+            engine_event(&cc(15, 1, 64.0 / 127.0), 2).map(|e| e.kind),
             Some(EventKind::ModWheel {
                 value: 64.0 / 127.0
             })
         );
-        assert_eq!(engine_event(&cc(0, 33, 0.5)), None, "the wheel's LSB");
-        assert_eq!(engine_event(&cc(0, 7, 0.5)), None);
-        let bend: Ev = NoteEvent::MidiPitchBend {
+        assert_eq!(engine_event(&cc(0, 33, 0.5), 2), None, "the wheel's LSB");
+        assert_eq!(engine_event(&cc(0, 7, 0.5), 2), None);
+        assert_eq!(
+            engine_event(&cc(0, 123, 0.0), 2),
+            None,
+            "all notes off leaves the bend"
+        );
+    }
+
+    #[test]
+    fn pitch_bend_is_14_bit_with_the_instances_range_and_cc_121_centres_it() {
+        let bend = |channel, raw: u16| -> Ev {
+            NoteEvent::MidiPitchBend {
+                timing: 4,
+                channel,
+                value: f32::from(raw) / 16_383.0,
+            }
+        };
+        let semitones = |e: &Ev, range| match engine_event(e, range).map(|e| e.kind) {
+            Some(EventKind::Bend { semitones, .. }) => semitones,
+            other => panic!("{other:?}"),
+        };
+        // Every 14-bit value comes back exactly through nice-plug's float.
+        for raw in 0..=16_383 {
+            assert_eq!(
+                semitones(&bend(0, raw), 2),
+                bend_semitones(raw, 2.0),
+                "{raw}"
+            );
+        }
+        assert_eq!(semitones(&bend(0, 0), 2), -2.0);
+        assert_eq!(semitones(&bend(0, 8192), 2), 0.0);
+        assert_eq!(semitones(&bend(0, 16_383), 2), 2.0);
+        assert_eq!(semitones(&bend(0, 16_383), 48), 48.0);
+        assert_eq!(semitones(&bend(0, 0), 0), 0.0, "range 0 ignores the bend");
+        assert_eq!(
+            engine_event(&bend(9, 12_288), 12),
+            Some(Event {
+                offset: 4,
+                kind: EventKind::Bend {
+                    channel: 9,
+                    semitones: 4096.0 / 8191.0 * 12.0
+                }
+            })
+        );
+        let nan: Ev = NoteEvent::MidiPitchBend {
             timing: 0,
             channel: 0,
-            value: 0.7,
+            value: f32::NAN,
         };
-        assert_eq!(engine_event(&bend), None);
+        assert_eq!(engine_event(&nan, 2), None);
+        let reset: Ev = NoteEvent::MidiCC {
+            timing: 2,
+            channel: 5,
+            cc: 121,
+            value: 0.0,
+        };
+        assert_eq!(
+            engine_event(&reset, 2).map(|e| e.kind),
+            Some(EventKind::Bend {
+                channel: 5,
+                semitones: 0.0
+            })
+        );
+    }
+
+    #[test]
+    fn note_expression_tuning_moves_the_note_it_names() {
+        let tuning: Ev = NoteEvent::PolyTuning {
+            timing: 6,
+            voice_id: VoiceID::ID(31),
+            channel: Channel::Number(1),
+            key: Key::Number(67),
+            tuning: 0.387,
+        };
+        assert_eq!(
+            engine_event(&tuning, 2),
+            Some(Event {
+                offset: 6,
+                kind: EventKind::NotePitch {
+                    key: NoteKey {
+                        port: 0,
+                        channel: 1,
+                        key: 67,
+                        note_id: 31
+                    },
+                    semitones: 0.387
+                }
+            })
+        );
+        let by_key: Ev = NoteEvent::PolyTuning {
+            timing: 0,
+            voice_id: VoiceID::Wildcard,
+            channel: Channel::Wildcard,
+            key: Key::Number(60),
+            tuning: -1.0,
+        };
+        let Some(EventKind::NotePitch { key, .. }) = engine_event(&by_key, 2).map(|e| e.kind)
+        else {
+            panic!()
+        };
+        assert_eq!(
+            (key.port, key.channel, key.key, key.note_id),
+            (0, -1, 60, -1)
+        );
     }
 
     #[test]
