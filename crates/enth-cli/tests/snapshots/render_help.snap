@@ -45,12 +45,10 @@ Options:
           [default: f32]
 
       --seed <SEED>
-          The render seed (default: the fixed default seed)
+          The render seed (default: the performance's `seed`, else the fixed default seed)
 
       --bpm <BPM>
-          The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or delay with sync on) follows; a beat is a quarter note. A patch with no synced module renders the same at every tempo
-          
-          [default: 140]
+          The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or delay with sync on) follows; a beat is a quarter note. Default: the performance's `bpm`, else 140. A patch with no synced module renders the same at every tempo
 
   -h, --help
           Print help (see a summary with '-h')

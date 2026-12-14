@@ -115,6 +115,36 @@ pub struct PerfFile {
     /// `bend` must stay within it. Set it to the plugin's bend range to play the same bits as a MIDI bend there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bend_range: Option<f64>,
+    /// Timed moves of the eight macros and the mod wheel (lane PRF), in time order per control: what a DAW's macro
+    /// automation and MIDI CC 1 play. A move sets the control at its time (the engine smooths it over 10 ms); one
+    /// with `ramp` glides there in a straight line from the control's previous move. Before a control's first move it
+    /// is where the patch leaves it (a macro at its patch value, the mod wheel at 0). The mod wheel is rounded to the
+    /// 7-bit MIDI grid (`k / 127`), so a plugin given the same CC 1 plays the same bits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<ControlMoveFile>,
+    /// The tempo in beats per minute, 20 to 999 (lane PRF): what tempo-synced modules follow. `--bpm` wins over it;
+    /// without either the tempo is 140.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bpm: Option<f64>,
+    /// The render seed (lane PRF): `--seed` wins over it; without either the seed is the fixed default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u64>,
+}
+
+/// A move of a macro or the mod wheel (lane PRF).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ControlMoveFile {
+    /// `macro1` to `macro8`, or `modwheel`.
+    pub control: String,
+    /// Seconds from the start of the clip, `>= 0`.
+    pub time_s: f64,
+    /// The position, 0 to 1 (a macro's knob, the mod wheel's travel).
+    pub value: f64,
+    /// Glide from this control's previous move to `value` in a straight line, ending at `time_s` (one step per
+    /// 32-frame segment); otherwise the control jumps at `time_s`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ramp: bool,
 }
 
 /// A point of a pitch curve: at `time_s` (seconds from the start of the clip), `cents`.
