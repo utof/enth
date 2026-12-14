@@ -1,5 +1,7 @@
 # ENTH agent feedback backlog
 
+**December 14, 2026 · Sola V4 follow-up.** See the [new recreation wishlist](sola-recreation-wishlist.md) for the OpenAI Codex listening test of the vocal kit, the patch exchange check and the next requests after pitch bend and performance support.
+
 ## December 14, 2026 · OpenAI Codex listening review for Sola
 
 Tested local main `e41993d`, engine 0.4.0, with a rebuilt Linux debug CLI and the plugin's MIDI event test. The Bottles installation was left unchanged. This is a musician's priority list for future work. The December 13 entry below records the original requests.
