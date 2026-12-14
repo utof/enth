@@ -145,11 +145,29 @@ expression: v
       "additionalProperties": false,
       "description": "How REAPER was run.",
       "properties": {
+        "config": {
+          "description": "The configuration file REAPER ran with (`--reaper-config`, as REAPER was given it: `-cfgfile`), or null for\nits own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "count": {
           "description": "The runs (one per clip).",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "path_map": {
+          "description": "For `windows`, each folder's Windows path as `POSIX=WINDOWS`, the longest first, `/=Z:\\` (Wine's default\ndrive) last unless moved; empty for `native`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "paths": {
+          "description": "How REAPER was given paths: `native` (this system's), or `windows` (a Windows REAPER under Wine: `--wine`,\n`--path-map`).",
+          "type": "string"
         },
         "reaper": {
           "description": "The REAPER binary (`--reaper`) or the command template (`--reaper-command`).",
@@ -171,7 +189,9 @@ expression: v
         "count",
         "seconds",
         "reaper",
-        "sample_rate"
+        "sample_rate",
+        "paths",
+        "path_map"
       ],
       "type": "object"
     },

@@ -136,4 +136,13 @@ pub struct HostRendersOut {
     pub reaper: String,
     /// The renders' sample rate (Hz).
     pub sample_rate: u32,
+    /// How REAPER was given paths: `native` (this system's), or `windows` (a Windows REAPER under Wine: `--wine`,
+    /// `--path-map`).
+    pub paths: String,
+    /// For `windows`, each folder's Windows path as `POSIX=WINDOWS`, the longest first, `/=Z:\` (Wine's default
+    /// drive) last unless moved; empty for `native`.
+    pub path_map: Vec<String>,
+    /// The configuration file REAPER ran with (`--reaper-config`, as REAPER was given it: `-cfgfile`), or null for
+    /// its own.
+    pub config: Option<String>,
 }

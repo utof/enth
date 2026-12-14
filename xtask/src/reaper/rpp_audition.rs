@@ -11,7 +11,11 @@
 //! than the track) and the track skips the master's (3 dB louder than the mix); every clip covers the one window with
 //! the notes at the same place; the project's bytes are the same afterwards and no copy is left beside it.
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 use super::audio::{Wav, rms, roughness};
 use super::exchange::{enth, enth_binary};
@@ -65,6 +69,155 @@ fn template(sb: &Sandbox, label: &str) -> Result<String, String> {
     ))
 }
 
+/// What a folder holds (lane EXC): each file's size and modification time by its path under the folder, and the text
+/// of its `.ini` files, so a REAPER run's writes into its resource folder can be listed.
+#[derive(Default)]
+struct Snapshot {
+    files: BTreeMap<String, (u64, SystemTime)>,
+    ini: BTreeMap<String, String>,
+}
+
+fn snapshot(dir: &Path) -> Snapshot {
+    fn walk(root: &Path, dir: &Path, s: &mut Snapshot) {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in rd.filter_map(Result::ok) {
+            let path = e.path();
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.is_dir() {
+                walk(root, &path, s);
+                continue;
+            }
+            let rel = path.strip_prefix(root).map_or_else(|_| show(&path), show);
+            if path
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("ini"))
+            {
+                s.ini.insert(
+                    rel.clone(),
+                    std::fs::read_to_string(&path).unwrap_or_default(),
+                );
+            }
+            s.files.insert(
+                rel,
+                (
+                    meta.len(),
+                    meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                ),
+            );
+        }
+    }
+    let mut s = Snapshot::default();
+    walk(dir, dir, &mut s);
+    s
+}
+
+/// An `.ini` text as `[section] key` → value.
+fn ini_keys(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut section = String::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') && line.ends_with(']') {
+            line.clone_into(&mut section);
+        } else if let Some((k, v)) = line.split_once('=') {
+            out.insert(format!("{section} {k}"), v.to_owned());
+        }
+    }
+    out
+}
+
+/// The files `before` and `after` disagree on (`+` added, `-` removed, `~` changed), and for an `.ini` file the keys
+/// that changed, with their values (to 60 characters).
+fn changes(before: &Snapshot, after: &Snapshot) -> Vec<String> {
+    let cut = |v: &str| v.chars().take(60).collect::<String>();
+    let mut out = Vec::new();
+    for (f, meta) in &after.files {
+        match before.files.get(f) {
+            None => out.push(format!("+{f}")),
+            Some(old) if old != meta => out.push(format!("~{f}")),
+            Some(_) => continue,
+        }
+        if let Some(text) = after.ini.get(f) {
+            let (a, b) = (
+                ini_keys(before.ini.get(f).map_or("", String::as_str)),
+                ini_keys(text),
+            );
+            let mut keys: Vec<String> = Vec::new();
+            for (k, v) in &b {
+                match a.get(k) {
+                    None => keys.push(format!("+{k}={}", cut(v))),
+                    Some(o) if o != v => keys.push(format!("~{k}: {} -> {}", cut(o), cut(v))),
+                    Some(_) => {}
+                }
+            }
+            keys.extend(
+                a.keys()
+                    .filter(|k| !b.contains_key(*k))
+                    .map(|k| format!("-{k}")),
+            );
+            if let Some(last) = out.last_mut() {
+                let _ = write!(last, " ({} keys: {})", keys.len(), keys.join("; "));
+            }
+        }
+    }
+    out.extend(
+        before
+            .files
+            .keys()
+            .filter(|f| !after.files.contains_key(*f))
+            .map(|f| format!("-{f}")),
+    );
+    out
+}
+
+/// `enth` run under Xvfb from the sandbox's folder with an empty home, as REAPER itself is: for `--reaper PATH`,
+/// whose REAPER inherits the display.
+fn enth_under_xvfb(
+    bin: &Path,
+    sb: &Sandbox,
+    home: &Path,
+    args: &[&str],
+) -> (i32, serde_json::Value) {
+    let _ = std::fs::create_dir_all(home);
+    match Command::new("xvfb-run")
+        .args(["-a", "-s", "-screen 0 1920x1080x24", "timeout", "-k", "5", "600"])
+        .arg(bin)
+        .args(args)
+        .current_dir(&sb.home)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .env("GDK_BACKEND", "x11")
+        .env("HOME", home)
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(o) => (
+            o.status.code().unwrap_or(-1),
+            serde_json::from_slice(&o.stdout).unwrap_or_else(|_| {
+                serde_json::json!({ "error": String::from_utf8_lossy(&o.stderr).chars().take(400).collect::<String>() })
+            }),
+        ),
+        Err(e) => (-1, serde_json::json!({ "error": e.to_string() })),
+    }
+}
+
+/// The largest sample difference between two renders, in dB below full scale (`-inf` when identical).
+fn max_diff_db(a: &Wav, b: &Wav) -> f64 {
+    let d = a
+        .left
+        .iter()
+        .zip(&b.left)
+        .chain(a.right.iter().zip(&b.right))
+        .fold(0.0_f64, |m, (x, y)| m.max(f64::from((x - y).abs())));
+    if a.left.len() != b.left.len() {
+        return f64::INFINITY;
+    }
+    db(d)
+}
+
 fn clip<'a>(v: &'a serde_json::Value, label: &str) -> Option<&'a serde_json::Value> {
     v["clips"]
         .as_array()
@@ -109,6 +262,8 @@ pub(super) fn run(
     let out = sb.out.join(format!("rpp-audition-{tag}"));
     let _ = std::fs::remove_dir_all(&out);
     let command = template(sb, &format!("{tag}-rpp-audition-reaper"))?;
+    let reaper_home = sb.out.join(format!("{tag}-rpp-audition-reaper.home"));
+    let (config_before, home_before) = (snapshot(&sb.home), snapshot(&reaper_home));
     let (start, end, pre, tail) = (
         START_S.to_string(),
         END_S.to_string(),
@@ -143,6 +298,18 @@ pub(super) fn run(
         ],
     );
     let wall = began.elapsed().as_secs_f64();
+    // Lane EXC: what six command-line renders wrote into REAPER's resource folder (the portable sandbox: its config
+    // lives beside the binary) and into the empty home it ran with.
+    report.info(
+        &scope,
+        "config-written",
+        format!("{:?}", changes(&config_before, &snapshot(&sb.home))),
+    );
+    report.info(
+        &scope,
+        "home-written",
+        format!("{:?}", changes(&home_before, &snapshot(&reaper_home))),
+    );
     report.add(
         &scope,
         "audition-ran",
@@ -421,5 +588,162 @@ pub(super) fn run(
             u["error"]
         ),
     );
+    direct_and_throwaway(sb, report, format, &bin, &project, &candidate, (bm, cm));
     Ok(())
+}
+
+/// Lane EXC. `--reaper PATH` (REAPER run directly, the command itself under Xvfb), and `--reaper-config` (the template
+/// with `-cfgfile {config}`) pointing at a throwaway copy of the config: both render the mix of the baseline and the candidate, which
+/// must be what the template gave (`mix`: the main run's mix renders); and what each wrote into the sandbox's REAPER
+/// folder.
+fn direct_and_throwaway(
+    sb: &Sandbox,
+    report: &mut Report,
+    format: Format,
+    bin: &Path,
+    project: &Path,
+    candidate: &Path,
+    mix: (&Wav, &Wav),
+) {
+    let tag = format.tag();
+    let scope = format!("{tag}/rpp-audition");
+    let (start, end) = (START_S.to_string(), END_S.to_string());
+    let reaper = sb.home.join(sb.reaper.file_name().unwrap_or_default());
+    let same_as_template = |v: &serde_json::Value| -> Result<String, String> {
+        let b = render(v, "baseline mix")?;
+        let c = render(v, "brighter mix")?;
+        let (db_b, db_c) = (max_diff_db(&b, mix.0), max_diff_db(&c, mix.1));
+        if db_b < -100.0 && db_c < -100.0 {
+            Ok(format!(
+                "largest sample difference from the template's renders: {db_b:.1} and {db_c:.1} dBFS"
+            ))
+        } else {
+            Err(format!(
+                "the renders differ from the template's by up to {db_b:.1} and {db_c:.1} dBFS"
+            ))
+        }
+    };
+
+    // --reaper PATH, the command under Xvfb from the sandbox folder.
+    let out = sb.out.join(format!("rpp-audition-direct-{tag}"));
+    let _ = std::fs::remove_dir_all(&out);
+    let before = snapshot(&sb.home);
+    let began = std::time::Instant::now();
+    let (code, v) = enth_under_xvfb(
+        bin,
+        sb,
+        &sb.out.join(format!("{tag}-rpp-audition-direct.home")),
+        &[
+            "rpp",
+            "audition",
+            &show(project),
+            &show(candidate),
+            "--labels",
+            "brighter",
+            "--sources",
+            "mix",
+            "--start",
+            &start,
+            "--end",
+            &end,
+            "--reaper",
+            &show(&reaper),
+            "--out",
+            &show(&out),
+        ],
+    );
+    let wall = began.elapsed().as_secs_f64();
+    let same = if code == 0 {
+        same_as_template(&v)
+    } else {
+        Err(String::new())
+    };
+    report.add(
+        &scope,
+        "direct-reaper-path",
+        code == 0
+            && v["renders"]["reaper"] == show(&reaper).as_str()
+            && v["renders"]["count"] == 2
+            && same.is_ok(),
+        format!(
+            "exit {code} {} {}; {}; {wall:.1} s",
+            v["error"],
+            v["message"],
+            same.clone().unwrap_or_else(|e| e)
+        ),
+    );
+    report.info(
+        &scope,
+        "direct-config-written",
+        format!("{:?}", changes(&before, &snapshot(&sb.home))),
+    );
+
+    // The template with -cfgfile: REAPER's resource folder is a throwaway one holding a copy of reaper.ini.
+    let throwaway = sb.out.join(format!("{tag}-rpp-audition-cfgfile"));
+    let _ = std::fs::remove_dir_all(&throwaway);
+    if let Err(e) = std::fs::create_dir_all(&throwaway).and_then(|()| {
+        std::fs::copy(sb.home.join("reaper.ini"), throwaway.join("reaper.ini")).map(|_| ())
+    }) {
+        report.add(
+            &scope,
+            "throwaway-config",
+            false,
+            format!("{}: {e}", show(&throwaway)),
+        );
+        return;
+    }
+    let Ok(command) = template(sb, &format!("{tag}-rpp-audition-cfgfile-reaper")) else {
+        return;
+    };
+    let command = command.replace(" -nosplash ", " -cfgfile {config} -nosplash ");
+    let out = sb.out.join(format!("rpp-audition-cfgfile-{tag}"));
+    let _ = std::fs::remove_dir_all(&out);
+    let (before, before_t) = (snapshot(&sb.home), snapshot(&throwaway));
+    let began = std::time::Instant::now();
+    let (code, v) = enth(
+        bin,
+        &[
+            "rpp",
+            "audition",
+            &show(project),
+            &show(candidate),
+            "--labels",
+            "brighter",
+            "--sources",
+            "mix",
+            "--start",
+            &start,
+            "--end",
+            &end,
+            "--reaper-command",
+            &command,
+            "--reaper-config",
+            &show(&throwaway.join("reaper.ini")),
+            "--out",
+            &show(&out),
+        ],
+    );
+    let wall = began.elapsed().as_secs_f64();
+    let written = changes(&before, &snapshot(&sb.home));
+    let same = if code == 0 {
+        same_as_template(&v)
+    } else {
+        Err(String::new())
+    };
+    report.add(
+        &scope,
+        "throwaway-config",
+        code == 0 && same.is_ok() && written.is_empty(),
+        format!(
+            "exit {code} {} {}; {}; the sandbox's REAPER folder: {written:?}; {wall:.1} s",
+            v["error"],
+            v["message"],
+            same.unwrap_or_else(|e| e)
+        ),
+    );
+    report.info(
+        &scope,
+        "throwaway-config-written",
+        format!("{:?}", changes(&before_t, &snapshot(&throwaway))),
+    );
 }

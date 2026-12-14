@@ -40,6 +40,10 @@ pub struct Args {
 
 /// `enth rpp`'s subcommands.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Subcommand)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "parsed once per run; `audition`'s flags are the largest"
+)]
 pub enum Sub {
     /// The enth instances in a REAPER project (or FX chain): track, FX index and GUID, format, automation envelopes,
     /// patch name and fingerprint.
