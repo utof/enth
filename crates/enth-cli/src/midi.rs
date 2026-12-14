@@ -1,7 +1,8 @@
 //! A Standard MIDI File reader (lane PRF): the chunks, variable-length quantities, running status, meta and system
 //! exclusive events of SMF formats 0 and 1, and the tempo map that turns ticks into seconds. Written here rather than
-//! taken from a crate: the reader is small, and the one maintained pure-Rust reader (`midly`) is under the Unlicense,
-//! which `deny.toml` does not list.
+//! taken from a crate: the reader is small, and when it was written the one maintained pure-Rust reader (`midly`) was
+//! under a licence `deny.toml` did not list (the Unlicense, allowed since; ADR-0004). It stays: it is tested here and
+//! times events exactly the way `enth perf from-midi` needs.
 //!
 //! Times are exact: a tick's time is the sum of `ticks * microseconds per quarter note` over the tempo map's
 //! segments, in integers, divided once at the end (`ticks / division` per quarter note; SMPTE divisions are seconds

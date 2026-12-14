@@ -678,7 +678,7 @@ enth perf from-midi song.mid --track lead --start 1:02.5 --dur 8      # one trac
 enth render v7.patch.json --perf phrase.perf.json --out v7.wav        # then render, describe, check, step, audition
 ```
 
-Export the MIDI from REAPER with File > Export project MIDI, or a MIDI item's "Export to new MIDI file". The reader is the CLI's own (`crates/enth-cli/src/midi.rs`; the one maintained pure-Rust reader, `midly`, is under the Unlicense, which `deny.toml` does not list): SMF formats 0 and 1 (format 2 is refused: its tracks share no time line), ticks per quarter note or SMPTE, running status, a note-on at velocity 0 as a note-off.
+Export the MIDI from REAPER with File > Export project MIDI, or a MIDI item's "Export to new MIDI file". The reader is the CLI's own (`crates/enth-cli/src/midi.rs`; written when the one maintained pure-Rust reader, `midly`, was under a licence `deny.toml` did not list; the Unlicense is allowed since (ADR-0004), and the reader stays because it is small and tested): SMF formats 0 and 1 (format 2 is refused: its tracks share no time line), ticks per quarter note or SMPTE, running status, a note-on at velocity 0 as a note-off.
 
 **What is carried**, played as the plugin plays MIDI (`crates/enth-plugin/src/notes.rs`):
 
