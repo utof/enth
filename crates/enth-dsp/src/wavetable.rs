@@ -215,55 +215,22 @@ pub(crate) type Filler<'a> = dyn FnMut(f64, &mut [f64], &mut [f64]) + 'a;
 
 /// Build the data of one table from a harmonic filler: `fill(pos, s, c)` writes the coefficients of `sin(k·x)` into
 /// `s[k]` and of `cos(k·x)` into `c[k]` (`k = 1..=`[`MAX_HARMONIC`]) for the frame position `pos` in `[0, 1]`. The
-/// layout is the one described at the top of this module; this is the whole generator, shared by [`Wavetable`] and
-/// the `wt` module's tables (`crate::wt`), so both are built by the same code in the same order.
+/// layout is the one described at the top of this module. Since lane SPC (2026-12-14) this is the spectral compiler
+/// ([`crate::spectral`]) with [`FRAMES`] frames, each normalised by its own level-0 peak; the compiler sums level 0
+/// once and copies the lower levels out of the running sum, which is the same additions in the same order as the
+/// per-level sums this function did before, so every table keeps its bits (`the_table_data_is_pinned`, and the
+/// compiler's tests against the old generator).
 pub(crate) fn build(fill: &mut Filler<'_>) -> Box<[f32]> {
-    let sine = sine_table();
-    let mut data = vec![0.0f32; FRAMES * FRAME_STRIDE].into_boxed_slice();
-    let mut sin_coef = [0.0f64; MAX_HARMONIC + 1];
-    let mut cos_coef = [0.0f64; MAX_HARMONIC + 1];
-    let mut acc = vec![0.0f64; MASTER_LEN];
-    for frame in 0..FRAMES {
-        let pos = frame as f64 / (FRAMES - 1) as f64;
-        sin_coef.fill(0.0);
-        cos_coef.fill(0.0);
-        fill(pos, &mut sin_coef, &mut cos_coef);
-        let mut scale = 1.0;
-        // Level 0 first: its peak is the frame's scale for every level.
-        for level in 0..LEVELS {
-            let n = LEN[level];
-            let step = MASTER_LEN / n;
-            let acc = &mut acc[..n];
-            acc.fill(0.0);
-            for k in 1..=top_harmonic(level) {
-                let (s, c) = (sin_coef[k], cos_coef[k]);
-                if s != 0.0 {
-                    for (i, a) in acc.iter_mut().enumerate() {
-                        *a += s * sine[(k * i * step) & (MASTER_LEN - 1)];
-                    }
-                }
-                if c != 0.0 {
-                    // cos(x) = sin(x + π/2): a quarter turn is a quarter of the master table.
-                    for (i, a) in acc.iter_mut().enumerate() {
-                        *a += c * sine[(k * i * step + MASTER_LEN / 4) & (MASTER_LEN - 1)];
-                    }
-                }
-            }
-            if level == 0 {
-                let peak = acc.iter().fold(0.0f64, |m, x| m.max(x.abs()));
-                scale = if peak > 0.0 { 1.0 / peak } else { 1.0 };
-            }
-            let base = frame * FRAME_STRIDE + OFFSET[level];
-            let row = &mut data[base..base + n + GUARD];
-            for (dst, src) in row[1..=n].iter_mut().zip(acc.iter()) {
-                *dst = (*src * scale) as f32;
-            }
-            row[0] = row[n];
-            row[n + 1] = row[1];
-            row[n + 2] = row[2];
-        }
-    }
-    data
+    crate::spectral::compile_fn(
+        FRAMES,
+        crate::spectral::Normalise::PerFrame,
+        &mut |frame, spectrum| {
+            let pos = frame as f64 / (FRAMES - 1) as f64;
+            let (s, c) = spectrum.arrays_mut();
+            fill(pos, s, c);
+        },
+    )
+    .into_data()
 }
 
 /// One level of one frame in table data laid out by [`build`].
@@ -285,6 +252,19 @@ pub(crate) fn cursor_in(data: &[f32], level: usize, frame_pos: f32) -> Cursor<'_
         weight: fp - fi as f32,
         len: LEN[lv] as f32,
         mask: LEN[lv] - 1,
+    }
+}
+
+/// A cursor over two rows of `level` (from any data in this layout, [`crate::spectral::Frames`] included) and the
+/// cross-fade weight between them.
+#[inline(always)]
+pub(crate) fn cursor_rows<'a>(a: &'a [f32], b: &'a [f32], weight: f32, level: usize) -> Cursor<'a> {
+    Cursor {
+        a,
+        b,
+        weight,
+        len: LEN[level] as f32,
+        mask: LEN[level] - 1,
     }
 }
 
@@ -344,13 +324,6 @@ pub(crate) fn hermite(w: &[f32], fr: f32) -> f32 {
     let a = w + v + (x2 - x0) * 0.5;
     let b_neg = w + a;
     (((a * fr) - b_neg) * fr + c) * fr + x0
-}
-
-/// `sin(2π·i / 8192)` for one cycle, in `f64` through the pinned `libm`.
-fn sine_table() -> Vec<f64> {
-    (0..MASTER_LEN)
-        .map(|i| math::sin(core::f64::consts::TAU * i as f64 / MASTER_LEN as f64))
-        .collect()
 }
 
 /// The highest harmonic frequency a mip level may keep, as a fraction of the sample rate (cycles per sample):

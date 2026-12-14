@@ -542,7 +542,7 @@ fn module_visibility(
         }
         // Modulators are classified by `modulator_visibility`. The four S2a kinds without a slot in layout 2
         // (`phaser`, `eq`, `delay`, `ladder`) keep the placeholder: every parameter counts as observable until
-        // layout 3 gives them rules.
+        // layout 3 gives them rules. So does lane SPC's hidden `spectrum` (no generator draws it).
         ModuleKind::Adsr
         | ModuleKind::Lfo
         | ModuleKind::Mseg
@@ -553,7 +553,8 @@ fn module_visibility(
         // Lane WID's hidden kinds: never drawn by a generator, the same placeholder.
         | ModuleKind::Width
         | ModuleKind::ReverbSend
-        | ModuleKind::DelaySend => Visibility::Observable,
+        | ModuleKind::DelaySend
+        | ModuleKind::Spectrum => Visibility::Observable,
     }
 }
 

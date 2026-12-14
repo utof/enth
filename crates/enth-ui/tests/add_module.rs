@@ -140,6 +140,8 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Width => "Width 1",
         ModuleKind::ReverbSend => "Rev send 1",
         ModuleKind::DelaySend => "Dly send 1",
+        // Hidden (lane SPC): not in the Add menu, so `listed()` never reaches it.
+        ModuleKind::Spectrum => "Spectrum 1",
     }
 }
 

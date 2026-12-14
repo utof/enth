@@ -914,6 +914,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Width => numbered(patch, m, "width stage", n),
         ModuleKind::ReverbSend => numbered(patch, m, "reverb send", n),
         ModuleKind::DelaySend => numbered(patch, m, "delay send", n),
+        // Lane SPC's hidden kind.
+        ModuleKind::Spectrum => numbered(patch, m, "spectrum oscillator", n),
     }
 }
 
