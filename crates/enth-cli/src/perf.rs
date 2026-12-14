@@ -13,17 +13,27 @@
 //! [`curve_moves`]: every curve is sampled at each 32-frame segment boundary (at 48 kHz) and the engine joins the
 //! samples by straight lines, so the pitch follows the curve one segment (0.67 ms) behind; the bend is rounded to the
 //! 14-bit MIDI grid of its range, so a plugin given the same MIDI bend plays the same bits.
+//!
+//! **Controls, tempo and seed (lane PRF).** A performance may carry timed moves of the eight macros and the mod wheel
+//! ([`ControlMove`], what `enth_render`'s `Performance::controls` holds), each a jump or a straight ramp from the
+//! control's previous move (one step per 32-frame segment, like a pitch curve), the mod wheel on the 7-bit MIDI grid
+//! the plugin's CC 1 gives. It may also carry its tempo and render seed: `--bpm` and `--seed` win over them
+//! ([`Perf::tempo`], [`Perf::render_seed`]), and a WAV's chunk records the tempo and seed it was played at
+//! ([`Perf::played`]) whenever they are not the defaults.
 
 use std::path::Path;
 
 use enth_analysis::NoteTiming;
 use enth_render::{
-    Bend, DEFAULT_SAMPLE_RATE, MAX_PITCH_OFFSET, Note as RenderNote, NotePitch as RenderNotePitch,
-    Performance, PitchPoint, bend_semitones, bend_value, curve_moves,
+    Bend, Control, Controller, DEFAULT_SAMPLE_RATE, DEFAULT_SEED, DEFAULT_TEMPO_BPM,
+    MAX_PITCH_OFFSET, Note as RenderNote, NotePitch as RenderNotePitch, Performance, PitchPoint,
+    bend_semitones, bend_value, curve_moves,
 };
 
 use crate::error::{self, CliError};
-use crate::schema::{NoteOut, NoteRef, PerfFile, PerfNote, PerfOut, PitchPointFile, ids};
+use crate::schema::{
+    ControlMoveFile, NoteOut, NoteRef, PerfFile, PerfNote, PerfOut, PitchPointFile, ids,
+};
 
 /// The default note, C3 (MIDI 48).
 pub const DEFAULT_NOTE: u8 = 48;
@@ -45,6 +55,9 @@ const NOTE_NAMES: [&str; 12] = [
 ];
 
 const PERF_HINT: &str = "--perf takes a file, inline JSON like {\"notes\":[{\"note\":\"A3\",\"vel\":100,\"on_s\":0,\"off_s\":1.5}],\"dur_s\":2.5}, or note=A3,vel=100,hold=1.5s,dur=2.5s; see `enth schema perf`";
+
+/// The hint of a control error (lane PRF).
+const CONTROL_HINT: &str = "\"controls\":[{\"control\":\"macro1\",\"time_s\":0.5,\"value\":0.2},{\"control\":\"macro1\",\"time_s\":2,\"value\":0.9,\"ramp\":true},{\"control\":\"modwheel\",\"time_s\":1,\"value\":0.5}]: macro1..macro8 or modwheel, values 0-1, each control's moves in time order; see `enth schema perf`";
 
 /// The hint of a pitch error (lane PB).
 const PITCH_HINT: &str = "a note takes \"cents\":38.7 (or cents=38.7 in the short form) and a curve \"pitch\":[{\"time_s\":0.2,\"cents\":0},{\"time_s\":0.5,\"cents\":400}]; \"bend\" is such a curve for every note, within \"bend_range\" semitones (default 2); see `enth schema perf`";
@@ -107,7 +120,101 @@ pub struct Perf {
     pub source: Source,
     /// Pitch offsets and curves (lane PB); empty for most performances.
     pub pitch: PerfPitch,
+    /// Macro and mod-wheel moves (lane PRF), in the file's order; empty for most performances.
+    pub controls: Vec<ControlMove>,
+    /// The performance's own tempo (lane PRF); `--bpm` wins over it ([`Perf::tempo`]).
+    pub bpm: Option<f64>,
+    /// The performance's own render seed (lane PRF); `--seed` wins over it ([`Perf::render_seed`]).
+    pub seed: Option<u64>,
 }
+
+/// A move of a macro or the mod wheel (lane PRF): to `value` at `time_s`, jumping, or with `ramp` gliding in a straight
+/// line from the control's previous move.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlMove {
+    /// The macro or the mod wheel.
+    pub control: Controller,
+    /// Seconds from the start of the clip.
+    pub time_s: f64,
+    /// The position, 0-1.
+    pub value: f64,
+    /// Glide from the previous move of this control.
+    pub ramp: bool,
+}
+
+/// The mod wheel's value as the plugin plays MIDI CC 1: `cc / 127` for the nearest 7-bit `cc`.
+pub fn mod_wheel_grid(value: f64) -> f32 {
+    let cc = (value.clamp(0.0, 1.0) * 127.0).round();
+    cc as f32 / 127.0
+}
+
+/// The steps that play `moves` (lane PRF): a jump at its time; a ramp sampled at every 32-frame segment boundary
+/// (at `sample_rate`) strictly between the previous move of its control and its own time, then its own value at its
+/// time. Values are rounded as the plugin receives them (the mod wheel to `k / 127`); a ramp's sample equal to the
+/// value before it gives no step, nor does a ramp's end that its last sample already reached. Moves at or after
+/// `until_s` are left out (the render never reaches them).
+pub fn control_moves(moves: &[ControlMove], until_s: f64, sample_rate: u32) -> Vec<Control> {
+    let sr = f64::from(sample_rate);
+    let seg = SEG_FRAMES;
+    let grid = |c: Controller, v: f64| match c {
+        Controller::ModWheel => mod_wheel_grid(v),
+        Controller::Macro(_) => v as f32,
+    };
+    let mut out = Vec::new();
+    // The last move of each control: (time, value as given, value as played).
+    let mut last: Vec<(Controller, f64, f64, f32)> = Vec::new();
+    for m in moves {
+        let prev = last.iter().position(|(c, ..)| *c == m.control);
+        // The value the control is at before this move, when a ramp leads into it.
+        let mut ramped_to = None;
+        if m.ramp
+            && let Some(i) = prev
+        {
+            let (_, t0, v0, mut played) = last[i];
+            let span = m.time_s - t0;
+            if span > 0.0 {
+                let mut b = ((t0 * sr).round() as u64 / seg + 1) * seg;
+                loop {
+                    let t = b as f64 / sr;
+                    if t >= m.time_s || t >= until_s {
+                        break;
+                    }
+                    let v = grid(m.control, v0 + (m.value - v0) * (t - t0) / span);
+                    if v.to_bits() != played.to_bits() {
+                        played = v;
+                        out.push(Control {
+                            time_s: t,
+                            controller: m.control,
+                            value: v,
+                        });
+                    }
+                    b += seg;
+                }
+            }
+            ramped_to = Some(played);
+        }
+        let v = grid(m.control, m.value);
+        // A ramp whose last step already reached its value needs no step at its end.
+        let repeat = ramped_to.is_some_and(|p| p.to_bits() == v.to_bits());
+        if m.time_s < until_s && !repeat {
+            out.push(Control {
+                time_s: m.time_s,
+                controller: m.control,
+                value: v,
+            });
+        }
+        let entry = (m.control, m.time_s, m.value, v);
+        match prev {
+            Some(i) => last[i] = entry,
+            None => last.push(entry),
+        }
+    }
+    out
+}
+
+/// The engine's segment, in frames (`enth_engine::SEG`, 32; a test checks): ramps step at its boundaries, like
+/// pitch curves.
+const SEG_FRAMES: u64 = 32;
 
 /// One note's pitch (lane PB): a fixed offset and a curve, in cents.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -278,6 +385,10 @@ fn bad_pitch(message: impl Into<String>) -> CliError {
     error::usage("bad_perf", message, PITCH_HINT)
 }
 
+fn bad_control(message: impl Into<String>) -> CliError {
+    error::usage("bad_perf", message, CONTROL_HINT)
+}
+
 fn parse_key(text: &str) -> Result<u8, CliError> {
     let t = text.trim();
     if let Ok(n) = t.parse::<u8>() {
@@ -341,6 +452,9 @@ impl Perf {
             dur_s: DEFAULT_DUR_S,
             source: Source::Default,
             pitch: PerfPitch::default(),
+            controls: Vec::new(),
+            bpm: None,
+            seed: None,
         }
     }
 
@@ -351,6 +465,9 @@ impl Perf {
             dur_s,
             source: Source::None,
             pitch: PerfPitch::default(),
+            controls: Vec::new(),
+            bpm: None,
+            seed: None,
         }
     }
 
@@ -366,6 +483,9 @@ impl Perf {
             dur_s,
             source: Source::Inferred,
             pitch: PerfPitch::default(),
+            controls: Vec::new(),
+            bpm: None,
+            seed: None,
         }
     }
 
@@ -449,11 +569,33 @@ impl Perf {
         if pitch.notes.iter().all(NotePitch::is_empty) {
             pitch.notes.clear();
         }
+        let controls = f
+            .controls
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let control = c.control.trim().parse::<Controller>().map_err(|_| {
+                    bad_control(format!(
+                        "controls[{i}]: '{}' is not a control: macro1..macro8 or modwheel",
+                        c.control
+                    ))
+                })?;
+                Ok(ControlMove {
+                    control,
+                    time_s: c.time_s,
+                    value: c.value,
+                    ramp: c.ramp,
+                })
+            })
+            .collect::<Result<Vec<_>, CliError>>()?;
         let p = Perf {
             notes,
             dur_s: f.dur_s,
             source,
             pitch,
+            controls,
+            bpm: f.bpm,
+            seed: f.seed,
         };
         p.validate()?;
         Ok(p)
@@ -478,7 +620,80 @@ impl Perf {
                 )));
             }
         }
-        self.validate_pitch()
+        self.validate_pitch()?;
+        self.validate_controls()?;
+        if let Some(bpm) = self.bpm
+            && !enth_render::tempo_is_valid(bpm)
+        {
+            return Err(bad(format!(
+                "bpm {bpm} is outside {}..={} beats per minute",
+                enth_render::MIN_TEMPO_BPM,
+                enth_render::MAX_TEMPO_BPM
+            )));
+        }
+        Ok(())
+    }
+
+    /// The control moves (lane PRF): finite times `>= 0`, values 0-1, each control's moves in time order, and a ramp
+    /// only after an earlier move of its control.
+    fn validate_controls(&self) -> Result<(), CliError> {
+        let mut last: Vec<(Controller, f64)> = Vec::new();
+        for (i, m) in self.controls.iter().enumerate() {
+            if !(m.time_s.is_finite() && m.time_s >= 0.0) {
+                return Err(bad_control(format!(
+                    "controls[{i}] ({}): time {} s; times are finite and >= 0",
+                    m.control, m.time_s
+                )));
+            }
+            if !(m.value.is_finite() && (0.0..=1.0).contains(&m.value)) {
+                return Err(bad_control(format!(
+                    "controls[{i}] ({}): value {}; a control's position is 0 to 1",
+                    m.control, m.value
+                )));
+            }
+            if let Some((_, t)) = last.iter_mut().find(|(c, _)| *c == m.control) {
+                if m.time_s < *t {
+                    return Err(bad_control(format!(
+                        "controls[{i}] ({}): time {} s comes before its previous move at {} s; give each control's moves in time order",
+                        m.control, m.time_s, t
+                    )));
+                }
+                *t = m.time_s;
+            } else {
+                if m.ramp {
+                    return Err(bad_control(format!(
+                        "controls[{i}] ({}): a ramp starts from the control's previous move, and this is its first",
+                        m.control
+                    )));
+                }
+                last.push((m.control, m.time_s));
+            }
+        }
+        Ok(())
+    }
+
+    /// The tempo a render plays this performance at: `--bpm` when given (checked), else the performance's own, else
+    /// 140.
+    pub fn tempo(&self, flag: Option<&str>) -> Result<f64, CliError> {
+        match flag {
+            Some(text) => parse_bpm(text),
+            None => Ok(self.bpm.unwrap_or(DEFAULT_TEMPO_BPM)),
+        }
+    }
+
+    /// The render seed: `--seed` when given, else the performance's own, else the fixed default.
+    pub fn render_seed(&self, flag: Option<u64>) -> u64 {
+        flag.or(self.seed).unwrap_or(DEFAULT_SEED)
+    }
+
+    /// This performance as it was played at `bpm` and `seed` (lane PRF): what a WAV's chunk and a clip's manifest
+    /// record. A tempo or seed that is the default is left out, so a default render's chunk is what it always was.
+    #[must_use]
+    pub fn played(&self, bpm: f64, seed: u64) -> Perf {
+        let mut p = self.clone();
+        p.bpm = (bpm.to_bits() != DEFAULT_TEMPO_BPM.to_bits()).then_some(bpm);
+        p.seed = (seed != DEFAULT_SEED).then_some(seed);
+        p
     }
 
     /// The pitch data: finite numbers, curves in time order, offsets within +-9600 cents, the bend within its range.
@@ -564,6 +779,18 @@ impl Perf {
             dur_s: self.dur_s,
             bend: points_to_file(&self.pitch.bend),
             bend_range: self.pitch.bend_range,
+            controls: self
+                .controls
+                .iter()
+                .map(|m| ControlMoveFile {
+                    control: m.control.to_string(),
+                    time_s: m.time_s,
+                    value: m.value,
+                    ramp: m.ramp,
+                })
+                .collect(),
+            bpm: self.bpm,
+            seed: self.seed,
         }
     }
 
@@ -639,6 +866,8 @@ impl Perf {
             duration_s: self.dur_s,
             bends,
             note_pitch,
+            controls: control_moves(&self.controls, self.dur_s, sr),
+            tempo_bpm: self.bpm.unwrap_or(DEFAULT_TEMPO_BPM),
             ..Performance::default()
         }
     }
@@ -793,6 +1022,9 @@ mod tests {
             dur_s: 3.0,
             source: Source::Flag,
             pitch: PerfPitch::default(),
+            controls: Vec::new(),
+            bpm: None,
+            seed: None,
         };
         // The earliest note-on (ties in order) and its own note-off, not the last one.
         assert_eq!(

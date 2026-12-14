@@ -69,13 +69,26 @@ fn a_synced_patch_follows_bpm_and_140_is_the_default() {
     );
 }
 
+/// A WAV's samples, every channel interleaved.
+fn audio(bytes: &[u8]) -> Vec<f32> {
+    hound::WavReader::new(std::io::Cursor::new(bytes))
+        .unwrap()
+        .samples::<f32>()
+        .map(Result::unwrap)
+        .collect()
+}
+
 #[test]
 fn an_unsynced_patch_renders_the_same_bits_at_any_tempo() {
     let s = Scratch::new("render_bpm_unsynced");
     let unsynced = lfo_patch(false);
     let base = wav(&s, "a", &unsynced, &[]);
     for bpm in ["20", "90", "174", "999"] {
-        assert_eq!(wav(&s, "b", &unsynced, &["--bpm", bpm]), base, "{bpm}");
+        // The same audio; the `enth` chunk records the tempo played (lane PRF), so the files differ there.
+        let other = wav(&s, "b", &unsynced, &["--bpm", bpm]);
+        assert_eq!(audio(&other), audio(&base), "{bpm}");
+        let meta = enth_cli::wav::decode(&other).unwrap().meta.unwrap();
+        assert_eq!(meta.perf.bpm, Some(bpm.parse().unwrap()), "{bpm}");
     }
 }
 
@@ -182,7 +195,11 @@ fn describe_check_and_step_follow_bpm() {
 fn the_flag_is_in_render_help() {
     let help = run(&["render", "--help"]).stdout;
     assert!(help.contains("--bpm <BPM>"), "{help}");
-    assert!(help.contains("[default: 140]"), "{help}");
+    // Lane PRF: no clap default, so a performance's own `bpm` applies when the flag is absent.
+    assert!(
+        help.contains("Default: the performance's `bpm`, else 140"),
+        "{help}"
+    );
     // From the usage line on: the one-line description above it is `enth --help`'s too.
     let flags = help.split_once("Usage:").map_or(help.as_str(), |(_, f)| f);
     Scratch::new("render_help")

@@ -4,6 +4,36 @@ expression: v
 ---
 {
   "$defs": {
+    "ControlMoveFile": {
+      "additionalProperties": false,
+      "description": "A move of a macro or the mod wheel (lane PRF).",
+      "properties": {
+        "control": {
+          "description": "`macro1` to `macro8`, or `modwheel`.",
+          "type": "string"
+        },
+        "ramp": {
+          "description": "Glide from this control's previous move to `value` in a straight line, ending at `time_s` (one step per\n32-frame segment); otherwise the control jumps at `time_s`.",
+          "type": "boolean"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`.",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "The position, 0 to 1 (a macro's knob, the mod wheel's travel).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "control",
+        "time_s",
+        "value"
+      ],
+      "type": "object"
+    },
     "NoteRef": {
       "anyOf": [
         {
@@ -111,6 +141,21 @@ expression: v
         "null"
       ]
     },
+    "bpm": {
+      "description": "The tempo in beats per minute, 20 to 999 (lane PRF): what tempo-synced modules follow. `--bpm` wins over it;\nwithout either the tempo is 140.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "controls": {
+      "description": "Timed moves of the eight macros and the mod wheel (lane PRF), in time order per control: what a DAW's macro\nautomation and MIDI CC 1 play. A move sets the control at its time (the engine smooths it over 10 ms); one\nwith `ramp` glides there in a straight line from the control's previous move. Before a control's first move it\nis where the patch leaves it (a macro at its patch value, the mod wheel at 0). The mod wheel is rounded to the\n7-bit MIDI grid (`k / 127`), so a plugin given the same CC 1 plays the same bits.",
+      "items": {
+        "$ref": "#/$defs/ControlMoveFile"
+      },
+      "type": "array"
+    },
     "dur_s": {
       "description": "Length of the render in seconds; it should cover the release you want measured.",
       "format": "double",
@@ -127,6 +172,15 @@ expression: v
       "description": "`enth.perf/1`; optional on input.",
       "type": [
         "string",
+        "null"
+      ]
+    },
+    "seed": {
+      "description": "The render seed (lane PRF): `--seed` wins over it; without either the seed is the fixed default.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
         "null"
       ]
     }

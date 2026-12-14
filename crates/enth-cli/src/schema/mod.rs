@@ -10,6 +10,7 @@ pub mod create;
 pub mod duel;
 pub mod ear;
 pub mod game;
+pub mod handoff;
 pub mod lesson;
 pub mod types;
 
@@ -22,6 +23,7 @@ pub use create::*;
 pub use duel::*;
 pub use ear::*;
 pub use game::*;
+pub use handoff::*;
 pub use lesson::*;
 pub use types::*;
 
@@ -104,7 +106,15 @@ pub mod ids {
     /// `enth duel open` (R5a, lane EV4).
     pub const DUEL_OPEN: &str = "enth.duel-open/1";
     /// `enth audition`, its manifest, and `enth create --listen`'s `listen` (lane AUD).
-    pub const AUDITION: &str = "enth.audition/1";
+    pub const AUDITION: &str = "enth.audition/2";
+    /// `enth perf from-midi` (lane PRF).
+    pub const PERF_FROM_MIDI: &str = "enth.perf-from-midi/1";
+    /// `enth rpp list` (lane PRF).
+    pub const RPP_LIST: &str = "enth.rpp-list/1";
+    /// `enth rpp export` (lane PRF).
+    pub const RPP_EXPORT: &str = "enth.rpp-export/1";
+    /// `enth rpp apply` (lane PRF).
+    pub const RPP_APPLY: &str = "enth.rpp-apply/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -383,6 +393,30 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::AUDITION,
         describes: "the output of enth audition (labelled, level-matched listening clips; also its manifest)",
         generate: gen_schema::<AuditionOut>,
+    },
+    Entry {
+        name: "perf-from-midi",
+        id: ids::PERF_FROM_MIDI,
+        describes: "the output of enth perf from-midi (a performance read from a MIDI file, with what was dropped)",
+        generate: gen_schema::<PerfFromMidiOut>,
+    },
+    Entry {
+        name: "rpp-list",
+        id: ids::RPP_LIST,
+        describes: "the output of enth rpp list (the enth instances in a REAPER project)",
+        generate: gen_schema::<RppListOut>,
+    },
+    Entry {
+        name: "rpp-export",
+        id: ids::RPP_EXPORT,
+        describes: "the output of enth rpp export (one instance's patch and its fingerprint)",
+        generate: gen_schema::<RppExportOut>,
+    },
+    Entry {
+        name: "rpp-apply",
+        id: ids::RPP_APPLY,
+        describes: "the output of enth rpp apply (a patch written into a copy of a REAPER project)",
+        generate: gen_schema::<RppApplyOut>,
     },
 ];
 

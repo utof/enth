@@ -117,6 +117,20 @@ pub fn round_trip<T: DeserializeOwned + Serialize>(o: &Output) -> T {
     t
 }
 
+/// [`round_trip`] for an object whose numbers under `exact` print exactly (lane PRF: `enth.audition/2`).
+#[allow(dead_code, reason = "not every test binary prints such an object")]
+pub fn round_trip_keeping<T: DeserializeOwned + Serialize>(o: &Output, exact: &[&str]) -> T {
+    let v = json(o);
+    let t: T = serde_json::from_value(v.clone())
+        .unwrap_or_else(|e| panic!("does not match its type: {e}\n{}", o.stdout));
+    assert_eq!(
+        enth_cli::out::to_value_keeping(&t, exact),
+        v,
+        "round trip changed the output"
+    );
+    t
+}
+
 /// Keys whose numbers do not depend on the engine's audio (kept in snapshots).
 const STABLE_NUMBERS: &[&str] = &[
     "sample_rate",
