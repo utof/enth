@@ -124,5 +124,9 @@ harness = false
 name = "spectrum"  # lane SPC: the hidden spectrum oscillator, set up like `wt` so the two compare
 harness = false
 
+[[bench]]
+name = "cost"  # lane SAF: the budget table, one case per module kind and per reference patch at 16 voices (`cargo xtask cost`)
+harness = false
+
 [lints]
 workspace = true

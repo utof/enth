@@ -63,9 +63,13 @@
 //! | 20 | `reverb_send` (hidden) | `fx` | `reverb_send` | global | WID | the `reverb`'s ten, then `pre_delay`, `pre_sync`, `pre_beats`, `duck`, `duck_threshold`, `duck_attack`, `duck_release` |
 //! | 21 | `delay_send` (hidden) | `fx` | `delay_send` | global | WID | the `delay`'s first seven, then `pre_delay`, `pre_sync`, `pre_beats`, `duck`, `duck_threshold`, `duck_attack`, `duck_release`, `duck_feedback`, `mix` |
 //! | 22 | `spectrum` (hidden) | `generators` | `spectrum` | voice | SPC | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `phases`, `phase_mode`, `phase`, `seed`, then `a1` … `a24`, `b1` … `b24` |
+//! | 23 | `safety` (hidden) | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
 //!
 //! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
 //! sends start with their effect's own parameter table, spec for spec.
+//!
+//! `safety` has no `mix` (rule 4's second documented exception, beside `delay`'s own): a dry share would pass what the
+//! stage exists to stop. The engine runs it after `master.level`, wherever it sits in `fx` (`safety.rs`).
 //!
 //! # Rules for new kinds and parameters (S2 rules 1–4; lane CAT, F1m)
 //!
@@ -171,6 +175,7 @@ mod osc;
 mod ott;
 mod phaser;
 mod reverb;
+mod safety;
 mod spectrum;
 mod svf;
 mod vocal;
@@ -205,6 +210,7 @@ pub use osc::{OSC_PARAMS, OscParam, WAVES, WAVETABLES, Wave, Wavetable};
 pub use ott::{OTT_PARAMS, OttParam};
 pub use phaser::{PHASER_PARAMS, PhaserParam};
 pub use reverb::{REVERB_PARAMS, ReverbParam};
+pub use safety::{SAFETY_PARAMS, SafetyParam};
 pub use spectrum::{
     SPECTRUM_HARMONICS, SPECTRUM_LEVEL_BASE, SPECTRUM_OFF_DB, SPECTRUM_PARAMS, SPECTRUM_PHASES,
     SpectrumParam, SpectrumPhases, level_param as spectrum_level_param,
@@ -402,6 +408,9 @@ pub enum ModuleKind {
     DelaySend = 21,
     /// An oscillator that morphs between two editable harmonic spectra (lane SPC, 2026-12-14; hidden).
     Spectrum = 22,
+    /// The master safety stage, global, **hidden** (lane SAF, 2026-12-14): a zero-latency limiter that keeps every
+    /// output sample under its ceiling; the engine runs it after every other effect and after `master.level`.
+    Safety = 23,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -760,6 +769,20 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         },
         hidden: true,
     },
+    ModuleSpec {
+        kind: ModuleKind::Safety,
+        key: "safety",
+        name: "Safety limiter",
+        id_prefix: "safety",
+        section: Section::Fx,
+        time_based: false,
+        params: &SAFETY_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Intermediate,
+            desc: "Keeps every output sample under a ceiling with no delay, for ears and speakers; it runs last, after the master level, and changes nothing below its knee.",
+        },
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -788,6 +811,7 @@ impl ModuleKind {
         ModuleKind::ReverbSend,
         ModuleKind::DelaySend,
         ModuleKind::Spectrum,
+        ModuleKind::Safety,
     ];
 
     /// Lane WID's hidden kinds (2026-12-14), in discriminant order (19–21).
@@ -895,7 +919,8 @@ impl ModuleKind {
             | ModuleKind::Delay
             | ModuleKind::Width
             | ModuleKind::ReverbSend
-            | ModuleKind::DelaySend => Rate::Global,
+            | ModuleKind::DelaySend
+            | ModuleKind::Safety => Rate::Global,
             ModuleKind::Lfo => match values
                 .get(LfoParam::Scope.index())
                 .copied()
@@ -1150,9 +1175,9 @@ mod tests {
             assert!(!k.is_hidden(), "{key} is listed since INT-S2a");
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
-        // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21) and lane SPC `spectrum` (22), each
-        // hidden until a listing lane lists it.
-        assert_eq!(ModuleKind::ALL.len(), 23);
+        // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22) and
+        // lane SAF `safety` (23), each hidden until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 24);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
@@ -1160,6 +1185,9 @@ mod tests {
         assert_eq!(ModuleKind::ALL[22], ModuleKind::Spectrum);
         assert_eq!(ModuleKind::Spectrum.section(), Section::Generators);
         assert!(ModuleKind::Spectrum.is_hidden());
+        assert_eq!(ModuleKind::Safety as u8, 23);
+        assert_eq!(ModuleKind::ALL[23], ModuleKind::Safety);
+        assert_eq!(ModuleKind::from_key("safety"), Some(ModuleKind::Safety));
     }
 
     /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
@@ -1194,8 +1222,8 @@ mod tests {
 
     /// The hide flag after INT-S2a: no S2a kind is hidden, so the listed kinds are every kind but lane VOX's `vocal`
     /// (hidden until a lesson, an answer-code row and the Add menu list it), lane WID's three (hidden until a
-    /// listener has heard them) and lane SPC's `spectrum`, in discriminant order, and the unknown-kind message names
-    /// them all.
+    /// listener has heard them), lane SPC's `spectrum` and lane SAF's `safety`, in discriminant order, and the
+    /// unknown-kind message names them all.
     #[test]
     fn every_kind_is_listed_since_s2a() {
         let listed: Vec<ModuleKind> = ModuleKind::listed().collect();

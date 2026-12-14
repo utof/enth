@@ -78,6 +78,46 @@ expression: v
         "notes"
       ],
       "type": "object"
+    },
+    "SafetyOut": {
+      "additionalProperties": false,
+      "description": "What a render's `safety` stage did: its ceiling, how far it turned the sound down and for how long.",
+      "properties": {
+        "ceiling_db": {
+          "description": "The ceiling, dBFS: no output sample goes above it.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_reduction_db": {
+          "description": "The deepest gain reduction, dB (0: it never acted, and the render is bit for bit the one without it).",
+          "format": "double",
+          "type": "number"
+        },
+        "non_finite": {
+          "description": "Non-finite samples (NaN, infinity) that reached it and were replaced by silence.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reduced_pct": {
+          "description": "The same as a share of the render, percent.",
+          "format": "double",
+          "type": "number"
+        },
+        "reduced_s": {
+          "description": "How long it acted: seconds with the gain below 1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ceiling_db",
+        "max_reduction_db",
+        "reduced_s",
+        "reduced_pct",
+        "non_finite"
+      ],
+      "type": "object"
     }
   },
   "$id": "enth.render/1",
@@ -122,6 +162,17 @@ expression: v
     "perf": {
       "$ref": "#/$defs/PerfOut",
       "description": "The performance rendered (it is also stored in the WAV's `enth` chunk)."
+    },
+    "safety": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SafetyOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the patch's `safety` stage did (a hidden `fx` kind that the engine runs last; lane SAF). Left out when\nthe patch has none."
     },
     "sample_rate": {
       "description": "Frames per second.",
