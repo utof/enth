@@ -1,0 +1,582 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "ConfidenceOut": {
+      "additionalProperties": false,
+      "description": "How sure a reading is.",
+      "properties": {
+        "level": {
+          "description": "`high` (nothing to say), `medium` (something to know) or `low` (a weak reading: read the reasons first).",
+          "type": "string"
+        },
+        "reasons": {
+          "description": "Why, most important first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "level",
+        "reasons"
+      ],
+      "type": "object"
+    },
+    "HarmonicOut": {
+      "additionalProperties": false,
+      "description": "One harmonic.",
+      "properties": {
+        "cents_off": {
+          "description": "The peak's distance from `k × f0` (cents).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "expected_hz": {
+          "description": "`k × f0` (Hz).",
+          "format": "double",
+          "type": "number"
+        },
+        "hz": {
+          "description": "The peak found for it (Hz), tracking or off pitch.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "k": {
+          "description": "Its number, 1 to 24.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level_db": {
+          "description": "The peak's level (dB against the loudest harmonic that tracks), tracking or off pitch.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "listed": {
+          "description": "Its entry in `list`: a level in dB rounded to 0.1, or `off`.",
+          "type": "string"
+        },
+        "noise_db": {
+          "description": "The noise in a band one harmonic spacing wide around `k × f0`, on the same scale (dB).",
+          "format": "double",
+          "type": "number"
+        },
+        "status": {
+          "description": "`tracks` (within the tolerance: this source's harmonic), `off_pitch` (the nearest peak is outside the\ntolerance: an inharmonic partial or another sound, left off the list), `below_noise` or `above_band`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "k",
+        "expected_hz",
+        "status",
+        "noise_db",
+        "listed"
+      ],
+      "type": "object"
+    },
+    "OffGridPeakOut": {
+      "additionalProperties": false,
+      "description": "An off-grid peak.",
+      "properties": {
+        "hz": {
+          "description": "Its frequency (Hz).",
+          "format": "double",
+          "type": "number"
+        },
+        "level_db": {
+          "description": "Its level (dB against the loudest harmonic that tracks).",
+          "format": "double",
+          "type": "number"
+        },
+        "ratio": {
+          "description": "Its frequency over `f0`.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "hz",
+        "ratio",
+        "level_db"
+      ],
+      "type": "object"
+    },
+    "OtherSeriesOut": {
+      "additionalProperties": false,
+      "description": "A second harmonic series.",
+      "properties": {
+        "f0_hz": {
+          "description": "Its fundamental (Hz).",
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "description": "Its nearest note.",
+          "type": "string"
+        },
+        "peaks": {
+          "description": "The off-grid peaks it explains.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "share": {
+          "description": "Its share of every peak's power.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "f0_hz",
+        "note",
+        "share",
+        "peaks"
+      ],
+      "type": "object"
+    },
+    "PartialBankOut": {
+      "additionalProperties": false,
+      "description": "`--partials`: the strongest spectral peaks of the window as the partials of a `partials` module, each one's\nratio to the pitch, its level, and its decay from a second window later in the sound.",
+      "properties": {
+        "decay_at_s": {
+          "description": "Where the second window starts (s; `--decay-at`), when one was read.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "decays": {
+          "description": "The decays as a `partials` list (`<into>.decays`): the T60 of each, `hold` for none; absent without a second\nwindow.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dropped": {
+          "description": "Peaks left out: weaker than the 16 strongest, or with a ratio outside 0.25 to 32.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "f0_hz": {
+          "description": "The pitch the ratios are read against: the snapshot's (Hz).",
+          "format": "double",
+          "type": "number"
+        },
+        "into": {
+          "description": "The `partials` module the lists go to (`--partials ID`; default `partials1`).",
+          "type": "string"
+        },
+        "levels": {
+          "description": "The onset levels as a `partials` list (`<into>.levels`): dB against the loudest, `off` at or below -60.",
+          "type": "string"
+        },
+        "method": {
+          "description": "How the partials, levels and decays were read.",
+          "type": "string"
+        },
+        "ops": {
+          "description": "The ops that set the lists (`enth apply PATCH --ops` takes them as they are).",
+          "items": {
+            "$ref": "#/$defs/SnapshotOpOut"
+          },
+          "type": "array"
+        },
+        "partials": {
+          "description": "The partials, at most 16, in rising frequency.",
+          "items": {
+            "$ref": "#/$defs/PartialOut"
+          },
+          "type": "array"
+        },
+        "ratios": {
+          "description": "The ratios as a `partials` list (`<into>.ratios`).",
+          "type": "string"
+        },
+        "set": {
+          "description": "The same as `--set` sugar, one per list.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "into",
+        "f0_hz",
+        "partials",
+        "dropped",
+        "ratios",
+        "levels",
+        "ops",
+        "set",
+        "method"
+      ],
+      "type": "object"
+    },
+    "PartialOut": {
+      "additionalProperties": false,
+      "description": "One partial.",
+      "properties": {
+        "decay": {
+          "description": "How it decays: `t60` (it falls 60 dB in `t60_s`), `holds` (less than 0.1 dB over the gap), `gone` (under the\nsecond window's floor: it falls 60 dB in at most `t60_s`), `unread` (no second window).",
+          "type": "string"
+        },
+        "hz": {
+          "description": "Its frequency in the first window (Hz).",
+          "format": "double",
+          "type": "number"
+        },
+        "onset_db": {
+          "description": "Its level at the window's start (the decay inside the window added back), dB against the loudest there: what\nthe list holds.",
+          "format": "double",
+          "type": "number"
+        },
+        "ratio": {
+          "description": "Its frequency over the pitch.",
+          "format": "double",
+          "type": "number"
+        },
+        "t60_s": {
+          "description": "Seconds to fall 60 dB (at most this for `gone`).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "window_db": {
+          "description": "Its level in the first window, dB against the loudest there.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "hz",
+        "ratio",
+        "window_db",
+        "onset_db",
+        "decay"
+      ],
+      "type": "object"
+    },
+    "SnapshotNoiseOut": {
+      "additionalProperties": false,
+      "description": "The diffuse noise beside the harmonics.",
+      "properties": {
+        "hnr_db": {
+          "description": "The tracking harmonics' power over that noise's (dB); absent when no harmonic tracks.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "level_db": {
+          "description": "The noise in the bands of harmonics 1 to 24 (below the top of the band read), together, in dB against the\nloudest harmonic that tracks.",
+          "format": "double",
+          "type": "number"
+        },
+        "method": {
+          "description": "How the noise was read.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level_db",
+        "method"
+      ],
+      "type": "object"
+    },
+    "SnapshotOpOut": {
+      "additionalProperties": false,
+      "description": "The op that sets the list.",
+      "properties": {
+        "set": {
+          "description": "The address: `<id>.a` or `<id>.b`.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "set",
+        "to"
+      ],
+      "type": "object"
+    },
+    "SnapshotPeaksOut": {
+      "additionalProperties": false,
+      "description": "The spectral peaks against the harmonic grid of `f0`.",
+      "properties": {
+        "beyond_share": {
+          "description": "Share on harmonics above 24 (this source's, but beyond what `spectrum` plays).",
+          "format": "double",
+          "type": "number"
+        },
+        "count": {
+          "description": "Peaks found (at most 64, the strongest).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grid_share": {
+          "description": "Share of their power on harmonics 1 to 24 of `f0`.",
+          "format": "double",
+          "type": "number"
+        },
+        "off_grid": {
+          "description": "The strongest off-grid peaks (at most 12), strongest first.",
+          "items": {
+            "$ref": "#/$defs/OffGridPeakOut"
+          },
+          "type": "array"
+        },
+        "off_grid_share": {
+          "description": "Share off the grid.",
+          "format": "double",
+          "type": "number"
+        },
+        "other_series": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OtherSeriesOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A second harmonic series among the off-grid peaks, when one explains half their power."
+        }
+      },
+      "required": [
+        "count",
+        "grid_share",
+        "beyond_share",
+        "off_grid_share",
+        "off_grid"
+      ],
+      "type": "object"
+    },
+    "SnapshotPitchOut": {
+      "additionalProperties": false,
+      "description": "The pitch.",
+      "properties": {
+        "cents_dev": {
+          "description": "Its offset from that note (cents).",
+          "format": "double",
+          "type": "number"
+        },
+        "f0_hz": {
+          "description": "The fundamental the harmonics are read against (Hz), refined through the harmonics that track it.",
+          "format": "double",
+          "type": "number"
+        },
+        "from": {
+          "description": "Where it came from: `note` or `hz` (given), `yin` (YIN's median over the window), `peaks` (the series that\nbest explains the spectral peaks) or `lowest_peak` (the detected pitch was a sparse series without its\nfundamental, so the lowest strong peak was taken instead).",
+          "type": "string"
+        },
+        "note": {
+          "description": "Its nearest note.",
+          "type": "string"
+        },
+        "peaks_hz": {
+          "description": "The peaks' reading (Hz), when a series explains half their power.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "periods": {
+          "description": "The window's length in periods of `f0_hz` (8 or more keep the harmonics apart).",
+          "format": "double",
+          "type": "number"
+        },
+        "stability": {
+          "description": "YIN's steadiness over the window, 0 to 1 (1: steady), when it heard a period.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "yin_hz": {
+          "description": "YIN's reading of the window (Hz), when it heard a period.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "f0_hz",
+        "note",
+        "cents_dev",
+        "from",
+        "periods"
+      ],
+      "type": "object"
+    },
+    "SnapshotSourceOut": {
+      "additionalProperties": false,
+      "description": "The window read.",
+      "properties": {
+        "decoded": {
+          "description": "How it decoded (\"WAV, 32-bit, 48000 Hz, stereo\").",
+          "type": "string"
+        },
+        "file": {
+          "description": "The file.",
+          "type": "string"
+        },
+        "sample_rate": {
+          "description": "The analysis rate (Hz).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start_s": {
+          "description": "Where the window starts (s).",
+          "format": "double",
+          "type": "number"
+        },
+        "view": {
+          "description": "`mid`: the mean of the channels.",
+          "type": "string"
+        },
+        "window_s": {
+          "description": "Its length (s).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "file",
+        "decoded",
+        "sample_rate",
+        "start_s",
+        "window_s",
+        "view"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.spectrum/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.spectrum/1`: the harmonics of a pitch in one window of a sound, the noise beside them, the peaks off their\ngrid, how sure the reading is, and the op that puts the levels into a `spectrum` module.",
+  "properties": {
+    "confidence": {
+      "$ref": "#/$defs/ConfidenceOut",
+      "description": "How sure the reading is."
+    },
+    "harmonics": {
+      "description": "Harmonics 1 to 24, in order.",
+      "items": {
+        "$ref": "#/$defs/HarmonicOut"
+      },
+      "type": "array"
+    },
+    "hint": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "into": {
+      "description": "Where the list goes: a `spectrum` module's `a` or `b` (`--into`).",
+      "type": "string"
+    },
+    "list": {
+      "description": "The levels as a `spectrum` list: dB against the loudest harmonic that tracks, harmonic 1 first, `off` where a\nharmonic does not track, is below the noise or below -60 dB; the trailing offs left out. Edit it by hand\nbefore setting it.",
+      "type": "string"
+    },
+    "noise": {
+      "$ref": "#/$defs/SnapshotNoiseOut",
+      "description": "The diffuse noise beside the harmonics."
+    },
+    "notes": {
+      "description": "What else to know (a short file, a window moved to fit it).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "op": {
+      "$ref": "#/$defs/SnapshotOpOut",
+      "description": "The op that sets it (`enth apply PATCH --ops` takes it as is)."
+    },
+    "partials": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PartialBankOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "With `--partials`: the window's strongest peaks as a `partials` module's bank (ratios, levels, decays)."
+    },
+    "peaks": {
+      "$ref": "#/$defs/SnapshotPeaksOut",
+      "description": "The spectral peaks against the harmonic grid."
+    },
+    "pitch": {
+      "$ref": "#/$defs/SnapshotPitchOut",
+      "description": "The pitch the harmonics are read against."
+    },
+    "schema": {
+      "const": "enth.spectrum/1",
+      "description": "`enth.spectrum/1`.",
+      "type": "string"
+    },
+    "set": {
+      "description": "The same as `--set` sugar: `enth apply PATCH --set '<this>'`.",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/SnapshotSourceOut",
+      "description": "The window read."
+    },
+    "tolerance_ct": {
+      "description": "A harmonic further than this from `k × f0` does not track the pitch (cents; `--tolerance`).",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "schema",
+    "source",
+    "pitch",
+    "tolerance_ct",
+    "harmonics",
+    "list",
+    "into",
+    "op",
+    "set",
+    "noise",
+    "peaks",
+    "confidence",
+    "notes",
+    "hint"
+  ],
+  "title": "SpectrumSnapshotOut",
+  "type": "object"
+}

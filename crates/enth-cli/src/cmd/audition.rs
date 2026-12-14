@@ -162,7 +162,7 @@ fn parse_clock(text: &str) -> Option<f64> {
 
 /// `path@2:42` → the path and its start. An `@` whose tail is not a time stays part of the path, and an existing
 /// file wins over a split.
-fn split_source(arg: &str) -> Result<(PathBuf, f64), CliError> {
+pub(crate) fn split_source(arg: &str) -> Result<(PathBuf, f64), CliError> {
     if Path::new(arg).exists() {
         return Ok((PathBuf::from(arg), 0.0));
     }
@@ -284,7 +284,7 @@ fn wav_meta(path: &Path) -> Option<WavMeta> {
     wav::meta_of(&head[..n])
 }
 
-fn from_decode(path: &Path, e: &decode::DecodeError) -> CliError {
+pub(crate) fn from_decode(path: &Path, e: &decode::DecodeError) -> CliError {
     let shown = patchio::show(path);
     match e.code {
         "io" => CliError::new(

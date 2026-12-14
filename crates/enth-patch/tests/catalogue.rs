@@ -369,8 +369,9 @@ fn print_markdown() {
 }
 
 /// Prints the S2a kinds' tables and those of the hidden kinds after them (lane VOX's `vocal`, lane WID's, lane SPC's
-/// `spectrum`, lane GLO's `glottis`), one per kind, for the "Parameters" section of each `docs/dsp/<kind>.md` (lane
-/// CAT, F1m; `vocal.md`; `width.md` and `send.md` for WID's; `spectrum.md`; `glottis.md`). Regenerate with `cargo test -p enth-patch --test catalogue --
+/// `spectrum`, lane GLO's `glottis`, lane SNP's `partials`), one per kind, for the "Parameters" section of each
+/// `docs/dsp/<kind>.md` (lane CAT, F1m; `vocal.md`; `width.md` and `send.md` for WID's; `spectrum.md`; `glottis.md`;
+/// `partials.md`). Regenerate with `cargo test -p enth-patch --test catalogue --
 /// --ignored --nocapture print_reserved_markdown`.
 #[test]
 #[ignore = "prints the S2a and hidden kinds' tables for docs/dsp/<kind>.md; run by hand"]

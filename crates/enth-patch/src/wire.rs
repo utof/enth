@@ -397,6 +397,14 @@ fn parse_set(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
         let levels = crate::spectra::parse(which, to)?;
         return Ok(crate::spectra::set_ops(&id, which, &levels));
     }
+    // A `partials` module's ratios, levels or decays as a list (lane SNP; `crate::partial_lists`).
+    if let Some((id, field)) = crate::partial_lists::group(p, k.text("set")?) {
+        let Some(to) = k.get("to") else {
+            return bad_op("set", "to", "missing 'to'");
+        };
+        let values = crate::partial_lists::parse(field, to)?;
+        return Ok(crate::partial_lists::set_ops(&id, field, &values));
+    }
     let addr = k
         .text("set")?
         .parse::<ParamAddr>()

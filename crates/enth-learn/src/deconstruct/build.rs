@@ -919,6 +919,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Safety => numbered(patch, m, "safety limiter", n),
         // Lane GLO's hidden kind.
         ModuleKind::Glottis => numbered(patch, m, "glottal source", n),
+        // Lane SNP's hidden kind.
+        ModuleKind::Partials => numbered(patch, m, "partial bank", n),
     }
 }
 
