@@ -42,6 +42,12 @@
 //! | --- | --- | --- |
 //! | [`create::guard`] | the create objective's pitch guard: `ClipGuard::from_target`, used through `RobustMetricTarget::guarded_worker` (`logmel-pool85-robust-guard/1`) | CRO |
 //!
+//! Gesture file added by lane MOM (additive; `search.rs`, `search/free.rs`, `heuristic.rs` and `create/` untouched):
+//!
+//! | File | Holds | Lane |
+//! | --- | --- | --- |
+//! | [`gesture`] | `enth gesture`: the controls fitted at a few moments and along a grid (the window metric `window-logmel-l1/1`, CMA-ES per frame), the curves simplified to a few points, performance moves or an MSEG, and what the simplification loses | MOM |
+//!
 //! The solver spawns no threads, reads no clocks and does no I/O: parallelism comes from the caller's evaluator (an
 //! [`Objective`](search::Objective) for a match), which returns results by job index, so a hint or a match is
 //! identical for any worker count.
@@ -69,6 +75,7 @@ pub mod cmaes;
 pub mod coach;
 pub mod create;
 pub mod eval;
+pub mod gesture;
 pub mod heuristic;
 pub mod hint;
 pub mod mixed;

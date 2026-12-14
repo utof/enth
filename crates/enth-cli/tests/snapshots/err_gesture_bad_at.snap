@@ -1,0 +1,14 @@
+---
+source: crates/enth-cli/tests/gesture.rs
+expression: "err(&s, &[&p, \"--target\", &wav, \"--perf\", &main, \"--at\", \"0.4,9\"], 2,\n\"bad_at\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_at",
+  "exit": 2,
+  "hint": "mark moments inside the performance",
+  "message": "--at: 9 s is outside the performance (0 to 1.4 s)",
+  "schema": "enth.error/1"
+}

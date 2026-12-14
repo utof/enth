@@ -11,6 +11,7 @@ pub mod create;
 pub mod duel;
 pub mod ear;
 pub mod game;
+pub mod gesture;
 pub mod handoff;
 pub mod lesson;
 pub mod rpp_audition;
@@ -26,6 +27,7 @@ pub use create::*;
 pub use duel::*;
 pub use ear::*;
 pub use game::*;
+pub use gesture::*;
 pub use handoff::*;
 pub use lesson::*;
 pub use rpp_audition::*;
@@ -69,6 +71,8 @@ pub mod ids {
     pub const SUGGEST: &str = "enth.suggest/1";
     /// `enth match` (lane CL).
     pub const MATCH: &str = "enth.match/1";
+    /// `enth gesture` (lane MOM): a target's moments as simplified control curves.
+    pub const GESTURE: &str = "enth.gesture/1";
     /// `enth explain` (lane CL).
     pub const EXPLAIN: &str = "enth.explain/1";
     /// `enth bench`.
@@ -286,6 +290,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::EXPLAIN,
         describes: "the output of enth explain",
         generate: gen_schema::<ExplainOut>,
+    },
+    Entry {
+        name: "gesture",
+        id: ids::GESTURE,
+        describes: "the output of enth gesture (controls fitted to a target's moments, simplified to a few points, as performance moves or an MSEG, with what the simplification loses)",
+        generate: gen_schema::<GestureOut>,
     },
     Entry {
         name: "bench",
