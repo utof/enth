@@ -128,5 +128,9 @@ harness = false
 name = "cost"  # lane SAF: the budget table, one case per module kind and per reference patch at 16 voices (`cargo xtask cost`)
 harness = false
 
+[[bench]]
+name = "partials"  # lane SNP: the hidden partial bank, beside `spectrum` and `wt` in the same run
+harness = false
+
 [lints]
 workspace = true

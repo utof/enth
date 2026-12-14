@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "onset: soft",
+    "description": "A held [a] from the glottis source into a parallel vocal: soft onset: the level up over 60 ms while the voice turns from breathy (rd 1.8, breath 12 %) to modal by 100 ms."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "glottis1",
+      "kind": "glottis",
+      "params": {
+        "rd": 1.0,
+        "breath": 2,
+        "breath_pulse": 50,
+        "flutter": 25,
+        "jitter": 0.5,
+        "shimmer": 0.3,
+        "phase_mode": "reset",
+        "level": 0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "vocal1",
+      "kind": "vocal",
+      "params": {
+        "f1": 730,
+        "f2": 1090,
+        "f3": 2440,
+        "resonance": 50,
+        "bandwidth": "speech",
+        "structure": "parallel"
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 5,
+        "decay": 0,
+        "sustain": 100,
+        "release": 200
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 5.5
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 3,
+        "time1": 0,
+        "level1": 0,
+        "time2": 6,
+        "level2": 100,
+        "time3": 100,
+        "level3": 100
+      }
+    },
+    {
+      "id": "mseg5",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 100,
+        "time2": 2,
+        "level2": 100,
+        "time3": 10,
+        "level3": 0,
+        "time4": 100,
+        "level4": 0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "mseg1",
+      "dst": "glottis1.level",
+      "depth": 100
+    },
+    {
+      "src": "lfo1",
+      "dst": "glottis1.fine",
+      "depth": 6
+    },
+    {
+      "src": "mseg5",
+      "dst": "glottis1.rd",
+      "depth": 26.75
+    },
+    {
+      "src": "mseg5",
+      "dst": "glottis1.breath",
+      "depth": 10
+    }
+  ]
+}

@@ -52,7 +52,7 @@ enth audition p.patch.json --note A3 --hold 3.5s --dur 4s --out clips
 | `phases` soft | 1,393 Hz | −14.9 | the same spectrum, another shape |
 | `morph` 100 % (B: the square) | 1,180 Hz | −13.3 | the morph keeps the loudness: 0.2 LU from A |
 
-**No stretch.** A stretched (inharmonic) partial is not a harmonic, so a single-cycle table cannot hold it; the glass tone needs real partials (below, "Next").
+**No stretch.** A stretched (inharmonic) partial is not a harmonic, so a single-cycle table cannot hold it; the glass tone needs real partials (the [`partials`](partials.md) bank, below). `enth spectrum` reports such a sound as inharmonic (low confidence, the partials' ratios in `peaks.off_grid`) instead of forcing it onto the harmonics.
 
 ## Measurements
 
@@ -121,18 +121,33 @@ enth audition before1-C3.wav before2-C3.wav after-C3.wav \
 - `enth-patch`: `spectra` (the list form: groups, parse, text, errors); `enth-cli`: `tests/spectrum.rs` (`apply`, `get`, `render`, `audition`, `explain` on a hidden kind) and `tests/reserved_kinds.rs` (hidden and not listed).
 - Goldens: `spectrum-morph` (the choir case at morph 0, 50 and 100 %), `spectrum-macros` (every macro on; the default saw), `spectrum-lfo` (an LFO on `morph`). Every older golden renders the same bits.
 
-## Next: spectra from a measured snapshot (not built)
+## Spectra from a measured snapshot (`enth spectrum`; built 2026-12-14, lane SNP)
 
-The Sola lead ([sola-recreation-wishlist.md](../sola-recreation-wishlist.md), item 4) wants spectra connected to measured harmonic snapshots. The list form makes the first step small: `enth spectrum <wav>@<time> --note <pitch>` (a new command with its own schema) would track the pitch around that time with the repo's YIN, read each harmonic's level from a Blackman-Harris spectrum as the kit's analysis does (±3 bins around `k · f0`, 24 harmonics, dB against the loudest, `off` below −60 dB) and print the list that `set spectrum1.a` takes, with the noise floor between the harmonics beside it so diffuse noise is not mistaken for a partial. Two snapshots fill A and B; the musician edits the lists by hand before setting them, and one `morph` lane (or a macro) carries the gesture between them. A harmonic whose frequency strays from `k · f0` by more than a few cents is reported, not forced into the list: it is the partial bank's case below.
+The Sola lead ([sola-recreation-wishlist.md](../sola-recreation-wishlist.md), item 4) wants spectra connected to measured harmonic snapshots. `enth spectrum FILE@START` reads one ([agent-cli.md](../agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)): the pitch (YIN's, the peaks', or `--note`/`--hz`), the levels of harmonics 1 to 24 against the loudest, whether each tracks the pitch within `--tolerance` (an off-pitch partial is reported and left off the list, not forced onto it), the noise beside each harmonic (so a breath is not mistaken for partials), the peaks off the grid, a confidence with its reasons, and the list, op and `--set` text for `spectrum1.a` or (`--into`) `.b`. Two snapshots and one route are the whole recipe:
 
-## Next: a partial bank for inharmonic tones (not built)
+```sh
+enth spectrum lead.wav@0.15 --into spectrum1.a        # prints set: spectrum1.a=-2 -6.7 0 -17 -25.7 -30 -34 -38
+enth spectrum lead.wav@3.6 --into spectrum1.b         # prints set: spectrum1.b=0 -6 -13 0 -15.3 -26.7 -31.9 -36
+enth apply p.patch.json --set 'spectrum1.a=-2 -6.7 0 -17 -25.7 -30 -34 -38' --set 'spectrum1.b=0 -6 -13 0 -15.3 -26.7 -31.9 -36' \
+  --ops '{"route": "macro1 -> spectrum1.morph", "depth": "100%"}'
+```
 
-The glass tone of the backlog needs partials that are not harmonics (a free ratio per partial), each with its own decay and a little detune; a single-cycle table cannot hold them. The design, for a later lane:
+**A rendered spectrum comes back.** A `spectrum` with 20 harmonics set between 0 and $-55$ dB, rendered at C3 and at G4 and snapshotted, gives the same list (the levels within 0.001 dB before the 0.1 dB rounding).
 
-- **Rotators.** Each partial is a complex rotator `z ← z · e^{iω}` (two multiplies and two adds per sample per real/imaginary pair), `f32x8` lanes of 8 partials, renormalised once per segment (`z / |z|` from `sqrt`, allowed in core crates) so the amplitude never drifts; the start phases from the module's seed. `ω` per partial from the note's pitch times the partial's ratio, recomputed per segment, so pitch bends and `fine` work; a partial above the alias limit is muted at the segment start (no per-sample branch).
-- **Per partial:** ratio (e.g. 1, 2.76, 5.40, 8.93 for a free bar), level in dB, decay time (an exponential per segment, `exp` once per segment per partial, never per sample), detune in cents. 16 partials × 4 = 64 parameters is one over the answer code's 63, so 15 partials, or the decay as a slope per octave (two macros) instead of 16 times.
-- **Cost estimate:** 16 partials = 2 lanes × about 8 instructions per sample, so about 20 instructions per sample and voice, a fifth of `spectrum`'s table read, with no table and no plan-compile time; the price is that every partial is computed even when quiet, so 64 partials would cost about what `spectrum` does.
-- **Spectrum and bank together:** the bank's harmonic case equals `spectrum` (ratio k), so the CLI's list form can stay the same (`bank1.levels`, `bank1.ratios`).
+**The pass test** (the wishlist's: a third harmonic fading while the fourth emerges, a breath on its own timing, at two pitches; the kit is in the lane's scratch folder, `kit1/make.sh`). The ORIGINAL is synthetic: 8 harmonics through a formant bump (+20 dB, a quarter octave wide) gliding from harmonic 3 to harmonic 4 between 0.5 and 3.5 s, and a breath (white noise band-passed 1.5 to 5 kHz) swelling from 0.8 s to a peak at 2.0 s and gone at 3.0 s, at C3 and G4. Compared over time with `enth spectrum` itself (150 ms windows every 0.25 s, H1 to H8 against H1):
+
+| Version | Lanes (points) | RMS error H1-H4 | Worst H1-H4 | RMS error H1-H8 | Breath band |
+| --- | --- | --- | --- | --- | --- |
+| BEFORE: SPC's hand-set `0 -6 0` to `0 -6 off 0` | 1 (2) | 9.83 dB | 47.0 dB | 23.3 dB | missing |
+| AFTER: two snapshots (start, end), a straight lane | 1 (2) | 2.03 dB | 5.8 dB | 1.80 dB | missing |
+| AFTER2: the same lane with 4 points (morph 0.072 at 1.5 s, 0.840 at 2.5 s, fitted to the original) | 1 (4) | 1.12 dB | 3.0 dB | 1.19 dB | missing |
+| AFTER3: AFTER2 and a white `noise` layer on a second lane (0 at 0.8 s, 1 at 2.0 s, 0 at 3.0 s) | 2 (4 + 3) | 1.12 dB | 3.0 dB | 1.20 dB | 2.9 dB RMS |
+
+Both pitches give the same errors within 0.02 dB (the snapshots taken at C3 played at G4). What is lost: the formant's own shape between the snapshots (a straight lane puts H4 up to 5.8 dB early mid-gesture; 4 points bring it to 3 dB); the breath's band (the white layer is flat, 14 dB too loud at 0.8 kHz and at 9.4 kHz where the original's band falls); the swell's curve (a squared rise drawn with straight segments); and the faint constant air under the note (about $-75$ dB). The hand-set BEFORE never had harmonics 5 to 8 and drops the third harmonic to `off` where the original keeps it at $-13$ dB. Nobody has listened: the kit writes `enth audition` clips (ORIGINAL, BEFORE, AFTER; ORIGINAL, AFTER, AFTER2; ORIGINAL, AFTER2, AFTER3) at both pitches.
+
+## Inharmonic tones: the partial bank (built 2026-12-15, lane SNP)
+
+The glass tone of the backlog needs partials that are not harmonics, each with its own decay; a single-cycle table cannot hold them. The hidden [`partials`](partials.md) module is that bank: 16 sine partials per voice with a free ratio, level and decay each, plus `stretch`, `decay_tilt` and `detune`, set as lists like the spectra here (`partials1.ratios`, `.levels`, `.decays`). `enth spectrum FILE@START --partials` reads a sound's strongest peaks into it. Its comparison kit (a wine glass and a small handbell against the best `spectrum` approximations) is in [partials.md](partials.md#the-comparison-kit-a-wine-glass-and-a-small-handbell).
 
 ## Parameters
 

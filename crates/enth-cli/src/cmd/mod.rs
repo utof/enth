@@ -21,6 +21,7 @@ pub(crate) mod rpp;
 mod rpp_audition;
 mod rpp_check;
 mod sound;
+pub(crate) mod spectrum;
 pub(crate) mod suggest;
 
 use std::ffi::OsString;
@@ -237,6 +238,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
         Cmd::Audition(args) => audition::run(&args, stdin),
         Cmd::Perf(args) => perf::run(&args),
         Cmd::Rpp(args) => rpp::run(&args),
+        Cmd::Spectrum(args) => spectrum::run(&args),
     }
 }
 

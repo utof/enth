@@ -16,6 +16,8 @@ pub mod dist;
 pub mod envelope;
 pub mod eq;
 pub mod formant;
+// Lane GLO (2026-12-15): the `glottis` source's LF pulse tables and voice.
+pub mod glottis;
 pub mod ladder;
 pub mod lfo;
 pub mod mseg;
