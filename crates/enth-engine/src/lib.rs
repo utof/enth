@@ -47,7 +47,8 @@ pub mod tap;
 pub mod tempo;
 pub mod voice;
 
-pub use engine::{CROSSFADE_FRAMES, Engine, EngineStats, MONITOR_BYPASS_FADE_MS};
+pub use engine::{CROSSFADE_FRAMES, Engine, EngineStats, MONITOR_BYPASS_FADE_MS, SafetyStatus};
+pub use enth_dsp::safety::SafetyReading;
 pub use event::{Event, EventKind, NoteKey};
 pub use modulation::{DEPTH_SMOOTHING_MS, POLY_MACROS};
 pub use module::{MAX_VOICES, PrepareCfg, SEG};

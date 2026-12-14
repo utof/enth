@@ -45,7 +45,7 @@ pub fn bench(args: &[String]) -> Result<(), String> {
 }
 
 /// `gungraun = "=0.20.0"` in the root `[workspace.dependencies]` gives `0.20.0`.
-fn pinned_gungraun_version(root: &std::path::Path) -> Result<String, String> {
+pub(crate) fn pinned_gungraun_version(root: &std::path::Path) -> Result<String, String> {
     let path = root.join("Cargo.toml");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let doc: toml::Table = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -62,7 +62,7 @@ fn pinned_gungraun_version(root: &std::path::Path) -> Result<String, String> {
         })
 }
 
-fn preflight(want: &str) -> Result<(), String> {
+pub(crate) fn preflight(want: &str) -> Result<(), String> {
     Command::new("valgrind")
         .arg("--version")
         .output()
