@@ -17,6 +17,13 @@ pub fn to_value<T: Serialize>(t: &T) -> Value {
     }))
 }
 
+/// A typed output with its keys sorted and its numbers exact (lane PRF: performances and fingerprints to pass on).
+pub fn to_exact_value<T: Serialize>(t: &T) -> Value {
+    sort_keys(serde_json::to_value(t).unwrap_or_else(|e| {
+        unreachable!("CLI output types always serialise: {e}");
+    }))
+}
+
 /// Sort object keys and round numbers: an integral number prints as an integer, any other number with 4
 /// significant digits (`0.1235`, `1840`, `2.31e-5`); `-0` prints as `0`. Non-finite numbers cannot occur in
 /// `serde_json` values. Values under the keys in [`EXACT_KEYS`] are left as they are.

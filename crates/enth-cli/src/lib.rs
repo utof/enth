@@ -34,6 +34,7 @@ pub mod fix;
 mod guide;
 pub mod knobs;
 pub mod listen;
+pub mod midi;
 pub mod out;
 mod patchio;
 pub mod perf;

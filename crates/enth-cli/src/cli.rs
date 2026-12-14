@@ -254,4 +254,7 @@ pub enum Cmd {
     /// Listening clips for an audio-capable model or a person: patches and sound files as labelled, level-matched
     /// mono 16-bit WAVs of one length (`--out DIR`, `--embed`).
     Audition(crate::cmd::audition::Args),
+    // Lane PRF (2026-12-14), in its own file under `cmd/`.
+    /// Performances from a DAW: `from-midi` reads a MIDI file's notes, bends, mod wheel and tempo into `enth.perf/1`.
+    Perf(crate::cmd::perf::Args),
 }

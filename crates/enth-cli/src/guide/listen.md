@@ -52,3 +52,5 @@ within `"bend_range"` semitones, default 2). Hear a chord with one moving voice,
 interval by ear; `enth schema perf` has the fields.
 Macro and mod-wheel moves go in `"controls"` (`{"control":"macro1","time_s":1,"value":0.8,"ramp":true}`), and
 `"bpm"` and `"seed"` ride along; the flags win.
+A phrase played in a DAW: `enth perf from-midi phrase.mid --out p.json` (notes, bends, CC 1, tempo; it lists
+what it drops), then `--perf p.json`.

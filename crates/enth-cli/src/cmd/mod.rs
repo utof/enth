@@ -14,6 +14,7 @@ mod game;
 mod info;
 pub(crate) mod lesson;
 pub(crate) mod matching;
+pub(crate) mod perf;
 mod ranges;
 mod sound;
 pub(crate) mod suggest;
@@ -49,6 +50,18 @@ impl Reply {
     pub fn new<T: Serialize>(t: &T) -> Self {
         Reply {
             value: out::to_value(t),
+            code: EXIT_OK,
+            text: None,
+            stderr: String::new(),
+            columns: &[],
+        }
+    }
+
+    /// A reply with exit code 0 whose numbers print exactly (keys sorted, no 4-digit rounding): for objects that carry
+    /// a performance or a fingerprint to pass on (lane PRF).
+    pub fn exact<T: Serialize>(t: &T) -> Self {
+        Reply {
+            value: out::to_exact_value(t),
             code: EXIT_OK,
             text: None,
             stderr: String::new(),
@@ -206,6 +219,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
         Cmd::Ear(args) => ear::run(&args),
         Cmd::Duel(args) => duel::run(&args, stdin),
         Cmd::Audition(args) => audition::run(&args, stdin),
+        Cmd::Perf(args) => perf::run(&args),
     }
 }
 

@@ -212,6 +212,11 @@ exit: 0
       "describes": "the output of enth audition (labelled, level-matched listening clips; also its manifest)",
       "id": "enth.audition/1",
       "name": "audition"
+    },
+    {
+      "describes": "the output of enth perf from-midi (a performance read from a MIDI file, with what was dropped)",
+      "id": "enth.perf-from-midi/1",
+      "name": "perf-from-midi"
     }
   ]
 }
