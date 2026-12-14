@@ -32,7 +32,7 @@ use enth_render::{Controller, DEFAULT_SEED};
 use crate::midi::{self, Kind};
 use crate::perf::{ControlMove, MAX_DUR_S, Perf, Source};
 use crate::phrase::{self, BuildError, Phrase, Point, Shape, Window};
-use crate::rpp::fingerprint;
+use crate::rpp::{self, fingerprint, fnv1a64};
 use crate::schema::{
     CaptureEnvelope, CaptureItem, CaptureSend, PerfFile, PerfFromReaperOut, ReaperCapture,
     ReaperChannelBendOut, ReaperControlValueOut, ReaperCountsOut, ReaperEnvelopeOut,
@@ -113,7 +113,20 @@ fn tidy(file: &mut PerfFile) {
 
 /// FNV-1a 64 of a performance's compact JSON: the performance fingerprint.
 pub fn perf_fingerprint(file: &PerfFile) -> String {
-    fingerprint(&serde_json::to_string(file).unwrap_or_else(|e| unreachable!("{e}")))
+    fnv1a64(&serde_json::to_string(file).unwrap_or_else(|e| unreachable!("{e}")))
+}
+
+/// The host parameters (0-71) an active envelope drives: what the patch fingerprint leaves out (`crate::rpp`).
+pub fn host_driven(cap: &ReaperCapture) -> Vec<usize> {
+    let mut driven: Vec<usize> = cap
+        .envelopes
+        .iter()
+        .filter(|e| e.active && e.param_index < rpp::HOST_PARAMS)
+        .map(|e| e.param_index)
+        .collect();
+    driven.sort_unstable();
+    driven.dedup();
+    driven
 }
 
 /// The bend range saved in the instance's `enth` field (`midi.bend_range`, whole semitones), or `None`.
@@ -416,8 +429,14 @@ pub fn read(
         )));
     }
     let previous = previous.filter(|r| r.instance.fx_guid == cap.instance.fx_guid);
-    let patch_fp = fingerprint(&cap.state.patch);
-    if patch_fp != cap.state.fingerprint {
+    let patch_fp = fingerprint(&cap.state.patch, &host_driven(cap));
+    // The action computed the fingerprint it saved: scheme 2 as here, or scheme 1 (an older action's).
+    let saved = if rpp::fingerprint_scheme(&cap.state.fingerprint) == Some(1) {
+        fnv1a64(&cap.state.patch)
+    } else {
+        patch_fp.clone()
+    };
+    if saved != cap.state.fingerprint {
         return Err(CaptureError::Bad(format!(
             "the patch in the capture has the fingerprint {patch_fp}, not the {} it was saved with",
             cap.state.fingerprint

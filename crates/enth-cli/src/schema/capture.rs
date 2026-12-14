@@ -91,7 +91,8 @@ const fn yes() -> bool {
 pub struct CaptureState {
     /// The `patch` field: the patch file's text.
     pub patch: String,
-    /// FNV-1a 64 of `patch` (`fnv1a64:` and 16 hex digits), as `enth rpp` and the exchange record compute it.
+    /// The patch fingerprint as `enth rpp` and the exchange record compute it (`fp2:`, scheme 2: the values of the
+    /// parameters an active envelope drives left out; an older action's `fnv1a64:`, scheme 1, is read too).
     pub fingerprint: String,
     /// The `enth` field (`enth.plugin-state/1`: the bend range lives in its `midi` object); empty when absent.
     #[serde(default)]
@@ -343,8 +344,9 @@ pub struct PerfFromReaperOut {
     pub tempo: ReaperTempoOut,
     /// The render seed: the plugin's, which the performance leaves at the default.
     pub seed: u64,
-    /// The fingerprints, each FNV-1a 64: of the patch (as `enth rpp` and the exchange record), and of the
-    /// performance (its compact JSON). A patch unchanged with a performance changed means the playing changed.
+    /// The fingerprints, each FNV-1a 64: of the patch (`fp2:`, as `enth rpp` and the exchange record: automated
+    /// values left out, so the edit cursor does not move it), and of the performance (`fnv1a64:`, its compact JSON).
+    /// A patch unchanged with a performance changed means the playing changed.
     pub fingerprints: ReaperFingerprintsOut,
     /// Everything in REAPER that shapes what is heard but is not in the patch or the performance.
     pub unrepresented: Vec<UnrepresentedOut>,

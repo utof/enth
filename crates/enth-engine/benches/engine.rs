@@ -19,10 +19,12 @@ fn saw(voices: usize) -> common::Prepared {
 // Budgets: measured on x86_64 Linux with the pinned toolchain, plus 10 %, rounded up to 1,000. 1 s at 48 kHz per case.
 // Every patch holds an `osc` and an `adsr`, so a lane that changes either re-measures these two budgets in the same
 // commit. With D1's Plaits saw, D2's ADSR and S2b's parameter pass merged (2026-10-19): 3,288,125 and 34,919,329
-// instructions (69 and 727 per frame).
+// instructions (69 and 727 per frame). Re-based 2026-12-15 (lane SAF): the engine's NaN guard scans every output frame
+// (about 2.4 instructions per frame, docs/dsp/cost.md), which left `saw_1v` 0.4 % under its old 3,898,000; measured
+// 3,883,524 and 37,518,844 (81 and 782 per frame).
 #[library_benchmark]
-#[bench::saw_1v(args = (1,), setup = saw, config = common::budget(3_898_000))]
-#[bench::saw_16v(args = (16,), setup = saw, config = common::budget(40_573_000))]
+#[bench::saw_1v(args = (1,), setup = saw, config = common::budget(4_272_000))]
+#[bench::saw_16v(args = (16,), setup = saw, config = common::budget(41_271_000))]
 fn render(p: common::Prepared) -> f32 {
     common::render(p)
 }

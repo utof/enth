@@ -76,7 +76,7 @@ fn list_finds_every_instance_with_its_track_guid_and_fingerprint() {
     ] {
         let p = project(&s, file);
         let l: RppListOut = ok(&["rpp", "list", &p]);
-        assert_eq!(l.schema, "enth.rpp-list/1");
+        assert_eq!(l.schema, "enth.rpp-list/2");
         assert_eq!(l.instances.len(), 1);
         let i = &l.instances[0];
         assert_eq!(
@@ -94,11 +94,13 @@ fn list_finds_every_instance_with_its_track_guid_and_fingerprint() {
             (i.bypassed, i.offline, i.envelopes.len()),
             (false, false, 0)
         );
-        // The fingerprint is FNV-1a 64 of the patch the export gives.
+        // No envelope: the fingerprint is FNV-1a 64 of the patch the export gives, under scheme 2's prefix.
+        assert_eq!(i.host_driven, Vec::<String>::new());
         let out = s.path(&format!("{format}.patch.json"));
         let e: RppExportOut = ok(&["rpp", "export", &p, "--out", &out]);
         let text = std::fs::read_to_string(&out).unwrap();
-        assert_eq!(e.fingerprint, rpp::fingerprint(&text));
+        assert_eq!(e.fingerprint, rpp::fingerprint(&text, &[]));
+        assert_eq!(e.fingerprint[4..], rpp::fnv1a64(&text)[8..]);
         assert_eq!(e.fingerprint, i.fingerprint);
         assert_eq!(e.patch, None);
         // The text is the plugin's: the patch field of the state, byte for byte.
@@ -159,10 +161,10 @@ fn apply_changes_only_the_state_lines_in_a_copy() {
         let original = std::fs::read_to_string(&p).unwrap();
         let fp = rpp::instances(&original).unwrap()[0].fingerprint();
         let a: RppApplyOut = ok(&["rpp", "apply", &p, &cand, "--fingerprint", &fp]);
-        assert_eq!(a.schema, "enth.rpp-apply/1");
+        assert_eq!(a.schema, "enth.rpp-apply/2");
         assert!(a.verified && a.changed && !a.forced);
         assert_eq!(a.fingerprint_before, fp);
-        assert_eq!(a.fingerprint, rpp::fingerprint(&want));
+        assert_eq!(a.fingerprint, rpp::fingerprint(&want, &[]));
         assert_eq!(a.instance.fingerprint, a.fingerprint);
         // The project itself is untouched; the copy is beside it.
         assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
@@ -236,6 +238,57 @@ fn midi_envelopes_and_other_instances_stay_byte_for_byte() {
     let p = s.write("env.rpp", &doc);
     let l: RppListOut = ok(&["rpp", "list", &p]);
     assert_eq!(l.instances[0].envelopes, ["0:macro_1"]);
+    assert_eq!(l.instances[0].host_driven, ["macro1"]);
+    // Lane EXC: REAPER saved the project again with the edit cursor elsewhere, so macro 1 holds the envelope's value
+    // there. The patch text differs (scheme 1's fingerprint did); the fingerprint does not, and an apply with the
+    // first export's fingerprint is accepted.
+    let inst = &rpp::instances(&doc).unwrap()[0];
+    let at = inst.patch.find(r#""macros":[{"value":"#).unwrap() + r#""macros":[{"value":"#.len();
+    let end = at + inst.patch[at..].find([',', '}']).unwrap();
+    let moved = format!("{}0.75{}", &inst.patch[..at], &inst.patch[end..]);
+    assert_ne!(moved, inst.patch);
+    let moved_doc = rpp::write_patch(&doc, inst, &moved).unwrap();
+    let q = s.write("env-cursor.rpp", &moved_doc);
+    let m: RppListOut = ok(&["rpp", "list", &q]);
+    assert_eq!(m.instances[0].fingerprint, l.instances[0].fingerprint);
+    assert_ne!(rpp::fnv1a64(&moved), rpp::fnv1a64(&inst.patch));
+    let fp = l.instances[0].fingerprint.clone();
+    let a: RppApplyOut = ok(&["rpp", "apply", &q, &cand, "--fingerprint", &fp]);
+    assert!(!a.forced && a.fingerprint_before == fp);
+    // The copy keeps the envelope, so its fingerprint leaves macro 1 out too.
+    let after = rpp::instances(&std::fs::read_to_string(&a.out).unwrap()).unwrap();
+    assert_eq!(after[0].driven, [0]);
+    assert_eq!(a.fingerprint, after[0].fingerprint());
+    // A knob with no envelope is an edit: refused.
+    let edited = moved.replacen(r#"{"value":0.0}"#, r#"{"value":0.5}"#, 1);
+    assert_ne!(edited, moved);
+    let r = s.write(
+        "env-edited.rpp",
+        &rpp::write_patch(&doc, inst, &edited).unwrap(),
+    );
+    fails(
+        &[
+            "rpp",
+            "apply",
+            &r,
+            &cand,
+            "--fingerprint",
+            &fp,
+            "--out",
+            &s.path("z.rpp"),
+        ],
+        3,
+        "stale_fingerprint",
+    );
+    // An inactive envelope plays nothing: macro 1's value counts again.
+    let off = doc.replacen("        ACT 1 -1\r\n", "        ACT 0 -1\r\n", 1);
+    let o: RppListOut = ok(&["rpp", "list", &s.write("env-off.rpp", &off)]);
+    assert_eq!(o.instances[0].envelopes, ["0:macro_1"]);
+    assert_eq!(o.instances[0].host_driven, Vec::<String>::new());
+    assert_eq!(
+        o.instances[0].fingerprint,
+        rpp::fingerprint(&inst.patch, &[])
+    );
     let a: RppApplyOut = ok(&["rpp", "apply", &p, &cand, "--force"]);
     assert!(a.forced);
     assert!(
@@ -284,7 +337,7 @@ fn the_guards_refuse_before_anything_is_written() {
             &p,
             &cand,
             "--fingerprint",
-            "fnv1a64:0000000000000000",
+            "fp2:0000000000000000",
         ],
         3,
         "stale_fingerprint",
@@ -295,6 +348,21 @@ fn the_guards_refuse_before_anything_is_written() {
             .unwrap()
             .contains("changed since that export")
     );
+    // Scheme 1 (an export by an older enth), even when it still matches the text, and junk: another scheme.
+    let old_fp = rpp::fnv1a64(&rpp::instances(&original).unwrap()[0].patch);
+    for (given, says) in [
+        (old_fp.as_str(), "scheme 1"),
+        ("fnv1a64:0000000000000000", "scheme 1"),
+        ("abc", "not a fingerprint"),
+    ] {
+        let v = fails(
+            &["rpp", "apply", &p, &cand, "--fingerprint", given],
+            2,
+            "fingerprint_scheme",
+        );
+        assert!(v["message"].as_str().unwrap().contains(says), "{v}");
+        assert!(v["hint"].as_str().unwrap().contains("enth rpp export"));
+    }
     assert!(!std::path::Path::new(&copy).exists(), "nothing written");
     fails(
         &["rpp", "apply", &p, &cand, "--force", "--out", &p],

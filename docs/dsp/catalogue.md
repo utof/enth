@@ -144,11 +144,11 @@ Appended after lane WID's kinds and **hidden** (`ModuleSpec::hidden`: patches, t
 
 ## Lane SNP's hidden kind (2026-12-15)
 
-Appended after `spectrum` and **hidden** the same way, until a listing lane gives it an answer-code row, a lesson and a guide page.
+Appended after `spectrum` and lane SAF's `safety` (23), and **hidden** the same way, until a listing lane gives it an answer-code row, a lesson and a guide page.
 
 | Kind | Discriminant | Section | Parameters | At its defaults | Page |
 | --- | --- | --- | --- | --- | --- |
-| `partials` | 23 | generators | 57 (16 ratios, levels and decays; `stretch`, `decay_tilt`, `detune`; `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`) | 16 held partials at a saw's ratios and levels | [partials.md](partials.md) (lane SNP, 2026-12-15) |
+| `partials` | 24 | generators | 57 (16 ratios, levels and decays; `stretch`, `decay_tilt`, `detune`; `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`) | 16 held partials at a saw's ratios and levels | [partials.md](partials.md) (lane SNP, 2026-12-15) |
 
 A bank of 16 sine partials per voice (complex rotators, renormalised per segment), each with a free ratio, a level and a decay: inharmonic tones (a glass, a bell) that a single-cycle table cannot hold. Nothing is structural; `semi`, `fine` and `level` are modulatable. Its ratios, levels and decays are set and read as lists in the CLI (`partials1.ratios`, `.levels`, `.decays`), and `enth spectrum FILE@START --partials` reads them from a sound ([agent-cli.md](../agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)).
 

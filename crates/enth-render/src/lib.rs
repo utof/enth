@@ -49,6 +49,8 @@ use enth_patch::{MacroIndex, ModSource, ParamAddr, Patch};
 /// The stereo voice path's switch, for [`render_with_stereo`] (re-exported so the golden harness needs no engine
 /// dependency).
 pub use enth_engine::StereoMode;
+/// What a render's `safety` stage did ([`RenderStats::safety`]; lane SAF).
+pub use enth_engine::{SafetyReading, SafetyStatus};
 
 /// The render seed used when nothing else is given (the engine spike's, `0x0E17_5EED`). The CLI's `--seed` and a
 /// challenge's seed replace it.
@@ -362,7 +364,7 @@ impl Performance {
 }
 
 /// Counters from a render.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RenderStats {
     /// Note-ons played.
     pub notes: u64,
@@ -376,6 +378,11 @@ pub struct RenderStats {
     /// The plan ran the stereo voice path (its stereo flag; lane SVP). Set by the patch alone when an enabled `wt`
     /// has `unison` of 2 or more (lane UNI), or by forcing it ([`render_with_stereo`]); `false` for every other patch.
     pub stereo: bool,
+    /// What the patch's `safety` stage did: its ceiling, the deepest gain reduction and how long it acted (lane SAF;
+    /// `None` when the patch has none).
+    pub safety: Option<SafetyStatus>,
+    /// Non-finite samples the engine replaced by silence at its output (0 for every sound patch; lane SAF).
+    pub non_finite_samples: u64,
 }
 
 /// A stereo render.
@@ -706,6 +713,8 @@ pub fn render_with_stereo(
             dropped_events: s.dropped_events,
             voices_at_end: engine.active_voices().len(),
             stereo: stereo_path,
+            safety: engine.safety(),
+            non_finite_samples: s.non_finite_samples,
         },
     })
 }

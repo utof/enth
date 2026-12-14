@@ -93,6 +93,10 @@ param_index!(WidthParam, ReverbSendParam, DelaySendParam);
 use enth_patch::catalogue::SpectrumParam;
 
 param_index!(SpectrumParam);
+// Lane SAF: its own invocation and import, for the same reason.
+use enth_patch::catalogue::SafetyParam;
+
+param_index!(SafetyParam);
 
 // Lane SNP (the hidden `partials` kind).
 use enth_patch::catalogue::PartialsParam;

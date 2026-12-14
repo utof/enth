@@ -85,6 +85,7 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::ReverbSend => "Rev send",
         ModuleKind::DelaySend => "Dly send",
         ModuleKind::Spectrum => "Spectrum",
+        ModuleKind::Safety => "Safety",
         // Lane SNP's hidden kind.
         ModuleKind::Partials => "Partials",
     }

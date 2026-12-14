@@ -119,14 +119,17 @@ pub mod ids {
     pub const PERF_FROM_REAPER: &str = "enth.perf-from-reaper/1";
     /// What REAPER's capture action writes, read by `enth perf from-reaper` (lane CAP).
     pub const REAPER_CAPTURE: &str = "enth.reaper-capture/1";
-    /// `enth rpp list` (lane PRF).
-    pub const RPP_LIST: &str = "enth.rpp-list/1";
-    /// `enth rpp export` (lane PRF).
-    pub const RPP_EXPORT: &str = "enth.rpp-export/1";
-    /// `enth rpp apply` (lane PRF).
-    pub const RPP_APPLY: &str = "enth.rpp-apply/1";
-    /// `enth rpp audition` (lane CAP).
-    pub const RPP_AUDITION: &str = "enth.rpp-audition/1";
+    /// `enth rpp list` (lane PRF; /2, lane EXC: each instance's `host_driven`, and the fingerprint is scheme 2,
+    /// `fp2:`, which leaves the automated values out).
+    pub const RPP_LIST: &str = "enth.rpp-list/2";
+    /// `enth rpp export` (lane PRF; /2 as `rpp-list/2`).
+    pub const RPP_EXPORT: &str = "enth.rpp-export/2";
+    /// `enth rpp apply` (lane PRF; /2 as `rpp-list/2`).
+    pub const RPP_APPLY: &str = "enth.rpp-apply/2";
+    /// `enth rpp audition` (lane CAP; /2, lane EXC: the instance as `rpp-list/2`).
+    pub const RPP_AUDITION: &str = "enth.rpp-audition/2";
+    /// `enth rpp check` (lane EXC): whether an audition's clips still stand for the project.
+    pub const RPP_CHECK: &str = "enth.rpp-check/1";
     /// `enth spectrum` (lane SNP).
     pub const SPECTRUM: &str = "enth.spectrum/1";
     /// Every error.
@@ -449,6 +452,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::RPP_AUDITION,
         describes: "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
         generate: gen_schema::<RppAuditionOut>,
+    },
+    Entry {
+        name: "rpp-check",
+        id: ids::RPP_CHECK,
+        describes: "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
+        generate: gen_schema::<RppCheckOut>,
     },
     Entry {
         name: "spectrum",

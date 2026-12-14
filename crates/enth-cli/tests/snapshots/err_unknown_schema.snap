@@ -60,6 +60,7 @@ exit: 3
     "rpp-export",
     "rpp-apply",
     "rpp-audition",
+    "rpp-check",
     "spectrum"
   ],
   "message": "no schema named 'chek'",

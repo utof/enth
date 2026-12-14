@@ -1,7 +1,7 @@
 # Partial bank (`partials`; `enth-engine::modules::partials`)
 
 - **Status: implemented and hidden (lane SNP, 2026-12-15).** Nobody has listened to it yet: every claim below is a measurement.
-- Kind `partials`, discriminant 23, section `generators`, id prefix `partials` (partials1, partials2…), rate voice, 57 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page.
+- Kind `partials`, discriminant 24 (appended after lane SAF's `safety`, 23), section `generators`, id prefix `partials` (partials1, partials2…), rate voice, 57 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page.
 - A bank of 16 real sine partials per voice, each with its own **ratio** to the note (0.25 to 32, any value: a glass's 2.32, a bell's doublet 1.0019), **level** (dB) and **decay** (the time to fall 60 dB, or hold), and three global controls: `stretch` (inharmonicity, cents per octave of ratio), `decay_tilt` (higher partials die sooner) and `detune` (a seeded spread per partial). It plays what a single-cycle table cannot: partials that are not harmonics, each dying at its own rate. `spectrum` ([spectrum.md](spectrum.md)) stays the tool for harmonic spectra and morphs between them.
 - Sources: none ported. The complex-rotator recurrence and its renormalisation are textbook; the glass and bell ratios in the kit are from the Csound manual's "Modal Frequency Ratios" (Appendix E, contributed by Scott Lindroth, compiled by John Bower), used as data. The research behind the work is `_local/research/2026-12-14-18-additive-spectral-and-wavetable.md` (local, not in the repo).
 
@@ -76,7 +76,7 @@ A single partial at level 0 dB reads −3.0103 dBFS on each channel: the voice's
 | `spectrum`, still, the same run (`spectrum_16v`) | 111,195,080 | 96.1 |
 | `wt`, still, the same run (`wt_16v`) | 112,566,469 | 97.9 |
 
-So a bank of 16 partials costs less than a `spectrum` or `wt` voice when its pitch holds (81 against 96 to 98 instructions per sample and voice, about 5 per partial) and about 40 % more under vibrato or glide. One voice alone: `plain_1v` 9,461,133. No table and no plan-compile time; 1.4 KB of state per module (16 phasors, rotations, gains and envelopes per voice).
+In lane SAF's table of one case per kind ([cost.md](cost.md), `cargo xtask cost`) the `partials` case reads 99,905,081 instructions, 81.2 per voice-sample, the same. So a bank of 16 partials costs less than a `spectrum` or `wt` voice when its pitch holds (81 against 96 to 98 instructions per sample and voice, about 5 per partial) and about 40 % more under vibrato or glide. One voice alone: `plain_1v` 9,461,133. No table and no plan-compile time; 1.4 KB of state per module (16 phasors, rotations, gains and envelopes per voice).
 
 ## The comparison kit: a wine glass and a small handbell
 
