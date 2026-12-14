@@ -604,6 +604,17 @@ fn override_perf(target: &mut Target, perf: Option<&Perf>, args: &Args) -> Vec<S
                 .to_owned(),
         );
     }
+    if !perf.controls.is_empty() {
+        notes.push(
+            "--perf's control moves (macros, mod wheel) are not used: create searches the patch with its controls where the patch leaves them"
+                .to_owned(),
+        );
+    }
+    if perf.bpm.is_some() || perf.seed.is_some() {
+        notes.push(
+            "--perf's bpm and seed are not used: create renders at 140 bpm with the target's render seed".to_owned(),
+        );
+    }
     if named.times {
         if perf.notes.len() > 1 {
             notes.push(format!(
@@ -642,6 +653,9 @@ fn played(record: &CreateRecord) -> PerfFile {
         dur_s: p.duration_s,
         bend: Vec::new(),
         bend_range: None,
+        controls: Vec::new(),
+        bpm: None,
+        seed: None,
     }
 }
 

@@ -35,12 +35,10 @@ Options:
           Length of the clip (`3s`, or seconds); it must cover the release. Default 3 s, or hold + 1.5 s
 
       --bpm <BPM>
-          The tempo in beats per minute, 20 to 999, for a patch's tempo-synced modules
-          
-          [default: 140]
+          The tempo in beats per minute, 20 to 999, for a patch's tempo-synced modules (default: the performance's `bpm`, else 140)
 
       --seed <SEED>
-          The render seed of every patch (default: the fixed default seed)
+          The render seed of every patch (default: the performance's `seed`, else the fixed default seed)
 
       --rate <HZ>
           The clips' sample rate, 8000 to 48000 (24000 and 32000 are what an audio model was heard to accept)

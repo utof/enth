@@ -24,7 +24,6 @@
 use std::path::{Path, PathBuf};
 
 use enth_patch::{Patch, canon};
-use enth_render::DEFAULT_SEED;
 use rayon::prelude::*;
 
 use super::create::decode;
@@ -72,10 +71,11 @@ pub struct Args {
     pub labels: Option<String>,
     #[command(flatten)]
     pub perf: PerfArgs,
-    /// The tempo in beats per minute, 20 to 999, for a patch's tempo-synced modules.
-    #[arg(long, value_name = "BPM", default_value = "140")]
-    pub bpm: String,
-    /// The render seed of every patch (default: the fixed default seed).
+    /// The tempo in beats per minute, 20 to 999, for a patch's tempo-synced modules (default: the performance's
+    /// `bpm`, else 140).
+    #[arg(long, value_name = "BPM")]
+    pub bpm: Option<String>,
+    /// The render seed of every patch (default: the performance's `seed`, else the fixed default seed).
     #[arg(long, value_name = "SEED")]
     pub seed: Option<u64>,
     /// The clips' sample rate, 8000 to 48000 (24000 and 32000 are what an audio model was heard to accept).
@@ -434,9 +434,8 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         .as_deref()
         .map(|b| parse_band(b, args.rate))
         .transpose()?;
-    let bpm = parse_bpm(&args.bpm)?;
+    args.bpm.as_deref().map(parse_bpm).transpose()?;
     let dur = dur_flag(args)?;
-    let seed = args.seed.unwrap_or(DEFAULT_SEED);
     // The sources as given: paths, starts, labels, and every patch read (a bad one costs no render).
     let mut split = Vec::with_capacity(args.sources.len());
     for s in &args.sources {
@@ -471,6 +470,8 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         notes.push("the performance flags play patches; no patch was given".to_owned());
     }
     let perf = flag_perf.unwrap_or_else(Perf::default_perf);
+    let bpm = perf.tempo(args.bpm.as_deref())?;
+    let seed = perf.render_seed(args.seed);
     // The window, then the files decoded up to its end.
     let fixed = dur.or_else(|| has_patch.then_some(perf.dur_s));
     if let Some(w) = fixed

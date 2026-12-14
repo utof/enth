@@ -50,3 +50,5 @@ A performance can move pitch: a note's `"cents":38.71` (or `cents=38.7` in the s
 `"pitch":[{"time_s":0.3,"cents":0},{"time_s":0.6,"cents":400}]`, and `"bend"` (the same curve for every note,
 within `"bend_range"` semitones, default 2). Hear a chord with one moving voice, or a slide, before judging an
 interval by ear; `enth schema perf` has the fields.
+Macro and mod-wheel moves go in `"controls"` (`{"control":"macro1","time_s":1,"value":0.8,"ramp":true}`), and
+`"bpm"` and `"seed"` ride along; the flags win.
