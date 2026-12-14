@@ -227,13 +227,12 @@ impl Safety {
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let mut la = l.abs();
             let mut ra = r.abs();
-            // `!(x <= MAX)` is true for NaN and ±∞.
-            if !(la <= f32::MAX) {
+            if !la.is_finite() {
                 *l = 0.0;
                 la = 0.0;
                 self.reading.non_finite += 1;
             }
-            if !(ra <= f32::MAX) {
+            if !ra.is_finite() {
                 *r = 0.0;
                 ra = 0.0;
                 self.reading.non_finite += 1;

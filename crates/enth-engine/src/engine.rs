@@ -1620,9 +1620,9 @@ mod tests {
                 for channel in 0..2 {
                     let (mut l, mut r) = (l0, r0);
                     if channel == 0 {
-                        l[at] = bad
+                        l[at] = bad;
                     } else {
-                        r[at] = bad
+                        r[at] = bad;
                     }
                     assert_eq!(silence_non_finite(&mut l, &mut r), 1, "{bad} at {at}");
                     let (fixed, orig) = if channel == 0 { (&l, &l0) } else { (&r, &r0) };

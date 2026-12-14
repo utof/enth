@@ -287,11 +287,11 @@ fn inter_sample_peaks_of_the_hard_cases() {
         patch.fx = vec![safety(-1.0)];
         let (l, r, _) = run(&patch, &ev);
         let tp = true_peak(&l).max(true_peak(&r));
-        let over = 20.0 * tp.log10() + 1.0;
+        let over = 20.0 * math::log10(tp) + 1.0;
         println!(
             "{name}: sample peak {:.3} dBFS, 4x true peak {:.3} dBTP ({over:+.3} dB over the ceiling)",
             math::gain_to_db(peak(&l).max(peak(&r))),
-            20.0 * tp.log10()
+            20.0 * math::log10(tp)
         );
         assert!(over < 3.1, "{name}: {over}");
     }
