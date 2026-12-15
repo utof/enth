@@ -237,6 +237,9 @@ pub fn make_op(p: &Patch, (c, a, b, bits): Raw, fresh: &mut u32) -> Op {
             p.routes.iter().any(|r| {
                 r.dst.module_id() == Some(id) || matches!(&r.src, ModSource::Module(s) if s == id)
             }) || p.slots.iter().flatten().any(|a| a.module_id() == Some(id))
+                || p.vias
+                    .values()
+                    .any(|v| matches!(v, ModSource::Module(s) if s == id))
         })
         .collect();
     match c % 20 {
@@ -356,6 +359,37 @@ pub fn make_op(p: &Patch, (c, a, b, bits): Raw, fresh: &mut u32) -> Op {
                 route: "velocity -> voice.pan".parse().unwrap(),
             },
         },
+        // Lane VIA: half of these give a route a via (or take it away), from the same sources a route has, modules
+        // first (so removing a module often has a via to restore).
+        13 if b % 2 == 1 && !p.routes.is_empty() => {
+            let r = pick(&p.routes, a).unwrap();
+            let mut srcs: Vec<ModSource> = ms
+                .iter()
+                .filter(|(pos, _)| pos.section == Section::Modulators || bits & 0x400 != 0)
+                .map(|(_, m)| ModSource::Module(m.id.clone()))
+                .collect();
+            if srcs.is_empty() || bits & 0x40 != 0 {
+                srcs.extend([
+                    ModSource::Velocity,
+                    ModSource::Key,
+                    ModSource::ModWheel,
+                    ModSource::Pressure,
+                    ModSource::Timbre,
+                    ModSource::Macro(MacroIndex::new(usize::from(b) % 8).unwrap()),
+                ]);
+            }
+            Op::SetVia {
+                route: enth_patch::addr::RouteAddr {
+                    src: r.src.clone(),
+                    dst: r.dst.clone(),
+                },
+                via: if bits & 0x30 == 0 {
+                    None
+                } else {
+                    pick(&srcs, b.wrapping_add(a)).cloned()
+                },
+            }
+        }
         13 => match pick(&p.routes, a) {
             Some(r) => Op::SetDepth {
                 route: enth_patch::addr::RouteAddr {
@@ -547,6 +581,24 @@ pub fn rename(p: &Patch, f: impl Fn(&ModuleId) -> ModuleId) -> Patch {
     for s in q.slots.iter_mut().flatten() {
         *s = map_addr(s);
     }
+    // Lane VIA: the vias are keyed by their route and may name a module.
+    let map_src = |s: &ModSource| match s {
+        ModSource::Module(id) => ModSource::Module(f(id)),
+        other => other.clone(),
+    };
+    q.vias = p
+        .vias
+        .iter()
+        .map(|(k, v)| {
+            (
+                enth_patch::addr::RouteAddr {
+                    src: map_src(&k.src),
+                    dst: map_addr(&k.dst),
+                },
+                map_src(v),
+            )
+        })
+        .collect();
     q.voice.amp_env = f(&q.voice.amp_env);
     q
 }

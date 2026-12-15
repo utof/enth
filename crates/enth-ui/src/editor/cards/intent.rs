@@ -10,8 +10,8 @@
 
 use enth_params::DEPTH;
 use enth_patch::{
-    MacroIndex, ModuleId, ModuleInstance, ModuleKind, Op, ParamAddr, Patch, Position, Route,
-    RouteAddr,
+    MacroIndex, ModSource, ModuleId, ModuleInstance, ModuleKind, Op, ParamAddr, Patch, Position,
+    Route, RouteAddr,
 };
 use enth_session::bridge;
 
@@ -81,6 +81,12 @@ pub enum Intent {
     Enable { id: ModuleId, enabled: bool },
     /// Remove a route (a double-click on a matrix cell, the control menu's "Remove … modulation").
     Unroute(RouteAddr),
+    /// Give a route a via, a second source that scales it, or take it away (`None`; lane VIA, a matrix cell's
+    /// "Scale by" menu). One edit, no gesture; nothing when the route is missing or already has that via.
+    SetVia {
+        route: RouteAddr,
+        via: Option<ModSource>,
+    },
     /// A source's ⊕ was dropped on a control (drag-to-modulate, lane ED2): insert the route at
     /// [`NEW_ROUTE_DEPTH`](crate::editor::modulate::NEW_ROUTE_DEPTH) unless it exists; a generator's ⊕ dropped on an
     /// audio input (lane EDS) inserts an audio route at
@@ -215,6 +221,20 @@ impl Intent {
             Intent::Unroute(route) => vec![Op::RemoveRoute {
                 route: route.clone(),
             }],
+            Intent::SetVia { route, via } => {
+                let exists = patch
+                    .routes
+                    .iter()
+                    .any(|r| r.src == route.src && r.dst == route.dst);
+                if exists && patch.via(&route.src, &route.dst) != via.as_ref() {
+                    vec![Op::SetVia {
+                        route: route.clone(),
+                        via: via.clone(),
+                    }]
+                } else {
+                    Vec::new()
+                }
+            }
             Intent::Route(route) => {
                 let exists = patch
                     .routes

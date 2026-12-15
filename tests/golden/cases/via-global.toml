@@ -1,0 +1,29 @@
+description = "Lane VIA (ADR-0009): a via on a global destination. A global 0.5 Hz triangle LFO into chorus1.mix (+40 %) with macro2 as its via, and a second global LFO into the chorus rate with the mod wheel as its via (a global modulator's own stage). macro2 starts at 0 (the route is silent), goes to 1.0 at 0.4 s and to 0.25 at 0.9 s; the wheel goes to 1.0 at 0.6 s. One held saw note."
+sample_rate = 48000
+seconds = 1.4
+
+[source]
+kind = "patch"
+notes = [{ key = 45, velocity = 1.0, on_s = 0.0, off_s = 1.2 }]
+controls = [
+    { time_s = 0.4, source = "macro2", value = 1.0 },
+    { time_s = 0.6, source = "modwheel", value = 1.0 },
+    { time_s = 0.9, source = "macro2", value = 0.25 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } },
+    { id = "lfo1", kind = "lfo", params = { shape = "triangle", rate = 0.5, scope = "global" } },
+    { id = "lfo2", kind = "lfo", params = { shape = "sine", rate = 3.0, scope = "global" } },
+]
+fx = [{ id = "chorus1", kind = "chorus", params = { mix = 20 } }]
+routes = [
+    { src = "lfo1", dst = "chorus1.mix", depth = 40.0, via = "macro2" },
+    { src = "lfo2", dst = "chorus1.rate", depth = 30.0, via = "modwheel" },
+]

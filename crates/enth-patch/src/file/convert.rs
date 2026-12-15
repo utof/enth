@@ -1,6 +1,7 @@
 //! `Patch` ⇄ `PatchFile`: dense writing, sparse reading with values parsed against their `ParamSpec`, collected typed
 //! errors with paths.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use enth_params::{DEPTH, Expected, Kind, ParamSpec, ValueError};
@@ -9,7 +10,7 @@ use super::{
     AssetFile, ENGINE_VERSION, MacroFile, MetaFile, ModuleFile, Params, PatchFile, RawValue,
     RouteFile, SCHEMA,
 };
-use crate::addr::{AddrError, ModSource, ModuleId, ParamAddr, SlotIndex};
+use crate::addr::{AddrError, ModSource, ModuleId, ParamAddr, RouteAddr, SlotIndex};
 use crate::asset::{Asset, AssetId, Assets};
 use crate::catalogue::{
     MACRO_VALUE, MASTER_PARAMS, MasterParam, ModuleKind, ModuleSpec, VOICE_PARAMS, VoiceParam,
@@ -114,6 +115,7 @@ impl Patch {
                     src: r.src.to_string(),
                     dst: r.dst.to_string(),
                     depth: r.depth,
+                    via: self.via_of(r).map(ToString::to_string),
                 })
                 .collect(),
             macros: self
@@ -330,13 +332,28 @@ impl PatchFile {
         errs.extend(module_errs);
 
         let mut routes = Vec::with_capacity(self.routes.len());
+        let mut vias: BTreeMap<RouteAddr, ModSource> = BTreeMap::new();
         for (i, rf) in self.routes.iter().enumerate() {
             let path = format!("routes[{i}]");
             let src = rf.src.parse::<ModSource>();
             let dst = rf.dst.parse::<ParamAddr>();
             let depth = canonical_value(&DEPTH, rf.depth);
+            let via = rf.via.as_deref().map(str::parse::<ModSource>).transpose();
+            if let Err(e) = &via {
+                errs.push(Violation::new(format!("{path}.via"), e.clone()));
+            }
             match (src, dst, depth) {
-                (Ok(src), Ok(dst), Ok(depth)) => routes.push(Route { src, dst, depth }),
+                (Ok(src), Ok(dst), Ok(depth)) => {
+                    if let Ok(Some(via)) = via {
+                        // A repeated (src, dst) is `validate`'s `duplicate_route`; the first route's via is kept.
+                        vias.entry(RouteAddr {
+                            src: src.clone(),
+                            dst: dst.clone(),
+                        })
+                        .or_insert(via);
+                    }
+                    routes.push(Route { src, dst, depth });
+                }
                 (src, dst, depth) => {
                     if let Err(e) = src {
                         errs.push(Violation::new(format!("{path}.src"), e));
@@ -420,6 +437,7 @@ impl PatchFile {
             macros,
             slots,
             assets,
+            vias,
         };
         let problems = violations(&patch);
         if problems.is_empty() {

@@ -2279,6 +2279,13 @@ expression: v
         "src": {
           "description": "Source: a modulator id, `velocity`, `key`, `modwheel`, `pressure`, `timbre` or `macro1`..`macro8`.",
           "type": "string"
+        },
+        "via": {
+          "description": "A second source that scales the route (lane VIA, ADR-0009): the route adds depth x source x via. A modulator\nid or a built-in source, as `src`; absent when the route has none.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

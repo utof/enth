@@ -210,8 +210,10 @@ proptest! {
         if !p.routes.is_empty() {
             let r = &p.routes[usize::from(pick) % p.routes.len()];
             let enabled = |id: &ModuleId| p.find(id).is_some_and(|(_, m)| m.enabled);
+            // (Lane VIA: a route whose via is a disabled module is silent too.)
             let live = r.dst.module_id().is_none_or(enabled)
-                && match &r.src { ModSource::Module(id) => enabled(id), _ => true };
+                && match &r.src { ModSource::Module(id) => enabled(id), _ => true }
+                && match p.via_of(r) { Some(ModSource::Module(id)) => enabled(id), _ => true };
             let depth = if r.depth == 33.0 { -33.0 } else { 33.0 };
             let mut q = p.clone();
             let addr = enth_patch::addr::RouteAddr { src: r.src.clone(), dst: r.dst.clone() };
