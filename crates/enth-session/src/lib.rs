@@ -47,7 +47,9 @@ pub mod telemetry;
 mod tests;
 
 pub use apply::{Delivery, Routing};
-pub use bridge::{FoldReport, GestureStep, HostParam, HostValues, HostWrite, SlotTarget};
+pub use bridge::{
+    EmptySlots, FoldReport, GestureStep, HostParam, HostValues, HostWrite, SlotTarget,
+};
 pub use enth_patch::history::GestureId;
 pub use game::GameState;
 pub use learn::{LearnEdit, LearnState, LearnView};
