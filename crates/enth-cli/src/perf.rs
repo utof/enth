@@ -20,19 +20,28 @@
 //! the plugin's CC 1 gives. It may also carry its tempo and render seed: `--bpm` and `--seed` win over them
 //! ([`Perf::tempo`], [`Perf::render_seed`]), and a WAV's chunk records the tempo and seed it was played at
 //! ([`Perf::played`]) whenever they are not the defaults.
+//!
+//! **Pressure and timbre (lane MPE).** A note may carry its own `pressure` (0 to 1) and `timbre` (-1 to 1) curves and
+//! the performance curves for every note ([`PerfExpr`]): what MIDI channel pressure, polyphonic key pressure and CC 74
+//! give the plugin's `pressure` and `timbre` modulation sources. [`Perf::to_render`] samples them like pitch curves and
+//! rounds every sample to the 7-bit MIDI grid (`enth_render::pressure_value`, `timbre_value`), so a plugin given the
+//! same MIDI plays the same bits. An MPE phrase is a performance like any other: its zone master's values are the
+//! performance's curves and each note's member channel values, frozen at its note-off, are the note's own.
 
 use std::path::Path;
 
 use enth_analysis::NoteTiming;
 use enth_render::{
-    Bend, Control, Controller, DEFAULT_SAMPLE_RATE, DEFAULT_SEED, DEFAULT_TEMPO_BPM,
-    MAX_PITCH_OFFSET, Note as RenderNote, NotePitch as RenderNotePitch, Performance, PitchPoint,
-    bend_semitones, bend_value, curve_moves,
+    Bend, ChannelExpression, Control, Controller, DEFAULT_SAMPLE_RATE, DEFAULT_SEED,
+    DEFAULT_TEMPO_BPM, MAX_PITCH_OFFSET, Note as RenderNote, NoteExpression,
+    NotePitch as RenderNotePitch, Performance, PitchPoint, bend_semitones, bend_value, curve_at,
+    curve_moves, pressure_raw, pressure_value, segment_moves, timbre_raw, timbre_value,
 };
 
 use crate::error::{self, CliError};
 use crate::schema::{
-    ControlMoveFile, NoteOut, NoteRef, PerfFile, PerfNote, PerfOut, PitchPointFile, ids,
+    ControlMoveFile, NoteOut, NoteRef, PerfFile, PerfNote, PerfOut, PitchPointFile, ValuePointFile,
+    ids,
 };
 
 /// The default note, C3 (MIDI 48).
@@ -61,6 +70,9 @@ const CONTROL_HINT: &str = "\"controls\":[{\"control\":\"macro1\",\"time_s\":0.5
 
 /// The hint of a pitch error (lane PB).
 const PITCH_HINT: &str = "a note takes \"cents\":38.7 (or cents=38.7 in the short form) and a curve \"pitch\":[{\"time_s\":0.2,\"cents\":0},{\"time_s\":0.5,\"cents\":400}]; \"bend\" is such a curve for every note, within \"bend_range\" semitones (default 2); see `enth schema perf`";
+
+/// The hint of a pressure or timbre error (lane MPE).
+const EXPR_HINT: &str = "a note takes \"pressure\":[{\"time_s\":0.2,\"value\":0},{\"time_s\":0.5,\"value\":0.8}] and \"timbre\" the same from -1 to 1; the performance's own \"pressure\" and \"timbre\" reach every note; see `enth schema perf`";
 
 /// The bend range a performance's `bend` is read with when it gives none, in semitones: the plugin's default.
 pub const DEFAULT_BEND_RANGE: f64 = 2.0;
@@ -120,6 +132,8 @@ pub struct Perf {
     pub source: Source,
     /// Pitch offsets and curves (lane PB); empty for most performances.
     pub pitch: PerfPitch,
+    /// Pressure and timbre curves (lane MPE); empty for most performances.
+    pub expr: PerfExpr,
     /// Macro and mod-wheel moves (lane PRF), in the file's order; empty for most performances.
     pub controls: Vec<ControlMove>,
     /// The performance's own tempo (lane PRF); `--bpm` wins over it ([`Perf::tempo`]).
@@ -268,6 +282,115 @@ impl PerfPitch {
     }
 }
 
+/// A point of a pressure or timbre curve (lane MPE): `value` at `time_s`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExprPoint {
+    /// Seconds from the start of the clip.
+    pub time_s: f64,
+    /// Pressure 0-1, or timbre -1..1.
+    pub value: f64,
+}
+
+/// One note's own pressure and timbre curves (lane MPE).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NoteExpr {
+    /// Pressure, 0-1.
+    pub pressure: Vec<ExprPoint>,
+    /// Timbre, -1..1.
+    pub timbre: Vec<ExprPoint>,
+}
+
+impl NoteExpr {
+    fn is_empty(&self) -> bool {
+        self.pressure.is_empty() && self.timbre.is_empty()
+    }
+}
+
+/// A performance's pressure and timbre (lane MPE): each note's own curves and the curves of every note.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PerfExpr {
+    /// Per note, in the order of [`Perf::notes`]; a note past the end has none.
+    pub notes: Vec<NoteExpr>,
+    /// The pressure of every note (channel 0, or an MPE zone's master).
+    pub pressure: Vec<ExprPoint>,
+    /// The timbre of every note.
+    pub timbre: Vec<ExprPoint>,
+}
+
+impl PerfExpr {
+    /// No pressure or timbre at all.
+    pub fn is_empty(&self) -> bool {
+        self.notes.iter().all(NoteExpr::is_empty)
+            && self.pressure.is_empty()
+            && self.timbre.is_empty()
+    }
+
+    /// Note `i`'s curves (none past the end).
+    pub fn note(&self, i: usize) -> Option<&NoteExpr> {
+        self.notes.get(i).filter(|n| !n.is_empty())
+    }
+}
+
+/// A pressure value as the plugin plays MIDI pressure: `k / 127` for the nearest 7-bit `k`.
+pub fn pressure_grid(value: f64) -> f32 {
+    pressure_value(pressure_raw(value))
+}
+
+/// A timbre value as the plugin plays CC 74: the nearest 7-bit value's timbre.
+pub fn timbre_grid(value: f64) -> f32 {
+    timbre_value(timbre_raw(value))
+}
+
+fn expr_from_file(points: &[ValuePointFile]) -> Vec<ExprPoint> {
+    points
+        .iter()
+        .map(|p| ExprPoint {
+            time_s: p.time_s,
+            value: p.value,
+        })
+        .collect()
+}
+
+fn expr_to_file(points: &[ExprPoint]) -> Vec<ValuePointFile> {
+    points
+        .iter()
+        .map(|p| ValuePointFile {
+            time_s: p.time_s,
+            value: p.value,
+        })
+        .collect()
+}
+
+/// The steps that play a pressure or timbre curve from `from_s`: [`curve_moves`]'s sampling (every 32-frame segment
+/// boundary, straight lines between points), each sample through `play` (the 7-bit grid for the performance's, the
+/// value as it is for a note's own). A curve that stays at rest gives none.
+fn expr_moves(
+    points: &[ExprPoint],
+    from_s: f64,
+    until_s: f64,
+    sample_rate: u32,
+    play: fn(f64) -> f32,
+) -> Vec<(f64, f32)> {
+    // `curve_at` interpolates any unit: the values ride in its `cents` field as they are.
+    let pts: Vec<PitchPoint> = points
+        .iter()
+        .map(|p| PitchPoint {
+            time_s: p.time_s,
+            cents: p.value,
+        })
+        .collect();
+    let end_s = pts.last().map_or(from_s, |p| p.time_s);
+    segment_moves(from_s, until_s, end_s, sample_rate, |t| {
+        play(curve_at(&pts, t))
+    })
+}
+
+/// A note's own pressure or timbre as it is (the plugin's CLAP note expressions carry any value; the importers' sums
+/// of 7-bit values are exact in `f32`).
+fn as_is(value: f64) -> f32 {
+    value as f32
+}
+
 fn points_from_file(points: &[PitchPointFile]) -> Vec<PitchPoint> {
     points
         .iter()
@@ -385,6 +508,10 @@ fn bad_pitch(message: impl Into<String>) -> CliError {
     error::usage("bad_perf", message, PITCH_HINT)
 }
 
+fn bad_expr(message: impl Into<String>) -> CliError {
+    error::usage("bad_perf", message, EXPR_HINT)
+}
+
 fn bad_control(message: impl Into<String>) -> CliError {
     error::usage("bad_perf", message, CONTROL_HINT)
 }
@@ -452,6 +579,7 @@ impl Perf {
             dur_s: DEFAULT_DUR_S,
             source: Source::Default,
             pitch: PerfPitch::default(),
+            expr: PerfExpr::default(),
             controls: Vec::new(),
             bpm: None,
             seed: None,
@@ -465,6 +593,7 @@ impl Perf {
             dur_s,
             source: Source::None,
             pitch: PerfPitch::default(),
+            expr: PerfExpr::default(),
             controls: Vec::new(),
             bpm: None,
             seed: None,
@@ -483,6 +612,7 @@ impl Perf {
             dur_s,
             source: Source::Inferred,
             pitch: PerfPitch::default(),
+            expr: PerfExpr::default(),
             controls: Vec::new(),
             bpm: None,
             seed: None,
@@ -569,6 +699,21 @@ impl Perf {
         if pitch.notes.iter().all(NotePitch::is_empty) {
             pitch.notes.clear();
         }
+        let mut expr = PerfExpr {
+            notes: f
+                .notes
+                .iter()
+                .map(|n| NoteExpr {
+                    pressure: expr_from_file(&n.pressure),
+                    timbre: expr_from_file(&n.timbre),
+                })
+                .collect(),
+            pressure: expr_from_file(&f.pressure),
+            timbre: expr_from_file(&f.timbre),
+        };
+        if expr.notes.iter().all(NoteExpr::is_empty) {
+            expr.notes.clear();
+        }
         let controls = f
             .controls
             .iter()
@@ -593,6 +738,7 @@ impl Perf {
             dur_s: f.dur_s,
             source,
             pitch,
+            expr,
             controls,
             bpm: f.bpm,
             seed: f.seed,
@@ -621,6 +767,7 @@ impl Perf {
             }
         }
         self.validate_pitch()?;
+        self.validate_expr()?;
         self.validate_controls()?;
         if let Some(bpm) = self.bpm
             && !enth_render::tempo_is_valid(bpm)
@@ -696,6 +843,44 @@ impl Perf {
         p
     }
 
+    /// The pressure and timbre curves (lane MPE): finite times `>= 0` in order, pressure 0 to 1, timbre -1 to 1.
+    fn validate_expr(&self) -> Result<(), CliError> {
+        let e = &self.expr;
+        if e.notes.len() > self.notes.len() {
+            return Err(bad_expr(format!(
+                "pressure or timbre for {} notes, but the performance has {}",
+                e.notes.len(),
+                self.notes.len()
+            )));
+        }
+        let curve_ok = |what: &str, points: &[ExprPoint], lo: f64| {
+            let mut last = 0.0f64;
+            for (k, pt) in points.iter().enumerate() {
+                if !(pt.time_s.is_finite() && pt.time_s >= 0.0 && pt.time_s >= last) {
+                    return Err(bad_expr(format!(
+                        "{what} point {k}: time {} s; times are finite, >= 0 and in order",
+                        pt.time_s
+                    )));
+                }
+                last = pt.time_s;
+                if !(pt.value.is_finite() && (lo..=1.0).contains(&pt.value)) {
+                    return Err(bad_expr(format!(
+                        "{what} point {k}: {}; the values run {lo} to 1",
+                        pt.value
+                    )));
+                }
+            }
+            Ok(())
+        };
+        curve_ok("pressure", &e.pressure, 0.0)?;
+        curve_ok("timbre", &e.timbre, -1.0)?;
+        for (i, n) in e.notes.iter().enumerate() {
+            curve_ok(&format!("note {i} pressure"), &n.pressure, 0.0)?;
+            curve_ok(&format!("note {i} timbre"), &n.timbre, -1.0)?;
+        }
+        Ok(())
+    }
+
     /// The pitch data: finite numbers, curves in time order, offsets within +-9600 cents, the bend within its range.
     fn validate_pitch(&self) -> Result<(), CliError> {
         let p = &self.pitch;
@@ -766,6 +951,7 @@ impl Perf {
                 .enumerate()
                 .map(|(i, n)| {
                     let pitch = self.pitch.note(i);
+                    let expr = self.expr.note(i);
                     PerfNote {
                         note: NoteRef::Name(note_name(n.key.unwrap_or(DEFAULT_NOTE))),
                         vel: n.vel.unwrap_or(DEFAULT_VEL),
@@ -773,12 +959,16 @@ impl Perf {
                         off_s: n.off_s.unwrap_or(self.dur_s),
                         cents: pitch.and_then(|p| p.cents),
                         pitch: pitch.map_or_else(Vec::new, |p| points_to_file(&p.curve)),
+                        pressure: expr.map_or_else(Vec::new, |e| expr_to_file(&e.pressure)),
+                        timbre: expr.map_or_else(Vec::new, |e| expr_to_file(&e.timbre)),
                     }
                 })
                 .collect(),
             dur_s: self.dur_s,
             bend: points_to_file(&self.pitch.bend),
             bend_range: self.pitch.bend_range,
+            pressure: expr_to_file(&self.expr.pressure),
+            timbre: expr_to_file(&self.expr.timbre),
             controls: self
                 .controls
                 .iter()
@@ -850,7 +1040,38 @@ impl Perf {
                     }),
             );
         }
+        let channel = |points: &[ExprPoint], grid: fn(f64) -> f32| -> Vec<ChannelExpression> {
+            expr_moves(points, 0.0, self.dur_s, sr, grid)
+                .into_iter()
+                .map(|(time_s, value)| ChannelExpression { time_s, value })
+                .collect()
+        };
+        let mut note_pressure = Vec::new();
+        let mut note_timbre = Vec::new();
+        for (i, n) in self.notes.iter().enumerate() {
+            let Some(e) = self.expr.note(i) else {
+                continue;
+            };
+            for (points, out) in [
+                (&e.pressure, &mut note_pressure),
+                (&e.timbre, &mut note_timbre),
+            ] {
+                out.extend(
+                    expr_moves(points, n.on_s, self.dur_s, sr, as_is)
+                        .into_iter()
+                        .map(|(time_s, value)| NoteExpression {
+                            time_s,
+                            note: i,
+                            value,
+                        }),
+                );
+            }
+        }
         Performance {
+            pressure: channel(&self.expr.pressure, pressure_grid),
+            timbre: channel(&self.expr.timbre, timbre_grid),
+            note_pressure,
+            note_timbre,
             notes: self
                 .notes
                 .iter()
@@ -1022,6 +1243,7 @@ mod tests {
             dur_s: 3.0,
             source: Source::Flag,
             pitch: PerfPitch::default(),
+            expr: PerfExpr::default(),
             controls: Vec::new(),
             bpm: None,
             seed: None,
@@ -1092,6 +1314,58 @@ mod tests {
         let f = serde_json::to_string(&plain.to_file()).unwrap();
         assert!(!f.contains("cents") && !f.contains("bend"), "{f}");
         assert!(plain.to_render().bends.is_empty() && plain.to_render().note_pitch.is_empty());
+    }
+
+    #[test]
+    fn pressure_and_timbre_round_trip_and_play_as_moves() {
+        let text = r#"{"notes":[{"note":"A3","on_s":0,"off_s":1,"pressure":[{"time_s":0.25,"value":0.3}]},
+                                {"note":"E4","on_s":0.5,"off_s":1,"timbre":[{"time_s":0.5,"value":0},{"time_s":0.6,"value":-1}]}],
+                       "pressure":[{"time_s":0.5,"value":0},{"time_s":0.5,"value":0.5}],
+                       "timbre":[{"time_s":0,"value":0.5}],"dur_s":1.5}"#;
+        let p = Perf::from_args(&args(Some(text), None, None), "")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            Perf::from_file(&p.to_file(), Source::Flag).unwrap().expr,
+            p.expr
+        );
+        let r = p.to_render();
+        // The performance's values sit on the 7-bit grid the plugin hears: 0.5 is 64/127, timbre 0.5 is 96 (32/63).
+        assert_eq!(
+            r.pressure
+                .iter()
+                .map(|m| (m.time_s, m.value))
+                .collect::<Vec<_>>(),
+            [(0.5, 64.0 / 127.0)]
+        );
+        assert_eq!(r.timbre.len(), 1);
+        assert_eq!((r.timbre[0].time_s, r.timbre[0].value), (0.0, 32.0 / 63.0));
+        // A note's own values as they are: 0.3 from 0.25 s (sampled at the first segment boundary at or after it).
+        assert_eq!(r.note_pressure.len(), 1);
+        assert_eq!(r.note_pressure[0].note, 0);
+        assert_eq!(r.note_pressure[0].value, 0.3);
+        // Note 1's timbre: a 100 ms line to -1 at one move per 32 frames, from its note-on.
+        let n1: Vec<_> = r.note_timbre.iter().filter(|m| m.note == 1).collect();
+        assert_eq!(n1.len(), 150);
+        assert_eq!(n1.last().unwrap().value, -1.0);
+        assert!(n1[0].time_s > 0.5);
+        // Without them nothing is added: the old file shape and the old render.
+        let plain = Perf::default_perf();
+        let f = serde_json::to_string(&plain.to_file()).unwrap();
+        assert!(!f.contains("pressure") && !f.contains("timbre"), "{f}");
+        let r = plain.to_render();
+        assert!(r.pressure.is_empty() && r.timbre.is_empty());
+        assert!(r.note_pressure.is_empty() && r.note_timbre.is_empty());
+        // Bad values and times are usage errors.
+        for bad in [
+            r#"{"notes":[{"note":"A3","on_s":0,"off_s":1}],"pressure":[{"time_s":0,"value":1.5}],"dur_s":2}"#,
+            r#"{"notes":[{"note":"A3","on_s":0,"off_s":1}],"timbre":[{"time_s":0,"value":-1.01}],"dur_s":2}"#,
+            r#"{"notes":[{"note":"A3","on_s":0,"off_s":1,"timbre":[{"time_s":0.5,"value":0},{"time_s":0.4,"value":0}]}],"dur_s":2}"#,
+            r#"{"notes":[{"note":"A3","on_s":0,"off_s":1,"pressure":[{"time_s":0,"value":0,"shape":"x"}]}],"dur_s":2}"#,
+        ] {
+            let e = Perf::from_args(&args(Some(bad), None, None), "").unwrap_err();
+            assert_eq!(e.code(), "bad_perf", "{bad}");
+        }
     }
 
     #[test]

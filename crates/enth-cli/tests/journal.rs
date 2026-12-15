@@ -367,7 +367,35 @@ fn an_entry_is_filled_from_an_rpp_audition_manifest() {
         a.journal
     );
     let e = &a.entry;
-    assert_eq!(e.source.as_ref().unwrap().schema, "enth.rpp-audition/2");
+    assert_eq!(e.source.as_ref().unwrap().schema, "enth.rpp-audition/3");
+    // Lane ENV: a record from before (`enth.rpp-audition/2`: no `played`, no `time0_s`) still fills an entry.
+    let mut old: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(std::path::Path::new(&out).join("rpp-audition.json")).unwrap(),
+    )
+    .unwrap();
+    old["schema"] = "enth.rpp-audition/2".into();
+    old.as_object_mut().unwrap().remove("played");
+    old.as_object_mut().unwrap().remove("time0_s");
+    let old_record = s.write("old-rpp-audition.json", &old.to_string());
+    let o = run(&[
+        "journal",
+        "add",
+        "--from",
+        &old_record,
+        "--prefer",
+        "bright",
+        "--reason",
+        "the same, from an older record",
+        "--journal",
+        &s.path("old.jsonl"),
+        "--at",
+        T1,
+    ]);
+    let old_add: JournalAddOut = typed(&o);
+    assert_eq!(
+        old_add.entry.source.as_ref().unwrap().schema,
+        "enth.rpp-audition/2"
+    );
     let bright = r.patches.iter().find(|p| p.label == "bright").unwrap();
     assert_eq!(
         e.preferred.patch.as_ref().unwrap().fingerprint.as_deref(),

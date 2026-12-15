@@ -87,6 +87,119 @@ expression: v
       ],
       "type": "object"
     },
+    "MacroBaseOut": {
+      "additionalProperties": false,
+      "description": "A macro-driven parameter whose base value refine was allowed to move (`--macro-base`). The route, its depth and\nthe macro's value stay; the macro now sweeps from the new base, so every point of the musician's automation of it\nlands on another value of the parameter.",
+      "properties": {
+        "addr": {
+          "description": "The address.",
+          "type": "string"
+        },
+        "from": {
+          "description": "The base before, in its unit.",
+          "type": "string"
+        },
+        "moved": {
+          "description": "Whether the search moved it.",
+          "type": "boolean"
+        },
+        "sweeps": {
+          "description": "Per macro route into it: what the macro sweeps before and after.",
+          "items": {
+            "$ref": "#/$defs/MacroSweepOut"
+          },
+          "type": "array"
+        },
+        "to": {
+          "description": "The base after, in its unit.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "addr",
+        "from",
+        "to",
+        "moved",
+        "sweeps"
+      ],
+      "type": "object"
+    },
+    "MacroSweepOut": {
+      "additionalProperties": false,
+      "description": "What one macro sweeps a parameter over, before and after its base moved.",
+      "properties": {
+        "after": {
+          "description": "The parameter at the macro's 0 and 1 after its base moved.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "before": {
+          "description": "The parameter at the macro's 0 and 1 before: `[from, to]` in its unit.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "depth": {
+          "description": "The route's depth (% of the parameter's range).",
+          "format": "double",
+          "type": "number"
+        },
+        "played": {
+          "description": "The macro's range in the performance (its moves, or its patch value): `[lowest, highest]`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "played_after": {
+          "description": "The parameter over that played range after its base moved.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "played_before": {
+          "description": "The parameter over that played range before: `[from, to]` in its unit.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "source": {
+          "description": "The macro (`macro1`) and its name when it has one.",
+          "type": "string"
+        },
+        "words": {
+          "description": "In words.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "depth",
+        "before",
+        "after",
+        "played",
+        "played_before",
+        "played_after",
+        "words"
+      ],
+      "type": "object"
+    },
     "PhraseFreeOut": {
       "additionalProperties": false,
       "description": "What a refine could move.",
@@ -94,6 +207,13 @@ expression: v
         "free": {
           "$ref": "#/$defs/FreeOut",
           "description": "What moved, as `enth match` says it."
+        },
+        "macro_base": {
+          "description": "Parameters a macro drives whose base value the search could move (`--macro-base`), and what that did to the\nrange each macro sweeps.",
+          "items": {
+            "$ref": "#/$defs/MacroBaseOut"
+          },
+          "type": "array"
         },
         "pinned": {
           "description": "What was left out of it.",
@@ -191,6 +311,10 @@ expression: v
           },
           "type": "array"
         },
+        "notes": {
+          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).",
+          "type": "string"
+        },
         "penalty": {
           "description": "The protect windows' penalty.",
           "format": "double",
@@ -209,6 +333,13 @@ expression: v
           "format": "double",
           "type": "number"
         },
+        "tuning_differs": {
+          "description": "What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "verdict": {
           "description": "`ok`, `flagged` (louder, gain only) or `rejected` (notes changed, drowning, a protect bound, silence).",
           "type": "string"
@@ -218,7 +349,8 @@ expression: v
         "score",
         "penalty",
         "verdict",
-        "flags"
+        "flags",
+        "notes"
       ],
       "type": "object"
     },
@@ -233,6 +365,13 @@ expression: v
         "file": {
           "description": "The path given.",
           "type": "string"
+        },
+        "fx_after": {
+          "description": "The effects after the instrument the spec names (`target_fx_after`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "offset_s": {
           "description": "Where performance time 0 sits in it (s).",
@@ -261,7 +400,7 @@ expression: v
           "type": "string"
         },
         "why": {
-          "description": "`protected` (`--protect`), `macro` (a macro drives it: moving it changes what the macro means) or `tuning` (it\nmoves the notes; name it in `--free` to search it anyway).",
+          "description": "`protected` (`--protect`), `macro` (a macro drives it: moving it changes what the macro means; `--macro-base`\nfrees its base) or `tuning` (it moves the notes; name it in `--free` to search it anyway).",
           "type": "string"
         }
       },
@@ -280,13 +419,18 @@ expression: v
           "format": "double",
           "type": "number"
         },
+        "drown_bound_db": {
+          "description": "The most energy between the partials over the reference's, its partials level-matched (dB): past it the patch\n`drowns` (a partial focus).",
+          "format": "double",
+          "type": "number"
+        },
         "level_bound_db": {
           "description": "The largest level difference to the reference (dB).",
           "format": "double",
           "type": "number"
         },
         "ok": {
-          "description": "Inside both; null when the reference has nothing in the focus (nothing to protect).",
+          "description": "Inside the distance and level bounds; null when the reference has nothing in the focus (nothing to protect).",
           "type": [
             "boolean",
             "null"
@@ -301,6 +445,7 @@ expression: v
       "required": [
         "bound_db",
         "level_bound_db",
+        "drown_bound_db",
         "penalty"
       ],
       "type": "object"
@@ -411,10 +556,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.phrase-refine/1",
+  "$id": "enth.phrase-refine/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.phrase-refine/1`: a patch refined with the phrase judge as the objective.",
+  "description": "`enth.phrase-refine/2`: a patch refined with the phrase judge as the objective.",
   "properties": {
     "changes": {
       "description": "What the best patch changes, in real units.",
@@ -469,8 +614,8 @@ expression: v
       "type": "integer"
     },
     "schema": {
-      "const": "enth.phrase-refine/1",
-      "description": "`enth.phrase-refine/1`.",
+      "const": "enth.phrase-refine/2",
+      "description": "`enth.phrase-refine/2`.",
       "type": "string"
     },
     "score": {

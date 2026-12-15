@@ -16,6 +16,7 @@ use enth_cli::perf::{Perf, PerfArgs};
 use enth_cli::schema::{ErrorOut, PhraseJudgeOut, PhraseRankOut, PhraseRefineOut, PhraseSpecFile};
 use enth_dsp::util::math;
 use insta::assert_snapshot;
+use std::fmt::Write as _;
 
 const SR: u32 = 48_000;
 const SR_F: f64 = 48_000.0;
@@ -173,9 +174,9 @@ fn formants(hz: f64, k: u32) -> f64 {
 /// The singer: (start, end, Hz, level). Quiet under the first chord, loud over the second.
 const PHRASES: [(f64, f64, f64, f64); 2] = [(0.3, 1.8, 262.0, 0.25), (2.05, 3.4, 196.0, 1.0)];
 
-fn singer(n: usize) -> Vec<f64> {
+fn singer(n: usize, phrases: &[(f64, f64, f64, f64)]) -> Vec<f64> {
     let mut out = vec![0.0; n];
-    for (a, b, f0, level) in PHRASES {
+    for &(a, b, f0, level) in phrases {
         let mut phase = vec![0.0f64; 40];
         let first = (a * SR_F) as usize;
         let last = ((b * SR_F) as usize).min(n);
@@ -279,9 +280,14 @@ struct Kit {
 }
 
 fn kit(s: &Scratch) -> Kit {
+    kit_with(s, &PHRASES)
+}
+
+/// The kit with the singer singing `phrases`.
+fn kit_with(s: &Scratch, phrases: &[(f64, f64, f64, f64)]) -> Kit {
     let n = (MIX_S * SR_F) as usize;
     let (bl, br) = render(&bass_patch(700.0, 30.0, "", -6.0, 0.0), BASS_PERF);
-    let (sg, hs, dr) = (singer(n), hiss(n), drum(n));
+    let (sg, hs, dr) = (singer(n, phrases), hiss(n), drum(n));
     let at = |v: &[f32], i: usize| f64::from(v.get(i).copied().unwrap_or(0.0));
     let left: Vec<f32> = (0..n)
         .map(|i| (at(&bl, i) + sg[i] + hs[i] + dr[i]) as f32)
@@ -462,7 +468,7 @@ fn judging_one_patch_full_and_listening() {
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let j: PhraseJudgeOut = round_trip(&o);
-    assert_eq!(j.schema, "enth.phrase-judge/1");
+    assert_eq!(j.schema, "enth.phrase-judge/2");
     assert_eq!(j.windows.len(), 3);
     for w in &j.windows {
         let l = w.listen.as_ref().unwrap();
@@ -492,6 +498,11 @@ fn judging_one_patch_full_and_listening() {
     settings.add_filter(r"near \d+ Hz", "near <num> Hz");
     settings.add_filter(r"\d+ %", "<num> %");
     settings.add_filter(r"[-+]?\d+(\.\d+)? (dB|cents|partials)", "<num> $2");
+    settings.add_filter(
+        r"\d+ of the window's \d+ partial readings",
+        "<num> of the window's <num> partial readings",
+    );
+    settings.add_filter(r"the \d+ readings left", "the <num> readings left");
     settings.bind(|| assert_snapshot!("phrase_judge_json", record(&s, &o2, true)));
 }
 
@@ -694,6 +705,26 @@ fn refine_improves_the_reward_and_keeps_the_protect_window() {
         Some(true),
         "{protect:?}"
     );
+    // Lane JDG: it does not drown what plays with it there either (lane PHR's refine put 7.9 dB between the partials).
+    assert!(!protect.flags.contains(&"drowns".to_owned()), "{protect:?}");
+    let o = run(&[
+        "phrase",
+        "judge",
+        &out,
+        "--spec",
+        &spec,
+        "--reference",
+        &k.start,
+        "--full",
+    ]);
+    let j: PhraseJudgeOut = round_trip(&o);
+    let drown = j.windows[1].detail.as_ref().unwrap().guards.drown_db;
+    eprintln!(
+        "PHRASE: refine low drown {drown:?} verdict {}",
+        j.overall.verdict
+    );
+    assert!(drown.is_some_and(|d| d < 3.0), "{drown:?}");
+    assert_eq!(j.overall.verdict, "ok");
     assert!(r.objective < r.start_objective);
     // The protected parameter never moved.
     assert!(
@@ -704,6 +735,446 @@ fn refine_improves_the_reward_and_keeps_the_protect_window() {
     );
     assert!(r.changes.iter().all(|c| c.target != "env2.release"));
     assert!(std::path::Path::new(&out).is_file());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Real-shaped material (lane JDG): what the first walk through REAPER found (lane DOG)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The round trip's bass line: E2 held and bent up a semitone and back, then G2 and A2.
+const SUB_PERF: &str = r#"{"schema":"enth.perf/1","dur_s":5.0,
+ "notes":[{"note":40,"vel":100,"on_s":0.0,"off_s":2.5},
+          {"note":43,"vel":96,"on_s":2.7,"off_s":3.5},
+          {"note":45,"vel":100,"on_s":3.7,"off_s":4.7}],
+ "bend":[{"time_s":0.0,"cents":0},{"time_s":0.7,"cents":0},{"time_s":1.3,"cents":100},{"time_s":2.3,"cents":100},
+         {"time_s":2.3,"cents":0}]}"#;
+
+/// The round trip's bass (lane DOG's song): two saws 14 cents apart and a sine an octave under (`osc3`, the sub
+/// layer), through a low-pass driven by `drive` dB, then `fx` (more voice effects, each with a leading comma);
+/// macro1 opens the cutoff. `fine` moves both saws.
+fn sub_bass(drive: f64, fine: f64, master_db: f64) -> String {
+    sub_bass_fx(drive, fine, master_db, "")
+}
+
+fn sub_bass_fx(drive: f64, fine: f64, master_db: f64, fx: &str) -> String {
+    format!(
+        r#"{{"schema":1,"meta":{{"name":"sub bass"}},
+ "voice":{{"amp_env":"env1"}},
+ "master":{{"level":{master_db}}},
+ "generators":[{{"id":"osc1","kind":"osc","params":{{"wave":"saw","fine":{a},"level":70}}}},
+               {{"id":"osc2","kind":"osc","params":{{"wave":"saw","fine":{b},"level":70,"phase":90}}}},
+               {{"id":"osc3","kind":"osc","params":{{"wave":"sine","semi":-12,"level":80}}}}],
+ "voice_fx":[{{"id":"filter1","kind":"svf","params":{{"mode":"lp","cutoff":300,"resonance":20,"drive":{drive}}}}}{fx}],
+ "modulators":[{{"id":"env1","kind":"adsr","params":{{"attack":3,"decay":400,"sustain":85,"release":150}}}}],
+ "routes":[{{"src":"macro1","dst":"filter1.cutoff","depth":40}}],
+ "macros":[{{"value":0.2,"name":"Edge"}}]}}"#,
+        a = fine - 7.0,
+        b = fine + 7.0
+    )
+}
+
+/// What the track does after the instrument: a +3 dB gain stage, then a soft clipper `x (1 + k) / (1 + k |x|)` with
+/// `k = 3` (a REAPER JS saturator's curve at 60 %).
+fn saturate(x: f32) -> f32 {
+    let x = f64::from(x) * math::pow(10.0, 3.0 / 20.0);
+    let k = 3.0;
+    (x * (1.0 + k) / (1.0 + k * x.abs())) as f32
+}
+
+/// The sub bass's song: its dry render, the track (the render through [`saturate`]) and the mix (the track with
+/// the hiss bursts and a faint room noise).
+struct SubKit {
+    perf: String,
+    dry: String,
+    edge: String,
+    driven: String,
+    detuned: String,
+    /// The dry patch with a soft clipper after its filter: what the track's processing does, inside the patch (a
+    /// sweep of its drive against the track put 3 dB closest: 0.45 against 0.50 at 6 dB, 0.72 at 0, 2.8 at 12).
+    clipped: String,
+    track: String,
+    mix: String,
+}
+
+fn sub_kit(s: &Scratch) -> SubKit {
+    let (l, r) = render(&sub_bass(0.0, 0.0, -6.0), SUB_PERF);
+    let n = l.len().max((5.0 * SR_F) as usize);
+    let hs = hiss(n);
+    let at = |v: &[f32], i: usize| v.get(i).copied().unwrap_or(0.0);
+    let (tl, tr): (Vec<f32>, Vec<f32>) = (0..n)
+        .map(|i| (saturate(at(&l, i)), saturate(at(&r, i))))
+        .unzip();
+    let track = s.path("track.wav");
+    write_wav(&track, &tl, &tr);
+    let ml: Vec<f32> = (0..n).map(|i| tl[i] + hs[i] as f32).collect();
+    let mr: Vec<f32> = (0..n).map(|i| tr[i] + 0.7 * hs[i] as f32).collect();
+    let mix = s.path("mix.wav");
+    write_wav(&mix, &ml, &mr);
+    SubKit {
+        perf: s.write("sub.perf.json", SUB_PERF),
+        dry: s.write("dry.patch.json", &sub_bass(0.0, 0.0, -6.0)),
+        edge: s.write("edge.patch.json", &sub_bass(4.0, 0.0, -7.0)),
+        driven: s.write("driven.patch.json", &sub_bass(12.0, 0.0, -10.0)),
+        detuned: s.write("detuned.patch.json", &sub_bass(0.0, 45.0, -6.0)),
+        clipped: s.write(
+            "clipped.patch.json",
+            &sub_bass_fx(
+                0.0,
+                0.0,
+                -10.0,
+                r#",{"id":"dist1","kind":"dist","params":{"mode":"soft","drive":3}}"#,
+            ),
+        ),
+        track,
+        mix,
+    }
+}
+
+/// A spec over the sub bass's held bend and its G2-A2 (the round trip's windows).
+fn sub_spec(
+    s: &Scratch,
+    k: &SubKit,
+    name: &str,
+    target: &str,
+    signal: &str,
+    extra: &str,
+) -> String {
+    s.write(
+        name,
+        &format!(
+            r#"{{"target":"{target}","target_signal":"{signal}","perf":"{}"{extra},
+ "windows":[{{"name":"held-bend","start_s":1.0,"end_s":2.5}},{{"name":"g2-a2","start_s":2.7,"end_s":4.7}}]}}"#,
+            k.perf
+        ),
+    )
+}
+
+fn rank_of(spec: &str, patches: &[&str]) -> PhraseRankOut {
+    let mut args = vec!["phrase", "rank"];
+    args.extend_from_slice(patches);
+    args.extend_from_slice(&["--spec", spec, "--full"]);
+    let o = run(&args);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    round_trip(&o)
+}
+
+/// A ranking as `PHRASE:` lines, for the test log.
+fn rank_lines(tag: &str, r: &PhraseRankOut) -> String {
+    let mut out = String::new();
+    for x in &r.ranking {
+        let _ = writeln!(
+            out,
+            "PHRASE: {tag} {} score {:.3} {} {:?}",
+            x.patch.rsplit('/').next().unwrap_or(""),
+            x.overall.score,
+            x.overall.verdict,
+            x.overall.flags
+        );
+        for w in x.windows.iter().flatten() {
+            let d = w.detail.as_ref().unwrap();
+            let fam = d.other.as_ref().and_then(|o| o.family.as_ref());
+            let _ = writeln!(
+                out,
+                "PHRASE: {tag}   {} distance {} cells {} scored {} ambiguous {} family {:?} drown {:?} sub {:?} flags {:?}",
+                w.name,
+                dist(w.distance),
+                d.cells,
+                d.scored,
+                d.ambiguous,
+                fam.map(|f| (f.f0_hz, f.share, f.shared_partials)),
+                d.guards.drown_db,
+                d.guards.sub_octave,
+                w.flags
+            );
+        }
+    }
+    for w in &r.windows {
+        let _ = writeln!(
+            out,
+            "PHRASE: {tag} window {} evidence {:?} other {:?}",
+            w.name, w.evidence, w.other_source
+        );
+    }
+    out
+}
+
+/// Item 1: a target that went through a saturator after the instrument. The saturator makes the sub layer's sine
+/// harmonic, a family an octave under the played notes whose partials include every played partial: before, nearly
+/// every cell was left out as shared with "another source" (lane DOG: 844 of 880).
+#[test]
+fn a_saturated_track_is_scored_as_the_instrument() {
+    let s = Scratch::new("phrase_saturated");
+    let k = sub_kit(&s);
+    let reference = format!(r#","reference":"{}""#, k.dry);
+    for (tag, target, signal) in [("track", &k.track, "track"), ("mix", &k.mix, "mix")] {
+        let spec = sub_spec(
+            &s,
+            &k,
+            &format!("{tag}.phrase.json"),
+            target,
+            signal,
+            &reference,
+        );
+        let r = rank_of(&spec, &[&k.dry, &k.edge, &k.driven, &k.clipped]);
+        eprint!("{}", rank_lines(tag, &r));
+        let dry = by_patch(&r, &k.dry);
+        let clipped = by_patch(&r, &k.clipped);
+        for (wi, w) in dry.windows.as_ref().unwrap().iter().enumerate() {
+            let d = w.detail.as_ref().unwrap();
+            // The played partials are this instrument's: scored, not left out as another source's.
+            assert!(
+                d.ambiguous * 20 <= d.cells,
+                "{tag} {}: {} of {} cells ambiguous",
+                w.name,
+                d.ambiguous,
+                d.cells
+            );
+            assert!(d.scored * 10 >= d.cells * 7, "{tag} {}: {d:?}", w.name);
+            // The words say what the family is and that something after the instrument made it.
+            let words = r.windows[wi].other_source.as_deref().unwrap_or("");
+            assert!(
+                words.contains("processing after the instrument may be present")
+                    && words.contains("osc3"),
+                "{tag} {}: {words}",
+                w.name
+            );
+            // A soft clipper after the filter, what the track does after the instrument, is closer in every window.
+            let dc = clipped.windows.as_ref().unwrap()[wi].distance.unwrap();
+            assert!(dc < w.distance.unwrap(), "{tag} {}: {dc}", w.name);
+        }
+        assert_eq!(r.ranking[0].patch, k.clipped, "{tag}");
+    }
+    // Without a reference nothing says the instrument has a layer an octave under: the shared partials stay left out,
+    // and the words say why and what would tell.
+    let spec = sub_spec(&s, &k, "bare.phrase.json", &k.mix, "mix", "");
+    let r = rank_of(&spec, &[&k.dry]);
+    eprint!("{}", rank_lines("bare", &r));
+    let words = r.windows[0].other_source.as_deref().unwrap_or("");
+    assert!(
+        words.contains("an octave under the played notes") && words.contains("reference"),
+        "{words}"
+    );
+}
+
+/// Item 2: with the focus above the sub layer's fundamental, a driven candidate's intermodulation puts the sub
+/// layer's partials half-way between the played ones. Its tuning is the reference's, so its notes are too.
+#[test]
+fn a_driven_candidate_keeps_its_notes_in_a_narrow_focus() {
+    let s = Scratch::new("phrase_narrow_notes");
+    let k = sub_kit(&s);
+    let spec = sub_spec(
+        &s,
+        &k,
+        "narrow.phrase.json",
+        &k.mix,
+        "mix",
+        &format!(
+            r#","reference":"{}","focus":{{"kind":"partials","band":[160,4000]}}"#,
+            k.dry
+        ),
+    );
+    let r = rank_of(&spec, &[&k.dry, &k.edge, &k.driven, &k.detuned]);
+    eprint!("{}", rank_lines("narrow", &r));
+    for p in [&k.edge, &k.driven] {
+        let x = by_patch(&r, p);
+        assert!(
+            !x.overall.flags.contains(&"notes_changed".to_owned()),
+            "{p}: {x:?}"
+        );
+    }
+    // The true positive stays: 45 cents up is caught.
+    let det = by_patch(&r, &k.detuned);
+    assert!(
+        det.overall.flags.contains(&"notes_changed".to_owned()),
+        "{det:?}"
+    );
+    assert_eq!(det.overall.verdict, "rejected");
+}
+
+/// Lane MPE's pressure and timbre curves (`enth.perf/1`): the judge renders them, and a patch whose pitch a pressure
+/// route moves is not taken to play the notes as written (its notes are read from its sound).
+#[test]
+fn pressure_and_timbre_reach_the_judge() {
+    let s = Scratch::new("phrase_pressure");
+    let k = sub_kit(&s);
+    let perf = SUB_PERF
+        .replace(
+            r#"{"note":40,"vel":100,"on_s":0.0,"off_s":2.5}"#,
+            r#"{"note":40,"vel":100,"on_s":0.0,"off_s":2.5,
+              "pressure":[{"time_s":0.2,"value":0},{"time_s":1.5,"value":0.8}],
+              "timbre":[{"time_s":0.0,"value":-0.5},{"time_s":2.0,"value":0.5}]}"#,
+        )
+        .replace(
+            r#""bend":["#,
+            r#""pressure":[{"time_s":2.7,"value":0.3}],"timbre":[{"time_s":3.0,"value":0.2}],"bend":["#,
+        );
+    let perf = s.write("expr.perf.json", &perf);
+    let pressed = s.write(
+        "pressed.patch.json",
+        &sub_bass(0.0, 0.0, -6.0).replace(
+            r#""routes":["#,
+            r#""routes":[{"src":"pressure","dst":"osc1.fine","depth":20},"#,
+        ),
+    );
+    let spec = s.write(
+        "expr.phrase.json",
+        &format!(
+            r#"{{"target":"{}","target_signal":"track","perf":"{perf}","reference":"{}",
+ "windows":[{{"name":"held-bend","start_s":1.0,"end_s":2.5}},{{"name":"g2-a2","start_s":2.7,"end_s":4.7}}]}}"#,
+            k.track, k.dry
+        ),
+    );
+    let r = rank_of(&spec, &[&k.dry, &k.clipped, &pressed]);
+    eprint!("{}", rank_lines("expr", &r));
+    for p in [&k.dry, &k.clipped] {
+        let x = by_patch(&r, p);
+        assert_eq!(x.overall.notes, "kept", "{p}: {x:?}");
+        assert!(
+            x.windows.iter().flatten().all(|w| w.distance.is_some()),
+            "{x:?}"
+        );
+    }
+    let x = by_patch(&r, &pressed);
+    assert_eq!(x.overall.notes, "estimate", "{x:?}");
+    assert!(
+        x.overall
+            .tuning_differs
+            .iter()
+            .any(|d| d.contains("pressure")),
+        "{x:?}"
+    );
+}
+
+/// Item 3: lane PHR's refine put 7.9 dB more energy between the partials of its protect window than the start does,
+/// and passed. Measured against the reference's own render, that now drowns.
+#[test]
+fn protect_windows_catch_drowning() {
+    let s = Scratch::new("phrase_protect_drowns");
+    let k = kit(&s);
+    let spec = refine_spec(&s, &k);
+    // What lane PHR's refine wrote (its report): a resonant notch at 56 Hz, env2 without sustain.
+    let refined = bass_patch(55.837_13, 83.853_325, "", -6.0, 0.0)
+        .replace(r#""mode":"lp""#, r#""mode":"notch""#)
+        .replace(
+            r#""attack":2,"decay":400,"sustain":20"#,
+            r#""attack":0,"decay":1894.6583,"sustain":0"#,
+        );
+    let refined = s.write("phr-refined.patch.json", &refined);
+    let o = run(&[
+        "phrase",
+        "judge",
+        &refined,
+        "--spec",
+        &spec,
+        "--reference",
+        &k.start,
+        "--full",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let j: PhraseJudgeOut = round_trip(&o);
+    let low = &j.windows[1];
+    let drown = low.detail.as_ref().unwrap().guards.drown_db;
+    eprintln!(
+        "PHRASE: protect low distance {} level {:?} drown {drown:?} flags {:?}",
+        dist(low.distance),
+        low.level_db,
+        low.flags
+    );
+    assert!(low.flags.contains(&"drowns".to_owned()), "{low:?}");
+    assert_eq!(j.overall.verdict, "rejected");
+}
+
+/// Item 4: a singer whose partials land on the bass's (233 Hz against the bass's 3 x 78 Hz): the cells they share
+/// are left out, and the window says how much of it that is.
+#[test]
+fn shared_partials_are_counted_per_window() {
+    let s = Scratch::new("phrase_shared");
+    let k = kit_with(&s, &[(0.3, 1.8, 233.0, 1.0), (2.05, 3.4, 196.0, 1.0)]);
+    let spec = s.write("bass.phrase.json", &bass_spec(&k));
+    let o = run(&["phrase", "judge", &k.saw, "--spec", &spec, "--full"]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let j: PhraseJudgeOut = round_trip(&o);
+    for w in &j.windows {
+        let d = w.detail.as_ref().unwrap();
+        eprintln!(
+            "PHRASE: shared {} cells {} scored {} ambiguous {} other {:?}",
+            w.name, d.cells, d.scored, d.ambiguous, w.other_source
+        );
+    }
+    let scoop = &j.windows[0];
+    let d = scoop.detail.as_ref().unwrap();
+    assert!(d.ambiguous > 0, "{d:?}");
+    let words = scoop.other_source.as_deref().unwrap_or("");
+    assert!(words.contains("left out") && words.contains('%'), "{words}");
+}
+
+/// Item 5: refine may move the base of a parameter a macro drives, only when asked, with the route kept.
+#[test]
+fn refine_moves_a_macro_driven_base_only_when_asked() {
+    let s = Scratch::new("phrase_macro_base");
+    let k = kit(&s);
+    let spec = refine_spec(&s, &k);
+    let with_macro = bass_patch(150.0, 5.0, "", -6.0, 0.0).replace(
+        r#""routes":["#,
+        r#""routes":[{"src":"macro1","dst":"filter1.cutoff","depth":30},"#,
+    );
+    let start = s.write("macro.patch.json", &with_macro);
+    let out = s.path("moved.patch.json");
+    let o = run(&[
+        "phrase",
+        "refine",
+        &start,
+        "--spec",
+        &spec,
+        "--free",
+        "filter1",
+        "--macro-base",
+        "filter1.cutoff",
+        "--budget",
+        "40",
+        "--out",
+        &out,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: PhraseRefineOut = round_trip(&o);
+    assert!(
+        r.free.free.addrs.contains(&"filter1.cutoff".to_owned()),
+        "{:?}",
+        r.free
+    );
+    assert!(r.free.pinned.iter().all(|p| p.addr != "filter1.cutoff"));
+    // The route is kept.
+    let written = std::fs::read_to_string(&out).unwrap();
+    assert!(
+        written.contains(r#""src": "macro1""#) && written.contains(r#""dst": "filter1.cutoff""#),
+        "{written}"
+    );
+    // What it did to the macro's sweep.
+    let mb = &r.free.macro_base;
+    eprintln!("PHRASE: macro_base {mb:?}");
+    assert_eq!(mb.len(), 1, "{mb:?}");
+    assert_eq!(mb[0].addr, "filter1.cutoff");
+    assert_eq!(mb[0].sweeps.len(), 1, "{mb:?}");
+    assert_eq!(mb[0].sweeps[0].played, [0.0, 0.0]);
+    assert!(
+        mb[0].moved && mb[0].sweeps[0].words.contains("now sweeps"),
+        "{mb:?}"
+    );
+    assert!(r.changes.iter().any(|c| c.target == "filter1.cutoff"));
+    // Asked for something no macro drives, or protected too: an error that says so.
+    for extra in [
+        vec!["--macro-base", "filter1.resonance"],
+        vec![
+            "--macro-base",
+            "filter1.cutoff",
+            "--protect",
+            "filter1.cutoff",
+        ],
+    ] {
+        let mut args = vec!["phrase", "refine", &start, "--spec", &spec, "--budget", "4"];
+        args.extend(extra);
+        err(&s, &args, 2, "bad_macro_base");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -1,8 +1,15 @@
 //! **Owner: lane PHR** (2026-12-15). The spec `enth phrase` reads (`enth.phrase-spec/1`) and the objects its three
-//! subcommands print: `enth.phrase-judge/1` (one patch over the windows), `enth.phrase-rank/1` (several, in order,
-//! with why each loses) and `enth.phrase-refine/1` (a search with the judge as its objective). The judge itself is
+//! subcommands print: `enth.phrase-judge/2` (one patch over the windows), `enth.phrase-rank/2` (several, in order,
+//! with why each loses) and `enth.phrase-refine/2` (a search with the judge as its objective). The judge itself is
 //! `crate::judge` (its docs give the readings and their thresholds). Numbers are rounded to 4 significant digits as
 //! everywhere except `ops`, which replays exactly.
+//!
+//! **Lane JDG** (2026-12-15) made the outputs `/2`: the notes guard says what decided it (`notes`, `tuning_differs`),
+//! a window says how much of it was left out as shared with another family (`shared`) and whether processing after
+//! the instrument may be present (`processing`), the target's own family under the notes is reported apart from
+//! another source's (`other.own`), protect windows have a drowning bound (`drown_bound_db`), and refine lists the
+//! bases it moved under a macro (`free.macro_base`). The spec stays `/1`: `target_fx_after` and a window's
+//! `drown_bound_db` are optional, so every `/1` spec reads as before.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -42,6 +49,11 @@ pub struct PhraseSpecFile {
     /// wins; `refine` uses its start patch when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    /// Effects the target went through after the instrument that no render of a patch has, by name (a capture
+    /// receipt's `unrepresented` entries of kind `fx_after`: `["JS: Saturation"]`). The judge says so, and counts a
+    /// harmonic family that follows a chord's notes as made by them (lane JDG; optional).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_fx_after: Option<Vec<String>>,
     /// The focus of every window, field by field where a window gives none of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<FocusFile>,
@@ -128,6 +140,10 @@ pub struct WindowFile {
     /// Protect: the largest level difference to the reference, dB (default 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level_bound_db: Option<f64>,
+    /// Protect, a partial focus: the most energy the patch may put between the partials over what the reference puts
+    /// there, its partials level-matched, dB (default 3; lane JDG). Past it the patch `drowns`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drown_bound_db: Option<f64>,
     /// Its own focus, field by field over the spec's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<FocusFile>,
@@ -149,6 +165,9 @@ pub struct PhraseTargetOut {
     pub signal: String,
     /// How it was read: `FLAC, 16-bit, 44100 Hz, stereo`.
     pub decoded: String,
+    /// The effects after the instrument the spec names (`target_fx_after`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fx_after: Vec<String>,
 }
 
 /// The performance as played.
@@ -201,7 +220,10 @@ pub struct ProtectOut {
     pub bound_db: f64,
     /// The largest level difference to the reference (dB).
     pub level_bound_db: f64,
-    /// Inside both; null when the reference has nothing in the focus (nothing to protect).
+    /// The most energy between the partials over the reference's, its partials level-matched (dB): past it the patch
+    /// `drowns` (a partial focus).
+    pub drown_bound_db: f64,
+    /// Inside the distance and level bounds; null when the reference has nothing in the focus (nothing to protect).
     pub ok: Option<bool>,
     /// What the window adds to the score: 4 per dB beyond a bound.
     pub penalty: f64,
@@ -237,6 +259,29 @@ pub struct FamilyOut {
     pub frames: f64,
     /// Played partials left out of the distance because one of its partials lands on them.
     pub shared_partials: usize,
+    /// It follows the played notes, the lowest of them this whole multiple of it (2: it plays an octave under), and
+    /// nothing says it is the instrument's own: another instrument doubling the line, or a layer the reference lacks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows_under: Option<u32>,
+}
+
+/// A harmonic family that follows the played notes and is the instrument's own (a sub layer a saturator after it
+/// made harmonic, say): its partials are scored as the instrument's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OwnOut {
+    /// Its fundamental, the median over the frames it was found in (Hz): an estimate.
+    pub f0_hz: f64,
+    /// Its share of the band's energy over the window.
+    pub share: f64,
+    /// The share of frames it was found in.
+    pub frames: f64,
+    /// The lowest sounding note is this whole multiple of it (2: an octave under).
+    pub under: u32,
+    /// What says it is the instrument's own.
+    pub why: Vec<String>,
+    /// The reference's own render does not make it: processing after the instrument may have.
+    pub made_after: bool,
 }
 
 /// What else is in the window, in numbers.
@@ -249,6 +294,12 @@ pub struct OtherOut {
     pub off_share: f64,
     /// A second harmonic family, when one is found.
     pub family: Option<FamilyOut>,
+    /// The instrument's own family under the notes, when one is found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<OwnOut>,
+    /// Processing after the instrument may be present: its own family is not in the reference's render, or the spec
+    /// lists effects after it.
+    pub processing: bool,
 }
 
 /// A partial (or band) one side has and the other lacks, each side level-matched (dB of its own scored total).
@@ -311,6 +362,8 @@ pub struct WindowDetailOut {
     pub scored: usize,
     /// Cells left out because another family's partial lands on them.
     pub ambiguous: usize,
+    /// Cells left out because something else fills their band (neither standing out nor quiet).
+    pub masked: usize,
     /// The target's evidence (reward windows with partials).
     pub evidence: Option<EvidenceOut>,
     /// What else is in the window (reward windows).
@@ -355,6 +408,13 @@ pub struct PhraseWindowOut {
     /// What else is there, in words, when there is something to say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other_source: Option<String>,
+    /// The share of the window's partial readings left out as shared with another harmonic family (reward windows
+    /// with partials; the words in `other_source` say which, and warn when it is most of the window).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<f64>,
+    /// Processing after the instrument may be present (reward windows with partials; `other_source` says why).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processing: Option<bool>,
     /// What the guards say here: `louder`, `gain_only`, `notes_changed`, `drowns`, `protect_broken`, `silent`.
     pub flags: Vec<String>,
     /// A protect window's bounds.
@@ -382,17 +442,23 @@ pub struct PhraseScoreOut {
     pub verdict: String,
     /// Every flag, once.
     pub flags: Vec<String>,
+    /// What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as
+    /// written, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).
+    pub notes: String,
+    /// What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tuning_differs: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The three objects
 // ---------------------------------------------------------------------------------------------------------------
 
-/// `enth.phrase-judge/1`: one patch over the windows of a phrase.
+/// `enth.phrase-judge/2`: one patch over the windows of a phrase.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseJudgeOut {
-    /// `enth.phrase-judge/1`.
+    /// `enth.phrase-judge/2`.
     pub schema: String,
     /// The patch judged.
     pub patch: String,
@@ -471,11 +537,11 @@ pub struct WindowBestOut {
     pub distance: Option<f64>,
 }
 
-/// `enth.phrase-rank/1`: several patches over the windows, best first, with why each loses.
+/// `enth.phrase-rank/2`: several patches over the windows, best first, with why each loses.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseRankOut {
-    /// `enth.phrase-rank/1`.
+    /// `enth.phrase-rank/2`.
     pub schema: String,
     /// The target.
     pub target: PhraseTargetOut,
@@ -505,8 +571,8 @@ pub struct PhraseRankOut {
 pub struct PinnedOut {
     /// The address.
     pub addr: String,
-    /// `protected` (`--protect`), `macro` (a macro drives it: moving it changes what the macro means) or `tuning` (it
-    /// moves the notes; name it in `--free` to search it anyway).
+    /// `protected` (`--protect`), `macro` (a macro drives it: moving it changes what the macro means; `--macro-base`
+    /// frees its base) or `tuning` (it moves the notes; name it in `--free` to search it anyway).
     pub why: String,
 }
 
@@ -518,6 +584,50 @@ pub struct PhraseFreeOut {
     pub free: FreeOut,
     /// What was left out of it.
     pub pinned: Vec<PinnedOut>,
+    /// Parameters a macro drives whose base value the search could move (`--macro-base`), and what that did to the
+    /// range each macro sweeps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macro_base: Vec<MacroBaseOut>,
+}
+
+/// A macro-driven parameter whose base value refine was allowed to move (`--macro-base`). The route, its depth and
+/// the macro's value stay; the macro now sweeps from the new base, so every point of the musician's automation of it
+/// lands on another value of the parameter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MacroBaseOut {
+    /// The address.
+    pub addr: String,
+    /// The base before, in its unit.
+    pub from: String,
+    /// The base after, in its unit.
+    pub to: String,
+    /// Whether the search moved it.
+    pub moved: bool,
+    /// Per macro route into it: what the macro sweeps before and after.
+    pub sweeps: Vec<MacroSweepOut>,
+}
+
+/// What one macro sweeps a parameter over, before and after its base moved.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MacroSweepOut {
+    /// The macro (`macro1`) and its name when it has one.
+    pub source: String,
+    /// The route's depth (% of the parameter's range).
+    pub depth: f64,
+    /// The parameter at the macro's 0 and 1 before: `[from, to]` in its unit.
+    pub before: [String; 2],
+    /// The parameter at the macro's 0 and 1 after its base moved.
+    pub after: [String; 2],
+    /// The macro's range in the performance (its moves, or its patch value): `[lowest, highest]`.
+    pub played: [f64; 2],
+    /// The parameter over that played range before: `[from, to]` in its unit.
+    pub played_before: [String; 2],
+    /// The parameter over that played range after its base moved.
+    pub played_after: [String; 2],
+    /// In words.
+    pub words: String,
 }
 
 /// A refine's settings.
@@ -553,11 +663,11 @@ pub struct RefineWindowOut {
     pub flags: Vec<String>,
 }
 
-/// `enth.phrase-refine/1`: a patch refined with the phrase judge as the objective.
+/// `enth.phrase-refine/2`: a patch refined with the phrase judge as the objective.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseRefineOut {
-    /// `enth.phrase-refine/1`.
+    /// `enth.phrase-refine/2`.
     pub schema: String,
     /// The start patch.
     pub start: String,

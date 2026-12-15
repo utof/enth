@@ -91,6 +91,15 @@ expression: v
           "format": "double",
           "type": "number"
         },
+        "follows_under": {
+          "description": "It follows the played notes, the lowest of them this whole multiple of it (2: it plays an octave under), and\nnothing says it is the instrument's own: another instrument doubling the line, or a layer the reference lacks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "frames": {
           "description": "The share of frames it was found in.",
           "format": "double",
@@ -193,11 +202,74 @@ expression: v
           "description": "The band's energy off the partials' bands, as a share (0 with a band focus).",
           "format": "double",
           "type": "number"
+        },
+        "own": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OwnOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The instrument's own family under the notes, when one is found."
+        },
+        "processing": {
+          "description": "Processing after the instrument may be present: its own family is not in the reference's render, or the spec\nlists effects after it.",
+          "type": "boolean"
         }
       },
       "required": [
         "dominates",
-        "off_share"
+        "off_share",
+        "processing"
+      ],
+      "type": "object"
+    },
+    "OwnOut": {
+      "additionalProperties": false,
+      "description": "A harmonic family that follows the played notes and is the instrument's own (a sub layer a saturator after it\nmade harmonic, say): its partials are scored as the instrument's.",
+      "properties": {
+        "f0_hz": {
+          "description": "Its fundamental, the median over the frames it was found in (Hz): an estimate.",
+          "format": "double",
+          "type": "number"
+        },
+        "frames": {
+          "description": "The share of frames it was found in.",
+          "format": "double",
+          "type": "number"
+        },
+        "made_after": {
+          "description": "The reference's own render does not make it: processing after the instrument may have.",
+          "type": "boolean"
+        },
+        "share": {
+          "description": "Its share of the band's energy over the window.",
+          "format": "double",
+          "type": "number"
+        },
+        "under": {
+          "description": "The lowest sounding note is this whole multiple of it (2: an octave under).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "why": {
+          "description": "What says it is the instrument's own.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "f0_hz",
+        "share",
+        "frames",
+        "under",
+        "why",
+        "made_after"
       ],
       "type": "object"
     },
@@ -375,6 +447,10 @@ expression: v
           },
           "type": "array"
         },
+        "notes": {
+          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).",
+          "type": "string"
+        },
         "penalty": {
           "description": "The protect windows' penalty.",
           "format": "double",
@@ -393,6 +469,13 @@ expression: v
           "format": "double",
           "type": "number"
         },
+        "tuning_differs": {
+          "description": "What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "verdict": {
           "description": "`ok`, `flagged` (louder, gain only) or `rejected` (notes changed, drowning, a protect bound, silence).",
           "type": "string"
@@ -402,7 +485,8 @@ expression: v
         "score",
         "penalty",
         "verdict",
-        "flags"
+        "flags",
+        "notes"
       ],
       "type": "object"
     },
@@ -417,6 +501,13 @@ expression: v
         "file": {
           "description": "The path given.",
           "type": "string"
+        },
+        "fx_after": {
+          "description": "The effects after the instrument the spec names (`target_fx_after`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "offset_s": {
           "description": "Where performance time 0 sits in it (s).",
@@ -565,6 +656,13 @@ expression: v
             "null"
           ]
         },
+        "processing": {
+          "description": "Processing after the instrument may be present (reward windows with partials; `other_source` says why).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "protect": {
           "anyOf": [
             {
@@ -587,6 +685,14 @@ expression: v
         "role": {
           "description": "`reward` or `protect`.",
           "type": "string"
+        },
+        "shared": {
+          "description": "The share of the window's partial readings left out as shared with another harmonic family (reward windows\nwith partials; the words in `other_source` say which, and warn when it is most of the window).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "start_s": {
           "description": "Start, performance seconds.",
@@ -612,13 +718,18 @@ expression: v
           "format": "double",
           "type": "number"
         },
+        "drown_bound_db": {
+          "description": "The most energy between the partials over the reference's, its partials level-matched (dB): past it the patch\n`drowns` (a partial focus).",
+          "format": "double",
+          "type": "number"
+        },
         "level_bound_db": {
           "description": "The largest level difference to the reference (dB).",
           "format": "double",
           "type": "number"
         },
         "ok": {
-          "description": "Inside both; null when the reference has nothing in the focus (nothing to protect).",
+          "description": "Inside the distance and level bounds; null when the reference has nothing in the focus (nothing to protect).",
           "type": [
             "boolean",
             "null"
@@ -633,6 +744,7 @@ expression: v
       "required": [
         "bound_db",
         "level_bound_db",
+        "drown_bound_db",
         "penalty"
       ],
       "type": "object"
@@ -718,6 +830,12 @@ expression: v
           "$ref": "#/$defs/GuardsOut",
           "description": "The guards' readings."
         },
+        "masked": {
+          "description": "Cells left out because something else fills their band (neither standing out nor quiet).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "missing": {
           "description": "Partials (or bands) the target has and the patch lacks, at most five.",
           "items": {
@@ -749,6 +867,7 @@ expression: v
         "cells",
         "scored",
         "ambiguous",
+        "masked",
         "guards",
         "missing",
         "extra",
@@ -779,10 +898,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.phrase-rank/1",
+  "$id": "enth.phrase-rank/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.phrase-rank/1`: several patches over the windows, best first, with why each loses.",
+  "description": "`enth.phrase-rank/2`: several patches over the windows, best first, with why each loses.",
   "properties": {
     "best_per_window": {
       "description": "Each window's best candidate alone (an attack and a ring-out can disagree).",
@@ -832,8 +951,8 @@ expression: v
       "description": "The reference's own judgement."
     },
     "schema": {
-      "const": "enth.phrase-rank/1",
-      "description": "`enth.phrase-rank/1`.",
+      "const": "enth.phrase-rank/2",
+      "description": "`enth.phrase-rank/2`.",
       "type": "string"
     },
     "target": {

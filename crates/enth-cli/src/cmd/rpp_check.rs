@@ -11,12 +11,14 @@
 //! - `patch_changed`: for the baseline, the instance's patch fingerprint now (the saved project, or the exchange record
 //!   the live actions keep) is not the one rendered; for a candidate, its file's (missing, or another fingerprint,
 //!   counted with the parameters automation drives now).
-//! - `performance_changed`: the performance given now (`--performance`) has another fingerprint than the one recorded.
+//! - `performance_changed`: the performance given now (`--performance`) has another fingerprint than the one recorded,
+//!   or the saved project plays the instance something else over the window than at the audition (lane ENV: the
+//!   record's `played`, computed again by `crate::rpp_played`: its envelopes there, the MIDI reaching it, the tempo).
 //! - `span_changed`: that performance covers another span than the clips.
 //! - `instance_missing`: the project no longer holds the instance.
 //!
 //! What cannot be checked is said per clip (`unchecked`): the performance, when the audition recorded none or none is
-//! given now; the span, for a performance file (it has none). Everything else about the project (other tracks, their
+//! given now; the span, for a performance file (it has none); `played`, for a version 2 record or with `--exchange`. Everything else about the project (other tracks, their
 //! effects, the master) is not compared: a `mix` clip can be out of date for reasons this does not see.
 //!
 //! **Errors:** exit 2 `other_instance`, `fingerprint_scheme` (an exchange record by an older script), `usage`; exit 3
@@ -30,7 +32,8 @@ use super::{Reply, Res};
 use crate::error::{self, CliError};
 use crate::patchio;
 use crate::rpp;
-use crate::schema::{CheckClipOut, CheckPatchNowOut, RppAuditionOut, RppCheckOut, ids};
+use crate::rpp_played;
+use crate::schema::{CheckClipOut, CheckPatchNowOut, PlayedOut, RppAuditionOut, RppCheckOut, ids};
 
 /// `enth rpp check`'s arguments.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
@@ -50,10 +53,12 @@ pub struct Args {
     pub performance: Option<PathBuf>,
 }
 
-/// The instance's patch now: its fingerprint (none when the instance is gone) and the parameters automation drives.
+/// The instance's patch now: its fingerprint (none when the instance is gone) and the parameters automation drives;
+/// from a saved project, also what it plays the instance over the recorded window.
 struct Now {
     out: CheckPatchNowOut,
     driven: Vec<usize>,
+    played: Option<PlayedOut>,
 }
 
 fn read_audition(path: &Path) -> Result<(PathBuf, RppAuditionOut), CliError> {
@@ -75,7 +80,7 @@ fn read_audition(path: &Path) -> Result<(PathBuf, RppAuditionOut), CliError> {
     let v: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| bad(format!("not JSON: {e}")))?;
     match v.get("schema").and_then(serde_json::Value::as_str) {
-        Some(ids::RPP_AUDITION) => {}
+        Some(ids::RPP_AUDITION | ids::RPP_AUDITION_2) => {}
         Some(other) => {
             return Err(bad(format!(
                 "its schema is {other}, not {}: an audition before 2026-12-15 recorded no fingerprints this can check; render it again",
@@ -88,7 +93,7 @@ fn read_audition(path: &Path) -> Result<(PathBuf, RppAuditionOut), CliError> {
     Ok((file, a))
 }
 
-/// The instance's patch in the saved project.
+/// The instance's patch in the saved project, and what it plays the instance over the recorded window.
 fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
     let p = read(path)?;
     let found = match a.instance.fx_guid.as_deref() {
@@ -109,10 +114,23 @@ fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
             applied: None,
         },
         driven: found.map(|i| i.driven.clone()).unwrap_or_default(),
+        played: a.played.as_ref().zip(found).map(|(was, i)| {
+            let now = rpp_played::played(&p.text, i, was.from_s, was.to_s);
+            PlayedOut {
+                from_s: was.from_s,
+                to_s: was.to_s,
+                fingerprint: now.fingerprint,
+                envelopes: now.envelopes,
+                points: now.points,
+                items: now.items,
+                tracks: now.tracks,
+            }
+        }),
     })
 }
 
-/// The instance's patch as the live actions' exchange record has it (`enth.exchange/2`).
+/// The instance's patch as the live actions' exchange record has it (`enth.exchange/2`, or /3 with `undone` and
+/// `changed` events).
 fn from_exchange(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
     let bytes = patchio::read_bytes(path)?;
     let shown = patchio::show(path);
@@ -128,7 +146,7 @@ fn from_exchange(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
         serde_json::from_slice(&bytes).map_err(|e| bad(format!("not JSON: {e}")))?;
     let text = |k: &str| v.get(k).and_then(serde_json::Value::as_str);
     match text("schema") {
-        Some("enth.exchange/2") => {}
+        Some("enth.exchange/2" | "enth.exchange/3") => {}
         Some("enth.exchange/1") => {
             return Err(error::usage(
                 "fingerprint_scheme",
@@ -182,6 +200,7 @@ fn from_exchange(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
             applied,
         },
         driven,
+        played: None,
     })
 }
 
@@ -205,10 +224,27 @@ pub fn run(args: &Args) -> Res {
         ));
     } else {
         notes.push(format!(
-            "the patch now is the live action's record ({} at {}): edits in REAPER since are not in it; run the export action for the newest",
+            "the patch now is the live action's record ({} at {}): it follows an undo or an edit only while the project stays open after an apply; run the export action for the newest",
             now.out.event.as_deref().unwrap_or("?"),
             now.out.at.as_deref().unwrap_or("?")
         ));
+        // Lane ENV: a project saved after the record with another patch says the record may be behind (REAPER was
+        // closed or reopened since the apply, so no watch followed it).
+        let project = Path::new(&a.project);
+        let newer = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        if let Some(x) = &args.exchange
+            && let (Some(pm), Some(rm)) = (newer(project), newer(x))
+            && pm > rm
+            && let Ok(saved) = from_project(project, &a)
+            && saved.out.fingerprint != now.out.fingerprint
+        {
+            notes.push(format!(
+                "{} was saved after {} and holds {} for the instance: the record may be behind (an undo or edit is followed only while the project stays open after an apply); check with --project",
+                a.project,
+                patchio::show(x),
+                saved.out.fingerprint.as_deref().unwrap_or("no such instance")
+            ));
+        }
     }
     if a.performance.is_none() {
         notes.push("the audition recorded no performance (rpp audition --performance): whether the playing changed is not checked".to_owned());
@@ -239,6 +275,18 @@ pub fn run(args: &Args) -> Res {
         (Some(was), Some(is)) => Some(was.fingerprint != is.fingerprint),
         _ => None,
     };
+    let played_changed = match (&a.played, &now.played) {
+        (Some(was), Some(is)) => Some(was.fingerprint != is.fingerprint),
+        _ => None,
+    };
+    if played_changed == Some(true) {
+        notes.push(format!(
+            "the project plays the instance something else over {}-{} s than at the audition (its envelopes, the MIDI reaching it or the tempo there): the clips' performance is out of date",
+            a.window.start_s, a.window.end_s
+        ));
+    } else if a.played.is_none() {
+        notes.push("the audition recorded nothing of what the project plays (an enth.rpp-audition/2 record): whether envelopes or MIDI changed is checked only through --performance".to_owned());
+    }
     let span_changed = performance_now
         .as_ref()
         .and_then(|p| p.span.as_ref())
@@ -261,6 +309,13 @@ pub fn run(args: &Args) -> Res {
             Some(true) => why.push("performance_changed".to_owned()),
             Some(false) => {}
             None => unchecked.push("performance".to_owned()),
+        }
+        match played_changed {
+            Some(true) if !why.iter().any(|w| w == "performance_changed") => {
+                why.push("performance_changed".to_owned());
+            }
+            Some(_) => {}
+            None => unchecked.push("played".to_owned()),
         }
         match span_changed {
             Some(true) => why.push("span_changed".to_owned()),
@@ -304,6 +359,7 @@ pub fn run(args: &Args) -> Res {
             .unwrap_or_else(|| a.instance.index.to_string()),
         patch_now: now.out,
         performance_now,
+        played_now: now.played,
         clips,
         fresh,
         stale,
@@ -311,7 +367,7 @@ pub fn run(args: &Args) -> Res {
         notes,
         hint,
     };
-    let mut reply = Reply::keeping(&out, &["span"]);
+    let mut reply = Reply::keeping(&out, &["span", "played_now"]);
     for n in &out.notes {
         reply = reply.note(&format!("note: {n}"));
     }

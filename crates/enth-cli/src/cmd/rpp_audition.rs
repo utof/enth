@@ -44,10 +44,11 @@ use crate::error::{self, CliError};
 use crate::patchio;
 use crate::perf::{PerfArgs, parse_time};
 use crate::rpp::{self, Instance};
+use crate::rpp_played;
 use crate::rpp_render::{self, PathMap, Plan, Source};
 use crate::schema::{
     AuditionOut, HostClipOut, HostPatchOut, HostPerfOut, HostRendersOut, HostSourceOut,
-    HostSpanOut, HostWindowOut, PerfFile, PerfFromReaperOut, RppAuditionOut, ids,
+    HostSpanOut, HostWindowOut, PerfFile, PerfFromReaperOut, PlayedOut, RppAuditionOut, ids,
 };
 
 /// The file every audition leaves in its `--out` (this command's output): what `enth rpp check` reads.
@@ -729,6 +730,21 @@ pub fn run(a: &Args) -> Res {
     }
     let (baseline, _) = patchio::parse(inst.patch.as_bytes(), "the project's patch")?;
     let mut notes: Vec<String> = Vec::new();
+    // What the project plays the instance over the window (lane ENV): `enth rpp check` computes it again.
+    let played = {
+        let pl = rpp_played::played(&p.text, inst, from, to);
+        PlayedOut {
+            from_s: from,
+            to_s: to,
+            fingerprint: pl.fingerprint,
+            envelopes: pl.envelopes,
+            points: pl.points,
+            items: pl.items,
+            tracks: pl.tracks,
+        }
+    };
+    // Where the performance's time 0 falls in the renders (lane ENV: a field, as well as the note below).
+    let time0_s = lead_in.map(|r| ns(r.perf_start_s - from));
     let performance = match &a.performance {
         Some(f) => {
             let perf = read_performance(f, inst.fx_guid.as_deref())?;
@@ -1118,6 +1134,8 @@ pub fn run(a: &Args) -> Res {
             config,
         },
         performance,
+        time0_s,
+        played: Some(played),
         record: patchio::show(&record),
         out: patchio::show(&out_dir),
         manifest,
@@ -1130,7 +1148,7 @@ pub fn run(a: &Args) -> Res {
         .unwrap_or_else(|e| unreachable!("{e}"));
     std::fs::write(&record, format!("{text}\n"))
         .map_err(|e| error::write_failed(&patchio::show(&record), &e))?;
-    let mut reply = Reply::keeping(&out, &["span", "window"]);
+    let mut reply = Reply::keeping(&out, &["span", "window", "time0_s", "played"]);
     for n in &out.notes {
         reply = reply.note(&format!("note: {n}"));
     }

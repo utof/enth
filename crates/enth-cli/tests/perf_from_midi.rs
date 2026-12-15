@@ -406,6 +406,112 @@ fn notes_on_one_channel_share_the_performances_bend() {
     assert_eq!(r.bends.last().unwrap().semitones, 0.0);
 }
 
+/// An MPE phrase (lane MPE): the lower zone, two notes on member channels 2 and 3, each with its own bend (the
+/// members' range of 48), pressure and CC 74, and the master channel 1 bending and pressing for both.
+fn mpe_phrase(mcm: bool) -> Vec<u8> {
+    let mut events = Vec::new();
+    if mcm {
+        // The MPE Configuration Message: RPN 6 on channel 1, 15 member channels.
+        events.extend([
+            (0, vec![0xb0, 100, 6]),
+            (0, vec![0xb0, 101, 0]),
+            (0, vec![0xb0, 6, 15]),
+        ]);
+    }
+    events.extend([
+        (0, vec![0x91, 60, 100]),
+        (0, vec![0x92, 67, 90]),
+        (240, bend(1, 8128)),
+        (480, bend(2, 7680)),
+        (480, vec![0xd1, 64]),
+        (720, vec![0xb2, 74, 127]),
+        (960, bend(0, 12_288)),
+        (960, vec![0xd0, 127]),
+        (1440, vec![0x81, 60, 0]),
+        // After its note-off: the first note keeps the values it had (MPE section 3.3).
+        (1680, bend(1, 8192)),
+        (1680, vec![0xd1, 0]),
+        (1920, vec![0x82, 67, 0]),
+    ]);
+    smf(&[track(&events)])
+}
+
+#[test]
+fn an_mpe_phrase_gives_each_note_its_own_channel_and_every_note_the_masters() {
+    let s = Scratch::new("perf_from_midi_mpe");
+    let with_mcm = s.path("mcm.mid");
+    std::fs::write(&with_mcm, mpe_phrase(true)).unwrap();
+    let saved = s.path("saved.mid");
+    std::fs::write(&saved, mpe_phrase(false)).unwrap();
+    let (o, _) = from_midi(&[&with_mcm]);
+    // The saved mode (--mpe) and the file's own MCM give the same performance.
+    let (o2, _) = from_midi(&[&saved, "--mpe", "lower"]);
+    assert_eq!(o.perf, o2.perf);
+    let f = &o.perf;
+    assert_eq!(
+        (o.bend.as_str(), o.channels.clone()),
+        ("bend+pitch", vec![2, 3])
+    );
+    let xy = |v: &[enth_cli::schema::PitchPointFile]| -> Vec<(f64, f64)> {
+        v.iter().map(|p| (p.time_s, p.cents)).collect()
+    };
+    let tv = |v: &[enth_cli::schema::ValuePointFile]| -> Vec<(f64, f64)> {
+        v.iter().map(|p| (p.time_s, p.value)).collect()
+    };
+    // The master's bend (+-2) is the performance's; each member's (+-48: 8128 is -0.375, 7680 is -3 semitones,
+    // exactly) is its note's own.
+    let up = cents_of(12_288);
+    assert_eq!(xy(&f.bend), vec![(0.0, 0.0), (1.0, 0.0), (1.0, up)]);
+    assert_eq!(f.bend_range, None);
+    assert_eq!(
+        xy(&f.notes[0].pitch),
+        vec![(0.0, 0.0), (0.25, 0.0), (0.25, -37.5)],
+        "frozen at its note-off: the bend back at 1.75 s is not its"
+    );
+    assert_eq!(
+        xy(&f.notes[1].pitch),
+        vec![(0.0, 0.0), (0.5, 0.0), (0.5, -300.0)]
+    );
+    // Pressure and CC 74 the same way; a note's own values are exact (no 7-bit grid), the performance's on it.
+    assert_eq!(tv(&f.pressure), vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]);
+    assert_eq!(tv(&f.timbre), []);
+    let p64 = f64::from(64.0f32 / 127.0);
+    assert_eq!(
+        tv(&f.notes[0].pressure),
+        vec![(0.0, 0.0), (0.5, 0.0), (0.5, p64)]
+    );
+    assert!(f.notes[0].timbre.is_empty() && f.notes[1].pressure.is_empty());
+    assert_eq!(
+        tv(&f.notes[1].timbre),
+        vec![(0.0, 0.0), (0.75, 0.0), (0.75, 1.0)]
+    );
+    assert!(o.dropped.is_empty(), "{:?}", o.dropped);
+    assert!(
+        o.notes.iter().any(|n| n.starts_with("MPE:")),
+        "{:?}",
+        o.notes
+    );
+    // The performance renders through the same sums the plugin makes: per note, the master's value plus its own.
+    let r = Perf::from_file(f, Source::Flag).unwrap().to_render();
+    assert_eq!(r.note_pressure.last().unwrap().value, 64.0 / 127.0);
+    assert_eq!(r.pressure.last().unwrap().value, 1.0);
+    // Without MPE, the same events are plain channels: each note hears its channel's bend at the default range,
+    // after its note-off too (as the plugin plays it outside MPE).
+    let (plain, _) = from_midi(&[&saved]);
+    assert_eq!(plain.bend.as_str(), "pitch");
+    let d = cents_of(8128);
+    assert_eq!(
+        xy(&plain.perf.notes[0].pitch),
+        vec![(0.0, 0.0), (0.25, 0.0), (0.25, d), (1.75, d), (1.75, 0.0)]
+    );
+    assert!(
+        plain
+            .dropped
+            .iter()
+            .any(|d| d.what.starts_with("channel pressure"))
+    );
+}
+
 #[test]
 fn bad_files_and_flags_are_clear_errors() {
     let s = Scratch::new("perf_from_midi_bad");

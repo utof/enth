@@ -31,14 +31,14 @@ expression: v
           "type": "string"
         },
         "unchecked": {
-          "description": "What could not be checked: `performance` (none recorded at the audition, or none given now), `span` (a\nperformance file has no span).",
+          "description": "What could not be checked: `performance` (none recorded at the audition, or none given now), `span` (a\nperformance file has no span), `played` (what the project plays was not compared: a version 2 record, or the\npatch now from the exchange record).",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "why": {
-          "description": "Why it is stale: `patch_changed` (the instance's patch, for the baseline; the candidate file, for a candidate),\n`performance_changed`, `span_changed` (the performance now covers another span than the clips),\n`instance_missing` (the project has no such instance now).",
+          "description": "Why it is stale: `patch_changed` (the instance's patch, for the baseline; the candidate file, for a candidate),\n`performance_changed` (the performance given now has another fingerprint, or the project plays the instance\nsomething else over the window: `played_now`), `span_changed` (the performance now covers another span than the clips),\n`instance_missing` (the project has no such instance now).",
           "items": {
             "type": "string"
           },
@@ -75,7 +75,7 @@ expression: v
           ]
         },
         "event": {
-          "description": "For `exchange`: `export` or `apply`, and when (UTC) the live action wrote the record.",
+          "description": "For `exchange`: `export`, `apply`, `undone` (the apply was undone in REAPER) or `changed` (the instance's patch\nchanged in REAPER since the apply), and when (UTC) the live actions wrote the record.",
           "type": [
             "string",
             "null"
@@ -163,12 +163,69 @@ expression: v
         "end_s"
       ],
       "type": "object"
+    },
+    "PlayedOut": {
+      "additionalProperties": false,
+      "description": "What a saved project plays an instance over a window (lane ENV, 2026-12-15; `crate::rpp_played`).",
+      "properties": {
+        "envelopes": {
+          "description": "The instance's envelopes counted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fingerprint": {
+          "description": "`fnv1a64:` of what plays there: the instance's envelopes (identifier, active, range, automation items, and the\npoints that set its values in the window: the last before it, those inside, the first after; not their\nselection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,\nlength, loop, mute, offset, rate, takes, events; not selection, editor views or GUIDs), those sends and tracks'\nmutes, and the tempo. Audio items, other tracks' effects and envelopes, pooled automation items' contents are\nnot in it.",
+          "type": "string"
+        },
+        "from_s": {
+          "description": "The window (project seconds).",
+          "format": "double",
+          "type": "number"
+        },
+        "items": {
+          "description": "The MIDI items counted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "Their points counted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to_s": {
+          "description": "Its end.",
+          "format": "double",
+          "type": "number"
+        },
+        "tracks": {
+          "description": "The tracks whose MIDI counted (from 1): the instance's and those sending to it.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "from_s",
+        "to_s",
+        "fingerprint",
+        "envelopes",
+        "points",
+        "items",
+        "tracks"
+      ],
+      "type": "object"
     }
   },
-  "$id": "enth.rpp-check/1",
+  "$id": "enth.rpp-check/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.rpp-check/1` (lane EXC, 2026-12-15): whether an audition's clips still stand for the project, clip by clip.\nA clip is stale when what it rendered is not what would be rendered now: its patch (the project's for the\nbaseline, the candidate file's for a candidate, with the automated values left out as the fingerprint does), the\nperformance (by its fingerprint) or the span.",
+  "description": "`enth.rpp-check/2` (lane EXC, 2026-12-15; version 2 lane ENV): whether an audition's clips still stand for the\nproject, clip by clip. A clip is stale when what it rendered is not what would be rendered now: its patch (the\nproject's for the baseline, the candidate file's for a candidate, with the automated values left out as the\nfingerprint does), the performance (by its fingerprint, or by what the project plays the instance: `played_now`)\nor the span.",
   "properties": {
     "all_fresh": {
       "description": "Every clip is fresh (nothing that was checked changed; see each clip's `unchecked`).",
@@ -221,9 +278,20 @@ expression: v
       ],
       "description": "The performance now (`--receipt` or `--perf`), or null when none was given."
     },
+    "played_now": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlayedOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the saved project plays the instance over the audition's window now (lane ENV), or null: when the patch\nnow comes from the exchange record, or the audition recorded none (a version 2 record)."
+    },
     "schema": {
-      "const": "enth.rpp-check/1",
-      "description": "`enth.rpp-check/1`.",
+      "const": "enth.rpp-check/2",
+      "description": "`enth.rpp-check/2`.",
       "type": "string"
     },
     "stale": {

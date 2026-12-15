@@ -1141,6 +1141,8 @@ fn incoming<'p>(
                 ModSource::Key => "key",
                 ModSource::ModWheel => "mod_wheel",
                 ModSource::Macro(_) => "macro",
+                ModSource::Pressure => "pressure",
+                ModSource::Timbre => "timbre",
             };
             (class, r.dst.param(), r.depth, focus)
         })

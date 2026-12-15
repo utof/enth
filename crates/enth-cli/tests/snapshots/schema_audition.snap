@@ -516,6 +516,13 @@ expression: v
           },
           "type": "array"
         },
+        "pressure": {
+          "description": "Pressure of every note (lane MPE; MIDI channel pressure on channel 0, or an MPE zone's master channel): a curve\nof points from 0 to 1, linear between points, held before the first and after the last, rounded to the 7-bit\nMIDI grid (`k / 127`). It reaches every note, playing, released or started later, and adds to each note's own\n`pressure`; patches hear it through the `pressure` modulation source.",
+          "items": {
+            "$ref": "#/$defs/ValuePointFile"
+          },
+          "type": "array"
+        },
         "schema": {
           "description": "`enth.perf/1`; optional on input.",
           "type": [
@@ -531,6 +538,13 @@ expression: v
             "integer",
             "null"
           ]
+        },
+        "timbre": {
+          "description": "Timbre of every note (lane MPE; MIDI CC 74 on channel 0, or an MPE zone's master channel): a curve of points\nfrom -1 to 1 (0 at rest, CC 74 = 64), shaped and rounded like `pressure` (the 7-bit grid: CC 74 `k` is\n`(k - 64) / 64` below 64 and `(k - 64) / 63` above). It adds to each note's own `timbre`; patches hear it through\nthe `timbre` modulation source.",
+          "items": {
+            "$ref": "#/$defs/ValuePointFile"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -570,6 +584,20 @@ expression: v
           "description": "This note's own pitch curve in cents (CLAP note expression tuning in the plugin): points with times from the\nstart of the clip, linear between, held before the first and after the last, added to `cents` and the bend.\nIt applies from the note-on through the release; another note is never moved by it.",
           "items": {
             "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "pressure": {
+          "description": "This note's own pressure curve, 0 to 1 (lane MPE: CLAP note expression pressure, MIDI polyphonic key pressure,\nor an MPE member channel's pressure): points from the note-on, linear between, held before the first and after\nthe last, not rounded (a note expression carries any value), added to the performance's `pressure` (the sum\nclamped to 0..1). It applies from the note-on through the release; another note is never moved by it (an MPE\nmember channel's value stops at the note-off: an importer holds the curve from there).",
+          "items": {
+            "$ref": "#/$defs/ValuePointFile"
+          },
+          "type": "array"
+        },
+        "timbre": {
+          "description": "This note's own timbre curve, -1 to 1 (lane MPE: CLAP note expression brightness, or an MPE member channel's\nCC 74), shaped like its `pressure` (not rounded), added to the performance's `timbre` (clamped to -1..1).",
+          "items": {
+            "$ref": "#/$defs/ValuePointFile"
           },
           "type": "array"
         },
@@ -640,6 +668,27 @@ expression: v
         "seed",
         "bpm",
         "engine"
+      ],
+      "type": "object"
+    },
+    "ValuePointFile": {
+      "additionalProperties": false,
+      "description": "A point of a pressure or timbre curve (lane MPE): at `time_s` (seconds from the start of the clip), `value`.",
+      "properties": {
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "Pressure 0 to 1, or timbre -1 to 1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "value"
       ],
       "type": "object"
     },

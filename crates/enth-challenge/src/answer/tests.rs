@@ -540,6 +540,27 @@ fn an_mseg_routes_and_its_last_point_round_trips() {
     );
 }
 
+#[test]
+fn pressure_and_timbre_routes_round_trip_as_source_tags_5_and_6() {
+    let challenge = code(3, 79);
+    let mut answer = target_of(&challenge);
+    let osc = answer.generators[0].id.clone();
+    for (index, src) in [ModSource::Pressure, ModSource::Timbre]
+        .into_iter()
+        .enumerate()
+    {
+        let route = Route {
+            src,
+            dst: ParamAddr::new(Target::Module(osc.clone()), "semi").unwrap(),
+            depth: 25.0,
+        };
+        apply(&mut answer, &Op::InsertRoute { index, route }).unwrap();
+    }
+    let code = AnswerCode::new(challenge, 3, &answer).unwrap();
+    let back = AnswerCode::decode(&code.encode()).unwrap();
+    assert_eq!(exact_hash(back.answer()), exact_hash(&answer));
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Rounds and answers
 // ---------------------------------------------------------------------------------------------------------------
@@ -1104,12 +1125,12 @@ fn answer_refusals() {
             craft(&c, |w| add_module(w, ModuleKind::Reverb, 12)),
             "answer_too_new",
         ),
-        // A source tag this build lacks.
+        // A source tag this build lacks: 7, the last the field holds (5 and 6 are lane MPE's pressure and timbre).
         (
             craft(&c, |w| {
                 put_op_code(w, OP_INSERT_ROUTE);
                 w.put(0, ROUTE_BITS);
-                w.put(6, SOURCE_BITS);
+                w.put(7, SOURCE_BITS);
             }),
             "answer_too_new",
         ),

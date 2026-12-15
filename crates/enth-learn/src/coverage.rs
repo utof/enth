@@ -99,7 +99,11 @@ impl Group {
         match src {
             ModSource::Module(id) => patch.find(id).map(|(_, m)| Group::Module(m.kind)),
             ModSource::Macro(_) => Some(Group::Macro),
-            ModSource::Velocity | ModSource::Key | ModSource::ModWheel => None,
+            ModSource::Velocity
+            | ModSource::Key
+            | ModSource::ModWheel
+            | ModSource::Pressure
+            | ModSource::Timbre => None,
         }
     }
 }

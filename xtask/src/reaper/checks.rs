@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::audio::{Notes, Wav, compare_levels, median_at};
+use super::audio::{NoteSides, Notes, Wav, compare_levels, median_at};
 use super::chunk::Saved;
 use super::{Format, Report, Sandbox};
 
@@ -631,6 +631,253 @@ pub fn pitch_bend(out: &Path, report: &mut Report, format: Format) {
         None => "the notes are silent".to_owned(),
     };
     report.add(&scope, "mid-phrase-bend", chased, detail);
+}
+
+// ---- mpe (lane MPE) -------------------------------------------------------------------------------------------------
+
+/// What `mpe.lua`'s member bends (8192, 8064, 7936, 7680 on channels 2 to 5; note i plays on channel 2 + i mod 4) mean
+/// at MPE's member range of 48 semitones, in cents.
+const MPE_MEMBER_CENTS: [f64; 4] = [0.0, -75.0, -150.0, -300.0];
+/// The same bends on plain channels at the default range of 2 (VST3, where the MCM never arrives).
+const MPE_PLAIN_CENTS: [f64; 4] = [0.0, -3.125, -6.25, -12.5];
+/// Channel 3's pressure (127) turns osc1's level down by 50 %: its notes' level over channel 2's.
+const MPE_PRESSED_LEVEL: f64 = 0.5;
+/// Channel 4's CC 74 (127, timbre +1) pans by +50 %: the constant-power pan's right over left, `tan(3π/8)`.
+const MPE_TIMBRE_PAN: f64 = 2.414_213_562_373_095;
+/// The notes `mpe.lua` measures per member channel `k` (0 to 3): three before the master's bend at 2 s, from the
+/// fifth note on (the member values arrive at 0.365 s), and three after it.
+fn mpe_groups(k: usize) -> ([usize; 3], [usize; 3]) {
+    ([4 + k, 8 + k, 12 + k], [20 + k, 24 + k, 28 + k])
+}
+
+fn median_of(
+    notes: &[NoteSides],
+    at: &[usize],
+    f: impl Fn(&NoteSides) -> Option<f64>,
+) -> Option<f64> {
+    let mut part: Vec<f64> = at
+        .iter()
+        .filter_map(|&i| notes.get(i).and_then(&f))
+        .collect();
+    part.sort_by(f64::total_cmp);
+    (!part.is_empty()).then(|| part[part.len() / 2])
+}
+
+fn ratio_near(got: Option<f64>, want: f64, tolerance: f64) -> bool {
+    got.is_some_and(|g| (g / want - 1.0).abs() < tolerance)
+}
+
+/// One MPE render judged: every channel's pitch before and after the master's bend, the pressed channel's level and
+/// the timbre channel's pan. `member` is the cents each channel's own bend means, `master` what the master's adds.
+fn mpe_render(
+    report: &mut Report,
+    scope: &str,
+    name: &str,
+    notes: &[NoteSides],
+    member: [f64; 4],
+    master: f64,
+) {
+    let mut ok = true;
+    let mut detail = Vec::new();
+    for (k, want) in member.iter().enumerate() {
+        let (before, after) = mpe_groups(k);
+        for (label, at, want) in [("", before, *want), (" +master", after, want + master)] {
+            let got = median_of(notes, &at, |n| n.cents);
+            ok &= near(got, want, 2.0);
+            detail.push(match got {
+                Some(c) => format!("ch{}{label} {c:+.2} ct (want {want:+.2})", k + 2),
+                None => format!("ch{}{label} silent", k + 2),
+            });
+        }
+    }
+    report.add(scope, &format!("{name}-pitches"), ok, detail.join(", "));
+    // A channel's six measured notes, before and after the master's bend (which moves no level).
+    let on = |k: usize| {
+        let (a, b) = mpe_groups(k);
+        [a, b].concat()
+    };
+    let level = |k: usize| median_of(notes, &on(k), |n| Some(n.left));
+    let pan = |k: usize| median_of(notes, &on(k), |n| (n.left > 0.0).then(|| n.right / n.left));
+    let (plain, pressed, other) = (level(0), level(1), level(3));
+    let pressure = |a: Option<f64>, b: Option<f64>| a.zip(b).map(|(a, b)| a / b);
+    let (pressed_ratio, other_ratio) = (pressure(pressed, plain), pressure(other, plain));
+    report.add(
+        scope,
+        &format!("{name}-pressure"),
+        ratio_near(pressed_ratio, MPE_PRESSED_LEVEL, 0.05) && ratio_near(other_ratio, 1.0, 0.05),
+        format!(
+            "channel 3's notes at {:.4} of channel 2's level (want {MPE_PRESSED_LEVEL}), channel 5's at {:.4} (want 1)",
+            pressed_ratio.unwrap_or(f64::NAN),
+            other_ratio.unwrap_or(f64::NAN)
+        ),
+    );
+    let (bright, centre) = (pan(2), pan(0));
+    report.add(
+        scope,
+        &format!("{name}-timbre"),
+        ratio_near(bright, MPE_TIMBRE_PAN, 0.05) && ratio_near(centre, 1.0, 0.05),
+        format!(
+            "right/left of channel 4's notes {:.4} (want {MPE_TIMBRE_PAN:.4}: CC 74 pans +50 %), of channel 2's {:.4} \
+             (want 1)",
+            bright.unwrap_or(f64::NAN),
+            centre.unwrap_or(f64::NAN)
+        ),
+    );
+}
+
+/// Which reading of a render from mid-item the measured cents match: notes 1 to 3 of the 0.5 s render.
+fn chased(got: &[Option<f64>], readings: &[(&str, Vec<f64>)]) -> String {
+    let shown: Vec<String> = got
+        .iter()
+        .map(|c| c.map_or_else(|| "silent".to_owned(), |c| format!("{c:+.2}")))
+        .collect();
+    let found = readings
+        .iter()
+        .find(|(_, want)| want.iter().zip(got).all(|(w, g)| near(*g, *w, 2.0)));
+    format!(
+        "notes 1-3 at {} ct: {}",
+        shown.join(" / "),
+        found.map_or("none of the expected readings", |(what, _)| what)
+    )
+}
+
+/// `mpe`: the MPE item plays as MPE says from the saved mode (render a) and after a reopen (render b); with the MCM in
+/// the item instead, CLAP plays the same and VST3 plain channels at ±2 (it maps no RPN controller); RPN 0 sets channel
+/// 1's range to 12 on CLAP (VST3: the default 2). The renders from mid-item are measurements (stage 0's Q2): what REAPER
+/// chases into a render that starts at 2.5 s.
+pub fn mpe(out: &Path, report: &mut Report, format: Format) {
+    let scope = format!("{}/mpe", format.tag());
+    let tag = format.tag();
+    let master = BEND_UP_CENTS;
+    let load = |report: &mut Report, render: &str, seconds: f64| {
+        load_render(
+            out,
+            report,
+            &scope,
+            &format!("render-mpe-{tag}-{render}.wav"),
+            seconds,
+        )
+    };
+    for (render, name) in [("a", "state"), ("b", "reopened")] {
+        if let Some(wav) = load(report, render, 4.0) {
+            mpe_render(
+                report,
+                &scope,
+                name,
+                &NoteSides::measure(&wav, NOTES, A3_HZ),
+                MPE_MEMBER_CENTS,
+                master,
+            );
+        }
+    }
+    if let Some(wav) = load(report, "mcm", 4.0) {
+        let notes = NoteSides::measure(&wav, NOTES, A3_HZ);
+        match format {
+            Format::Clap => mpe_render(report, &scope, "mcm", &notes, MPE_MEMBER_CENTS, master),
+            Format::Vst3 => mpe_render(report, &scope, "mcm-plain", &notes, MPE_PLAIN_CENTS, 0.0),
+        }
+    }
+    // RPN 0 = 12 on channel 1, then a full bend up from 1 s to 3 s: +12 semitones where the RPN arrives, +2 where not.
+    let rpn_cents = if format == Format::Clap {
+        1200.0
+    } else {
+        200.0
+    };
+    if let Some(wav) = load(report, "rpn", 4.0) {
+        let cents = Notes::cents(&wav, NOTES, A3_HZ);
+        let groups = [
+            ("centre", [3, 4, 5], 0.0),
+            ("up", [10, 13, 16], rpn_cents),
+            ("back", [26, 28, 30], 0.0),
+        ];
+        let mut ok = true;
+        let mut detail = Vec::new();
+        for (label, at, want) in groups {
+            let got = median_cents(&cents, &at);
+            ok &= near(got, want, 2.0);
+            detail.push(got.map_or_else(
+                || format!("{label} silent"),
+                |c| format!("{label} {c:+.2} ct (want {want:+.2})"),
+            ));
+        }
+        report.add(&scope, "rpn-0-range", ok, detail.join(", "));
+    }
+    // From mid-item: notes 1 to 3 of the render play on channels 3, 4 and 5 (project notes 21 to 23). With the mode in
+    // the state, REAPER 7.82's chased bends play as MPE (each member's own plus the master's) and its chased CC 74 pans;
+    // it does not chase channel pressure, so the pressed channel plays unpressed until its next pressure message.
+    if let Some(wav) = load(report, "mid", 0.45) {
+        let notes = NoteSides::measure(&wav, 4, A3_HZ);
+        let mut ok = true;
+        let mut detail = Vec::new();
+        for (i, note) in notes.iter().enumerate().skip(1) {
+            let want = MPE_MEMBER_CENTS[i] + master;
+            ok &= near(note.cents, want, 2.0);
+            detail.push(note.cents.map_or_else(
+                || format!("ch{} silent", i + 2),
+                |c| format!("ch{} {c:+.2} ct (want {want:+.2})", i + 2),
+            ));
+        }
+        let pan = notes[2].right / notes[2].left.max(f64::MIN_POSITIVE);
+        ok &= ratio_near(Some(pan), MPE_TIMBRE_PAN, 0.05);
+        detail.push(format!(
+            "ch4 right/left {pan:.4} (want {MPE_TIMBRE_PAN:.4})"
+        ));
+        report.add(&scope, "mid-item-state", ok, detail.join(", "));
+        report.info(
+            &scope,
+            "mid-item-pressure",
+            format!(
+                "channel 3's level {:.3} of channel 5's (0.5 if REAPER chased its pressure; 7.82 does not)",
+                notes[1].left / notes[3].left.max(f64::MIN_POSITIVE)
+            ),
+        );
+    }
+    if let Some(wav) = load(report, "mcm-mid", 0.45) {
+        let notes = NoteSides::measure(&wav, 4, A3_HZ);
+        let got: Vec<Option<f64>> = notes[1..4].iter().map(|n| n.cents).collect();
+        let mpe: Vec<f64> = (1..4).map(|k| MPE_MEMBER_CENTS[k] + master).collect();
+        let plain: Vec<f64> = MPE_PLAIN_CENTS[1..4].to_vec();
+        let reading = chased(
+            &got,
+            &[
+                (
+                    "REAPER chases the MCM, the member bends and the master's bend",
+                    mpe,
+                ),
+                (
+                    "REAPER chases the bends but not the MCM: plain channels at ±2",
+                    plain,
+                ),
+                ("REAPER chases no bend", vec![0.0; 3]),
+            ],
+        );
+        let level = notes[3].left.max(f64::MIN_POSITIVE);
+        report.info(
+            &scope,
+            "mcm-mid-chase",
+            format!(
+                "{reading}; channel 3's level {:.3} of channel 5's (pressure chased if 0.5), channel 4's right/left {:.3} \
+                 (CC 74 chased if {MPE_TIMBRE_PAN:.3})",
+                notes[1].left / level,
+                notes[2].right / notes[2].left.max(f64::MIN_POSITIVE)
+            ),
+        );
+    }
+    if let Some(wav) = load(report, "rpn-mid", 0.45) {
+        let cents = Notes::cents(&wav, 4, A3_HZ);
+        let reading = chased(
+            &cents[1..4],
+            &[
+                ("REAPER chases RPN 0 and the bend", vec![1200.0; 3]),
+                (
+                    "REAPER chases the bend but not RPN 0: the range is 2",
+                    vec![200.0; 3],
+                ),
+                ("REAPER chases no bend", vec![0.0; 3]),
+            ],
+        );
+        report.info(&scope, "rpn-mid-chase", reading);
+    }
 }
 
 // ---- wt ------------------------------------------------------------------------------------------------------------

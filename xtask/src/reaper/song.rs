@@ -21,7 +21,7 @@ pub const LEAD: &str = include_str!("../../reaper/enth-song-lead.patch.json");
 const RATE: u32 = 48_000;
 const SONG_S: f64 = 8.0;
 
-fn show(p: &Path) -> String {
+pub(super) fn show(p: &Path) -> String {
     p.display().to_string()
 }
 
@@ -152,22 +152,22 @@ fn drums() -> Vec<f64> {
 }
 
 /// Where the span starts and ends in the project (s), as `song.lua` sets the time selection.
-const SPAN: (f64, f64) = (1.5, 6.0);
+pub(super) const SPAN: (f64, f64) = (1.5, 6.0);
 /// The musician's last change: macro 1's point at 4.0 s, 0.7 -> 0.55 (`song.lua`'s `edit` phase).
 const EDGE_EDITED: &str = "4.000=0.5500/0";
 
-fn read_json(path: &Path) -> serde_json::Value {
+pub(super) fn read_json(path: &Path) -> serde_json::Value {
     std::fs::read(path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or(serde_json::Value::Null)
 }
 
-fn file(base: &Path, ext: &str) -> PathBuf {
+pub(super) fn file(base: &Path, ext: &str) -> PathBuf {
     PathBuf::from(format!("{}.{ext}", base.display()))
 }
 
-fn f(v: &serde_json::Value) -> f64 {
+pub(super) fn f(v: &serde_json::Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
 }
 
@@ -177,13 +177,13 @@ fn db(x: f64) -> f64 {
 
 /// The CLI, timed: every call a user would type, in order, with its wall-clock time (release or debug, as `ENTH_BIN`
 /// is). The steps' times are the scenario's timing table.
-struct Cli {
+pub(super) struct Cli {
     bin: PathBuf,
     times: Vec<(String, f64)>,
 }
 
 impl Cli {
-    fn run(&mut self, step: &str, args: &[&str]) -> (i32, serde_json::Value) {
+    pub(super) fn run(&mut self, step: &str, args: &[&str]) -> (i32, serde_json::Value) {
         let t = Instant::now();
         let out = enth(&self.bin, args);
         self.times
@@ -193,7 +193,7 @@ impl Cli {
 }
 
 /// The level of `x` over windows of `w` s from `from` to `to` (s), in dB.
-fn levels(x: &Wav, from: f64, to: f64, w: f64) -> Vec<f64> {
+pub(super) fn levels(x: &Wav, from: f64, to: f64, w: f64) -> Vec<f64> {
     let mut out = Vec::new();
     let mut t = from;
     while t + w <= to + 1e-9 {
@@ -203,7 +203,7 @@ fn levels(x: &Wav, from: f64, to: f64, w: f64) -> Vec<f64> {
     out
 }
 
-fn median(mut v: Vec<f64>) -> f64 {
+pub(super) fn median(mut v: Vec<f64>) -> f64 {
     if v.is_empty() {
         return f64::NAN;
     }
@@ -213,7 +213,7 @@ fn median(mut v: Vec<f64>) -> f64 {
 
 /// REAPER's render of the instance alone (from the performance's start) against `enth render` of the capture: the
 /// level of every 250 ms window over the performance.
-fn same_as_capture(
+pub(super) fn same_as_capture(
     report: &mut Report,
     scope: &str,
     name: &str,
@@ -468,7 +468,8 @@ pub(super) fn run(
             &show(&target_dir),
         ],
     );
-    let offset = perf_offset(&tv);
+    // The performance's time 0 in the renders: a field since lane ENV (`time0_s`), and still the note.
+    let offset = tv["time0_s"].as_f64();
     report.add(
         &scope,
         "audition-takes-the-receipt",
@@ -477,10 +478,18 @@ pub(super) fn run(
             && (f(&tv["span"]["start_s"]) - SPAN.0).abs() < 1e-6
             && (f(&tv["span"]["end_s"]) - SPAN.1).abs() < 1e-6
             && (f(&tv["window"]["pre_s"]) - 1.0).abs() < 1e-6
-            && offset == Some(0.0),
+            && offset == Some(0.0)
+            && perf_offset(&tv) == offset
+            && tv["played"]["fingerprint"].as_str().is_some(),
         format!(
-            "exit {code} {} {}; instance {}, span {}, window {}, time 0 at {offset:?}",
-            tv["error"], tv["message"], tv["instance"]["fx_guid"], tv["span"], tv["window"]
+            "exit {code} {} {}; instance {}, span {}, window {}, time 0 at {offset:?} (note: {:?}), played {}",
+            tv["error"],
+            tv["message"],
+            tv["instance"]["fx_guid"],
+            tv["span"],
+            tv["window"],
+            perf_offset(&tv),
+            tv["played"]
         ),
     );
     let render_of = |v: &serde_json::Value, label: &str| -> PathBuf {
@@ -852,10 +861,29 @@ pub(super) fn run(
             &show(&receipt_1),
         ],
     );
-    report.info(
+    // Lane ENV: the record keeps what the project plays the instance (`played`), so the moved point shows without a
+    // new capture: with the receipt from before the change, and with no receipt at all.
+    let (_, bare) = cli.run("rpp check (no receipt)", &["rpp", "check", &show(&clips)]);
+    let all_perf = |v: &serde_json::Value| {
+        v["stale"] == 12
+            && v["clips"].as_array().is_some_and(|c| {
+                c.iter()
+                    .all(|x| x["why"] == serde_json::json!(["performance_changed"]))
+            })
+    };
+    report.add(
         &scope,
-        "check-needs-a-new-capture",
-        format!("the same check given the receipt from before the change: fresh {}, stale {} (the project's envelopes are not compared; only a new capture shows the change)", old["fresh"], old["stale"]),
+        "check-sees-the-change-without-a-capture",
+        all_perf(&old) && all_perf(&bare) && old["played_now"]["fingerprint"] != au["played"]["fingerprint"],
+        format!(
+            "with the first receipt: fresh {}, stale {}; with none: fresh {}, stale {}; played {} -> {}",
+            old["fresh"],
+            old["stale"],
+            bare["fresh"],
+            bare["stale"],
+            au["played"]["fingerprint"],
+            old["played_now"]["fingerprint"]
+        ),
     );
 
     // 11. The chosen candidate applied to a copy of the changed project, with the export's fingerprint.
@@ -1096,10 +1124,40 @@ pub(super) fn run(
                 .collect()
         })
         .unwrap_or_default();
-    report.info(
+    // Lane ENV: the apply action watches the instance after the apply, so the undo is in the record.
+    report.add(
         &scope,
         "exchange-record-after-undo",
-        format!("exit {code}: the record says {} {}, clips it calls the instance's sound now: {now:?} (an undo in REAPER is not recorded)", ck["patch_now"]["event"], ck["patch_now"]["applied"]),
+        code == 0
+            && ck["patch_now"]["event"] == "undone"
+            && ck["patch_now"]["fingerprint"] == fp.as_str()
+            && now.len() == 3
+            && now.iter().all(|l| l.starts_with("baseline")),
+        format!(
+            "exit {code}: the record says {} {} ({}), clips it calls the instance's sound now: {now:?}; in REAPER: {}",
+            ck["patch_now"]["event"],
+            ck["patch_now"]["applied"],
+            ck["patch_now"]["fingerprint"],
+            get(&live, "live-record-event")
+        ),
+    );
+
+    // 15-16. The gesture's Edge curve written into REAPER (lane ENV): offline into a copy, then live, one undo.
+    super::song_automate::run(
+        sb,
+        report,
+        format,
+        &mut cli,
+        &super::song_automate::Song {
+            scope: &scope,
+            project: &p,
+            bass_guid: &bass_guid,
+            capture: &b1,
+            gesture: &g.join("gesture.perf.json"),
+            work: &work,
+            extra: &extra,
+            built: &built,
+        },
     );
 
     // The timing table.

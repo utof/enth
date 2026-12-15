@@ -44,7 +44,7 @@ pub struct SourceView {
 }
 
 impl SourceView {
-    /// The patch's modulators in order, then velocity, key and the mod wheel.
+    /// The patch's modulators in order, then velocity, key and the mod wheel, then pressure and timbre when routed.
     pub fn all(patch: &Patch) -> Vec<SourceView> {
         let routes = |src: &ModSource| patch.routes.iter().filter(|r| &r.src == src).count();
         let mut out: Vec<SourceView> = patch
@@ -89,6 +89,24 @@ impl SourceView {
                 phase: None,
                 level: None,
             });
+        }
+        // Lane MPE's per-note sources: a tile only while the patch routes them (no editor control makes such a route
+        // yet; a patch file or the CLI does).
+        for (src, name) in [
+            (ModSource::Pressure, "Press"),
+            (ModSource::Timbre, "Timbre"),
+        ] {
+            let n = routes(&src);
+            if n > 0 {
+                out.push(SourceView {
+                    routes: n,
+                    src,
+                    name: name.to_owned(),
+                    shape: SourceShape::Level,
+                    phase: None,
+                    level: None,
+                });
+            }
         }
         out
     }

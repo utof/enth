@@ -22,13 +22,17 @@
 //!    whatever the host says: the round's score, Target ▶ and Mine's loudness render offline at 140, and Mine ▶ plays
 //!    the phrase live through this engine, so it must run at the tempo it is judged at. With the switch off, the
 //!    host's tempo is sent again. **When the host's transport starts** (lane PB), every channel's bend is centred
-//!    at offset 0, before the host's events ([`Audio`]'s `transport_events`); the host's pitch bends, CC 121 and
-//!    note expression tuning then come with the notes in step 3, read with the instance's bend range.
+//!    at offset 0, before the host's events ([`Audio`]'s `midi_events`); lane MPE centres pressure and CC 74 with
+//!    it. Before that, the MIDI state machine (`enth_engine::midi::MidiState`, lane MPE) follows the instance's saved
+//!    bend range and MPE mode (a change of the MPE mode applies as an MPE Configuration Message would; a reset or a
+//!    new engine hears the layout again). The host's pitch bends, CCs, pressure and note expressions then come with
+//!    the notes in step 3, through the same state machine ([`crate::notes::engine_events`]).
 //! 2. After a CLAP `reset` (which frees the engine's voices and empties its queue without a report), report every
 //!    live host note's `NOTE_END` at frame 0 ([`crate::ledger`]).
-//! 3. Translate the block's note events ([`crate::notes::engine_event`]) into the preallocated event list and render
+//! 3. Translate the block's note events ([`crate::notes::engine_events`]) into the preallocated event list and render
 //!    with the monitor bypass handed to the engine first. When the list is full (more than [`EVENT_CAPACITY`]
-//!    events), the frames up to the event that did not fit are rendered with the list, and the list starts again
+//!    events, counting every engine event one host event gives), the frames up to the event that did not fit are
+//!    rendered with the list, and the list starts again
 //!    from there: the engine renders the same bits for any split of a block (its grid is free-running), so no host
 //!    event is ever dropped. After each chunk, its `NOTE_END`s go out at their frames in the host block, through
 //!    the [`crate::ledger`], so every host note ends exactly once (audition notes are not the host's and never
@@ -59,6 +63,8 @@
 
 use std::sync::atomic::{AtomicU32, Ordering, fence};
 
+use enth_engine::expression::Zones;
+use enth_engine::midi::{MAX_OUT, MidiState, Out};
 use enth_engine::tempo::{self, DEFAULT_TEMPO_BPM};
 use enth_engine::{Engine, Event, EventKind, MAX_VOICES, NoteKey};
 use enth_patch::catalogue::VoiceMode;
@@ -75,10 +81,25 @@ use crate::{Enth, Task, notes};
 /// The shortest gap between two background pumps `process()` schedules, in seconds of audio.
 pub const PUMP_INTERVAL_S: f64 = 0.05;
 
-/// The event list's capacity: nice-plug's input capacity plus all 72 parameters, the tempo event and the bend reset
-/// at a transport start. A block with more events is rendered in chunks (each chunk ends at the frame of the event
-/// that did not fit), so none is dropped.
-pub const EVENT_CAPACITY: usize = <Enth as Plugin>::INPUT_EVENT_CAPACITY + HOST_PARAMS + 2;
+/// The event list's capacity: nice-plug's input capacity plus all 72 parameters, the tempo event, what the MIDI state
+/// machine says when the saved settings change (at most [`MAX_OUT`]) and the bend, pressure and CC 74 reset at a
+/// transport start (3). A block with more events is rendered in chunks (each chunk ends at the frame of the event that
+/// did not fit), so none is dropped.
+pub const EVENT_CAPACITY: usize =
+    <Enth as Plugin>::INPUT_EVENT_CAPACITY + HOST_PARAMS + 1 + MAX_OUT + 3;
+
+/// The saved MPE layout as the shell's atomic holds it: the lower zone's member count, the upper's shifted by 8.
+pub fn pack_zones(zones: Zones) -> u16 {
+    u16::from(zones.lower) | (u16::from(zones.upper) << 8)
+}
+
+/// [`pack_zones`] back.
+pub fn unpack_zones(packed: u16) -> Zones {
+    Zones {
+        lower: (packed & 0xff) as u8,
+        upper: (packed >> 8) as u8,
+    }
+}
 
 /// The host values nice-plug restored with a state, as the `patch` field's load saw them (host main thread), for the
 /// next block to take as its "last sent" values ([`crate::Shared::rebaseline`]). Only these are adopted silently: a
@@ -164,6 +185,10 @@ pub struct Audio {
     chunks: u64,
     /// The host's transport was playing at the last block (lane PB: a start centres every bend).
     playing: bool,
+    /// The MIDI state machine (lane MPE): bend ranges, RPN selection, MPE zones, the channels' controller values.
+    midi: MidiState,
+    /// One host event's engine events, before they join the list (capacity [`MAX_OUT`]).
+    scratch: Vec<Event>,
 }
 
 impl Default for Audio {
@@ -188,6 +213,8 @@ impl Audio {
             voices: 0,
             chunks: 0,
             playing: false,
+            midi: MidiState::new(f32::from(enth_session::DEFAULT_BEND_RANGE), Zones::OFF),
+            scratch: Vec::with_capacity(MAX_OUT),
         }
     }
 
@@ -207,6 +234,9 @@ impl Audio {
         self.voices = voices;
         self.tempo = DEFAULT_TEMPO_BPM;
         self.playing = false;
+        // A new engine has no zones and every value at rest: the state machine starts over from the saved settings,
+        // and the first block tells the engine the saved layout.
+        self.midi.reset();
     }
 
     /// At a CLAP `reset` (audio thread), which frees the engine's voices and empties its queue without a report:
@@ -216,6 +246,9 @@ impl Audio {
         self.reset_pending = true;
         // `Engine::reset` returns the engine's tempo to the default: the next block tells it the host's again.
         self.tempo = DEFAULT_TEMPO_BPM;
+        // ... and its MIDI values to rest and its zones to none: the state machine starts over from the saved
+        // settings, and the next block tells the engine the saved layout again.
+        self.midi.reset();
     }
 
     /// Step 1's tempo: the host's tempo from this block's transport as one `Tempo` event at offset 0 when it differs
@@ -231,20 +264,25 @@ impl Audio {
         }
     }
 
-    /// Step 1's bend reset (lane PB): when the host's transport starts (stopped at the last block, playing now), one
-    /// `Bend { channel: −1, semitones: 0 }` at offset 0, before the block's host events, so a bend left over from where
-    /// playback stopped never bends the first notes, while a bend the host sends at the start (a chased value) still
-    /// wins. A bend of 0 on an engine that never bent changes nothing (`enth_engine::pitch`), so a transport start
-    /// alone leaves the bits alone.
-    fn transport_events(&mut self, playing: bool) {
-        if playing && !self.playing {
-            self.events.push(Event {
+    /// Step 1's MIDI settings and resets (lanes PB and MPE), at offset 0 before the block's host events. First the
+    /// state machine follows the instance's saved bend range `range` and MPE layout `saved` ([`MidiState::sync`]:
+    /// nothing unless they changed or the engine was reset). Then, when the host's transport starts (stopped at the
+    /// last block, playing now), every channel's bend, pressure and CC 74 return to rest (`Bend { channel: −1 }` at 0
+    /// and the same for pressure and timbre), so a value left over from where playback stopped never moves the first
+    /// notes, while one the host sends at the start (a chased value) still wins. A value at rest on an engine that
+    /// never moved it changes nothing (`enth_engine::pitch`, `enth_engine::expression`), so a transport start alone
+    /// leaves the bits alone.
+    fn midi_events(&mut self, range: u8, saved: Zones, playing: bool) {
+        let events = &mut self.events;
+        let mut emit = |o: Out| {
+            events.push(Event {
                 offset: 0,
-                kind: EventKind::Bend {
-                    channel: -1,
-                    semitones: 0.0,
-                },
+                kind: o.kind(notes::HOST_PORT),
             });
+        };
+        self.midi.sync(f32::from(range), saved, &mut emit);
+        if playing && !self.playing {
+            self.midi.transport_start(&mut emit);
         }
         self.playing = playing;
     }
@@ -359,7 +397,11 @@ impl Enth {
         } else {
             Some(DEFAULT_TEMPO_BPM)
         });
-        audio.transport_events(context.transport().playing);
+        audio.midi_events(
+            self.shared.bend_range.load(Ordering::Acquire),
+            unpack_zones(self.shared.mpe.load(Ordering::Acquire)),
+            context.transport().playing,
+        );
         self.params.read_modulated(&mut audio.now);
         if self.shared.rebaseline.swap(false, Ordering::AcqRel) {
             let mut restored = HostValues::default();
@@ -387,13 +429,15 @@ impl Enth {
         engine.set_monitor_bypass(self.shared.monitor_bypass.load(Ordering::Acquire));
         let last = frames.saturating_sub(1);
         let mut start = 0;
-        let bend_range = self.shared.bend_range.load(Ordering::Acquire);
         while let Some(event) = context.next_event() {
-            let Some(e) = notes::engine_event(&event, bend_range) else {
+            audio.scratch.clear();
+            let scratch = &mut audio.scratch;
+            notes::engine_events(&event, &mut audio.midi, &mut |e| scratch.push(e));
+            let Some(first) = audio.scratch.first() else {
                 continue;
             };
-            let at = (e.offset as usize).min(last).max(start);
-            if audio.events.len() >= EVENT_CAPACITY {
+            let at = (first.offset as usize).min(last).max(start);
+            if audio.events.len() + audio.scratch.len() > EVENT_CAPACITY {
                 render_chunk(
                     engine,
                     &mut audio.ledger,
@@ -407,15 +451,15 @@ impl Enth {
                 start = at;
             }
             let offset = (at - start) as u32;
-            if let EventKind::NoteOn { key, .. } = e.kind {
-                audio
-                    .ledger
-                    .started(key, engine.position() + u64::from(offset));
+            for i in 0..audio.scratch.len() {
+                let kind = audio.scratch[i].kind;
+                if let EventKind::NoteOn { key, .. } = kind {
+                    audio
+                        .ledger
+                        .started(key, engine.position() + u64::from(offset));
+                }
+                audio.push_note(Event { offset, kind });
             }
-            audio.push_note(Event {
-                offset,
-                kind: e.kind,
-            });
         }
         render_chunk(
             engine,
@@ -599,9 +643,10 @@ mod tests {
         assert!(audio.events.capacity() >= EVENT_CAPACITY);
         assert_eq!(
             EVENT_CAPACITY,
-            1024 + 72 + 2,
-            "input events, 72 parameters, the tempo, the bend reset at a transport start"
+            1024 + 72 + 1 + 96 + 3,
+            "input events, 72 parameters, the tempo, the MIDI state machine's settings, the resets at a transport start"
         );
+        assert!(audio.scratch.capacity() >= MAX_OUT);
     }
 
     #[test]

@@ -332,11 +332,13 @@ impl Patch {
         }
     }
 
-    /// The rate of a modulation source: velocity and key are per voice, the mod wheel and macros global, and a
-    /// module follows [`ModuleInstance::rate`]. `None` if the source module does not exist.
+    /// The rate of a modulation source: velocity, key, pressure and timbre are per voice, the mod wheel and macros
+    /// global, and a module follows [`ModuleInstance::rate`]. `None` if the source module does not exist.
     pub fn source_rate(&self, src: &ModSource) -> Option<Rate> {
         match src {
-            ModSource::Velocity | ModSource::Key => Some(Rate::Voice),
+            ModSource::Velocity | ModSource::Key | ModSource::Pressure | ModSource::Timbre => {
+                Some(Rate::Voice)
+            }
             ModSource::ModWheel | ModSource::Macro(_) => Some(Rate::Global),
             ModSource::Module(id) => self.find(id).map(|(_, m)| m.rate()),
         }

@@ -1,0 +1,385 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "AutomateEnvelopeOut": {
+      "additionalProperties": false,
+      "description": "One envelope written.",
+      "properties": {
+        "control": {
+          "description": "`macro1` … `macro8`.",
+          "type": "string"
+        },
+        "created": {
+          "description": "The envelope was made (the parameter had none).",
+          "type": "boolean"
+        },
+        "ident": {
+          "description": "REAPER's identifier for it in the project (`0:825615486`: its index and nice-plug's hash of its id, the same in\nCLAP and VST3 projects).",
+          "type": "string"
+        },
+        "joins": {
+          "description": "The two edges: the old curve's value outside and the new one's inside (0-1).",
+          "items": {
+            "$ref": "#/$defs/AutomateJoinOut"
+          },
+          "type": "array"
+        },
+        "kept_after": {
+          "description": "Its points kept from the range's end on.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kept_before": {
+          "description": "Its points kept before the range.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "moves": {
+          "description": "The performance's moves of this control.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "The macro's name in the instance's patch, when it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "param_index": {
+          "description": "The host parameter (0-7 the macros).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "The points written inside the range, the joins at its edges included.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replaced": {
+          "description": "The envelope's points removed from inside the range.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "routes": {
+          "description": "What the macro drives in the instance's patch (`filter1.cutoff +40%`); empty: nothing yet.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shapes": {
+          "description": "How the moves' shapes were written: `exact` (jumps as square points, glides as linear ones: REAPER plays both\nas the performance does).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control",
+        "routes",
+        "param_index",
+        "ident",
+        "created",
+        "moves",
+        "points",
+        "shapes",
+        "replaced",
+        "kept_before",
+        "kept_after",
+        "joins"
+      ],
+      "type": "object"
+    },
+    "AutomateJoinOut": {
+      "additionalProperties": false,
+      "description": "An edge of the range.",
+      "properties": {
+        "at_s": {
+          "description": "Where (s).",
+          "format": "double",
+          "type": "number"
+        },
+        "edge": {
+          "description": "`start` or `end`.",
+          "type": "string"
+        },
+        "inside": {
+          "description": "The new curve's value just inside it (0-1).",
+          "format": "double",
+          "type": "number"
+        },
+        "outside": {
+          "description": "The envelope's value just outside the range there, kept (0-1; the patch's value where it had no envelope).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "edge",
+        "at_s",
+        "outside",
+        "inside"
+      ],
+      "type": "object"
+    },
+    "AutomatePerfOut": {
+      "additionalProperties": false,
+      "description": "The performance read.",
+      "properties": {
+        "dur_s": {
+          "description": "Its length (s).",
+          "format": "double",
+          "type": "number"
+        },
+        "file": {
+          "description": "The file.",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "Its fingerprint (`fnv1a64:` of its compact JSON, as a receipt's `fingerprints.perf`).",
+          "type": "string"
+        },
+        "receipt": {
+          "description": "The receipt that placed it (`--performance`), or null with `--at`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "file",
+        "fingerprint",
+        "dur_s"
+      ],
+      "type": "object"
+    },
+    "AutomateRangeOut": {
+      "additionalProperties": false,
+      "description": "A range in project seconds.",
+      "properties": {
+        "from_s": {
+          "description": "Where it starts (s): points at and after it are replaced.",
+          "format": "double",
+          "type": "number"
+        },
+        "lead_in": {
+          "description": "It starts before the receipt's span: it covers the lead-in (a note held into the span, replayed from its\nnote-on), whose automation the performance also holds.",
+          "type": "boolean"
+        },
+        "to_s": {
+          "description": "Where it ends (s): points from here on are kept.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "from_s",
+        "to_s",
+        "lead_in"
+      ],
+      "type": "object"
+    },
+    "RppInstanceOut": {
+      "additionalProperties": false,
+      "description": "An enth instance in a REAPER project (`enth rpp`).",
+      "properties": {
+        "bypassed": {
+          "description": "Bypassed in REAPER.",
+          "type": "boolean"
+        },
+        "chain": {
+          "description": "Which chain holds it: `track`, `take`, `input` (record input FX), `master` or `chain` (an FX chain file).",
+          "type": "string"
+        },
+        "envelopes": {
+          "description": "The parameters its automation envelopes drive, as the project names them (`0:macro_1`, …): they keep\nplaying over whatever patch is written.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fingerprint": {
+          "description": "Its patch's fingerprint (`fp2:` and 16 hex digits: FNV-1a 64 of the saved patch with the `host_driven` values\nas `null`): give it to `enth rpp apply --fingerprint`.",
+          "type": "string"
+        },
+        "format": {
+          "description": "`CLAP` or `VST3`.",
+          "type": "string"
+        },
+        "fx_guid": {
+          "description": "Its FX GUID (`{…}`): `--fx {…}` picks it whatever moves.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fx_index": {
+          "description": "Its place in its chain, from 0 (REAPER's FX index on a track).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fx_name": {
+          "description": "Its own name, when the owner renamed it in REAPER.",
+          "type": "string"
+        },
+        "host_driven": {
+          "description": "The host parameters an active envelope drives, by what they are in the patch (`macro1`,\n`slot3 filter1.cutoff`, `slot5 (empty)`): their values in the saved patch are REAPER's (the envelope at the\nedit cursor), so the fingerprint leaves them out (version 2).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "index": {
+          "description": "Its number in the file, from 1: `--fx N`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offline": {
+          "description": "Offline in REAPER.",
+          "type": "boolean"
+        },
+        "patch_name": {
+          "description": "Its patch's `meta.name`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track": {
+          "description": "Its track's name (empty when the track has none).",
+          "type": "string"
+        },
+        "track_index": {
+          "description": "Its track's number from 1 (0: none).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "format",
+        "chain",
+        "track_index",
+        "track",
+        "fx_index",
+        "bypassed",
+        "offline",
+        "envelopes",
+        "host_driven",
+        "fingerprint"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.rpp-automate/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.rpp-automate/1`: what was written into which envelopes, over which range, and how the edges join.",
+  "properties": {
+    "backup": {
+      "description": "`--in-place`: where the project's old bytes are.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "envelopes": {
+      "description": "One per envelope written, in parameter order.",
+      "items": {
+        "$ref": "#/$defs/AutomateEnvelopeOut"
+      },
+      "type": "array"
+    },
+    "fingerprint": {
+      "description": "Its fingerprint after: an envelope added on a macro that had none changes it (the macro's value becomes\nREAPER's, which the fingerprint leaves out); the next `enth rpp apply --fingerprint` checks this one.",
+      "type": "string"
+    },
+    "fingerprint_before": {
+      "description": "The instance's fingerprint before the write.",
+      "type": "string"
+    },
+    "hint": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "instance": {
+      "$ref": "#/$defs/RppInstanceOut",
+      "description": "The instance as written (its envelopes and fingerprint after the write)."
+    },
+    "notes": {
+      "description": "What the musician should know.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "out": {
+      "description": "The project written: a copy, the project itself with `--in-place`, or null with `--live`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "performance": {
+      "$ref": "#/$defs/AutomatePerfOut",
+      "description": "The performance whose moves were written, and its fingerprint (`fnv1a64:`, as a receipt's `fingerprints.perf`)."
+    },
+    "plan": {
+      "description": "`--live`: the plan written for the \"enth: write automation\" action (`<fx-guid>.automation.json` in the exchange\nfolder).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The project read.",
+      "type": "string"
+    },
+    "range": {
+      "$ref": "#/$defs/AutomateRangeOut",
+      "description": "The range written, project seconds `[from_s, to_s)`: the performance's window (its lead-in and the span) unless\n`--from` / `--to` narrowed it. Every point outside it is kept."
+    },
+    "schema": {
+      "const": "enth.rpp-automate/1",
+      "description": "`enth.rpp-automate/1`.",
+      "type": "string"
+    },
+    "time0_s": {
+      "description": "Where the performance's time 0 is in the project (s): the receipt's `window.start_s`, or `--at`.",
+      "format": "double",
+      "type": "number"
+    },
+    "verified": {
+      "description": "The written file was read back: every envelope holds the planned points, plays the performance's curve inside\nthe range and its old curve outside, and every other line is the project's. With `--live`, the same was checked\non the saved project in memory.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "project",
+    "performance",
+    "instance",
+    "time0_s",
+    "range",
+    "envelopes",
+    "fingerprint_before",
+    "fingerprint",
+    "verified",
+    "notes",
+    "hint"
+  ],
+  "title": "RppAutomateOut",
+  "type": "object"
+}

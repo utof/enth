@@ -92,6 +92,20 @@ pub struct Instance {
     pub patch: String,
     /// Where its state is in the file.
     span: Span,
+    /// Where its block, `FXID` line and envelopes are in the file (lane ENV).
+    tail: Tail,
+}
+
+/// The lines (from 0) of an instance's block close, its `FXID` and its `<PARMENV` blocks (lane ENV, 2026-12-15:
+/// `enth rpp automate` writes envelopes there).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Tail {
+    /// The `>` that closes the instance's own block (`<CLAP` / `<VST`).
+    close: usize,
+    /// The `FXID {…}` line after it.
+    fxid: Option<usize>,
+    /// Each `<PARMENV` block's opening line and its closing `>`, in the order of [`Instance::envelopes`].
+    envelopes: Vec<(usize, usize)>,
 }
 
 impl Instance {
@@ -108,6 +122,22 @@ impl Instance {
     /// The lines (from 0) its state's base64 takes in the file, `[first, end)`.
     pub fn state_lines(&self) -> (usize, usize) {
         (self.span.first, self.span.end)
+    }
+
+    /// The line (from 0) of the `>` that closes its block (`<CLAP …` or `<VST …`).
+    pub fn block_close(&self) -> usize {
+        self.tail.close
+    }
+
+    /// The line (from 0) of its `FXID {…}`, when the file has one.
+    pub fn fxid_line(&self) -> Option<usize> {
+        self.tail.fxid
+    }
+
+    /// Each automation envelope's block: its `<PARMENV` line and its closing `>` (from 0), in the order of
+    /// [`Instance::envelopes`].
+    pub fn envelope_lines(&self) -> &[(usize, usize)] {
+        &self.tail.envelopes
     }
 }
 
@@ -254,7 +284,7 @@ fn host_value_span(b: &[u8], p: usize) -> Option<(usize, usize)> {
 }
 
 /// The leading parameter index of a `<PARMENV` name (`0:macro_1` gives 0, `12` gives 12).
-fn envelope_param(name: &str) -> Option<usize> {
+pub fn envelope_param(name: &str) -> Option<usize> {
     name.split(':').next()?.parse().ok()
 }
 
@@ -283,7 +313,7 @@ fn err(line: usize, message: impl Into<String>) -> RppError {
 }
 
 /// REAPER's tokens on a project line: words, or strings in `"`, `'` or `` ` ``.
-fn tokens(line: &str) -> Vec<String> {
+pub(crate) fn tokens(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut chars = line.trim().chars().peekable();
     while let Some(&c) = chars.peek() {
@@ -315,11 +345,11 @@ fn tokens(line: &str) -> Vec<String> {
 }
 
 /// The file's lines with their endings.
-fn lines(text: &str) -> Vec<&str> {
+pub(crate) fn lines(text: &str) -> Vec<&str> {
     text.split_inclusive('\n').collect()
 }
 
-fn content(line: &str) -> &str {
+pub(crate) fn content(line: &str) -> &str {
     line.trim_end_matches(['\n', '\r'])
 }
 
@@ -334,8 +364,17 @@ struct Chain {
     last: Option<usize>,
 }
 
-/// An instance's automation envelopes: the `<PARMENV` line's name and whether it is active (`ACT` not 0).
-type Envelopes = Vec<(String, bool)>;
+/// An instance's automation envelopes: the `<PARMENV` line's name, whether it is active (`ACT` not 0), and the lines
+/// of its block (opening, closing).
+type Envelopes = Vec<(String, bool, (usize, usize))>;
+
+/// What follows an instance's block in its chain: its `FXID` (the GUID and the line) and its envelopes.
+#[derive(Default)]
+struct Extra {
+    guid: Option<String>,
+    fxid_line: Option<usize>,
+    envelopes: Envelopes,
+}
 
 enum Block {
     Track,
@@ -384,8 +423,8 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
     let mut in_track = false;
     let mut pending: Vec<Pending> = Vec::new();
     let mut found: Vec<Instance> = Vec::new();
-    // Per instance: its FXID, and its envelopes (name, active).
-    let mut extra: Vec<(Option<String>, Envelopes)> = Vec::new();
+    // Per instance: its FXID, and its envelopes (name, active, lines).
+    let mut extra: Vec<Extra> = Vec::new();
     // An FX chain file has no `<FXCHAIN`: its lines are the chain.
     let chain_file = !text.trim_start().starts_with('<');
     let mut file_chain = Chain {
@@ -472,7 +511,7 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                                     bypass,
                                     state_lines: Vec::new(),
                                 });
-                                extra.push((None, Vec::new()));
+                                extra.push(Extra::default());
                                 Block::Enth(index, Vec::new())
                             }
                             None => Block::Other,
@@ -485,10 +524,12 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                     .and_then(|c| c.last)
                 {
                     Some(i) => {
-                        extra[i]
-                            .1
-                            .push((words.get(1).cloned().unwrap_or_default(), true));
-                        Block::Env(i, extra[i].1.len() - 1)
+                        extra[i].envelopes.push((
+                            words.get(1).cloned().unwrap_or_default(),
+                            true,
+                            (n, n),
+                        ));
+                        Block::Env(i, extra[i].envelopes.len() - 1)
                     }
                     None => Block::Other,
                 }
@@ -510,6 +551,7 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                     };
                     found.push(read_instance(&ls, p, &state, n)?);
                 }
+                Some(Block::Env(i, j)) => extra[i].envelopes[j].2.1 = n,
                 Some(_) => {}
                 None => return Err(err(n, "a `>` closes no block")),
             }
@@ -533,7 +575,7 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                 let w = words();
                 if w.first().is_some_and(|w| w == "ACT") {
                     let (i, j) = (*i, *j);
-                    extra[i].1[j].1 = w.get(1).is_none_or(|v| v != "0");
+                    extra[i].envelopes[j].1 = w.get(1).is_none_or(|v| v != "0");
                 }
             }
             Some(Block::State) => {
@@ -561,7 +603,8 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                         }
                         Some("FXID") => {
                             if let Some(i) = chain.last {
-                                extra[i].0 = w.get(1).cloned();
+                                extra[i].guid = w.get(1).cloned();
+                                extra[i].fxid_line = Some(n);
                             }
                         }
                         _ => {}
@@ -576,18 +619,21 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
             message: format!("the file ends with {} blocks still open", stack.len()),
         });
     }
-    for (inst, (guid, envs)) in found.iter_mut().zip(extra) {
-        inst.fx_guid = guid;
-        let mut driven: Vec<usize> = envs
+    for (inst, x) in found.iter_mut().zip(extra) {
+        inst.fx_guid = x.guid;
+        let mut driven: Vec<usize> = x
+            .envelopes
             .iter()
-            .filter(|(_, active)| *active)
-            .filter_map(|(name, _)| envelope_param(name))
+            .filter(|(_, active, _)| *active)
+            .filter_map(|(name, _, _)| envelope_param(name))
             .filter(|&p| p < HOST_PARAMS)
             .collect();
         driven.sort_unstable();
         driven.dedup();
         inst.driven = driven;
-        inst.envelopes = envs.into_iter().map(|(name, _)| name).collect();
+        inst.tail.fxid = x.fxid_line;
+        inst.tail.envelopes = x.envelopes.iter().map(|(_, _, l)| *l).collect();
+        inst.envelopes = x.envelopes.into_iter().map(|(name, _, _)| name).collect();
     }
     Ok(found)
 }
@@ -705,6 +751,10 @@ fn read_instance(
         driven: Vec::new(),
         patch,
         span,
+        tail: Tail {
+            close,
+            ..Tail::default()
+        },
     })
 }
 

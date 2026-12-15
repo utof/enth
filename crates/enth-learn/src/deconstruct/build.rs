@@ -784,6 +784,8 @@ fn what_it_is(patch: &Patch, e: &Element) -> String {
                 ModSource::Key => "The note played".to_owned(),
                 ModSource::Velocity => "How hard a note is played".to_owned(),
                 ModSource::ModWheel => "The mod wheel".to_owned(),
+                ModSource::Pressure => "How hard a held key is pressed".to_owned(),
+                ModSource::Timbre => "The timbre controller (CC 74)".to_owned(),
                 ModSource::Macro(i) => format!("Macro {}", i.one_based()),
             };
             let src_inst = match &r.src {

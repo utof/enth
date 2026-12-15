@@ -45,6 +45,7 @@ enth rpp audition song.rpp --performance enth-exchange/{guid}.receipt.json \
     --reaper-command 'xvfb-run -a reaper -nosplash -newinst -renderproject {project}' --out target
 # window 0.5-7.5 s (pre 1.0 s = the lead-in); note: "the performance's time 0 (0.5 s in the project, 1 s before the
 # span) is 0 s into every render: give it to enth phrase as target_offset_s, or to enth gesture as --target RENDER.wav@0"
+# time0_s: 0 (the same number as a field, lane ENV)
 ```
 
 REAPER's `synth` render and `passage.wav` agree to 0.000 dB (median of 22 windows of 250 ms; largest 0.15 dB). The
@@ -70,21 +71,30 @@ span's start, G2 to A2; the low end protected over the whole span):
 ```
 
 ```sh
-enth phrase judge edge.patch.json --spec phrase.json      # 1.693 against the baseline's 1.739
+enth phrase judge edge.patch.json --spec phrase.json      # 1.727 against the baseline's 1.831
 enth phrase rank loud.patch.json edge.patch.json --spec phrase.json
 # edge first; loud: flags gain_only, protect_broken (rejected)
 enth phrase refine edge.patch.json --spec phrase.json --free filter1,osc1.level,osc2.level --out refined.patch.json
-# 1.693 -> 1.633 in 1.9 s; filter1.cutoff pinned: "macro (macro1 drives it)"
+# 1.727 -> 1.673 in 200 renders; filter1.cutoff pinned: "macro (macro1 drives it)"
 ```
+
+The figures are lane JDG's rerun of this walk's files (December 15, 2026). Lane DOG's run, with the judge before
+lane JDG, read 1.693 against 1.739 and refined 1.693 -> 1.633 in 1.9 s; the judge now leaves the family that
+follows the notes out of the floors and scores more of each window. Adding `--macro-base filter1.cutoff` to the
+refine moved the cutoff's base 300 Hz -> 339.2 Hz (Edge then sweeps 339.2 Hz to 5.376 kHz, was 300 Hz to 4.755 kHz)
+and reached 1.687, no better on the same budget of 200 renders.
 
 **6. A macro curve fitted to the bass as REAPER plays it** (its track render), merged into the performance:
 
 ```sh
 enth gesture refined.patch.json --target target/renders/02-baseline-track/render.wav@0 \
     --perf enth-exchange/{guid}.perf.json --controls Edge --replace --out g
-# distance 0.947 unmoved -> 0.287; 1 lane, 8 points to keep (the dense fit had 110); macro2's 462 moves kept
+# distance 0.973 unmoved -> 0.302; 1 lane, 8 points to keep (the dense fit had 110); macro2's 462 moves kept
 enth phrase judge refined.patch.json --spec phrase.json --perf g/gesture.perf.json
 ```
+
+The distances are the scenario's run with lane JDG's judge (lane ENV, December 15, 2026); with the judge before
+it, lane DOG's run read 0.947 -> 0.287.
 
 **7. Heard in the song.** The baseline and three candidates as the synth, its track and the mix, at matched level,
 with REAPER's own level beside each:
@@ -102,7 +112,12 @@ the performance's changes:
 
 ```sh
 enth rpp check clips --performance enth-exchange/{guid}.receipt.json        # 12 stale, why: ["performance_changed"]
+enth rpp check clips                                                        # the same, before any new capture
 ```
+
+The second needs no capture (lane ENV): the audition recorded what the saved project plays the bass over the window
+(`played`: its envelopes' points there, the MIDI reaching it by the send, the tempo), and the check reads it again
+from the project.
 
 **9. Kept.** To a copy, with the export's fingerprint:
 
@@ -114,12 +129,39 @@ enth rpp apply song.rpp edge.patch.json --fx {GUID} --fingerprint fp2:aa9818e4af
 Reopened in REAPER: the instance holds `fp2:2ec6916bcce711d5`, the moved point is still at 0.55, and the lead, the
 audio items, the sends, both JS stages and the master are as they were. Live instead: put `edge.patch.json` in place
 of `enth-exchange/{guid}.patch.json` and run "enth: apply patch": one undo point, and one undo restores
-`fp2:aa9818e4afa405cd` with the curve untouched.
+`fp2:aa9818e4afa405cd` with the curve untouched. The action keeps watching the instance after the apply (lane ENV),
+so the undo is in the record too:
+
+```sh
+enth rpp check clips --exchange enth-exchange/{guid}.exchange.json         # event undone: the baseline clips are the sound now
+```
 
 **10. The lead, the short way.** `enth rpp export --fx {LEAD-GUID}`, `enth render` of its capture (equal to REAPER's
 render within 0.005 dB per 250 ms), `enth apply lead.patch.json --set glottis1.rd=0.6 --set vocal1.resonance=70`,
 `enth rpp audition song.rpp lead-pressed.patch.json --performance enth-exchange/{lead-guid}.receipt.json` (no FX
 after it: the synth is the track, rendered once), `enth rpp apply` on the copy: both candidates in.
+
+**11. The fitted curve into REAPER** (lane ENV, 2026-12-15; steps 15 and 16 of the scenario). The Edge curve of
+step 6 becomes the bass's macro 1 envelope, placed by the receipt, over the performance's window (0.5-6.0 s):
+
+```sh
+enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid}.receipt.json
+# exit 2 envelope_exists: "macro1 already has an envelope with 4 point(s) …, 2 of them inside the range"
+enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid}.receipt.json --controls Edge --replace
+# song.enth.rpp, verified: 9 moves as 11 points (2 replaced, 1 kept before, 1 after); joins at 0.5 s (0.2 outside,
+# 0.336 inside) and 6.0 s (0.35 outside, 0.537 inside); the same fingerprint (Edge had an envelope)
+```
+
+Opened in REAPER, Edge holds the 13 points the file has (difference 0); Tide, the lead's Vowel, every item, chain
+and send and both fingerprints are as built. "enth: export patch" over the same selection gives the gesture's 9 Edge
+moves back exactly and Tide's 462 as before. REAPER's render of the copy is `enth render` of `g/gesture.perf.json`
+to a median of 0.000 dB per 250 ms (largest 0.151 dB), and to 0.001 dB in brightness (the level of the first
+difference; largest 0.032 dB), where the performance before the write is 2.4 dB away in brightness (largest 3.3 dB).
+The same on VST3, to the digits shown. (Numbers from the scenario on main with lanes MPE and JDG merged; before
+them the curve fitted in step 6 differed slightly: joins inside at 0.326 and 0.527, 2.3 dB before the write.)
+Live instead: `--live` writes `enth-exchange/{guid}.automation.json`; with the bass track selected, "enth: write
+automation" writes the same 13 points as one undo point, and one undo restores Edge with the 23 other facts
+untouched. See [Macro moves into a REAPER project](agent-cli.md#macro-moves-into-a-reaper-project-enth-rpp-automate).
 
 ## Timing
 
@@ -131,25 +173,29 @@ This laptop, release CLI, CLAP (VST3 within 1.7 s of each). REAPER's renders dom
 | `gesture`, one macro on a 5.5 s passage | 12.2 s |
 | `rpp audition`, lead: 1 candidate, track and mix (4 renders) | 8.2 s |
 | `rpp audition`, baseline: synth, track, mix | 4.5 s |
+| `rpp audition` of the automated copy (synth, track, mix) | 4.4 s |
 | `phrase refine`, 200 renders | 1.9 s |
 | `render` of the lead's capture | 0.32 s |
 | `phrase judge` / `rank` (2 patches) | 0.15 / 0.19 s |
 | `render` of the bass's capture | 0.06 s |
-| `rpp list`, `export`, `apply`, `check`, `enth apply` | under 0.01 s each |
+| `rpp list`, `export`, `apply`, `automate`, `check`, `enth apply` | under 0.01 s each |
 
 ## Where the pieces do not fit yet
 
-- **A fitted curve cannot go back into REAPER.** `enth gesture` merges its curve into a performance file; writing it
-  as an envelope is not built ([what it would take](agent-cli.md#gestures-from-moments-enth-gesture)). The musician
-  redraws the 8 points by hand.
-- **`rpp check` sees an envelope change only through a new capture.** Given the receipt from before the change, the
-  same check says all 12 clips fresh: it compares fingerprints, not the project's envelopes. Capture again first.
-- **An undo in REAPER is not in the exchange record.** After "enth: apply patch" and Edit > Undo,
-  `enth rpp check clips --exchange enth-exchange/{guid}.exchange.json` still says the edge clips are the
-  instance's sound now. Run "enth: export patch" again after an undo.
-- **The track render is a poor phrase target for this bass.** Against REAPER's track render (after the saturator),
-  most cells are `ambiguous` (844 of 880 in G2-A2): the judge reads the saturator's products as another harmonic
-  family. The mix render works. With the focus narrowed to 160-4000 Hz, a drive of 4 dB or more is rejected as
-  `notes_changed` (`sub_octave`), which looks like a false alarm.
-- **Refine cannot touch what a macro drives**, by design: here that is the cutoff, the obvious "edge" knob, so the
-  edge has to come from the drive and the oscillator levels.
+- **The exchange record follows an undo only while the project stays open after the apply.** The apply action
+  watches REAPER's project state count; once REAPER or the project is closed, nothing follows the instance until the
+  next export or apply. The check notes when the saved project is newer than the record and holds another patch.
+- **`rpp check` reads what plays from the saved project.** An edit not yet saved is not in `played`; with `--exchange`
+  it is not compared at all (the patch then comes from the running REAPER).
+- **The track render was a poor phrase target for this bass** (lane DOG): against REAPER's track render (after the
+  saturator), most cells were `ambiguous` (844 of 880 in G2-A2), the saturator's products read as another harmonic
+  family; and with the focus narrowed to 160-4000 Hz, a drive of 4 dB or more was rejected as `notes_changed`
+  (`sub_octave`). *Lane JDG, December 15, 2026:* both are fixed in the judge, tested on a synthetic copy of this
+  bass and saturator and rerun on this walk's own REAPER renders (track: 1301 of 1320 cells scored in held-bend and
+  854 of 880 in G2-A2, none ambiguous; 40 and 10 before; d4-m4 under the narrow focus is no longer rejected): with `"target_signal": "track"` and the patch as the
+  reference, the family an octave under is counted as the instrument's own (`osc3`), its cells are scored, and the
+  window says "processing after the instrument may be present"; give the receipt's `fx_after` names as the spec's
+  `target_fx_after` for a mix. A candidate tuned like the reference is never rejected for its notes.
+- **Refine does not move what a macro drives** unless asked: here that is the cutoff, the obvious "edge" knob.
+  `enth phrase refine ... --macro-base filter1.cutoff` (lane JDG) moves its base and keeps the route; the output's
+  `free.macro_base` says what the macro then sweeps, so the musician's Edge automation lands on other cutoffs.

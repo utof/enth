@@ -139,7 +139,7 @@ expression: v
           "type": "string"
         },
         "src": {
-          "description": "Source: a modulator id, `velocity`, `key`, `modwheel` or `macro1`..`macro8`.",
+          "description": "Source: a modulator id, `velocity`, `key`, `modwheel`, `pressure`, `timbre` or `macro1`..`macro8`.",
           "type": "string"
         }
       },

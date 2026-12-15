@@ -306,7 +306,13 @@ pub fn make_op(p: &Patch, (c, a, b, bits): Raw, fresh: &mut u32) -> Op {
                 .filter(|(pos, _)| pos.section == Section::Modulators || bits & 0x400 != 0)
                 .map(|(_, m)| ModSource::Module(m.id.clone()))
                 .collect();
-            srcs.extend([ModSource::Velocity, ModSource::Key, ModSource::ModWheel]);
+            srcs.extend([
+                ModSource::Velocity,
+                ModSource::Key,
+                ModSource::ModWheel,
+                ModSource::Pressure,
+                ModSource::Timbre,
+            ]);
             srcs.push(ModSource::Macro(
                 MacroIndex::new(usize::from(b) % 8).unwrap(),
             ));
