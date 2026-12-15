@@ -10,7 +10,7 @@ menu; the patches, the CLI and the plugin play them all.
 
 | Patch | For | Voices | Macros (1 to 4) | Pressure / timbre |
 | --- | --- | --- | --- | --- |
-| `sung-lead` | a sung line: `glottis` into a `vocal` formant filter | 1, legato, 70 ms glide | Vowel, Breath, Effort, Vibrato (also the mod wheel) | pressure: effort, level and vibrato; timbre: vowel |
+| `sung-lead` | a sung line: `glottis` into a `vocal` formant filter | 1, legato, 70 ms glide | Vowel, Breath, Effort, Vibrato (also the mod wheel), Closure | pressure: effort, level and vibrato; timbre: vowel |
 | `choir-pad` | slow choir chords: one `pad` (PADsynth) voice per note | 8 | Vowel, Ensemble, Brightness, Swell | pressure: brightness and level; timbre: vowel |
 | `morph-lead` | a lead moving between two measured spectra (`spectrum`) | 1, legato, 45 ms glide | Morph (also the mod wheel), Tone, Edge, Attack, Chorus | none |
 | `bent-bass` | a bass for scoops and bends: saw, sine sub, filter, then drive | 1, legato | Edge, Sub, Pluck, Tone | none |
@@ -58,24 +58,53 @@ Each macro alone from 0 to 1, the others at their saved values, at velocity 100 
 the mallet, E2 for the bass, C5 for the bell, C3 for the plucked string, a C major chord for the choir). LUFS is the
 loudness of the note's window; "peak" is the sample peak. No macro end made the limiter act in these renders.
 
-**sung-lead** (saved 0.5, 0.2, 0.4, 0.3)
+**sung-lead** (saved 0.5, 0.2, 0.4, 0.3, 0)
+
+Lane SNG (2026-12-15) answered the first listening review (December 15, 2026; [the backlog](../../docs/agent-feedback-backlog.md)).
+The listener wrote of this patch: "Clean, soft rounded vowel opening toward ah. The steps in the movement and
+flute-like sustain stand out. Add a demo with a brief tongue closure and voicing that restarts under the breath."
+Five additions, all routes, vias and modulators on the same two modules (no new kind), each measured alone and
+together in the phrase kit [`content/sng/`](../sng/README.md): a fifth macro, **Closure**; an airy pickup; a slow
+irregular drift and a softening fade; a late vibrato; formants that follow the pitch. The four old macros keep their
+names and saved values; the level is matched again (master -9.3 to -8.2 dB).
 
 - **Vowel**: the formants slide in a straight line from [u] (300, 870, 2240 Hz) through about [ʊ] to [ɑ] (730, 1090,
-  2440 Hz), as written in the routes. Spectral centroid 276 to 676 Hz; level -23.3 to -19.4 LUFS (it rises with the
-  vowel; 3.9 LU at C4, more at higher notes).
-- **Breath**: the noise between the harmonics, -35.9 to -26.3 dB under them; level flat (0.0 LU).
+  2440 Hz), as written in the routes, at C4; above it F1 follows the fundamental from below (F1 579 Hz on [u] at C5,
+  f0 523; it was 443) and every formant rises 1.2 semitones per octave played; the Vowel macro also adds a little
+  glottal tilt, and the formants widen with pitch. Spectral centroid 288 to 629 Hz; level -23.5 to -20.7 LUFS (the
+  loudest at 0.75, -20.0). The vowel's level swing at C3, G3, C4, G4, C5: 0.3, 3.0, 2.8, 4.5, 1.4 LU (it was 2.3, 3.8,
+  3.9, 5.7, 12.6; [the kit's pitch table](../sng/README.md#formants-and-loudness-against-pitch)).
+- **Breath**: the noise between the harmonics, -35.7 to -26.4 dB under them; level flat (0.1 LU). It also lengthens
+  the pickup's lead (below).
 - **Effort**: lax and breathy at 0 (glottis Rd 1.7), pressed at 1 (Rd 0.55), the glottis level and tilt moving with
-  it. H1-H2 +5.0 to -7.9 dB, centroid 339 to 525 Hz; level -25.2, -21.6 at 0.5, -22.4 at 1 (a pressed glottis has less
-  power, so the level peaks in the middle).
+  it. H1-H2 +6.0 to -6.5 dB, centroid 332 to 516 Hz; level -34.3, -26.3 at 0.25, -21.8 at 0.5, -22.5 at 1: below 0.4
+  Effort now also lowers the amplitude envelope's sustain (to 60 % at 0; the voicing falls twice as fast in dB as the
+  breath), so lowering it softens a held note (lane SNG; at 0 it was -25.2 LUFS, 9.1 LU louder).
 - **Vibrato** (and the mod wheel and pressure, added; lane VIA): how deep a 5.4 Hz vibrato goes, through a route's via
-  (`lfo1 -> glottis1.fine via env2`; env2 holds its sustain, which the macro drives 60 %, the wheel and pressure 40 %
-  each, summed and clamped), plus a little of the glottis's irregular flutter. The 5.4 Hz component 0.4 to 32 cents
-  (half peak-to-peak, a sine fit to the pitch track), pitch deviation 2.1 to 24.9 cents RMS; with the macro at 0, the
-  wheel or pressure at full gives 21 cents, all three at full 54; level flat. (Before lane VIA the macro moved only
-  the flutter, and the 5.4 Hz vibrato stayed at about 6 cents at every setting.)
-- Onset: two one-shot MSEGs at each note-on bring the voice in between 24 and 84 ms while a frication burst (the
-  vocal filter's consonant noise at 4.5 kHz) and extra breath fall away: in the first 40 ms the 3-8 kHz band is 10 dB
-  under the whole, against 39 dB under it in the sustain. A legato C4 to G4 glides 10 % to 90 % in 58 ms.
+  (`lfo1 -> glottis1.fine via env2`; env2 holds its sustain, which the macro drives 60 % through a one-shot MSEG that
+  holds it back for 350 ms and brings it in by 1.2 s (lane SNG), the wheel and pressure 40 % each at once, summed and
+  clamped), plus a little of the glottis's irregular flutter; a slow random source moves its depth and rate a
+  little (per-second spread on a held G4: 2.0 cents and 0.10 Hz, against 1.4 and 0.04 before). Over 0.4-1.9 s after
+  a note-on: pitch deviation 2.1 to 22.0 cents RMS, half peak-to-peak 4.2 to 39.7 cents; level flat. On a held G4 at 0.5 it stays at the flutter's 7-8 cents for the first second and is 15-16
+  cents from 1 s (it was 22 cents from 0.3 s); the wheel at full still gives 21-26 cents at once.
+- **Closure** (lane SNG; saved 0): a tongue closure between two vowels. Toward 1 the voicing falls (gone by 0.74 at
+  the saved Effort, a voice bar left at 1), turns breathier, the breath through the formants rises, F1 goes to 300 Hz
+  whatever the vowel and F2 and F3 rise toward an alveolar stop's loci. Moved alone on a held C4: -22.3, -26.5, -29.6,
+  -34.6, -45.1 LUFS at 0 to 1; the noise between the harmonics -34.6 to -2.4 dB; centroid 423 to 276 Hz at 0.5. Played
+  as a macro move in a slurred line its timing is the hand's (the voice back within 6 dB 28 to 107 ms after an opening
+  of 30 to 200 ms); with a note-off and a new note-on between two notes the patch times the return: the breath first,
+  the voicing after the pickup's lead (the kit's phrase: the voicing more than 30 dB down for 138 ms, back within
+  6 dB 117 ms after the new note).
+- Onset (lane SNG; it was two MSEGs with a consonant puff): one one-shot MSEG holds the voicing back while breath
+  sounds through the vowel's formants, then brings it in breathy (Rd 2.4 easing to 1.7): at velocity 100 and Breath
+  0.2 the voicing is 20 dB down for 92 ms, at -6 dB after 118 ms; 75 ms (Breath 0, velocity 127) to 188 ms (Breath 1,
+  velocity 40); the breath before it 13.5 to 17.4 dB under the held voice. It restarts at every note after a gap, not
+  on slurred notes. In the first 40 ms the 3-8 kHz band is 34.0 dB under the whole (it was 10 dB: the consonant puff is
+  gone), against 40.6 dB in the sustain. A legato C4 to G4 glides 10 % to 90 % in 56 ms.
+- Held notes drift (lane SNG): two smooth random sources (0.45 and 1.3 Hz) move the glottis level, Rd and breath and
+  F1 and F2 a little: on a held G4 the level's slow (0.1-1 Hz) movement is 0.19 dB RMS (it was 0.02), H1-H2's 0.15 dB
+  (0.01), the centroid's 0.04 semitones (0.01). After a note-off the voicing falls 30 dB in about 80 ms and the breath
+  in about 175 ms (both 100 ms before), and the release is 420 ms (it was 260).
 
 **choir-pad** (saved 0.3, 0.4, 0.5, 0.3)
 
@@ -156,6 +185,10 @@ loudness of the note's window; "peak" is the sample peak. No macro end made the 
   polyphony per voice-sample: choir-pad 8 voices 245 ns (10.6x real time), bell-glass 12 voices 80 ns (21.6x), mallet
   12 voices 90 ns (19.3x), plucked-string 8 voices 135 ns (19.3x): every patch's whole polyphony plays in real time on
   one core with room to spare.
+- **Lane SNG's sung lead** (8 modulators and 49 routes, against 5 and 23): its fast full-velocity phrase peaks at
+  -8.4 dBFS with no limiting; one voice with the ending measured 994 ns per sample, the old patch 994 ns, in an
+  interleaved pair of `enth bench` runs on the same busy laptop (load about 11; an earlier pair under more load read
+  1308 ns for the new and 2029 ns for the old, so the wall clock cannot tell them apart here).
 
 ## Checked
 
@@ -181,7 +214,8 @@ loudness of the note's window; "peak" is the sample peak. No macro end made the 
 
 ## What nobody verified
 
-- Nobody has listened: not the vowels, the choir, the morph, the bass's edge under a voice, the bells, the bar or the
+- Nobody has listened: not the vowels, lane SNG's closure, pickup, drift, late vibrato and pitch-following formants,
+  the choir, the morph, the bass's edge under a voice, the bells, the bar or the
   string. Whether a range is musical, whether the onset of the sung lead reads as a consonant, whether the pad's
   ensemble sounds like a choir, are all open.
 - The levels are matched by loudness (BS.1770) on one phrase per patch; a listener may find the struck patches louder

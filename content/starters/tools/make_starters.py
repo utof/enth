@@ -42,8 +42,11 @@ def depth(addr, a, b):
     return round(100 * (norm(key, b) - norm(key, a)), 2)
 
 
-def route(src, dst, d):
-    return {"src": src, "dst": dst, "depth": d}
+def route(src, dst, d, via=None):
+    r = {"src": src, "dst": dst, "depth": d}
+    if via:
+        r["via"] = via
+    return r
 
 
 def mseg(name, length_ms, points, **extra):
@@ -98,31 +101,79 @@ def patch(name, description, tags, voice, generators, voice_fx, modulators, rout
 U, A = (300, 870, 2240), (730, 1090, 2440)
 
 
-def sung_lead():
+# The five additions of lane SNG (2026-12-15), from the first listening review (docs/agent-feedback-backlog.md, December
+# 15): `sung_lead(features)` with none of them is lane PST's patch as it was (with lane VIA's via), byte for byte; the
+# starter has all five; content/sng/ renders each alone on the same phrase.
+SNG_FEATURES = ("closure", "pickup", "fade", "vibrato", "formants")
+
+
+def sung_lead(features=SNG_FEATURES):
+    features = set(features)
+    assert features <= set(SNG_FEATURES), features
     rd_lax, rd_tense = 1.7, 0.55
     g = {"rd": rd_lax, "level": 0, "tilt": 6, "breath": 2, "breath_pulse": 60, "flutter": 0, "jitter": 0.5,
          "shimmer": 0.3, "phase_mode": "reset"}
     v = {"f1": U[0], "f2": U[1], "f3": U[2], "structure": "cascade", "bandwidth": "speech", "resonance": 25,
          "consonant_freq": 4500, "consonant_width": 2.5}
-    mods = [adsr("env1", 8, 0, 100, 260, 20),
-            {"id": "lfo1", "kind": "lfo", "params": {"shape": "sine", "rate": 5.4}},
-            # Voicing in over 60 ms after a 25 ms consonant-and-air onset (one shot per phrase: legato notes do not
-            # restart it).
-            mseg("mseg1", 400, [(0, 0), (6, 0), (21, 100), (100, 100)]),
-            mseg("mseg2", 400, [(0, 100), (8, 100), (25, 0), (100, 0)]),
-            # The vibrato's amount (lane VIA, ADR-0009): attack and decay 0, so env2 holds its sustain, which the
-            # Vibrato macro, the mod wheel and pressure drive together; env2 is the via of the LFO's pitch route.
-            adsr("env2", 0, 0, 0, 260)]
+    env1 = adsr("env1", 8, 0, 100, 260, 20)
+    mods = [env1,
+            {"id": "lfo1", "kind": "lfo", "params": {"shape": "sine", "rate": 5.4}}]
+    if "pickup" in features:
+        # The airy pickup (SNG 2): one shot per phrase. Breath through the vowel's formants from the note's start; the
+        # voicing comes in after a lead (30 % of the length) and is full at 50 %, breathy (rd 2.4) as it starts and
+        # modal by the end of the fade-in; the breath falls as the voicing rises. The lead is 79 ms at the defaults
+        # (length 300 ms, Breath 0.2, velocity 100): Breath and velocity move it (routes below).
+        mods.append(mseg("mseg1", 300, [(0, 0), (30, 0), (50, 100), (100, 100)], curve2=-35))
+    else:
+        # Voicing in over 60 ms after a 25 ms consonant-and-air onset (one shot per phrase: legato notes do not
+        # restart it).
+        mods += [mseg("mseg1", 400, [(0, 0), (6, 0), (21, 100), (100, 100)]),
+                 mseg("mseg2", 400, [(0, 100), (8, 100), (25, 0), (100, 0)])]
+    # The vibrato's amount (lane VIA, ADR-0009): attack and decay 0, so env2 holds its sustain, which the
+    # Vibrato macro, the mod wheel and pressure drive together; env2 is the via of the LFO's pitch route.
+    mods.append(adsr("env2", 0, 0, 0, 260))
+    drift = "fade" in features or "vibrato" in features
+    if "vibrato" in features:
+        # The vibrato's onset (SNG 4): nothing for 350 ms, then an S-shaped rise to full by 1.2 s; one shot per
+        # articulated note. The Vibrato macro scales it (a via); the wheel and pressure still add at once.
+        mods.append(mseg("mseg3", 1600, [(0, 0), (22, 0), (48, 50), (75, 100), (100, 100)], curve2=-45, curve3=45))
+    if drift:
+        # Slow irregular drift (SNG 3): two smooth random sources at different rates (one new random target per
+        # cycle, smoothly joined). 0.45 Hz is Pink Trombone's slow tenseness wobble (0.36 and 0.46 Hz), 1.3 Hz a
+        # faster one between that and its pitch wobble (2.15 Hz).
+        mods += [{"id": "lfo2", "kind": "lfo", "params": {"shape": "smooth_random", "rate": 0.45}},
+                 {"id": "lfo3", "kind": "lfo", "params": {"shape": "smooth_random", "rate": 1.3}}]
+    if "formants" in features:
+        # F1 follows the fundamental from below (SNG 5): env3 holds clamp(c + key - b * vowel) (attack and decay 0),
+        # which is 0 until the note nears the vowel's F1 and then grows with the pitch; it raises F1 (and, through
+        # shift, every formant, F2 and F3 taken back), so F1 stays about 15 % above the fundamental (Joliveau, Smith
+        # and Wolfe 2004: sopranos tune R1 to f0; Faust's autobendFreq: F1 >= f0).
+        mods.append(adsr("env3", 0, 0, KF1_C, 20000))
     vowel = [route("macro1", f"vocal1.{k}", depth(f"vocal1.{k}", a, b))
              for k, a, b in zip(("f1", "f2", "f3"), U, A)]
     timbre = [route("timbre", r["dst"], round(r["depth"] / 2, 2)) for r in vowel]
+    if "pickup" in features:
+        onset = [route("mseg1", "vocal1.breath", -PICKUP_BREATH),
+                 route("mseg1", "glottis1.rd", -depth("glottis1.rd", rd_lax, PICKUP_RD)),
+                 # The lead: Breath 0 -> 1 lengthens it by an octave, a harder note shortens it.
+                 route("macro2", "mseg1.length", round(100 / math.log2(60000 / 10), 2)),
+                 route("velocity", "mseg1.length", round(-50 / math.log2(60000 / 10), 2))]
+        v["breath"] = PICKUP_BREATH
+        g["rd"] = PICKUP_RD
+    else:
+        onset = [route("mseg2", "vocal1.consonant", 10), route("mseg2", "vocal1.breath", 14)]
+    level_src = route("env1", "glottis1.level", 60, via="mseg1") if "fade" in features else \
+        route("mseg1", "glottis1.level", 60)
+    # Effort's and pressure's share of the voicing waits for the pickup's lead too (through mseg1); without the
+    # pickup the fade sends it through env1 like the rest.
+    level_via = "mseg1" if "pickup" in features else "env1" if "fade" in features else None
     routes = [
-        route("mseg1", "glottis1.level", 60),
-        route("mseg2", "vocal1.consonant", 10),
-        route("mseg2", "vocal1.breath", 14),
+        level_src,
+        *onset,
         # Vibrato: 5.4 Hz, up to +-60 cents with env2 at full (the Vibrato macro gives 60 % of it, the mod wheel and
         # pressure 40 % each, summed and clamped at 100 %), plus a little of the glottis's own irregular flutter.
-        route("lfo1", "glottis1.fine", 30),
+        route("lfo1", "glottis1.fine", 30, via="env2"),
+        route("mseg3", "env2.sustain", 60, via="macro4") if "vibrato" in features else
         route("macro4", "env2.sustain", 60),
         route("modwheel", "env2.sustain", 40),
         route("pressure", "env2.sustain", 40),
@@ -130,31 +181,114 @@ def sung_lead():
         route("macro2", "glottis1.breath", 22),
         route("macro2", "vocal1.breath", 3),
         route("macro3", "glottis1.rd", depth("glottis1.rd", rd_lax, rd_tense)),
-        route("macro3", "glottis1.level", 25),
+        route("macro3", "glottis1.level", 25, via=level_via),
         route("macro3", "glottis1.tilt", -15),
         route("macro4", "glottis1.flutter", 30),
         *timbre,
         route("pressure", "glottis1.rd", round(depth("glottis1.rd", rd_lax, rd_tense) / 2, 2)),
-        route("pressure", "glottis1.level", 15),
+        route("pressure", "glottis1.level", 15, via=level_via),
+    ]
+    if "formants" in features:
+        routes += [
+            # A small general rise of every formant with pitch (1.2 semitones per octave played), then the F1 rule.
+            route("key", "vocal1.shift", KEY_SHIFT),
+            route("key", "env3.sustain", 100),
+            route("macro1", "env3.sustain", -KF1_B),
+            route("timbre", "env3.sustain", round(-KF1_B / 2, 2)),
+            # Through mseg1 (0 at every articulated note-on): an envelope with attack and decay 0 still reads 1.0 for
+            # one control step before it settles on its sustain, and that one step of a formant jump rang the
+            # cascade (a 3 ms burst at -3.6 dB against the vowel, measured).
+            route("env3", "vocal1.f1", 100, via="mseg1"),
+            route("env3", "vocal1.shift", 100, via="mseg1"),
+            route("env3", "vocal1.f2", -100, via="mseg1"),
+            route("env3", "vocal1.f3", -100, via="mseg1"),
+            # The vowel's loudness across pitch: an open vowel loses a little top (its harmonics near F1 and F2 are
+            # what make it louder), and the formants widen a little with pitch (resonance 35 % at C3, 15 % at C5),
+            # so a harmonic landing on a formant matters less.
+            route("macro1", "glottis1.tilt", VOWEL_TILT),
+            route("timbre", "glottis1.tilt", VOWEL_TILT / 2),
+            route("key", "vocal1.resonance", -100),
+        ]
+    else:
         # Vowels at high notes: F1 a third of an octave higher per octave played and every formant up 2.9 st per
         # octave, so the fundamental does not fall far below F1 (glottis.md, "High notes").
-        route("key", "vocal1.f1", 100),
-        route("key", "vocal1.shift", 60),
-    ]
+        routes += [route("key", "vocal1.f1", 100), route("key", "vocal1.shift", 60)]
+    if "closure" in features:
+        # Closure (SNG 1, macro 5): an alveolar stop between two vowels. Toward 1 the voicing falls to nothing (by
+        # 0.74) and turns breathy, breath rises through the formants, and the formants leave the vowel: F1 falls to
+        # the [u]'s 300 Hz whatever the vowel (the Vowel macro's F1 route taken back through a via), F2 rises 0.9
+        # octave and F3 0.2 octave toward the alveolar loci (1800 and 2700 Hz; Delattre et al. 1955, Klatt 1980).
+        # Opened again, the tract opens first: the breath sounds through it before the voicing returns below 0.74
+        # (the hand or the performance sets how long that takes).
+        routes += [
+            route("macro5", "glottis1.level", CLOSE_LEVEL),
+            route("macro5", "glottis1.rd", CLOSE_RD),
+            route("macro5", "vocal1.breath", CLOSE_BREATH),
+            route("macro5", "vocal1.f1", -vowel[0]["depth"], via="macro1"),
+            route("macro5", "vocal1.f2", CLOSE_F2),
+            route("macro5", "vocal1.f3", CLOSE_F3),
+        ]
+    if drift:
+        # The level, rd, breath and formant drifts belong to the fade, the vibrato's depth and rate drifts to the
+        # vibrato.
+        vib = ("env2.", "lfo1.")
+        routes += [dict(r) for r in DRIFT_ROUTES
+                   if ("vibrato" in features if r["dst"].startswith(vib) else "fade" in features)]
+    if "fade" in features:
+        # Softening and the end (SNG 3). The voicing goes through env1 twice (its level routes have env1 as via), so
+        # whenever env1 falls (a lower Effort, a release, a gap between notes) the voicing falls twice as fast in dB
+        # as the breath, and Effort's and pressure's pressing fade with it (rd back toward 1.7). Effort below 0.4
+        # now lowers env1's sustain (to 60 % at 0: the voicing -8.9 dB, the breath -4.4 dB); at and above 0.4 nothing
+        # changes. The breath through the formants rises as env1 falls (a puff of air under a release).
+        for r in routes:
+            if r["dst"] == "glottis1.rd" and r["src"] in ("macro3", "pressure"):
+                r["via"] = "env1"
+        env1["params"]["release"] = FADE_RELEASE
+        env1["params"]["sustain"] = FADE_S0
+        env1["params"]["decay"] = 40  # from the attack's peak to a sustain under 100 % without a step
+        routes += [route("macro3", "env1.sustain", round((100 - FADE_S0) / 0.4, 2)),
+                   route("env1", "vocal1.breath", -FADE_AIR)]
+        v["breath"] = v.get("breath", 0) + FADE_AIR
+    named = [("Vowel", 0.5), ("Breath", 0.2), ("Effort", 0.4), ("Vibrato", 0.3)]
+    if "closure" in features:
+        named.append(("Closure", 0.0))
     out = patch(
         "Sung Lead", "A sung, choir-like lead: a glottal source into a vowel filter, played legato with glide.",
         ["lead", "vocal"],
         {"mode": "legato", "polyphony": 1, "glide": 70, "glide_mode": "legato", "amp_env": "env1"},
         [{"id": "glottis1", "kind": "glottis", "params": g}],
         [{"id": "vocal1", "kind": "vocal", "params": v}],
-        mods, routes,
-        [("Vowel", 0.5), ("Breath", 0.2), ("Effort", 0.4), ("Vibrato", 0.3)],
+        mods, routes, named,
         ending(width={"stereoize": 20, "high_width": 110}, reverb={"wet": -16}),
     )
-    for r in out["routes"]:
-        if r["src"] == "lfo1" and r["dst"] == "glottis1.fine":
-            r["via"] = "env2"
     return out
+
+
+# SNG's constants (measured choices: content/sng/README.md).
+PICKUP_BREATH = 14            # % of vocal1.breath at the phrase's first moment, falling as the voicing comes in
+PICKUP_RD = 2.4               # the glottis's rd as the voicing starts (GLO's breathy onset), easing to the lax 1.7
+CLOSE_LEVEL = -65             # Closure: the voicing at full closure: about a tenth of its level (a voice bar)
+CLOSE_RD = 30                 # Closure: rd up by 30 % of its log range at full closure (breathier)
+CLOSE_BREATH = 20             # Closure: breath through the formants at full closure, % (it takes over from the voicing)
+CLOSE_F2 = 27.1               # Closure: F2 up 0.9 octave (870 -> 1630 Hz on [u], 1090 -> 2030 on [a]; the locus 1800)
+CLOSE_F3 = 10.0               # Closure: F3 up 0.2 octave (to about 2600-2800 Hz)
+KEY_SHIFT = 25                # key -> shift: every formant up 1.2 semitones per octave played
+KF1_C = 2.5                   # env3's base: F1 starts following the pitch 3 semitones below C4 on [u]
+KF1_B = 16.7                  # how much the Vowel macro holds it back ([a]: from about F5)
+VOWEL_TILT = 15               # Vowel -> glottis tilt, % of its range (the open vowel's level, measured across pitch)
+FADE_RELEASE = 420            # env1's release: the breath's tail after note-off (the voicing's is about half)
+FADE_S0 = 60                  # env1's sustain at Effort 0 (100 % from Effort 0.4 up)
+FADE_AIR = 12                 # % of breath through the formants that a falling env1 lets through
+# The drift (SNG 3 and 4): depths in % of each destination's range, bipolar sources (+-depth).
+DRIFT_ROUTES = [
+    route("lfo2", "glottis1.level", 6), route("lfo3", "glottis1.level", 3),
+    route("lfo2", "glottis1.rd", -3), route("lfo3", "glottis1.rd", 2),
+    route("lfo3", "glottis1.breath", 2),
+    route("lfo3", "vocal1.f1", 1), route("lfo2", "vocal1.f1", -0.7),
+    route("lfo2", "vocal1.f2", 1),
+    route("lfo2", "env2.sustain", 8, via="mseg3"),
+    route("lfo3", "lfo1.rate", 0.6),
+]
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -427,7 +561,7 @@ PATCHES = {"sung-lead": sung_lead, "choir-pad": choir_pad, "morph-lead": morph_l
 
 
 # master.level (dB) per patch: each patch's reference phrase (measure/ref.py) at -23 LUFS (measure/level_match.py).
-LEVELS = {"sung-lead": -9.3, "choir-pad": -13.1, "morph-lead": -8.4, "bent-bass": -8.4, "bell-glass": -11.2, "mallet": 0.4, "plucked-string": 0.0}
+LEVELS = {"sung-lead": -8.2, "choir-pad": -13.1, "morph-lead": -8.4, "bent-bass": -8.4, "bell-glass": -11.2, "mallet": 0.4, "plucked-string": 0.0}
 
 
 def main():
