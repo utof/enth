@@ -1,0 +1,44 @@
+description = "Lane MPE: two notes on MPE member channels, each with its own pitch, pressure and timbre, under the zone master's bend, pressure and timbre. A saw through an svf at 100 % key tracking (so the filter follows the pitch), pressure on osc1.level (-50 %) and timbre on the filter's cutoff (+30 %). Note 0 (key 48) bends -0.375 semitones and presses 100/127, timbre +1; note 1 (key 55) bends -3 semitones and back, presses 64/127, timbre 96 (32/63). The master bends +1.0001 semitones at 0.3 s, presses 64/127 at 0.35 s (each note's sum clamps to 1), sets CC 74 to 32 (-0.5) at 0.4 s, recentres at 0.45 s, and bends -1 semitone at 0.65 s, during the releases (a released MPE note still follows the master). The engine renders the offline form (master values as the performance's, member values as each note's own); cli-equal plays it as MPE: the MPE Configuration Message first, the notes on member channels 2 and 3, their values as those channels' MIDI (bends at 48 semitones)."
+sample_rate = 48000
+seconds = 0.9
+
+[source]
+kind = "patch"
+mpe = true
+notes = [
+    { key = 48, velocity = 0.8, on_s = 0.0, off_s = 0.6 },
+    { key = 55, velocity = 0.8, on_s = 0.05, off_s = 0.6 },
+]
+bends = [
+    { time_s = 0.3, value = 12288 },
+    { time_s = 0.45, value = 8192 },
+    { time_s = 0.65, value = 4096 },
+]
+pressure = [{ time_s = 0.35, value = 0.5039370059967041 }]
+timbre = [{ time_s = 0.4, value = -0.5 }]
+note_pitch = [
+    { time_s = 0.1, note = 0, semitones = -0.375 },
+    { time_s = 0.15, note = 1, semitones = -3.0 },
+    { time_s = 0.5, note = 1, semitones = 0.0 },
+]
+note_pressure = [
+    { time_s = 0.12, note = 0, value = 0.787401556968689 },
+    { time_s = 0.2, note = 1, value = 0.5039370059967041 },
+]
+note_timbre = [
+    { time_s = 0.18, note = 0, value = 1.0 },
+    { time_s = 0.22, note = 1, value = 0.5079365372657776 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "filter1", kind = "svf", params = { cutoff = 1200, keytrack = 100 } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 2, decay = 0, sustain = 100, release = 80 } }]
+routes = [
+    { src = "pressure", dst = "osc1.level", depth = -50.0 },
+    { src = "timbre", dst = "filter1.cutoff", depth = 30.0 },
+]

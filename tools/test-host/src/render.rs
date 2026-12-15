@@ -442,6 +442,50 @@ impl JobRunner {
                     NoteExpressionType::Tuning,
                     *semitones,
                 )),
+                Kind::MidiPressure { channel, value } => self.events_in.push(&MidiEvent::new(
+                    time,
+                    0,
+                    [0xD0 | (channel & 0x0F), *value & 0x7F, 0],
+                )),
+                Kind::ChannelNoteOn {
+                    channel,
+                    key,
+                    note_id,
+                    velocity,
+                } => self.events_in.push(&NoteOnEvent::new(
+                    time,
+                    Pckn::new(0u16, u16::from(*channel), *key, *note_id),
+                    *velocity,
+                )),
+                Kind::ChannelNoteOff {
+                    channel,
+                    key,
+                    note_id,
+                } => self.events_in.push(&NoteOffEvent::new(
+                    time,
+                    Pckn::new(0u16, u16::from(*channel), *key, *note_id),
+                    0.0,
+                )),
+                Kind::NotePressure {
+                    key,
+                    note_id,
+                    value,
+                } => self.events_in.push(&NoteExpressionEvent::new(
+                    time,
+                    Pckn::new(0u16, 0u16, *key, *note_id),
+                    NoteExpressionType::Pressure,
+                    *value,
+                )),
+                Kind::NoteBrightness {
+                    key,
+                    note_id,
+                    value,
+                } => self.events_in.push(&NoteExpressionEvent::new(
+                    time,
+                    Pckn::new(0u16, 0u16, *key, *note_id),
+                    NoteExpressionType::Brightness,
+                    *value,
+                )),
             }
         }
         for port in &mut self.outputs {
