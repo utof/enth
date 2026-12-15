@@ -1,0 +1,247 @@
+{
+ "schema": 1,
+ "engine": "0.4.0",
+ "meta": {
+  "name": "Choir Pad",
+  "description": "A slow choir pad: one PADsynth voice per note morphing from 'ah' to 'oo', wide but mono-safe.",
+  "tags": [
+   "pad",
+   "vocal"
+  ]
+ },
+ "voice": {
+  "mode": "poly",
+  "polyphony": 8,
+  "amp_env": "env1"
+ },
+ "master": {
+  "level": -13.1
+ },
+ "generators": [
+  {
+   "id": "pad1",
+   "kind": "pad",
+   "params": {
+    "width": 30,
+    "width_scale": 1,
+    "spread": 50,
+    "level": 80,
+    "phase_mode": "free",
+    "seed": 7,
+    "a1": 0.0,
+    "a2": -4.0,
+    "a3": -6.0,
+    "a4": -5.0,
+    "a5": 0.0,
+    "a6": -6.0,
+    "a7": -10.0,
+    "a8": -8.0,
+    "a9": -3.0,
+    "a10": -12.0,
+    "a11": -18.0,
+    "a12": -20.0,
+    "a13": -22.0,
+    "a14": -24.0,
+    "a15": -26.0,
+    "a16": -28.0,
+    "a17": -30.0,
+    "a18": -32.0,
+    "a19": -30.0,
+    "a20": -34.0,
+    "a21": -40.0,
+    "a22": -46.0,
+    "a23": -52.0,
+    "a24": -60.0,
+    "b1": 0.0,
+    "b2": -2.0,
+    "b3": -8.0,
+    "b4": -16.0,
+    "b5": -20.0,
+    "b6": -24.0,
+    "b7": -28.0,
+    "b8": -32.0,
+    "b9": -36.0,
+    "b10": -40.0,
+    "b11": -44.0,
+    "b12": -48.0,
+    "b13": -52.0,
+    "b14": -56.0,
+    "b15": -60.0,
+    "b16": -60.0,
+    "b17": -60.0,
+    "b18": -60.0,
+    "b19": -60.0,
+    "b20": -60.0,
+    "b21": -60.0,
+    "b22": -60.0,
+    "b23": -60.0,
+    "b24": -60.0
+   }
+  }
+ ],
+ "voice_fx": [
+  {
+   "id": "filter1",
+   "kind": "svf",
+   "params": {
+    "mode": "lp",
+    "cutoff": 300,
+    "resonance": 8,
+    "keytrack": 30
+   }
+  }
+ ],
+ "fx": [
+  {
+   "id": "width1",
+   "kind": "width",
+   "params": {
+    "crossover": 180,
+    "low_width": 0,
+    "high_width": 100,
+    "stereoize": 0
+   }
+  },
+  {
+   "id": "reverb_send1",
+   "kind": "reverb_send",
+   "params": {
+    "dry": 0,
+    "wet": -14,
+    "room": 70,
+    "decay": 3500,
+    "low_cut": 180,
+    "high_cut": 7000,
+    "pre_delay": 40,
+    "duck": 4,
+    "duck_threshold": -30,
+    "duck_release": 350
+   }
+  },
+  {
+   "id": "delay_send1",
+   "kind": "delay_send",
+   "params": {
+    "sync": true,
+    "beats": "eighth_dotted",
+    "feedback": 30,
+    "low_cut": 300,
+    "high_cut": 4500,
+    "duck": 6,
+    "duck_threshold": -30,
+    "duck_release": 300,
+    "mix": 8
+   }
+  },
+  {
+   "id": "safety1",
+   "kind": "safety",
+   "params": {}
+  }
+ ],
+ "modulators": [
+  {
+   "id": "env1",
+   "kind": "adsr",
+   "params": {
+    "attack": 700,
+    "decay": 400,
+    "sustain": 100,
+    "release": 1800,
+    "velocity": 20
+   }
+  },
+  {
+   "id": "lfo1",
+   "kind": "lfo",
+   "params": {
+    "shape": "smooth_random",
+    "rate": 0.25,
+    "phase_mode": "free"
+   }
+  }
+ ],
+ "routes": [
+  {
+   "src": "macro1",
+   "dst": "pad1.morph",
+   "depth": 100
+  },
+  {
+   "src": "timbre",
+   "dst": "pad1.morph",
+   "depth": 50
+  },
+  {
+   "src": "lfo1",
+   "dst": "pad1.morph",
+   "depth": 6
+  },
+  {
+   "src": "macro2",
+   "dst": "pad1.spread",
+   "depth": 35
+  },
+  {
+   "src": "macro2",
+   "dst": "width1.high_width",
+   "depth": 10
+  },
+  {
+   "src": "macro3",
+   "dst": "filter1.cutoff",
+   "depth": 30.1
+  },
+  {
+   "src": "pressure",
+   "dst": "filter1.cutoff",
+   "depth": 10.03
+  },
+  {
+   "src": "pressure",
+   "dst": "pad1.level",
+   "depth": 20
+  },
+  {
+   "src": "macro4",
+   "dst": "env1.attack",
+   "depth": 28.09
+  },
+  {
+   "src": "macro4",
+   "dst": "env1.release",
+   "depth": 19.24
+  }
+ ],
+ "macros": [
+  {
+   "value": 0.3,
+   "name": "Vowel"
+  },
+  {
+   "value": 0.4,
+   "name": "Ensemble"
+  },
+  {
+   "value": 0.5,
+   "name": "Brightness"
+  },
+  {
+   "value": 0.3,
+   "name": "Swell"
+  },
+  {
+   "value": 0.0
+  },
+  {
+   "value": 0.0
+  },
+  {
+   "value": 0.0
+  },
+  {
+   "value": 0.0
+  }
+ ],
+ "slots": {}
+}

@@ -1,0 +1,74 @@
+description = "Lane PST starter bent-bass: the starter patch played with a jump of each macro, the mod wheel, a bend, channel pressure and CC 74; expected is the hash of `enth render` with checks/bent-bass.perf.json."
+sample_rate = 48000
+seconds = 2.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 28, velocity = 0.787401556968689, on_s = 0.05, off_s = 0.5 },
+    { key = 31, velocity = 0.787401556968689, on_s = 0.6, off_s = 1.0 },
+    { key = 40, velocity = 0.787401556968689, on_s = 1.1, off_s = 1.5 },
+]
+controls = [
+    { time_s = 0.4, source = "macro1", value = 0.75 },
+    { time_s = 0.5, source = "macro2", value = 0.75 },
+    { time_s = 0.6, source = "macro3", value = 0.75 },
+    { time_s = 0.7, source = "macro4", value = 0.75 },
+    { time_s = 0.9, source = "modwheel", value = 0.7559055089950562 },
+]
+bends = [
+    { time_s = 1.0, value = 12288 },
+    { time_s = 1.2, value = 8192 },
+]
+pressure = [
+    { time_s = 0.3, value = 0.787401556968689 },
+]
+timbre = [
+    { time_s = 0.35, value = 0.5079365372657776 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+meta = { name = "Bent Bass", description = "A bass for bends and scoops: a saw over a sine sub, its edge driven above 140 Hz and darkened above 2.4 kHz so it sits under a voice.", tags = ["bass"] }
+voice = { mode = "legato", polyphony = 1, glide = 0, glide_mode = "legato", amp_env = "env1" }
+master = { level = -8.4 }
+generators = [
+    { id = "osc1", kind = "osc", params = { wave = "saw", level = 80, phase_mode = "reset" } },
+    { id = "osc2", kind = "osc", params = { wave = "sine", semi = -12, level = 0, phase_mode = "reset" } },
+]
+voice_fx = [
+    { id = "filter1", kind = "svf", params = { mode = "lp", cutoff = 380, resonance = 15, keytrack = 40 } },
+    { id = "dist1", kind = "dist", params = { mode = "soft", drive = 0, mix = 0, keep_lows = 140, tone = 2400 } },
+]
+fx = [
+    { id = "width1", kind = "width", params = { crossover = 120, low_width = 0, high_width = 100, stereoize = 0 } },
+    { id = "reverb_send1", kind = "reverb_send", params = { dry = 0, wet = -30, room = 70, decay = 2200, low_cut = 300, high_cut = 7000, pre_delay = 35, duck = 9, duck_threshold = -30, duck_release = 350 } },
+    { id = "delay_send1", kind = "delay_send", params = { sync = true, beats = "eighth_dotted", feedback = 22, low_cut = 300, high_cut = 4500, duck = 15, duck_threshold = -30, duck_release = 300, mix = 0 } },
+    { id = "safety1", kind = "safety", params = {} },
+]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 2, decay = 500, sustain = 80, release = 90, velocity = 40 } },
+    { id = "env2", kind = "adsr", params = { attack = 0, decay = 260, sustain = 0, release = 120, velocity = 0 } },
+]
+routes = [
+    { src = "env2", dst = "filter1.cutoff", depth = 20.07 },
+    { src = "macro1", dst = "dist1.drive", depth = 60 },
+    { src = "macro1", dst = "dist1.mix", depth = 70 },
+    { src = "macro2", dst = "osc2.level", depth = 80 },
+    { src = "macro3", dst = "env2.decay", depth = -35 },
+    { src = "macro3", dst = "env1.sustain", depth = -30 },
+    { src = "macro4", dst = "filter1.cutoff", depth = 20.07 },
+    { src = "velocity", dst = "filter1.cutoff", depth = 5.01 },
+]
+macros = [
+    { value = 0.3, name = "Edge" },
+    { value = 0.5, name = "Sub" },
+    { value = 0.3, name = "Pluck" },
+    { value = 0.4, name = "Tone" },
+    { value = 0.0 },
+    { value = 0.0 },
+    { value = 0.0 },
+    { value = 0.0 },
+]
+slots = {}

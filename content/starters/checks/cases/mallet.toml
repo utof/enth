@@ -1,0 +1,72 @@
+description = "Lane PST starter mallet: the starter patch played with a jump of each macro, the mod wheel, a bend, channel pressure and CC 74; expected is the hash of `enth render` with checks/mallet.perf.json."
+sample_rate = 48000
+seconds = 2.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 60, velocity = 0.787401556968689, on_s = 0.05, off_s = 0.25 },
+    { key = 64, velocity = 0.787401556968689, on_s = 0.3, off_s = 0.5 },
+    { key = 67, velocity = 0.787401556968689, on_s = 0.6, off_s = 0.8 },
+]
+controls = [
+    { time_s = 0.4, source = "macro1", value = 0.75 },
+    { time_s = 0.5, source = "macro2", value = 0.75 },
+    { time_s = 0.6, source = "macro3", value = 0.75 },
+    { time_s = 0.7, source = "macro4", value = 0.75 },
+    { time_s = 0.9, source = "modwheel", value = 0.7559055089950562 },
+]
+bends = [
+    { time_s = 1.0, value = 12288 },
+    { time_s = 1.2, value = 8192 },
+]
+pressure = [
+    { time_s = 0.3, value = 0.787401556968689 },
+]
+timbre = [
+    { time_s = 0.35, value = 0.5079365372657776 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+meta = { name = "Mallet", description = "A mallet on a free-free bar: a short noise strike into a bank of the bar's modes, over a tuned resonator tube.", tags = ["pluck", "keys"] }
+voice = { mode = "poly", polyphony = 12, amp_env = "env1" }
+master = { level = 0.4 }
+generators = [
+    { id = "noise1", kind = "noise", params = { color = "white", level = 0 } },
+]
+voice_fx = [
+    { id = "filter1", kind = "svf", params = { mode = "lp", cutoff = 4000, resonance = 0 } },
+    { id = "modal1", kind = "modal", params = { strike = 1, gain = -18, mix = 100, structure = 0, brightness = 100, damping = 0, position = 0, keytrack = 100, r1 = 1.0, r2 = 2.756, r3 = 5.404, r4 = 8.933, r5 = 13.344, l1 = 0.0, l2 = -3.0, l3 = -6.0, l4 = -9.0, l5 = -12.0, l6 = -60.0, l7 = -60.0, l8 = -60.0, l9 = -60.0, l10 = -60.0, l11 = -60.0, l12 = -60.0, l13 = -60.0, l14 = -60.0, l15 = -60.0, l16 = -60.0, d1 = 2200.0, d2 = 1100.0, d3 = 600.0, d4 = 320.0, d5 = 200.0 } },
+    { id = "comb1", kind = "comb", params = { feedback = 0, damping = 3000, mix = 50, keytrack = 100 } },
+]
+fx = [
+    { id = "width1", kind = "width", params = { crossover = 160, low_width = 0, high_width = 100, stereoize = 25 } },
+    { id = "reverb_send1", kind = "reverb_send", params = { dry = 0, wet = -17, room = 70, decay = 2200, low_cut = 180, high_cut = 7000, pre_delay = 35, duck = 9, duck_threshold = -30, duck_release = 350 } },
+    { id = "delay_send1", kind = "delay_send", params = { sync = true, beats = "eighth_dotted", feedback = 22, low_cut = 300, high_cut = 4500, duck = 12, duck_threshold = -30, duck_release = 300, mix = 8 } },
+    { id = "safety1", kind = "safety", params = {} },
+]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 600, velocity = 60 } },
+    { id = "env2", kind = "adsr", params = { attack = 0, decay = 4, sustain = 0, release = 4, velocity = 0 } },
+]
+routes = [
+    { src = "env2", dst = "noise1.level", depth = 100 },
+    { src = "velocity", dst = "filter1.cutoff", depth = 15.9 },
+    { src = "macro1", dst = "modal1.position", depth = 70 },
+    { src = "macro2", dst = "modal1.damping", depth = 45 },
+    { src = "macro3", dst = "modal1.structure", depth = 45 },
+    { src = "macro4", dst = "comb1.feedback", depth = 49 },
+]
+macros = [
+    { value = 0.2, name = "Position" },
+    { value = 0.1, name = "Damping" },
+    { value = 0.0, name = "Stiffness" },
+    { value = 0.5, name = "Body" },
+    { value = 0.0 },
+    { value = 0.0 },
+    { value = 0.0 },
+    { value = 0.0 },
+]
+slots = {}

@@ -1,60 +1,147 @@
 //! **Lane JDG (2026-12-15).** What a patch's own parameters say about the pitches it plays, read before any estimate
 //! from its sound (docs/agent-cli.md, "Judging a patch in a phrase"):
 //!
-//! - its **layers**: every audible pitched generator (one with `semi` and `fine`) and where it plays against the
-//!   played note, `semi · 100 + fine` cents (a sub oscillator: −1200);
-//! - everything else that moves a note's pitch: the voice's mode and glide, and every route into a generator's
-//!   `semi` or `fine` with its source's settings (a vibrato LFO's rate and shape, an envelope's times, a macro's
-//!   value).
+//! - its **layers**: every heard pitched component and where it plays against the played note;
+//! - everything else that moves a note's pitch: the voice's mode and glide, and every route into a pitch key with its
+//!   source's settings (a vibrato LFO's rate and shape, an envelope's times, a macro's value).
+//!
+//! **Lane JDT (2026-12-15)** reads both from the table of pitch facts ([`super::facts`]) instead of generators'
+//! `semi` and `fine` alone: a layer is a pitched generator (`osc`, `wt`, `spectrum`, `glottis`, `partials`, `pad`; an
+//! `osc` synced to the first plays at its pitch) or a voice effect that rings at a pitch of its own (`string`,
+//! `comb`, `modal`; a `ladder` from 95.2 % resonance), so noise into a `string` is pitched. A pitch key moves a
+//! fundamental by a size the output gives in cents where it can: `semi` and `fine` by their units, `keytrack` per
+//! octave from middle C, a negative `comb.feedback` an octave down, a ringing ladder's `cutoff` by its ratio. A kind
+//! the table does not classify is never taken to keep the notes.
 //!
 //! Two patches with the same tuning play the same notes from the same performance, whatever their filters, drive or
 //! levels do to the spectrum: so a candidate whose tuning is the reference's is never rejected for its notes, and
 //! the pitch estimate only decides for a candidate whose own patch moves them. The layers also explain a harmonic
 //! family under the played notes: a sub layer an octave under makes one at half the notes' pitch.
 
-use enth_patch::catalogue::VoiceParam;
-use enth_patch::{ModSource, Patch, Section};
+use enth_patch::catalogue::{ModuleKind, VoiceParam};
+use enth_patch::{ModSource, ModuleInstance, Patch, Section};
 
-/// A parameter key that moves a generator's pitch.
-const KEYS: [&str; 2] = ["semi", "fine"];
+use super::facts::{self, Facts, How, Role};
+
 /// Layers within this many cents of a simple ratio count as on it (the notes guard's own bound).
 const SNAP_CENTS: f64 = 20.0;
 /// The largest denominator a layer's ratio is snapped to.
 const MAX_DEN: u32 = 8;
+/// Middle C (Hz): where key tracking pivots.
+const MIDDLE_C_HZ: f64 = 261.625_565_300_598_6;
 
-/// One audible pitched generator.
+/// One heard pitched component.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
-    /// The generator's id.
+    /// The module's id.
     pub id: String,
-    /// Where it plays against the played note (cents).
+    /// Where it plays against the played note (cents), at middle C when it does not follow the note fully.
     pub cents: f64,
+    /// How much it follows the note (1: fully; its pitch is `60 + keytrack·(note − 60)` semitones plus `cents`).
+    pub keytrack: f64,
+    /// A voice effect that rings at a pitch of its own (not a generator).
+    pub rings: bool,
+}
+
+impl Layer {
+    /// It follows the note fully, so `cents` is its distance from every note.
+    pub fn follows(&self) -> bool {
+        self.keytrack == 1.0
+    }
+}
+
+/// How a recorded value moves a pitch: what decides whether two values differ, and the size in cents.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Size {
+    /// This many cents per unit.
+    Cents(f64),
+    /// Key tracking in percent: per octave from middle C.
+    Keytrack,
+    /// A frequency (Hz).
+    Hz,
+    /// Only its sign matters: below 0 an octave under.
+    Sign,
+    /// No size (a toggle, a wobble).
+    Plain,
+    /// Whether a component sounds (`heard`) or rings (`rings`): 0 or 1.
+    Heard,
+}
+
+/// One value of a pitched module that its tuning depends on.
+#[derive(Clone, Debug, PartialEq)]
+struct Entry {
+    /// `osc1.fine`, or `osc1 heard`.
+    addr: String,
+    value: f64,
+    size: Size,
+}
+
+impl Entry {
+    fn same(&self, other: &Entry) -> bool {
+        match self.size {
+            Size::Sign => (self.value < 0.0) == (other.value < 0.0),
+            _ => self.value.to_bits() == other.value.to_bits() || self.value == other.value,
+        }
+    }
+
+    /// `osc1.fine 0 -> 45 (+45 cents)`: `self` is the candidate's, `w` the reference's.
+    fn change(&self, w: f64) -> String {
+        let v = self.value;
+        let round = |x: f64| (x * 100.0).round() / 100.0;
+        let size = match self.size {
+            Size::Cents(c) => Some(format!("{:+} cents", round((v - w) * c))),
+            Size::Keytrack => Some(format!(
+                "{:+} cents per octave from middle C",
+                round((v - w) * 12.0)
+            )),
+            Size::Hz if v > 0.0 && w > 0.0 => Some(format!(
+                "{:+} cents",
+                round(1200.0 * enth_dsp::util::math::log2(v / w))
+            )),
+            Size::Sign => Some(format!(
+                "{:+} cents: below 0 it rings an octave under",
+                if v < 0.0 { -1200.0 } else { 1200.0 }
+            )),
+            Size::Hz | Size::Plain | Size::Heard => None,
+        };
+        match size {
+            Some(s) => format!("{} {w} -> {v} ({s})", self.addr),
+            None => format!("{} {w} -> {v}", self.addr),
+        }
+    }
 }
 
 /// A patch's tuning: its layers and what else moves its pitch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tuning {
-    /// The audible pitched generators, in patch order.
+    /// The heard pitched components, in patch order (generators, then voice effects).
     pub layers: Vec<Layer>,
-    /// Every pitched generator's tuning, audible or not, as `(address, value)`: what the differences name.
-    values: Vec<(String, f64)>,
+    /// Every pitched module's tuning, heard or not: what the differences name.
+    values: Vec<Entry>,
     /// What else moves a pitch, one line each: the voice's glide (when it glides) and the pitch routes.
     movers: Vec<String>,
+    /// Modules of a kind the table of pitch facts does not classify, as `id (kind)`.
+    unknown: Vec<String>,
+    /// Heard generators, pitched or not (what excites a resonator).
+    excited: bool,
+    /// Heard generators with no pitch (noise), by id.
+    unpitched: Vec<String>,
 }
 
-/// Whether a generator's sound can be heard: enabled, and its `level` above 0 or moved by a route (a generator
-/// without a `level` is heard when enabled).
-fn audible(p: &Patch, m: &enth_patch::ModuleInstance) -> bool {
+/// Whether a module's sound can be heard: enabled, and its `heard` parameter (a generator's `level`, an effect's
+/// `mix`) above 0 or moved by a route (one without such a parameter is heard when enabled).
+fn heard(p: &Patch, m: &ModuleInstance, f: Option<&Facts>) -> bool {
     if !m.enabled {
         return false;
     }
-    match m.get("level") {
+    let key = f.and_then(|f| f.heard).unwrap_or("level");
+    match m.get(key) {
         None => true,
         Some(l) if l > 0.0 => true,
         Some(_) => p
             .routes
             .iter()
-            .any(|r| r.dst.module_id() == Some(&m.id) && r.dst.param() == "level" && r.depth > 0.0),
+            .any(|r| r.dst.module_id() == Some(&m.id) && r.dst.param() == key && r.depth > 0.0),
     }
 }
 
@@ -80,40 +167,208 @@ fn source_settings(p: &Patch, src: &ModSource) -> String {
     }
 }
 
+/// A pitched generator's offset from the note in cents (`semi · 100 + fine`, from the units).
+fn offset_cents(m: &ModuleInstance, f: &Facts) -> f64 {
+    f.pitch
+        .iter()
+        .filter(|k| k.how == How::Offset)
+        .filter_map(|k| {
+            let per = facts::cents_per_unit(m.kind, k.key)?;
+            m.get(k.key).map(|v| f64::from(v) * per)
+        })
+        .sum()
+}
+
+/// Whether a ladder (a shaper that [`facts::Rings`]) rings at its own pitch: heard, and its resonance at the threshold.
+fn ringing(p: &Patch, m: &ModuleInstance, f: &Facts) -> bool {
+    f.rings
+        .is_some_and(|r| m.get(r.key).is_some_and(|v| v >= r.from) && heard(p, m, Some(f)))
+}
+
 impl Tuning {
     /// Read `p`'s tuning.
     pub fn of(p: &Patch) -> Tuning {
-        let mut layers = Vec::new();
-        let mut values = Vec::new();
+        let mut t = Tuning {
+            layers: Vec::new(),
+            values: Vec::new(),
+            movers: Vec::new(),
+            unknown: Vec::new(),
+            excited: false,
+            unpitched: Vec::new(),
+        };
+        // The first enabled `osc` is the sync master: a later one with `sync` on plays at its pitch.
+        let master = p
+            .section(Section::Generators)
+            .iter()
+            .find(|m| m.kind == ModuleKind::Osc && m.enabled);
+        let master_cents = master
+            .and_then(|m| facts::of(m.kind).map(|f| offset_cents(m, f)))
+            .unwrap_or(0.0);
+        let mut wobbles = Vec::new();
         for m in p.section(Section::Generators) {
-            let (semi, fine) = (m.get(KEYS[0]), m.get(KEYS[1]));
-            if semi.is_none() && fine.is_none() {
+            let Some(f) = facts::of(m.kind) else {
+                t.unknown.push(format!("{} ({})", m.id, m.kind.key()));
                 continue;
-            }
-            let (s, f) = (
-                f64::from(semi.unwrap_or(0.0)),
-                f64::from(fine.unwrap_or(0.0)),
-            );
-            for (key, v) in KEYS.iter().zip([semi, fine]) {
-                if let Some(v) = v {
-                    values.push((format!("{}.{key}", m.id), f64::from(v)));
+            };
+            let on = heard(p, m, Some(f));
+            t.excited |= on;
+            match f.role {
+                Role::Pitched => {}
+                Role::Unpitched => {
+                    if on {
+                        t.unpitched.push(m.id.to_string());
+                    }
+                    continue;
                 }
+                _ => continue,
             }
-            values.push((
-                format!("{} heard", m.id),
-                if audible(p, m) { 1.0 } else { 0.0 },
-            ));
-            if audible(p, m) {
-                layers.push(Layer {
+            let slave = m.kind == ModuleKind::Osc
+                && master.is_some_and(|x| x.id != m.id)
+                && m.get("sync").is_some_and(|s| s > 0.5);
+            for k in f.pitch {
+                let Some(v) = m.get(k.key) else { continue };
+                let addr = format!("{}.{}", m.id, k.key);
+                let size = match k.how {
+                    How::Offset => match facts::cents_per_unit(m.kind, k.key) {
+                        Some(c) => Size::Cents(c),
+                        None => Size::Plain,
+                    },
+                    // The master ignores its own sync.
+                    How::SyncToFirst if master.is_some_and(|x| x.id == m.id) => continue,
+                    How::Wobble => {
+                        if on && v != 0.0 {
+                            wobbles.push(format!(
+                                "{addr} {v}{}: it moves the pitch around the note",
+                                m.kind.param(k.key).map_or("", |s| s.unit.suffix())
+                            ));
+                        }
+                        Size::Plain
+                    }
+                    _ => Size::Plain,
+                };
+                t.values.push(Entry {
+                    addr,
+                    value: f64::from(v),
+                    size,
+                });
+            }
+            t.values.push(Entry {
+                addr: format!("{} heard", m.id),
+                value: if on { 1.0 } else { 0.0 },
+                size: Size::Heard,
+            });
+            if on {
+                t.layers.push(Layer {
                     id: m.id.to_string(),
-                    cents: 100.0 * s + f,
+                    cents: if slave {
+                        master_cents
+                    } else {
+                        offset_cents(m, f)
+                    },
+                    keytrack: 1.0,
+                    rings: false,
                 });
             }
         }
-        let mut movers = Vec::new();
+        for m in p.section(Section::VoiceFx) {
+            let Some(f) = facts::of(m.kind) else {
+                t.unknown.push(format!("{} ({})", m.id, m.kind.key()));
+                continue;
+            };
+            if f.role == Role::Resonator {
+                let mut layer = Layer {
+                    id: m.id.to_string(),
+                    cents: 0.0,
+                    keytrack: 1.0,
+                    rings: true,
+                };
+                for k in f.pitch {
+                    let Some(v) = m.get(k.key) else { continue };
+                    let v = f64::from(v);
+                    let size = match k.how {
+                        How::Offset => {
+                            let c = facts::cents_per_unit(m.kind, k.key).unwrap_or(0.0);
+                            layer.cents += v * c;
+                            Size::Cents(c)
+                        }
+                        How::Keytrack => {
+                            layer.keytrack = v / 100.0;
+                            Size::Keytrack
+                        }
+                        How::OctaveUnderBelowZero => {
+                            if v < 0.0 {
+                                layer.cents -= 1200.0;
+                            }
+                            Size::Sign
+                        }
+                        _ => Size::Plain,
+                    };
+                    t.values.push(Entry {
+                        addr: format!("{}.{}", m.id, k.key),
+                        value: v,
+                        size,
+                    });
+                }
+                // A resonator rings only when something excites it.
+                let on = heard(p, m, Some(f)) && t.excited;
+                t.values.push(Entry {
+                    addr: format!("{} heard", m.id),
+                    value: if on { 1.0 } else { 0.0 },
+                    size: Size::Heard,
+                });
+                if on {
+                    t.layers.push(layer);
+                }
+            } else if let Some(r) = f.rings {
+                let on = ringing(p, m, f) && t.excited;
+                t.values.push(Entry {
+                    addr: format!("{} rings", m.id),
+                    value: if on { 1.0 } else { 0.0 },
+                    size: Size::Heard,
+                });
+                if on {
+                    let mut layer = Layer {
+                        id: m.id.to_string(),
+                        cents: 0.0,
+                        keytrack: 0.0,
+                        rings: true,
+                    };
+                    for k in r.pitch {
+                        let Some(v) = m.get(k.key) else { continue };
+                        let v = f64::from(v);
+                        let size = match k.how {
+                            How::Frequency => {
+                                layer.cents = 1200.0 * enth_dsp::util::math::log2(v / MIDDLE_C_HZ);
+                                Size::Hz
+                            }
+                            How::Keytrack => {
+                                layer.keytrack = v / 100.0;
+                                Size::Keytrack
+                            }
+                            _ => Size::Plain,
+                        };
+                        t.values.push(Entry {
+                            addr: format!("{}.{}", m.id, k.key),
+                            value: v,
+                            size,
+                        });
+                    }
+                    t.layers.push(layer);
+                }
+            }
+        }
+        for m in p
+            .section(Section::Fx)
+            .iter()
+            .chain(p.section(Section::Modulators))
+        {
+            if facts::of(m.kind).is_none() {
+                t.unknown.push(format!("{} ({})", m.id, m.kind.key()));
+            }
+        }
         // A glide moves every note's start: the voice's mode, glide and glide mode then belong to the tuning.
         if p.voice.get(VoiceParam::Glide) > 0.0 {
-            movers.push(format!(
+            t.movers.push(format!(
                 "voice glide {} ms, mode {}, glide mode {}",
                 p.voice.get(VoiceParam::Glide),
                 p.voice.get(VoiceParam::Mode),
@@ -121,52 +376,74 @@ impl Tuning {
             ));
         }
         for r in &p.routes {
-            let to_generator = r
-                .dst
-                .module_id()
-                .and_then(|id| p.find(id))
-                .is_some_and(|(pos, _)| pos.section == Section::Generators);
-            if to_generator && KEYS.contains(&r.dst.param()) {
-                movers.push(format!(
+            let Some((_, m)) = r.dst.module_id().and_then(|id| p.find(id)) else {
+                continue;
+            };
+            let Some(f) = facts::of(m.kind) else { continue };
+            let param = r.dst.param();
+            let moves = match f.role {
+                Role::Pitched | Role::Resonator => f.pitch.iter().any(|k| k.key == param),
+                Role::Shaper => {
+                    ringing(p, m, f)
+                        && f.rings
+                            .is_some_and(|x| x.pitch.iter().any(|k| k.key == param))
+                }
+                _ => false,
+            };
+            if moves {
+                t.movers.push(format!(
                     "route {} -> {} {} % ({})",
                     r.src,
                     r.dst,
                     r.depth,
                     source_settings(p, &r.src)
                 ));
+            } else if facts::audio_in(m.kind, param)
+                && let Some(why) = off_whole(p, m, f, &r.src)
+            {
+                t.movers.push(format!(
+                    "route {} -> {} {} % ({why})",
+                    r.src, r.dst, r.depth
+                ));
             }
         }
-        Tuning {
-            layers,
-            values,
-            movers,
-        }
+        t.movers.extend(wobbles);
+        t
     }
 
     /// What differs between `self` (a candidate) and `other` (the reference), in words; empty when the two play the
     /// same notes from the same performance.
     pub fn differences(&self, other: &Tuning) -> Vec<String> {
         let mut out = Vec::new();
-        for (addr, v) in &self.values {
-            let heard = addr.strip_suffix(" heard");
-            match (other.values.iter().find(|(a, _)| a == addr), heard) {
-                (Some((_, w)), _) if w == v => {}
-                (Some(_), Some(id)) => out.push(format!(
-                    "{id} {}",
-                    if *v > 0.5 {
-                        "sounds now"
-                    } else {
-                        "is silent now"
-                    }
-                )),
-                (Some((_, w)), None) => out.push(format!("{addr} {w} -> {v}")),
-                (None, Some(id)) if *v > 0.5 => out.push(format!("{id} is new")),
+        for u in self.unknown.iter().chain(&other.unknown) {
+            let line = format!(
+                "{u}: a kind the judge's table of pitch facts does not classify, so its pitch is not known"
+            );
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+        for v in &self.values {
+            let theirs = other.values.iter().find(|a| a.addr == v.addr);
+            match (theirs, v.size) {
+                (Some(w), _) if v.same(w) => {}
+                (Some(_), Size::Heard) => out.push(heard_words(&v.addr, v.value > 0.5, false)),
+                (Some(w), _) => out.push(v.change(w.value)),
+                (None, Size::Heard) if v.value > 0.5 => {
+                    out.push(heard_words(&v.addr, true, true));
+                }
                 (None, _) => {}
             }
         }
-        for (addr, w) in &other.values {
-            if addr.ends_with(" heard") && *w > 0.5 && !self.values.iter().any(|(a, _)| a == addr) {
-                out.push(format!("{} is gone", addr.trim_end_matches(" heard")));
+        for w in &other.values {
+            if w.size == Size::Heard
+                && w.value > 0.5
+                && !self.values.iter().any(|a| a.addr == w.addr)
+            {
+                out.push(match w.addr.strip_suffix(" rings") {
+                    Some(id) => format!("{id} is gone (it rang at its cutoff)"),
+                    None => format!("{} is gone", w.addr.trim_end_matches(" heard")),
+                });
             }
         }
         for m in &self.movers {
@@ -182,26 +459,90 @@ impl Tuning {
         out
     }
 
-    /// Without a reference: whether the patch plays the performance's notes as written. Every layer sits within
-    /// [`SNAP_CENTS`] of a whole number of octaves, at least one of them on the note itself, and nothing else moves
-    /// the pitch (no glide, no pitch route).
+    /// Without a reference: whether the patch plays the performance's notes as written. Every layer follows the note
+    /// fully and sits within [`SNAP_CENTS`] of a whole number of octaves, at least one of them on the note itself,
+    /// nothing else moves the pitch (no glide, no pitch route, no wobble), and every kind in it is classified.
     pub fn plays_the_notes(&self) -> bool {
-        let near = |c: f64, target: f64| (c - target).abs() <= SNAP_CENTS;
-        self.movers.is_empty()
-            && !self.layers.is_empty()
-            && self.layers.iter().any(|l| near(l.cents, 0.0))
-            && self
-                .layers
-                .iter()
-                .all(|l| near(l.cents, 1200.0 * (l.cents / 1200.0).round()))
+        self.why_not_as_written().is_empty()
     }
 
-    /// The common fundamental of the layers as a ratio of the played note (a saw on the note and a sub an octave
-    /// under: 1/2), from each layer's ratio snapped to `p/q` (q at most 8, within [`SNAP_CENTS`]); layers that snap
-    /// to no such ratio are left out. `None` without a layer that snaps.
+    /// Why the patch does not play the notes as written, in words (empty when it does; [`Tuning::plays_the_notes`]).
+    pub fn why_not_as_written(&self) -> Vec<String> {
+        let near = |c: f64, target: f64| (c - target).abs() <= SNAP_CENTS;
+        let mut why = Vec::new();
+        if !self.unknown.is_empty() {
+            why.push(format!(
+                "{}: not in the judge's table of pitch facts",
+                self.unknown.join(", ")
+            ));
+        }
+        if self.layers.is_empty() {
+            why.push(if self.unpitched.is_empty() {
+                "nothing in it sounds pitched".to_owned()
+            } else {
+                format!(
+                    "nothing in it is pitched: {} has no pitch, and no voice effect after it rings at one (string, comb, modal)",
+                    self.unpitched.join(" and ")
+                )
+            });
+        }
+        for l in &self.layers {
+            if !l.follows() {
+                why.push(format!(
+                    "{} follows the note by {} % (keytrack), from middle C",
+                    l.id,
+                    (l.keytrack * 100.0 * 100.0).round() / 100.0
+                ));
+            } else if !near(l.cents, 1200.0 * (l.cents / 1200.0).round()) {
+                why.push(format!(
+                    "{} plays {} cents from the note, not a whole number of octaves",
+                    l.id,
+                    l.cents.round()
+                ));
+            }
+        }
+        if !self.layers.is_empty()
+            && !self
+                .layers
+                .iter()
+                .any(|l| l.follows() && near(l.cents, 0.0))
+            && why.is_empty()
+        {
+            why.push("no layer plays on the note itself".to_owned());
+        }
+        why.extend(
+            self.movers
+                .iter()
+                .map(|m| format!("it moves the pitch: {m}")),
+        );
+        why
+    }
+
+    /// The layers that ring at a pitch of their own when no generator is pitched (noise into a `string`): `string1`.
+    /// Empty when a pitched generator sounds.
+    pub fn pitched_by_effects(&self) -> Vec<String> {
+        if self.layers.iter().any(|l| !l.rings) {
+            return Vec::new();
+        }
+        self.layers.iter().map(|l| l.id.clone()).collect()
+    }
+
+    /// The heard generators with no pitch (noise), by id.
+    pub fn unpitched(&self) -> &[String] {
+        &self.unpitched
+    }
+
+    /// The modules of a kind the table of pitch facts does not classify, as `id (kind)`.
+    pub fn unknown(&self) -> &[String] {
+        &self.unknown
+    }
+
+    /// The common fundamental of the layers that follow the note fully, as a ratio of the played note (a saw on the
+    /// note and a sub an octave under: 1/2), from each layer's ratio snapped to `p/q` (q at most 8, within
+    /// [`SNAP_CENTS`]); layers that snap to no such ratio are left out. `None` without a layer that snaps.
     pub fn common_fundamental(&self) -> Option<(u32, u32)> {
         let mut acc: Option<(u32, u32)> = None;
-        for l in &self.layers {
+        for l in self.layers.iter().filter(|l| l.follows()) {
             let Some(r) = snap(l.cents) else { continue };
             acc = Some(match acc {
                 None => r,
@@ -215,9 +556,61 @@ impl Tuning {
     pub fn under(&self) -> Vec<String> {
         self.layers
             .iter()
-            .filter(|l| l.cents < -SNAP_CENTS)
+            .filter(|l| l.follows() && l.cents < -SNAP_CENTS)
             .map(|l| format!("{} ({} cents)", l.id, l.cents.round()))
             .collect()
+    }
+}
+
+fn heard_words(addr: &str, now: bool, new: bool) -> String {
+    match (addr.strip_suffix(" rings"), addr.strip_suffix(" heard")) {
+        (Some(id), _) if new => format!("{id} is new and rings at its cutoff"),
+        (Some(id), _) => format!(
+            "{id} {}",
+            if now {
+                "rings at its cutoff now (self-oscillation)"
+            } else {
+                "no longer rings at its cutoff"
+            }
+        ),
+        (None, Some(id)) if new => format!("{id} is new"),
+        (None, Some(id)) => format!("{id} {}", if now { "sounds now" } else { "is silent now" }),
+        (None, None) => addr.to_owned(),
+    }
+}
+
+/// A route from a generator into `carrier`'s audio input (`wt`'s `pm`, `am`): why it moves the heard pitch, when the
+/// two are not in a whole ratio (the sidebands then sit on a fundamental under the note); `None` when they are, or
+/// when the source is not a generator.
+pub(super) fn off_whole(
+    p: &Patch,
+    carrier: &ModuleInstance,
+    f: &Facts,
+    src: &ModSource,
+) -> Option<String> {
+    let ModSource::Module(id) = src else {
+        return None;
+    };
+    let (pos, m) = p.find(id)?;
+    if pos.section != Section::Generators {
+        return None;
+    }
+    let g = facts::of(m.kind)?;
+    if g.role != Role::Pitched {
+        return None;
+    }
+    let cents = offset_cents(m, g) - offset_cents(carrier, f);
+    match snap(cents) {
+        Some((_, 1)) => None,
+        Some((a, b)) => Some(format!(
+            "{id} at {a}/{b} of {}'s pitch: its sidebands sit on 1/{b} of it",
+            carrier.id
+        )),
+        None => Some(format!(
+            "{id} {} cents from {}: its sidebands are not harmonics of the note",
+            cents.round(),
+            carrier.id
+        )),
     }
 }
 
@@ -265,5 +658,151 @@ mod tests {
         assert_eq!(ratio_gcd((1, 1), (1, 2)), (1, 2));
         assert_eq!(ratio_gcd((1, 1), (3, 2)), (1, 2));
         assert_eq!(ratio_gcd((1, 1), (2, 1)), (1, 1));
+    }
+
+    use super::super::test_patch as patch;
+
+    /// Noise plucking a string: `string` holds its parameters, `extra` more voice effects.
+    fn plucked(string: &str, extra: &str) -> Patch {
+        patch(&format!(
+            r#"{{"schema":1,"voice":{{"amp_env":"env1"}},
+ "generators":[{{"id":"noise1","kind":"noise","params":{{"level":80}}}}],
+ "voice_fx":[{{"id":"string1","kind":"string","params":{{{string}}}}}{extra}],
+ "modulators":[{{"id":"env1","kind":"adsr","params":{{"attack":0,"sustain":100}}}}]}}"#
+        ))
+    }
+
+    #[test]
+    fn noise_into_a_string_is_pitched() {
+        let t = Tuning::of(&plucked("", ""));
+        assert_eq!(t.layers.len(), 1, "{t:?}");
+        assert!(t.plays_the_notes(), "{:?}", t.why_not_as_written());
+        assert_eq!(t.pitched_by_effects(), ["string1"]);
+        assert_eq!(t.differences(&t), Vec::<String>::new());
+        // Without the string: nothing pitched, and the words say so.
+        let bare = patch(
+            r#"{"schema":1,"generators":[{"id":"noise1","kind":"noise","params":{"level":80}}]}"#,
+        );
+        let why = Tuning::of(&bare).why_not_as_written();
+        assert!(
+            why.iter().any(|w| w.contains("noise1 has no pitch")),
+            "{why:?}"
+        );
+    }
+
+    #[test]
+    fn a_resonators_pitch_keys_differ_with_their_size() {
+        let r = Tuning::of(&plucked("", ""));
+        let up = Tuning::of(&plucked(r#""semi":1"#, ""));
+        assert_eq!(up.differences(&r), ["string1.semi 0 -> 1 (+100 cents)"]);
+        let half = Tuning::of(&plucked(r#""keytrack":50"#, ""));
+        assert_eq!(
+            half.differences(&r),
+            ["string1.keytrack 100 -> 50 (-600 cents per octave from middle C)"]
+        );
+        assert!(!half.plays_the_notes());
+        // Damping and stiffness move partials, not the fundamental.
+        let stiff = Tuning::of(&plucked(r#""stiffness":80,"damping":70"#, ""));
+        assert_eq!(stiff.differences(&r), Vec::<String>::new());
+        // A comb: its semi, and a negative feedback an octave under; a positive change is no pitch change.
+        let comb = |params: &str| {
+            Tuning::of(&plucked(
+                "",
+                &format!(r#",{{"id":"comb1","kind":"comb","params":{{{params}}}}}"#),
+            ))
+        };
+        let c = comb("");
+        assert_eq!(
+            comb(r#""semi":-2"#).differences(&c),
+            ["comb1.semi 0 -> -2 (-200 cents)"]
+        );
+        assert_eq!(
+            comb(r#""feedback":80"#).differences(&c),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            comb(r#""feedback":-50"#).differences(&c),
+            ["comb1.feedback 50 -> -50 (-1200 cents: below 0 it rings an octave under)"]
+        );
+        // A route into a resonator's pitch moves it.
+        let lfo = patch(
+            r#"{"schema":1,"generators":[{"id":"noise1","kind":"noise"}],
+ "voice_fx":[{"id":"string1","kind":"string"}],
+ "modulators":[{"id":"lfo1","kind":"lfo"}],
+ "routes":[{"src":"lfo1","dst":"string1.semi","depth":5}]}"#,
+        );
+        let d = Tuning::of(&lfo).differences(&r);
+        assert!(
+            d.iter().any(|x| x.contains("route lfo1 -> string1.semi")),
+            "{d:?}"
+        );
+    }
+
+    #[test]
+    fn a_synced_osc_plays_at_the_first_ones_pitch() {
+        let two = |semi: f64, sync: bool| {
+            patch(&format!(
+                r#"{{"schema":1,"generators":[{{"id":"osc1","kind":"osc"}},
+ {{"id":"osc2","kind":"osc","params":{{"semi":{semi},"sync":{sync}}}}}]}}"#
+            ))
+        };
+        let free = Tuning::of(&two(7.0, false));
+        assert!(!free.plays_the_notes());
+        let synced = Tuning::of(&two(7.0, true));
+        assert!(
+            synced.plays_the_notes(),
+            "{:?}",
+            synced.why_not_as_written()
+        );
+        assert_eq!(synced.differences(&free), ["osc2.sync 0 -> 1"]);
+    }
+
+    #[test]
+    fn a_ringing_ladder_is_a_layer_at_its_cutoff() {
+        let ladder = |res: f64, cutoff: f64| {
+            patch(&format!(
+                r#"{{"schema":1,"generators":[{{"id":"osc1","kind":"osc"}}],
+ "voice_fx":[{{"id":"ladder1","kind":"ladder","params":{{"resonance":{res},"cutoff":{cutoff},"keytrack":100}}}}]}}"#
+            ))
+        };
+        let quiet = Tuning::of(&ladder(50.0, 700.0));
+        assert_eq!(quiet.layers.len(), 1);
+        // Its cutoff is no pitch while it does not ring.
+        assert_eq!(
+            Tuning::of(&ladder(50.0, 900.0)).differences(&quiet),
+            Vec::<String>::new()
+        );
+        let rings = Tuning::of(&ladder(100.0, 700.0));
+        assert_eq!(rings.layers.len(), 2);
+        let d = Tuning::of(&ladder(100.0, 800.0)).differences(&rings);
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(
+            d[0].starts_with("ladder1.cutoff 700 -> 800 (+231.17 cents)"),
+            "{d:?}"
+        );
+        assert!(
+            rings
+                .differences(&quiet)
+                .iter()
+                .any(|x| x.contains("rings at its cutoff now"))
+        );
+    }
+
+    #[test]
+    fn a_whole_ratio_pm_keeps_the_notes() {
+        let fm = |semi: f64| {
+            patch(&format!(
+                r#"{{"schema":1,"generators":[{{"id":"wt1","kind":"wt"}},
+ {{"id":"osc1","kind":"osc","params":{{"wave":"sine","semi":{semi},"level":0}}}}],
+ "routes":[{{"src":"osc1","dst":"wt1.pm","depth":50}}]}}"#
+            ))
+        };
+        assert!(Tuning::of(&fm(12.0)).plays_the_notes());
+        let fifth = Tuning::of(&fm(7.0));
+        let why = fifth.why_not_as_written();
+        assert!(
+            why.iter().any(|w| w.contains("sidebands sit on 1/2")),
+            "{why:?}"
+        );
     }
 }

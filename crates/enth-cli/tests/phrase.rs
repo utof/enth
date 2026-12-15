@@ -1268,3 +1268,338 @@ fn errors_say_what_to_do() {
     let o = run(&["phrase", "rank", &p, "--spec", "{nope"]);
     assert_eq!(json(&o)["error"], "bad_spec");
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Where the pitch comes from (lane JDT): voice effects that ring at a pitch, partials that are not harmonics
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A2, D3 and G2: far from middle C, where a key tracking under 100 % moves a note most.
+const PLUCK_PERF: &str = r#"{"schema":"enth.perf/1","dur_s":3.6,
+ "notes":[{"note":45,"vel":100,"on_s":0.0,"off_s":1.0},
+          {"note":50,"vel":100,"on_s":1.2,"off_s":2.2},
+          {"note":43,"vel":100,"on_s":2.4,"off_s":3.4}]}"#;
+
+/// White noise into the voice effect `fx` (one JSON object): the voice has no pitched generator, its pitch is the
+/// effect's.
+fn excited(fx: &str) -> String {
+    format!(
+        r#"{{"schema":1,"meta":{{"name":"excited"}},
+ "voice":{{"amp_env":"env1"}},
+ "master":{{"level":-6}},
+ "generators":[{{"id":"noise1","kind":"noise","params":{{"color":"white","level":80}}}}],
+ "voice_fx":[{fx}],
+ "modulators":[{{"id":"env1","kind":"adsr","params":{{"attack":1,"decay":300,"sustain":100,"release":200}}}}]}}"#
+    )
+}
+
+/// `kind` with `params` (the inside of its params object) as a voice effect `{kind}1`.
+fn fx(kind: &str, params: &str) -> String {
+    format!(r#"{{"id":"{kind}1","kind":"{kind}","params":{{{params}}}}}"#)
+}
+
+/// A free-free bar's first four modes (1, 2.756, 5.404, 8.933), the other twelve off.
+const BAR: &str = r#""r2":2.756,"r3":5.404,"r4":8.933,"l5":-60,"l6":-60,"l7":-60,"l8":-60,"l9":-60,"l10":-60,
+ "l11":-60,"l12":-60,"l13":-60,"l14":-60,"l15":-60,"l16":-60"#;
+
+/// The instrument `patch` rendered over [`PLUCK_PERF`] as the target (`{tag}.wav`), the performance, and a spec over
+/// two windows with `extra` (a leading comma) in it.
+fn excited_spec(s: &Scratch, tag: &str, patch: &str, extra: &str) -> (String, String) {
+    let (l, r) = render(patch, PLUCK_PERF);
+    let track = s.path(&format!("{tag}.wav"));
+    write_wav(&track, &l, &r);
+    let perf = s.write("pluck.perf.json", PLUCK_PERF);
+    let spec = format!(
+        r#"{{"target":"{track}","target_signal":"track","perf":"{perf}"{extra},
+ "windows":[{{"name":"a2-d3","start_s":0.0,"end_s":2.2}},{{"name":"g2","start_s":2.4,"end_s":3.4}}]}}"#
+    );
+    (spec, perf)
+}
+
+fn has_flag(x: &enth_cli::schema::PhraseRankedOut, flag: &str) -> bool {
+    x.overall.flags.iter().any(|f| f == flag)
+}
+
+/// Noise plucks a `string`: the voice is pitched by the string. Its `semi` and `keytrack` decide the notes (before
+/// lane JDT a candidate a semitone up was "kept", as no generator's `semi` or `fine` had moved), with the size.
+#[test]
+fn a_string_plucked_by_noise_keeps_its_notes_from_the_string() {
+    let s = Scratch::new("phrase_string_notes");
+    let reference = excited(&fx("string", ""));
+    let refp = s.write("string.patch.json", &reference);
+    let (spec, _) = excited_spec(
+        &s,
+        "string",
+        &reference,
+        &format!(r#","reference":"{refp}""#),
+    );
+    let spec = s.write("string.phrase.json", &spec);
+    let damped = s.write(
+        "damped.patch.json",
+        &excited(&fx("string", r#""damping":60"#)),
+    );
+    let up = s.write("up.patch.json", &excited(&fx("string", r#""semi":1"#)));
+    let half = s.write(
+        "half.patch.json",
+        &excited(&fx("string", r#""keytrack":50"#)),
+    );
+    let r = rank_of(&spec, &[&refp, &damped, &up, &half]);
+    eprint!("{}", rank_lines("string", &r));
+    for x in &r.ranking {
+        eprintln!(
+            "PHRASE: string {} notes {} differs {:?}",
+            x.patch.rsplit('/').next().unwrap_or(""),
+            x.overall.notes,
+            x.overall.tuning_differs
+        );
+    }
+    for p in [&refp, &damped] {
+        let x = by_patch(&r, p);
+        assert_eq!(x.overall.notes, "kept", "{p}: {x:?}");
+        assert!(!has_flag(x, "notes_changed"), "{p}: {x:?}");
+    }
+    let x = by_patch(&r, &up);
+    assert_eq!(x.overall.notes, "estimate", "{x:?}");
+    assert_eq!(
+        x.overall.tuning_differs,
+        ["string1.semi 0 -> 1 (+100 cents)"]
+    );
+    assert!(has_flag(x, "notes_changed"), "{x:?}");
+    assert_eq!(x.overall.verdict, "rejected");
+    let x = by_patch(&r, &half);
+    assert_eq!(
+        x.overall.tuning_differs,
+        ["string1.keytrack 100 -> 50 (-600 cents per octave from middle C)"]
+    );
+    assert!(has_flag(x, "notes_changed"), "{x:?}");
+    assert_eq!(x.overall.verdict, "rejected");
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.contains("is pitched by its voice effects: string1")),
+        "{:?}",
+        r.notes
+    );
+    // Without a reference: a string on the note plays the notes as written; one a semitone up does not, and says so.
+    let (bare, _) = excited_spec(&s, "string", &reference, "");
+    let bare = s.write("bare.phrase.json", &bare);
+    let r = rank_of(&bare, &[&refp, &up]);
+    eprint!("{}", rank_lines("string-bare", &r));
+    let x = by_patch(&r, &refp);
+    assert_eq!(x.overall.notes, "kept", "{x:?}");
+    let x = by_patch(&r, &up);
+    eprintln!(
+        "PHRASE: string-bare up differs {:?}",
+        x.overall.tuning_differs
+    );
+    assert_eq!(x.overall.notes, "estimate", "{x:?}");
+    assert!(
+        x.overall.tuning_differs[0].contains("string1 plays 100 cents from the note"),
+        "{x:?}"
+    );
+    // A refine keeps the string's tuning unless named.
+    let o = run(&[
+        "phrase", "refine", &refp, "--spec", &spec, "--free", "string1", "--budget", "4",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let rf: PhraseRefineOut = round_trip(&o);
+    for addr in ["string1.semi", "string1.keytrack"] {
+        let why = rf.free.pinned.iter().find(|p| p.addr == addr);
+        assert_eq!(
+            why.map(|p| p.why.as_str()),
+            Some("tuning"),
+            "{addr}: {:?}",
+            rf.free
+        );
+    }
+}
+
+/// Noise through a `comb`: the comb's `semi` moves the notes.
+#[test]
+fn a_comb_rings_noise_at_its_pitch() {
+    let s = Scratch::new("phrase_comb_notes");
+    let reference = excited(&fx("comb", r#""feedback":95"#));
+    let refp = s.write("comb.patch.json", &reference);
+    let (spec, _) = excited_spec(&s, "comb", &reference, &format!(r#","reference":"{refp}""#));
+    let spec = s.write("comb.phrase.json", &spec);
+    let up = s.write(
+        "up.patch.json",
+        &excited(&fx("comb", r#""feedback":95,"semi":2"#)),
+    );
+    let r = rank_of(&spec, &[&refp, &up]);
+    eprint!("{}", rank_lines("comb", &r));
+    let x = by_patch(&r, &refp);
+    assert_eq!(x.overall.notes, "kept", "{x:?}");
+    let x = by_patch(&r, &up);
+    eprintln!("PHRASE: comb up differs {:?}", x.overall.tuning_differs);
+    assert_eq!(x.overall.tuning_differs, ["comb1.semi 0 -> 2 (+200 cents)"]);
+    assert!(has_flag(x, "notes_changed"), "{x:?}");
+    assert_eq!(x.overall.verdict, "rejected");
+}
+
+/// One window of a judgement, in numbers, for the test log.
+fn window_line(tag: &str, w: &enth_cli::schema::PhraseWindowOut) -> String {
+    let d = w.detail.as_ref().unwrap();
+    let e = d.evidence.as_ref();
+    format!(
+        "PHRASE: {tag} {} distance {} cells {} scored {} masked {} fft {} on_share {:?} coverage {:?} supported {:?} contrast {:?} grade {:?} model {:?}",
+        w.name,
+        dist(w.distance),
+        d.cells,
+        d.scored,
+        d.masked,
+        d.focus.fft,
+        e.map(|e| e.on_share),
+        e.map(|e| e.coverage),
+        e.map(|e| e.supported),
+        e.map(|e| e.contrast_db),
+        e.map(|e| e.grade.clone()),
+        d.focus.model
+    )
+}
+
+fn judge_full(patch: &str, spec: &str, reference: Option<&str>) -> PhraseJudgeOut {
+    let mut args = vec!["phrase", "judge", patch, "--spec", spec, "--full"];
+    if let Some(r) = reference {
+        args.extend_from_slice(&["--reference", r]);
+    }
+    let o = run(&args);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    round_trip(&o)
+}
+
+/// A `modal` bell (a free-free bar's modes, struck by noise) and a stiff `string`: with the instrument as the
+/// reference, the bands sit on its partials (the ratio list; the stiff-string law), and the target's energy is
+/// found on them; on the harmonics most of it is between the bands.
+#[test]
+fn a_bell_and_a_stiff_string_are_heard_on_their_own_partials() {
+    let s = Scratch::new("phrase_partials_model");
+    for (tag, instrument, model) in [
+        (
+            "bell",
+            excited(&fx("modal", BAR)),
+            "modal1 ratios 1, 2.756, 5.404, 8.933",
+        ),
+        (
+            "stiff",
+            excited(&fx("string", r#""stiffness":80"#)),
+            "string1 stiff string, B 0.002048, partials 1 to 8 by the law",
+        ),
+    ] {
+        let p = s.write(&format!("{tag}.patch.json"), &instrument);
+        let (spec, _) = excited_spec(&s, tag, &instrument, "");
+        let spec = s.write(&format!("{tag}.phrase.json"), &spec);
+        let placed = judge_full(&p, &spec, Some(&p));
+        let harmonic = judge_full(&p, &spec, None);
+        for (w, h) in placed.windows.iter().zip(&harmonic.windows) {
+            eprintln!("{}", window_line(&format!("{tag}-model"), w));
+            eprintln!("{}", window_line(&format!("{tag}-harmonic"), h));
+            let (dw, dh) = (w.detail.as_ref().unwrap(), h.detail.as_ref().unwrap());
+            assert_eq!(dw.focus.model.as_deref(), Some(model), "{tag} {}", w.name);
+            assert_eq!(dh.focus.model, None);
+            let (ew, eh) = (dw.evidence.as_ref().unwrap(), dh.evidence.as_ref().unwrap());
+            // On its own partials the target's partials stand over the energy between them: strong evidence. On the
+            // harmonics most bands hold none of its partials. The share of the window's energy on the bands moves
+            // less: the fundamental, the strongest partial, is the first harmonic, and a pluck's onset falls in
+            // frames before its note sounds (lane JDT measured 0.77 against 0.72 for the stiff string; 99.7 % of a
+            // held A2's energy lies within 30 cents of the law's partials 1 to 8).
+            assert!(
+                ew.supported >= 0.8 && ew.grade == "strong",
+                "{tag} {}: {ew:?}",
+                w.name
+            );
+            assert!(
+                ew.supported >= eh.supported + 0.4,
+                "{tag} {}: {ew:?} {eh:?}",
+                w.name
+            );
+            assert!(
+                ew.on_share >= eh.on_share,
+                "{tag} {}: {ew:?} {eh:?}",
+                w.name
+            );
+            // The instrument against its own render: no distance.
+            assert!(
+                w.distance.is_some_and(|d| d < 0.01),
+                "{tag} {}: {w:?}",
+                w.name
+            );
+        }
+        assert!(
+            placed
+                .notes
+                .iter()
+                .any(|n| n.contains("follows its partials")),
+            "{:?}",
+            placed.notes
+        );
+        assert!(
+            harmonic
+                .notes
+                .iter()
+                .any(|n| n.contains("is not harmonic") && n.contains("--reference")),
+            "{:?}",
+            harmonic.notes
+        );
+    }
+    // A bell a semitone up is rejected for its notes, with the size; one whose second mode moved keeps its notes and
+    // is told that the bands stay on the reference's partials.
+    let bell = s.path("bell.patch.json");
+    let spec = s.path("bell.phrase.json");
+    let up = s.write(
+        "bell-up.patch.json",
+        &excited(&fx("modal", &format!(r#"{BAR},"semi":1"#))),
+    );
+    let moved = s.write(
+        "bell-moved.patch.json",
+        &excited(&fx("modal", &BAR.replace("2.756", "3.2"))),
+    );
+    let j = judge_full(&up, &spec, Some(&bell));
+    eprintln!(
+        "PHRASE: bell-up score {:.3} {} {:?} differs {:?}",
+        j.overall.score, j.overall.verdict, j.overall.flags, j.overall.tuning_differs
+    );
+    assert_eq!(
+        j.overall.tuning_differs,
+        ["modal1.semi 0 -> 1 (+100 cents)"]
+    );
+    assert_eq!(j.overall.verdict, "rejected");
+    // The ear zoom follows the model too.
+    let zoom = s.path("zoom");
+    let o = run(&[
+        "phrase",
+        "judge",
+        &bell,
+        "--spec",
+        &spec,
+        "--reference",
+        &bell,
+        "--listen",
+        &zoom,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let j: PhraseJudgeOut = round_trip(&o);
+    for w in &j.windows {
+        let l = w.listen.as_ref().unwrap();
+        assert!(l.files.len() >= 3, "{l:?}");
+    }
+    let j = judge_full(&moved, &spec, Some(&bell));
+    for w in &j.windows {
+        eprintln!("{}", window_line("bell-moved", w));
+    }
+    assert_eq!(j.overall.notes, "kept", "{:?}", j.overall);
+    assert!(
+        j.notes
+            .iter()
+            .any(|n| n.contains("moves partials the focus follows")
+                && n.contains("modal1.r2 2.756 -> 3.2")),
+        "{:?}",
+        j.notes
+    );
+    assert!(
+        j.windows
+            .iter()
+            .all(|w| w.distance.is_some_and(|d| d > 1.0)),
+        "{:?}",
+        j.windows
+    );
+}
