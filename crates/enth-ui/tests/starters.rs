@@ -12,13 +12,15 @@
 
 mod common;
 
-use egui::{Pos2, UiBuilder, Vec2, vec2};
+use egui::{Pos2, Rect, UiBuilder, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use enth_patch::Patch;
+use enth_patch::{Patch, Section};
 use enth_session::Session;
 use enth_ui::Theme;
-use enth_ui::editor::Editor;
+use enth_ui::editor::cards::{CardKey, ids};
+use enth_ui::editor::layout::{Density, Part};
+use enth_ui::editor::{Editor, Layout, LayoutSpec, Region};
 
 macro_rules! starter {
     ($name:literal) => {
@@ -185,4 +187,207 @@ fn every_starter_opens_with_a_card_per_module_and_its_macros_work() {
             assert_eq!(after.fx, before.fx);
         }
     }
+}
+
+/// The part of the patch a card shows (the layout's placement table puts parts into regions).
+fn part_of(patch: &Patch, key: &CardKey) -> Part {
+    match key {
+        CardKey::Voice => Part::Voice,
+        CardKey::Master => Part::Master,
+        CardKey::Module(id) => match patch.find(id).map(|(at, _)| at.section) {
+            Some(Section::Generators) => Part::Generators,
+            Some(Section::VoiceFx) => Part::VoiceFx,
+            Some(Section::Fx) => Part::Fx,
+            Some(Section::Modulators) | None => Part::Modulators,
+        },
+    }
+}
+
+/// The rectangle of the region that shows `part` in the layout the last frame drew (layout 1, or `dense` in its place:
+/// `FrameReport::density`, the plugin's choice for a patch of S2a's kinds), and whether that region is the header.
+fn region_of(h: &Harness<'_, App>, part: Part) -> (Rect, bool) {
+    let report = h.state().editor.report();
+    let name = match report.density {
+        Density::Dense => "dense",
+        Density::Normal => "lanes",
+    };
+    let layout = Layout::new(LayoutSpec::builtin(name).unwrap(), &h.state().theme).unwrap();
+    let region = [
+        Region::Header,
+        Region::Sources,
+        Region::VoiceFx,
+        Region::Modulators,
+        Region::Effects,
+    ]
+    .into_iter()
+    .find(|r| layout.parts_in(*r).any(|p| p == part))
+    .unwrap_or_else(|| panic!("{name}: no region shows {part:?}"));
+    let rect = report
+        .rect(region)
+        .unwrap_or_else(|| panic!("{name}: {region:?} has no space"));
+    (rect, region == Region::Header)
+}
+
+/// Scrolls `area` with the mouse wheel, as a user would, until the widget `id` lies wholly inside it. `false` if it
+/// never does: the widget is not drawn, or the wheel stops moving it before it is in view.
+fn bring_into_view(h: &mut Harness<'_, App>, area: Rect, id: egui::Id) -> bool {
+    let rect = |h: &Harness<'_, App>| h.ctx.read_response(id).map(|r| r.rect);
+    let mut stuck = 0;
+    for _ in 0..400 {
+        let Some(r) = rect(h) else {
+            return false;
+        };
+        if area.expand(0.5).contains_rect(r) {
+            return true;
+        }
+        // The wheel moves the content: a negative y shows what is below.
+        let dy = if r.bottom() > area.bottom() + 0.5 {
+            -(r.bottom() - area.bottom()).min(60.0)
+        } else if r.top() < area.top() - 0.5 {
+            (area.top() - r.top()).min(60.0)
+        } else {
+            0.0
+        };
+        let dx = if r.right() > area.right() + 0.5 {
+            -(r.right() - area.right()).min(60.0)
+        } else if r.left() < area.left() - 0.5 {
+            (area.left() - r.left()).min(60.0)
+        } else {
+            0.0
+        };
+        // Over the region's left gutter: a knob under the pointer takes the wheel for itself (it turns instead).
+        h.hover_at(egui::pos2(area.left() + 3.0, area.center().y));
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(dx, dy),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(4);
+        if rect(h) == Some(r) {
+            stuck += 1;
+            if stuck > 3 {
+                return false;
+            }
+        } else {
+            stuck = 0;
+        }
+    }
+    false
+}
+
+/// Where the widget `id` comes to rest: the wheel scrolls smoothly, so a widget just brought into view may still move
+/// for a few frames. `None` if it is not drawn.
+fn at_rest(h: &mut Harness<'_, App>, id: egui::Id) -> Option<Rect> {
+    let mut last = h.ctx.read_response(id)?.rect;
+    for _ in 0..30 {
+        h.run_steps(3);
+        let now = h.ctx.read_response(id)?.rect;
+        if now.min.distance(last.min) < 0.25 {
+            return Some(now);
+        }
+        last = now;
+    }
+    Some(last)
+}
+
+/// Lane PLG: every module card and every parameter of every starting patch can be brought into view in the 1200 × 800
+/// window, with the wheel over its region, both in the layout the plugin draws (`dense` for a patch of S2a's kinds)
+/// and in layout 1: the card's title row, its "More" (clicked open, so the advanced tier is drawn too), and then each
+/// parameter's control in turn. A region that cuts a card with no way to scroll to it fails here.
+#[test]
+fn every_module_and_parameter_of_every_starter_can_be_scrolled_into_view() {
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for auto_dense in [true, false] {
+        for (name, text) in STARTERS {
+            let patch = enth_patch::file::load(text).unwrap().patch;
+            let mut h = harness(patch.clone(), false);
+            h.state_mut().editor.set_auto_dense(auto_dense);
+            h.run_steps(3);
+            let drawn = format!("{name} ({:?})", h.state().editor.report().density);
+            let before = h.state().session.patch().clone();
+            for card in enth_ui::editor::cards::view::all(&patch) {
+                let (area, in_header) = region_of(&h, part_of(&patch, &card.key));
+                let card_id = ids::card(&card.key);
+                // A built-in the layout puts in the header (the master) is a row of inline knobs: no title, no More.
+                if in_header {
+                    for p in &card.params {
+                        checked += 1;
+                        if !bring_into_view(&mut h, area, ids::param(&p.addr)) {
+                            failures.push(format!("{drawn}: {} is not in the header", p.addr));
+                        }
+                    }
+                    continue;
+                }
+                if !bring_into_view(&mut h, area, card_id.with("header")) {
+                    failures.push(format!(
+                        "{drawn}: the card {:?} cannot be scrolled into view",
+                        card.title
+                    ));
+                    continue;
+                }
+                if card.has_more() {
+                    let more = card_id.with("action");
+                    if !bring_into_view(&mut h, area, more) {
+                        failures.push(format!(
+                            "{drawn}: {:?}'s More cannot be reached",
+                            card.title
+                        ));
+                        continue;
+                    }
+                    let rest = at_rest(&mut h, more).unwrap();
+                    assert!(
+                        area.expand(0.5).contains_rect(rest),
+                        "{drawn}: {:?}'s More comes to rest out of view at {rest:?}",
+                        card.title
+                    );
+                    let at = rest.center();
+                    h.hover_at(at);
+                    h.step();
+                    h.event(egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                    h.step();
+                    h.event(egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                    h.run_steps(3);
+                    assert!(
+                        h.state().editor.more_open(&card.key),
+                        "{drawn}: a click opens {:?}'s More",
+                        card.title
+                    );
+                }
+                for p in &card.params {
+                    checked += 1;
+                    if !bring_into_view(&mut h, area, ids::param(&p.addr)) {
+                        let shown = h.ctx.read_response(ids::param(&p.addr)).map(|r| r.rect);
+                        failures.push(format!(
+                            "{drawn}: {} cannot be scrolled into view of {area:?} (drawn at {shown:?})",
+                            p.addr
+                        ));
+                    }
+                }
+            }
+            assert!(
+                enth_patch::canon::identical(&before, h.state().session.patch()),
+                "{drawn}: the wheel turned a knob instead of scrolling"
+            );
+        }
+    }
+    println!("{checked} parameter controls checked");
+    assert!(
+        failures.is_empty(),
+        "{} unreachable:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }

@@ -3,11 +3,12 @@
 -- Browse, its User tab and the first row (the one user preset in ENTH_PRESETS_DIR, "reaper-test roundtrip") are clicked.
 -- Checks:
 --   loaded:        the plugin's saved state holds the preset's patch and the browser's bookmark (user:roundtrip);
---   no host write: all 72 host parameters read the same before and after (the preset's macros and slot targets differ
---                  from the state patch's, so a per-parameter write storm would move them: nih-plug #92);
+--   shown:         the host's 8 macros read the preset's macro values right after the load (lane PLG: the plugin sets
+--                  its parameters the way a state restore does and asks the host to re-read them; no gesture, so
+--                  nothing is recorded, nih-plug #92), and the project's state-change count moves by 1 at most;
 --   dirty:         REAPER marks the project dirty (fork patch 6, the session's PatchEdited);
---   one undo step: one click on the editor's Undo brings the whole state patch back, one Redo the preset, still with
---                  no host write.
+--   one undo step: one click on the editor's Undo brings the whole state patch back, and all 72 host parameters read
+--                  what they read before the load; one Redo the preset, and what they read after the load.
 -- Then the open check of phase-2.md: ▶ held on the loaded row with the transport stopped, and the track's peak meter
 -- read while it is held (data, not a check: whether REAPER keeps calling process() while stopped).
 --
@@ -24,6 +25,8 @@ local POINTS = {
   redo = { 809, 28 },
 }
 local MARK_STATE, MARK_PRESET = "reaper-test state", "reaper-test roundtrip"
+-- The preset's macro values (xtask/reaper/enth-roundtrip.patch.json).
+local PRESET_MACROS = { 0.25, 0.6, 0, 0, 0, 0, 0, 1.0 }
 -- The browser's bookmark in the `enth` field (`"preset":{"last":"user:roundtrip"}`; quotes may be escaped in the chunk).
 local BOOKMARK = "user:roundtrip"
 
@@ -39,6 +42,16 @@ local function moved(a, b)
     if math.abs(a[i] - b[i]) > 1e-6 then n = n + 1 end
   end
   return n
+end
+
+-- How many of the 8 macros read something other than the preset's values, and what they read.
+local function macros_off(t)
+  local n, shown = 0, {}
+  for i = 0, 7 do
+    if math.abs(t[i] - PRESET_MACROS[i + 1]) > 1e-4 then n = n + 1 end
+    shown[#shown + 1] = string.format("%.3f", t[i])
+  end
+  return n, table.concat(shown, ",")
 end
 
 local function window()
@@ -87,8 +100,11 @@ safe(function()
         or "no load: the click points moved? see reaper_points_hit_their_controls in crates/enth-ui/tests/browser.rs")
       if not loaded then return finish() end
       check("preset-bookmark", holds(track, fx, BOOKMARK), "the instance state names the preset (" .. BOOKMARK .. ")")
-      check("preset-no-host-writes", moved(params, snapshot(track, fx)) == 0,
-        moved(params, snapshot(track, fx)) .. " of 72 host parameters moved")
+      local after_load = snapshot(track, fx)
+      local off, shown = macros_off(after_load)
+      check("preset-host-shows-patch", off == 0, string.format("%d of 8 macros differ from the preset's (host %s); %d of 72 parameters moved",
+        off, shown, moved(params, after_load)))
+      data("state-changes-at-load", reaper.GetProjectStateChangeCount(0) - changes)
       -- The fork posts the VST3 setDirty to the host's run loop, which REAPER services when its main loop is free (a
       -- fixed 0.5 s wait read 0 in two runs of four), so wait for the flag, without blocking REAPER's main thread.
       local t_load = reaper.time_precise()
@@ -96,19 +112,22 @@ safe(function()
         check("preset-dirty", dirty, string.format("IsProjectDirty = %d, %.2f s after the load",
           reaper.IsProjectDirty(0), reaper.time_precise() - t_load))
         data("dirty-delay-s", string.format("%.2f", reaper.time_precise() - t_load))
-        data("state-changes-during-load", reaper.GetProjectStateChangeCount(0) - changes)
+        local state_changes = reaper.GetProjectStateChangeCount(0) - changes
+        data("state-changes-during-load", state_changes)
+        check("preset-no-host-gesture", state_changes <= 1,
+          state_changes .. " project state changes for the load (a gesture per parameter would add one each)")
 
         click("undo")
         wait_until(function() return holds(track, fx, MARK_STATE) end, 4, 0.1, function(undone)
           check("undo-one-step", undone and not holds(track, fx, MARK_PRESET),
             "one Undo brings the state patch back")
-          check("undo-no-host-writes", moved(params, snapshot(track, fx)) == 0,
-            moved(params, snapshot(track, fx)) .. " of 72 host parameters moved")
+          check("undo-host-shows-state", moved(params, snapshot(track, fx)) == 0,
+            moved(params, snapshot(track, fx)) .. " of 72 host parameters differ from before the load")
           click("redo")
           wait_until(function() return holds(track, fx, MARK_PRESET) end, 4, 0.1, function(redone)
             check("redo-one-step", redone, "one Redo brings the preset back")
-            check("redo-no-host-writes", moved(params, snapshot(track, fx)) == 0,
-              moved(params, snapshot(track, fx)) .. " of 72 host parameters moved")
+            check("redo-host-shows-patch", moved(after_load, snapshot(track, fx)) == 0,
+              moved(after_load, snapshot(track, fx)) .. " of 72 host parameters differ from after the load")
 
             -- The open check: hold ▶ on the loaded row (no second load) with the transport stopped.
             data("transport-playing", reaper.GetPlayState() & 1)

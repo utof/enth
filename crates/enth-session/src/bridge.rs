@@ -524,10 +524,19 @@ impl Session {
     }
 
     /// Forget what the host showed: the next [`Session::fold_host`] only records (the patch wins). Called by every
-    /// load, which also replaces the plan (nothing is left to remember about the old one).
+    /// load, which also replaces the plan (nothing is left to remember about the old one). Asks the shell to show the
+    /// new patch's values on the host's parameters
+    /// ([`ShellRequest::ShowPatch`](crate::model::ShellRequest::ShowPatch), once per drain; lane PLG), so a
+    /// later move of a host parameter continues from the patch's value instead of jumping from the old one.
     pub(crate) fn reset_host_baseline(&mut self) {
         self.host.seen = None;
         self.host.memos.clear();
+        if !self
+            .requests
+            .contains(&crate::model::ShellRequest::ShowPatch)
+        {
+            self.requests.push(crate::model::ShellRequest::ShowPatch);
+        }
     }
 }
 

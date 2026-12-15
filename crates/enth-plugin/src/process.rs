@@ -8,9 +8,10 @@
 //!    last block as `EventKind::Macro { index, value }` or `EventKind::Slot { slot, value }` at offset 0: never a
 //!    bare `EventKind::Param`, because a plan swap inside the block would misroute an id looked up before it. With
 //!    `SAMPLE_ACCURATE_AUTOMATION = true` nice-plug splits the host block at every parameter change, so offset 0 is
-//!    the change's own frame and the engine's free-running grid makes the split invisible. After a state load
-//!    ([`crate::Shared::rebaseline`]) the values the load restored ([`Restored`]) become "last sent" without being
-//!    sent: the loaded patch wins; a value the host set after the load, even in the same block, is still sent. At
+//!    the change's own frame and the engine's free-running grid makes the split invisible. After a load
+//!    ([`crate::Shared::rebaseline`]) the values the load left on the parameters ([`Restored`]: since lane PLG the
+//!    loaded patch's own, which the shell shows the host) become "last sent" without being sent: the loaded patch
+//!    wins; a value the host set after the load, even in the same block, is still sent. At
 //!    activate the "last sent" values are the host's current ones, so nothing is echoed.
 //!    **The host's tempo** (S2a, lane TMP) goes in first, from nice-plug's `Transport::tempo`: when the tempo differs
 //!    from the one the engine last heard, one `EventKind::Tempo` at offset 0 (applied at the next segment boundary,
@@ -101,11 +102,13 @@ pub fn unpack_zones(packed: u16) -> Zones {
     }
 }
 
-/// The host values nice-plug restored with a state, as the `patch` field's load saw them (host main thread), for the
-/// next block to take as its "last sent" values ([`crate::Shared::rebaseline`]). Only these are adopted silently: a
-/// value the host sets after the load (REAPER sends an automation lane's value in the first block after it loads a
-/// project) differs from them and reaches the engine. A small seqlock: the main thread writes (one writer, the
-/// field's `set`), the audio thread reads; a read that overlaps a write is retried at the next block.
+/// The host values a load left on the parameters, for the next block to take as its "last sent" values
+/// ([`crate::Shared::rebaseline`]): first what nice-plug restored with a state (the `patch` field's load), then the
+/// loaded patch's own values once the shell has shown them (lane PLG, `ShellRequest::ShowPatch`, a host load or an
+/// editor preset load). Only these are adopted silently: a value the host sets after the load (REAPER sends an
+/// automation lane's value in the first block after it loads a project) differs from them and reaches the engine. A
+/// small seqlock: written only under the session lock (so one writer at a time, on the main or the GUI thread), read
+/// by the audio thread; a read that overlaps a write is retried at the next block.
 pub struct Restored {
     generation: AtomicU32,
     values: [AtomicU32; HOST_PARAMS],
@@ -126,7 +129,7 @@ impl Restored {
         }
     }
 
-    /// The restored values (host main thread, before `rebaseline` is set with `Release`).
+    /// The restored values (under the session lock, before `rebaseline` is set with `Release`).
     pub fn store(&self, host: &HostValues) {
         self.generation.fetch_add(1, Ordering::AcqRel);
         fence(Ordering::Release);
@@ -402,8 +405,13 @@ impl Enth {
             unpack_zones(self.shared.mpe.load(Ordering::Acquire)),
             context.transport().playing,
         );
+        // The flag before the values (lane PLG): a load sets the parameters, then the restored values, then the flag
+        // (`Release`), so a block that sees the flag reads every value the load set, never old values to adopt new
+        // ones against (which would send the old values to the new patch). A block that misses the flag may read
+        // some of the new values first and send them: they are the loaded patch's own.
+        let rebaseline = self.shared.rebaseline.swap(false, Ordering::AcqRel);
         self.params.read_modulated(&mut audio.now);
-        if self.shared.rebaseline.swap(false, Ordering::AcqRel) {
+        if rebaseline {
             let mut restored = HostValues::default();
             if self.shared.restored.load_into(&mut restored) {
                 audio.host_events(Some(&restored));

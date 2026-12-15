@@ -15,6 +15,7 @@ use std::sync::Arc;
 use enth_patch::model::{MACROS, SLOTS};
 use enth_session::bridge::{MACRO_DEFAULT_NORM, SLOT_DEFAULT_NORM};
 use enth_session::{HostParam, HostValues};
+use nice_plug::params::InternalParamMut;
 use nice_plug::prelude::*;
 
 use crate::Shared;
@@ -98,6 +99,22 @@ impl EnthParams {
             *out = s.value.unmodulated_normalized_value();
         }
         v
+    }
+
+    /// Set the 72 values (normalised) the way nice-plug's own state restore sets parameters: no gesture, no output
+    /// event, so the host records nothing (lane PLG, `ShellRequest::ShowPatch`). The host re-reads them when it is asked
+    /// to rescan the values. Main or GUI thread, never the audio thread, which reads the values as atomics.
+    pub fn show(&self, values: &HostValues) {
+        let params = self.macros.iter().map(|m| &m.value).zip(&values.macros);
+        for (param, value) in params.chain(self.slots.iter().map(|s| &s.value).zip(&values.slots)) {
+            // SAFETY: `_internal_set_plain_value` only stores a `FloatParam`'s atomics (its range is linear 0–1, so the
+            // plain value is the normalised one); nice-plug's state restore (`wrapper::state::deserialize_object`)
+            // calls it the same way on the main thread while the audio thread may read the values. No smoother to
+            // update: the parameters have none (the engine smooths).
+            unsafe {
+                param._internal_set_plain_value(*value);
+            }
+        }
     }
 
     /// The 72 modulated normalised values into `out`: what `process()` sends the engine, so the engine follows CLAP
