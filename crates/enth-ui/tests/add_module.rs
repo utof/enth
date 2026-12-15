@@ -526,7 +526,9 @@ fn the_effects_take_eight_and_then_nothing_more() {
         .collect();
     assert_eq!(
         fx,
-        ["comp1", "reverb1", "comp2", "reverb2", "comp3", "reverb3", "comp4", "reverb4"]
+        [
+            "comp1", "reverb1", "comp2", "reverb2", "comp3", "reverb3", "comp4", "reverb4"
+        ]
     );
     for title in ["Comp 4", "Reverb 4"] {
         assert!(h.query_by_label(title).is_some(), "{title} has a card");

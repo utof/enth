@@ -155,7 +155,10 @@ pub fn maximum() -> Patch {
         ));
     }
     for n in 2..=4 {
-        p.fx.push(ModuleInstance::new(id(&format!("comp{n}")), ModuleKind::Comp));
+        p.fx.push(ModuleInstance::new(
+            id(&format!("comp{n}")),
+            ModuleKind::Comp,
+        ));
         p.fx.push(ModuleInstance::new(
             id(&format!("reverb{n}")),
             ModuleKind::Reverb,
