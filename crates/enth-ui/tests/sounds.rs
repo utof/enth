@@ -264,7 +264,10 @@ fn the_card_says_reading_until_the_result_comes_and_a_drop_on_a_grain_stores_it_
     let mut h = editor(start.clone());
     let later = Later::default();
     let release = Arc::clone(&later.release);
-    h.state_mut().editor.sounds_mut().set_reader(Box::new(later));
+    h.state_mut()
+        .editor
+        .sounds_mut()
+        .set_reader(Box::new(later));
     h.run_steps(3);
     let at = area(&h, "Grain 1", Target::Sound);
     drop_at(&mut h, at, &wav);

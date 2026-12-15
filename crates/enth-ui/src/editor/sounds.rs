@@ -174,8 +174,9 @@ impl Sounds {
         })
     }
 
-    /// Before the cards: this frame's files over the window, for [`target`]. A new drop waits for a target.
-    pub(crate) fn begin_frame(&mut self, ctx: &Context) {
+    /// Before the cards: this frame's files over the window, for [`target`]. A new drop waits for a target. The editor
+    /// calls it each frame; a card drawn alone (a test, a gallery) may, to show its drop area under a hovering file.
+    pub fn begin_frame(&mut self, ctx: &Context) {
         let (dropped, hovering, at, now) = ctx.input(|i| {
             (
                 i.raw.dropped_files.first().map(|f| f.path().to_path_buf()),

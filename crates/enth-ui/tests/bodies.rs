@@ -839,7 +839,7 @@ fn no_body_kind_is_in_a_generated_patch_a_lesson_or_an_add_menu() {
         .iter()
         .flat_map(|b| b.kinds.iter().copied())
         .collect();
-    assert_eq!(kinds.len(), 4, "{kinds:?}");
+    assert_eq!(kinds.len(), 6, "{kinds:?}");
     for kind in &kinds {
         assert!(kind.is_hidden(), "{kind:?} is listed");
     }

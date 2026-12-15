@@ -265,12 +265,13 @@ fn source_handle(
     }
 }
 
-/// The display's height in a stacked card: none for the built-ins, which have nothing to picture, and none for a
-/// kind that draws no picture yet ([`has_picture`], lane EDS).
+/// The display's height in a stacked card: none for the built-ins, which have nothing to picture, none for a kind that
+/// draws no picture yet ([`has_picture`], lane EDS), and none for a kind with a purpose-made body, which draws its own
+/// (the waveform draws an asset kind's note, lane UIC).
 fn display_height(t: &Theme, view: &CardView) -> f32 {
     match view.kind {
         CardKind::Module(kind)
-            if has_picture(kind) || view.note.is_some() || kind.takes_asset() =>
+            if bodies::of(view.kind).is_none() && (has_picture(kind) || view.note.is_some()) =>
         {
             t.size.card.lane_display_height
         }
@@ -314,12 +315,6 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
     let CardKind::Module(kind) = view.kind else {
         return;
     };
-    // An asset kind's display (lane UIC): its note, what is being read for it or its error line, and the drop area
-    // for a sound file.
-    if matches!(kind, ModuleKind::Attack | ModuleKind::Grain) {
-        sound_display(ui, t, view, rect, out);
-        return;
-    }
     if let Some(note) = view.note {
         note_display(ui, t, view, note, rect, out);
         return;
@@ -448,83 +443,6 @@ fn note_display(
             value: note.text().to_owned(),
             modulation: note.help(module),
         });
-    }
-}
-
-/// An `attack`'s or a `grain`'s display (lane UIC): the drop area of its sound, with one line: what is being read,
-/// the last error, the note (no sound, data missing), or the sound's name.
-fn sound_display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intents) {
-    let file = view.file.clone().unwrap_or_default();
-    match (&file.reading, &file.error, view.note) {
-        (Some((name, _)), _, _) => line_display(
-            ui,
-            t,
-            view,
-            rect,
-            &crate::editor::sounds::reading_text(name),
-            None,
-            out,
-        ),
-        (None, Some((line, hint)), _) => {
-            line_display(ui, t, view, rect, line, Some(hint), out);
-        }
-        (None, None, Some(note)) => note_display(ui, t, view, note, rect, out),
-        (None, None, None) => {
-            let name = view
-                .sound
-                .as_ref()
-                .and_then(|a| a.name.clone())
-                .unwrap_or_default();
-            line_display(ui, t, view, rect, &name, None, out);
-        }
-    }
-    crate::editor::sounds::target(ui, t, view, rect, crate::editor::sounds::Target::Sound, out);
-}
-
-/// One line in a display's place, and its reading on the status line; an error line (`hint`) is drawn in the error
-/// colour and a click clears it.
-fn line_display(
-    ui: &mut Ui,
-    t: &Theme,
-    view: &CardView,
-    rect: Rect,
-    line: &str,
-    hint: Option<&String>,
-    out: &mut Intents,
-) {
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, t.radius.small, t.color.surface.recessed);
-    let color = if hint.is_some() {
-        t.color.score.bad
-    } else {
-        t.color.text.label
-    };
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        line,
-        t.text.label.clone(),
-        color,
-    );
-    let CardKey::Module(module) = &view.key else {
-        return;
-    };
-    let response = ui.interact(
-        rect,
-        ids::card(&view.key).with("note"),
-        egui::Sense::click(),
-    );
-    if response.hovered() {
-        out.hovered = Some(Hovered {
-            path: view.title.clone(),
-            value: line.to_owned(),
-            modulation: hint.cloned().unwrap_or_default(),
-        });
-    }
-    if hint.is_some() && response.clicked() {
-        out.push(Intent::Sound(crate::editor::sounds::SoundIntent::Dismiss(
-            module.clone(),
-        )));
     }
 }
 

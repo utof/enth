@@ -1,4 +1,4 @@
-//! Purpose-made card bodies (lane UIB): the registry that gives a module kind its own body in place of the generic
+//! Purpose-made card bodies (lane UIB; lane UIC's waveform): the registry that gives a module kind its own body in place of the generic
 //! card's display and knob cells.
 //!
 //! A card whose kind is in [`BODIES`] keeps everything a card has (its title row, enable switch, "More" or "Less",
@@ -23,6 +23,7 @@
 
 mod harmonics;
 mod table;
+mod waveform;
 
 use egui::Ui;
 use enth_patch::ModuleKind;
@@ -50,7 +51,7 @@ pub struct Body {
 }
 
 /// The registry: every purpose-made body. A kind appears in one body at most.
-pub static BODIES: &[Body] = &[harmonics::BODY, table::BODY];
+pub static BODIES: &[Body] = &[harmonics::BODY, table::BODY, waveform::BODY];
 
 /// The kinds whose structural edits inside a drag wait for the drag's release: their plan takes longer than a frame to
 /// build, on the editor's thread (a `pad` rebuilds its table: lane PAD measured 30 to 90 ms, and a stroke over its bars
@@ -74,6 +75,13 @@ pub fn of(kind: CardKind) -> Option<&'static Body> {
         return None;
     };
     BODIES.iter().find(|b| b.kinds.contains(&kind))
+}
+
+/// How many times the waveform body (lane UIC) has computed a sound's peaks in this context: once per sound and width,
+/// then kept in egui's temporary memory (the tests check that a frame computes none).
+pub fn peaks_computed(ctx: &egui::Context) -> u64 {
+    ctx.data(|d| d.get_temp::<u64>(waveform::computed_id()))
+        .unwrap_or(0)
 }
 
 /// Lays out `group` as knob cells: a strip's rows as wide as the body (`room`), a lane card's rows spread over its
@@ -137,8 +145,8 @@ mod tests {
             for kind in body.kinds {
                 assert!(!seen.contains(kind), "{kind:?} is in two bodies");
                 seen.push(*kind);
-                // The bodies are for lane SPC's, PAD's, SNP's and RES's hidden kinds: no list shows them yet, so no
-                // Recreate round, lesson or generated patch holds one (tests/bodies.rs proves it).
+                // The bodies are for lane SPC's, PAD's, SNP's, RES's and TEX's hidden kinds: no list shows them yet, so
+                // no Recreate round, lesson or generated patch holds one (tests/bodies.rs proves it).
                 assert!(
                     kind.spec().hidden,
                     "{kind:?} is listed: check what lists it"
