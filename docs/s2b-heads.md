@@ -190,11 +190,11 @@ Five configs in `ml/enth_ml/proto/`, each `proxy-v0.toml` (T1: full-v0-b's netwo
 
 ```bash
 # from the laptop: ship the lane's code beside the calibration's, and the job script into lane TRE's bin
-git -C ~/code/enth-worktrees/mhp archive HEAD ml crates/enth-solver/src/propose/layout-v1.txt | ssh isaac-wsl 'mkdir -p ~/utof/enth-train/exp-mhp && tar -x -C ~/utof/enth-train/exp-mhp'
-git -C ~/code/enth-worktrees/mhp rev-parse --short HEAD | ssh isaac-wsl 'cat > ~/utof/enth-train/exp-mhp/COMMIT'
-scp ~/code/enth-scratch/s2/mhp/isaac-files/et-mhp isaac-wsl:utof/enth-train/bin/et-mhp
+git -C ~/code/enth-worktrees/mhp archive HEAD ml crates/enth-solver/src/propose/layout-v1.txt | ssh <train-host> 'mkdir -p ~/utof/enth-train/exp-mhp && tar -x -C ~/utof/enth-train/exp-mhp'
+git -C ~/code/enth-worktrees/mhp rev-parse --short HEAD | ssh <train-host> 'cat > ~/utof/enth-train/exp-mhp/COMMIT'
+scp ~/code/enth-scratch/s2/mhp/remote-files/et-mhp <train-host>:utof/enth-train/bin/et-mhp
 # start: 10 runs of about 11 minutes, one at a time, then the comparisons
-ssh isaac-wsl '~/utof/enth-train/bin/et paused && ~/utof/enth-train/bin/et-job --gpu mhp -- et-mhp'
+ssh <train-host> '~/utof/enth-train/bin/et paused && ~/utof/enth-train/bin/et-job --gpu mhp -- et-mhp'
 # done-file: ~/utof/enth-train/logs/mhp.exit (0 done; 75, 76: start again later; 78: paused by the owner)
 # results: ~/utof/enth-train/exp-mhp/runs/mhp-compare/{compare-<arm>.md, compare-<arm>-fieldavg.md, arms.md, two-numbers.md, verdicts.json}
 ```

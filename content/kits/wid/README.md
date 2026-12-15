@@ -1,6 +1,6 @@
 # Width and send comparison kits (lane WID, 2026-12-14)
 
-**Nobody has listened to these yet.** The numbers below are measurements, not a verdict. The two kits let one listener (a person or an audio model) judge lane WID's hidden effects for "a centred bass under a wide texture" ([sola-recreation-wishlist.md](../../../docs/sola-recreation-wishlist.md), the backlog's row): [`width`](../../../docs/dsp/width.md), which keeps the bass mono below a crossover and the highs as wide as they were, and [`reverb_send`](../../../docs/dsp/send.md), a reverb return pre-delayed and ducked by the dry sound.
+**Nobody has listened to these yet.** The numbers below are measurements, not a verdict. The two kits let one listener (a person or an audio model) judge lane WID's hidden effects for "a centred bass under a wide texture" ([recreation-wishlist.md](../../../docs/recreation-wishlist.md), the backlog's row): [`width`](../../../docs/dsp/width.md), which keeps the bass mono below a crossover and the highs as wide as they were, and [`reverb_send`](../../../docs/dsp/send.md), a reverb return pre-delayed and ducked by the dry sound.
 
 Nothing here is audio: [`make_kit.py`](make_kit.py) (no dependencies) writes the five patches and two performances, byte for byte the files here (lane WID wrote them by hand; lane FIX put them in the script and added this README and `measure.py` on 2026-12-15).
 

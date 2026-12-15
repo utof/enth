@@ -121,8 +121,15 @@ pub struct RppInstanceOut {
     pub track_index: usize,
     /// Its track's name (empty when the track has none).
     pub track: String,
-    /// Its place in its chain, from 0 (REAPER's FX index on a track).
+    /// Its place in its chain, from 0 (REAPER's FX index on a track); inside an FX container, its place in the
+    /// container.
     pub fx_index: usize,
+    /// When it is inside a REAPER 7 FX container: the FX index of each container around it in its chain, outermost
+    /// first (`[1]`: inside the container that is FX 1 of the track's chain). Left out when it is in none (lane FXB,
+    /// 2026-12-15, additive within version 2). `rpp apply`, `automate` and `audition` refuse such an instance
+    /// (`in_container`) until the format is checked against REAPER.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub container: Vec<usize>,
     /// Its own name, when the owner renamed it in REAPER.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub fx_name: String,
@@ -209,6 +216,12 @@ pub struct RppApplyOut {
     pub forced: bool,
     /// The patch differs from the one the instance had.
     pub changed: bool,
+    /// The module kinds the candidate uses that the instance's patch did not, sorted (`["chorus", "wt"]`): the plugin
+    /// in the project must be a build that knows them, or it plays its init patch while this apply still reads back as
+    /// verified (F2 of the second review). Left out when there are none (lane FXB, 2026-12-15, additive within
+    /// version 2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_kinds: Vec<String>,
     /// The lines of the file replaced (`first` from 1, how many before and after); every other line is the project's.
     pub lines: RppLinesOut,
     /// The written file was read back: the instance holds the new patch and every other line is unchanged.

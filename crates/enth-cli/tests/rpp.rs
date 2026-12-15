@@ -461,3 +461,280 @@ fn lf_projects_and_fx_chains_work_too() {
     let a: RppApplyOut = ok(&["rpp", "apply", &c, &cand, "--force"]);
     assert!(a.out.ends_with("enth.enth.RfxChain"), "{}", a.out);
 }
+
+/// F5 (review 2, 2026-12-15): `export --out` wrote over any file, the project itself included (`--out song.rpp`, a
+/// slip of the arguments, replaced the project with the patch). It refuses the project (`same_file`) and any file
+/// that exists unless `--overwrite`, as `apply` does (`out_exists`).
+#[test]
+fn export_never_writes_over_the_project_or_another_file() {
+    let s = Scratch::new("rpp_export_out");
+    let p = project(&s, "roundtrip-clap.rpp");
+    let original = std::fs::read(&p).unwrap();
+    let patch = rpp::instances(std::str::from_utf8(&original).unwrap()).unwrap()[0]
+        .patch
+        .clone();
+    fails(&["rpp", "export", &p, "--out", &p], 2, "same_file");
+    assert_eq!(
+        std::fs::read(&p).unwrap(),
+        original,
+        "the project is untouched"
+    );
+    // The same file by another name, and with --overwrite: still the project.
+    let again = format!("{}/./roundtrip-clap.rpp", s.dir.display());
+    fails(&["rpp", "export", &p, "--out", &again], 2, "same_file");
+    fails(
+        &["rpp", "export", &p, "--out", &p, "--overwrite"],
+        2,
+        "same_file",
+    );
+    assert_eq!(std::fs::read(&p).unwrap(), original);
+    // Any other file that exists: refused unless --overwrite.
+    let out = s.write("kept.patch.json", "mine");
+    fails(&["rpp", "export", &p, "--out", &out], 2, "out_exists");
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "mine");
+    let e: RppExportOut = ok(&["rpp", "export", &p, "--out", &out, "--overwrite"]);
+    assert_eq!(e.out.as_deref(), Some(out.as_str()));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), patch);
+    // A new file needs no flag.
+    let fresh = s.path("fresh.patch.json");
+    let e: RppExportOut = ok(&["rpp", "export", &p, "--out", &fresh]);
+    assert_eq!(e.out.as_deref(), Some(fresh.as_str()));
+    assert_eq!(std::fs::read(&p).unwrap(), original);
+}
+
+/// F4 (review 2, 2026-12-15): a second `--in-place` wrote over `PROJECT.rpp.enth-backup`, the only copy of the
+/// project from before the first. A backup is never overwritten: the next one goes to the first free
+/// `PROJECT.rpp.enth-backup-2`, `-3`, ….
+#[test]
+fn in_place_never_writes_over_a_backup() {
+    let s = Scratch::new("rpp_backups");
+    let cand = candidate(&s);
+    let other = s.new_patch("init", "other.patch.json");
+    let p = project(&s, "roundtrip-clap.rpp");
+    let original = std::fs::read(&p).unwrap();
+    let fp = rpp::instances(std::str::from_utf8(&original).unwrap()).unwrap()[0].fingerprint();
+    let a: RppApplyOut = ok(&[
+        "rpp",
+        "apply",
+        &p,
+        &cand,
+        "--fingerprint",
+        &fp,
+        "--in-place",
+    ]);
+    let first = format!("{p}.enth-backup");
+    assert_eq!(a.backup.as_deref(), Some(first.as_str()));
+    assert_eq!(std::fs::read(&first).unwrap(), original);
+    let after_first = std::fs::read(&p).unwrap();
+    let b: RppApplyOut = ok(&[
+        "rpp",
+        "apply",
+        &p,
+        &other,
+        "--fingerprint",
+        &a.fingerprint,
+        "--in-place",
+    ]);
+    // The first backup is still the project as it was before enth touched it, byte for byte.
+    assert_eq!(std::fs::read(&first).unwrap(), original);
+    let second = format!("{p}.enth-backup-2");
+    assert_eq!(b.backup.as_deref(), Some(second.as_str()));
+    assert_eq!(std::fs::read(&second).unwrap(), after_first);
+    let after_second = std::fs::read(&p).unwrap();
+    let c: RppApplyOut = ok(&[
+        "rpp",
+        "apply",
+        &p,
+        &cand,
+        "--fingerprint",
+        &b.fingerprint,
+        "--in-place",
+    ]);
+    let third = format!("{p}.enth-backup-3");
+    assert_eq!(c.backup.as_deref(), Some(third.as_str()));
+    assert_eq!(std::fs::read(&third).unwrap(), after_second);
+    // `rpp automate --in-place` keeps them too.
+    let after_third = std::fs::read(&p).unwrap();
+    let perf = s.write(
+        "m1.perf.json",
+        r#"{"schema":"enth.perf/1","notes":[{"note":"A3","on_s":0,"off_s":1}],"dur_s":2,"controls":[{"control":"macro1","time_s":0.5,"value":0.9}]}"#,
+    );
+    let d = json(&run(&[
+        "rpp",
+        "automate",
+        &p,
+        &perf,
+        "--at",
+        "0",
+        "--in-place",
+    ]));
+    let fourth = format!("{p}.enth-backup-4");
+    assert_eq!(d["backup"].as_str(), Some(fourth.as_str()), "{d}");
+    assert_eq!(std::fs::read(&fourth).unwrap(), after_third);
+    assert_eq!(std::fs::read(&first).unwrap(), original);
+    assert_eq!(std::fs::read(&second).unwrap(), after_first);
+    assert_eq!(std::fs::read(&third).unwrap(), after_second);
+}
+
+/// The REAPER 7 FX container fixture (F3). HAND-BUILT, not saved by REAPER: see
+/// `tests/data/hand-built-container-clap.md` for what in it is assumed.
+fn container_fixture() -> String {
+    std::fs::read_to_string(format!(
+        "{}/tests/data/hand-built-container-clap.rpp",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+/// F3 (review 2, 2026-12-15): an enth inside a REAPER 7 FX container was read as a plugin of the outer chain: it took
+/// the container's `FXID` and envelopes, and `rpp automate` wrote onto the container. A container is a chain of its
+/// own now: the instance has its own FXID and only its own envelope, the container's envelope is nobody's, and
+/// `apply`, `automate` and `audition` refuse such an instance (`in_container`) until the format is checked against
+/// REAPER.
+#[test]
+fn an_instance_in_a_container_is_read_as_the_containers_own_and_never_written() {
+    let s = Scratch::new("rpp_container");
+    let text = container_fixture();
+    let insts = rpp::instances(&text).unwrap();
+    assert_eq!(insts.len(), 1);
+    let i = &insts[0];
+    assert_eq!(
+        i.fx_guid.as_deref(),
+        Some("{F58DA28D-7006-6EA4-EB77-35A3387EC5C7}"),
+        "its own FXID, not the container's"
+    );
+    assert_eq!(i.envelopes, ["0:825615486"], "its own envelope only");
+    assert_eq!(i.driven, [0]);
+    assert_eq!((i.chain, i.track_index, i.fx_index), ("track", 1, 0));
+    // Its FXID line is the one inside the container, and its envelope block is its own.
+    let ls: Vec<&str> = text.split_inclusive('\n').collect();
+    assert!(ls[i.fxid_line().unwrap()].contains("F58DA28D"));
+    let (open, _) = i.envelope_lines()[0];
+    assert!(ls[open].contains("\"Bright / enth\""), "{}", ls[open]);
+    let p = s.write("container.rpp", &text);
+    let l = json(&run(&["rpp", "list", &p]));
+    let inst = &l["instances"][0];
+    assert_eq!(inst["container"], serde_json::json!([1]), "{l}");
+    assert_eq!(inst["fx_guid"], "{F58DA28D-7006-6EA4-EB77-35A3387EC5C7}");
+    assert_eq!(inst["envelopes"], serde_json::json!(["0:825615486"]));
+    // Reading is fine; writing is refused, before anything is written.
+    let e: RppExportOut = ok(&["rpp", "export", &p]);
+    assert_eq!(e.fingerprint, i.fingerprint());
+    let cand = candidate(&s);
+    let v = fails(
+        &["rpp", "apply", &p, &cand, "--fingerprint", &e.fingerprint],
+        3,
+        "in_container",
+    );
+    assert!(v["message"].as_str().unwrap().contains("container"), "{v}");
+    let perf = s.write(
+        "m1.perf.json",
+        r#"{"schema":"enth.perf/1","notes":[{"note":"A3","on_s":0,"off_s":1}],"dur_s":2,"controls":[{"control":"macro1","time_s":0.5,"value":0.9}]}"#,
+    );
+    fails(
+        &["rpp", "automate", &p, &perf, "--at", "0", "--replace"],
+        3,
+        "in_container",
+    );
+    fails(
+        &[
+            "rpp",
+            "audition",
+            &p,
+            "--start",
+            "0",
+            "--end",
+            "1",
+            "--sources",
+            "mix",
+            "--reaper-command",
+            "false {project}",
+            "--out",
+            &s.path("aud"),
+        ],
+        3,
+        "in_container",
+    );
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), text);
+    let names: Vec<String> = std::fs::read_dir(&s.dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("container") && n != "container.rpp")
+        .collect();
+    assert_eq!(names, Vec::<String>::new(), "nothing written beside it");
+}
+
+/// F3: a container before an enth in the same chain counts as one plugin of that chain (its inner FX are its own),
+/// and its `FXID` and envelopes are nobody's; an enth after it keeps its own.
+#[test]
+fn a_container_before_an_instance_is_one_plugin_of_its_chain() {
+    let text = std::fs::read_to_string(fixture("roundtrip-clap.rpp")).unwrap();
+    let container = "      BYPASS 0 0 0\r\n      <CONTAINER Container \"Container\" \"\"\r\n        CONTAINER_CFG 2 2 2 0\r\n        SHOW 0\r\n        LASTSEL 0\r\n        DOCKED 0\r\n        BYPASS 0 0 0\r\n        <JS utility/volume \"\"\r\n          3 0 - - - -\r\n        >\r\n        FLOATPOS 0 0 0 0\r\n        FXID {11111111-0000-0000-0000-000000000001}\r\n        WAK 0 0\r\n        BYPASS 0 0 0\r\n        <JS utility/volume \"\"\r\n          0 0 - - - -\r\n        >\r\n        FLOATPOS 0 0 0 0\r\n        FXID {11111111-0000-0000-0000-000000000002}\r\n        WAK 0 0\r\n      >\r\n      FLOATPOS 0 0 0 0\r\n      FXID {22222222-0000-0000-0000-000000000000}\r\n      <PARMENV 0 0 1 0 \"Volume / Container\"\r\n        EGUID {33333333-0000-0000-0000-000000000000}\r\n        ACT 1 -1\r\n        PT 0 1 0\r\n      >\r\n      WAK 0 0\r\n";
+    let at = text.find("      BYPASS 0 0 0\r\n      <CLAP").unwrap();
+    let doc = format!("{}{container}{}", &text[..at], &text[at..]);
+    let insts = rpp::instances(&doc).unwrap();
+    assert_eq!(insts.len(), 1);
+    assert_eq!(insts[0].fx_index, 1, "the container is FX 0, enth FX 1");
+    assert_eq!(
+        insts[0].fx_guid.as_deref(),
+        Some("{F58DA28D-7006-6EA4-EB77-35A3387EC5C7}")
+    );
+    assert_eq!(insts[0].envelopes, Vec::<String>::new());
+    assert_eq!(insts[0].driven, Vec::<usize>::new());
+    let s = Scratch::new("rpp_container_before");
+    let l = json(&run(&["rpp", "list", &s.write("before.rpp", &doc)]));
+    assert_eq!(l["instances"][0].get("container"), None, "{l}");
+}
+
+/// F2, the CLI half (review 2, 2026-12-15): a candidate with a module kind the plugin in the project does not know
+/// loads in the CLI and falls back to the init patch in the plugin. `apply` lists the kinds the candidate uses that
+/// the instance's patch does not (`new_kinds`, absent when none) and says the plugin must be a build that knows them.
+#[test]
+fn apply_names_the_kinds_the_instance_does_not_use_yet() {
+    let s = Scratch::new("rpp_new_kinds");
+    let p = project(&s, "roundtrip-clap.rpp");
+    let fp = rpp::instances(&std::fs::read_to_string(&p).unwrap()).unwrap()[0].fingerprint();
+    // The same kinds as the instance's patch (init's osc, svf and adsr): no note, no field.
+    let same = candidate(&s);
+    let o = run(&["rpp", "apply", &p, &same, "--fingerprint", &fp]);
+    let v = json(&o);
+    assert_eq!(o.code, 0, "{v}");
+    assert_eq!(v.get("new_kinds"), None, "{v}");
+    assert!(
+        !v["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n.as_str().unwrap().contains("knows")),
+        "{v}"
+    );
+    // A wavetable oscillator and a chorus: the instance's patch has neither.
+    let more = s.new_patch("init", "more.patch.json");
+    let o = run(&[
+        "apply",
+        &more,
+        "--ops",
+        r#"[{"add":"wt","id":"wt1"},{"add":"chorus","id":"chorus1"}]"#,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let o = run(&[
+        "rpp",
+        "apply",
+        &p,
+        &more,
+        "--fingerprint",
+        &fp,
+        "--out",
+        &s.path("more.rpp"),
+    ]);
+    let v = json(&o);
+    assert_eq!(o.code, 0, "{v}");
+    assert_eq!(v["new_kinds"], serde_json::json!(["chorus", "wt"]), "{v}");
+    assert!(
+        v["notes"].as_array().unwrap().iter().any(|n| {
+            let n = n.as_str().unwrap();
+            n.contains("chorus, wt") && n.contains("build that knows them")
+        }),
+        "{v}"
+    );
+}
