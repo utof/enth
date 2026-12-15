@@ -314,7 +314,7 @@ fn the_fit_is_the_same_for_any_worker_count() {
     let p = patch(&s);
     let (main, tperf) = perfs(&s, 48, 1.2, 1.4, MORPH, BREATH);
     let wav = target(&s, &p, &tperf, "target.wav");
-    let run_with = |workers: &str| {
+    let run_with = |workers: &str, fit: Option<&str>| {
         let mut args = vec![
             p.as_str(),
             "--target",
@@ -325,40 +325,35 @@ fn the_fit_is_the_same_for_any_worker_count() {
             workers,
             "--full",
         ];
+        if let Some(fit) = fit {
+            args.extend_from_slice(&["--fit", fit]);
+        }
         args.extend_from_slice(FAST);
         let o = gesture(&args);
         assert_eq!(o.code, 0, "{}", o.stdout);
         o.stdout
     };
-    let one = run_with("1");
-    assert_eq!(one, run_with("3"));
-    // The causal fit too (lane GFT): its candidates continue one paused render on many threads.
-    let causal = |workers: &str| {
-        let mut args = vec![
-            p.as_str(),
-            "--target",
-            &wav,
-            "--perf",
-            &main,
-            "--workers",
-            workers,
-            "--fit",
-            "causal",
-            "--full",
-        ];
-        args.extend_from_slice(FAST);
-        let o = gesture(&args);
-        assert_eq!(o.code, 0, "{}", o.stdout);
-        o.stdout
-    };
-    let c1 = causal("1");
-    assert_eq!(c1, causal("3"));
+    // The default is the causal fit (lane GFD): its candidates continue one paused render on many threads.
+    let c1 = run_with("1", None);
+    assert_eq!(c1, run_with("3", None));
+    assert_eq!(c1, run_with("1", Some("causal")));
     let c: Value = serde_json::from_str(&c1).unwrap();
     assert_eq!(c["settings"]["fit"], "causal");
-    assert_ne!(
-        c["frames"],
-        serde_json::from_str::<Value>(&one).unwrap()["frames"]
+    assert_eq!(c["settings"]["sweeps"], 3);
+    // The held fit (`--fit held`), the default before lane GFD: the same for any worker count, and the same bytes
+    // as before the default changed. The digest is FNV-1a 64 of the whole output with the scratch folder as
+    // `[TMP]`, taken on main 09fe2316 (where held was the default) with `--fit held`.
+    let one = run_with("1", Some("held"));
+    assert_eq!(one, run_with("3", Some("held")));
+    let dir = s.dir.to_string_lossy().replace('\\', "/");
+    assert_eq!(
+        enth_cli::rpp::fnv1a64(&s.clean(&one).replace(&dir, "[TMP]")),
+        "fnv1a64:7c66b2abf9d6b01b"
     );
+    let h: Value = serde_json::from_str(&one).unwrap();
+    assert_eq!(h["settings"]["fit"], "held");
+    assert!(h["settings"]["sweeps"].is_null());
+    assert_ne!(c["frames"], h["frames"]);
     // Without --at the moments are picked, with the reason.
     let v: Value = serde_json::from_str(&one).unwrap();
     let moments = v["moments"].as_array().unwrap();
@@ -702,13 +697,22 @@ fn pass_case(key: u8, name: &str) {
     println!("listen: {}", out.audition.clone().unwrap_or_default());
     assert_eq!(wheel.len(), 1);
     assert_eq!((wheel[0].time_s, wheel[0].value), (0.2, 0.5));
+    // The default (causal) fit's bounds (lane GFD). The held fit's were 0.04 and 0.2: it measured medians of 0.009
+    // to 0.015 (of the macro's range) and a simplified distance of 0.032 to 0.033 of the unmoved one; the causal fit
+    // 0.0017 to 0.0035 and 0.0076 to 0.0077.
+    assert_eq!(out.settings.fit, "causal");
     assert!(
-        rm.median < 0.04 && rb.median < 0.04,
+        rm.median < 0.01 && rb.median < 0.01,
         "morph {:.3} breath {:.3}",
         rm.median,
         rb.median
     );
-    assert!(d.simplified < 0.2 * d.unmoved);
+    assert!(
+        d.simplified < 0.02 * d.unmoved,
+        "{} {}",
+        d.simplified,
+        d.unmoved
+    );
 }
 
 #[test]
