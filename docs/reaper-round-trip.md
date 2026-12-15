@@ -89,9 +89,12 @@ and reached 1.687, no better on the same budget of 200 renders.
 ```sh
 enth gesture refined.patch.json --target target/renders/02-baseline-track/render.wav@0 \
     --perf enth-exchange/{guid}.perf.json --controls Edge --replace --out g
-# distance 0.947 unmoved -> 0.287; 1 lane, 8 points to keep (the dense fit had 110); macro2's 462 moves kept
+# distance 0.973 unmoved -> 0.302; 1 lane, 8 points to keep (the dense fit had 110); macro2's 462 moves kept
 enth phrase judge refined.patch.json --spec phrase.json --perf g/gesture.perf.json
 ```
+
+The distances are the scenario's run with lane JDG's judge (lane ENV, December 15, 2026); with the judge before
+it, lane DOG's run read 0.947 -> 0.287.
 
 **7. Heard in the song.** The baseline and three candidates as the synth, its track and the mix, at matched level,
 with REAPER's own level beside each:
@@ -146,14 +149,16 @@ enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid
 # exit 2 envelope_exists: "macro1 already has an envelope with 4 point(s) …, 2 of them inside the range"
 enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid}.receipt.json --controls Edge --replace
 # song.enth.rpp, verified: 9 moves as 11 points (2 replaced, 1 kept before, 1 after); joins at 0.5 s (0.2 outside,
-# 0.326 inside) and 6.0 s (0.35 outside, 0.527 inside); the same fingerprint (Edge had an envelope)
+# 0.336 inside) and 6.0 s (0.35 outside, 0.537 inside); the same fingerprint (Edge had an envelope)
 ```
 
 Opened in REAPER, Edge holds the 13 points the file has (difference 0); Tide, the lead's Vowel, every item, chain
 and send and both fingerprints are as built. "enth: export patch" over the same selection gives the gesture's 9 Edge
 moves back exactly and Tide's 462 as before. REAPER's render of the copy is `enth render` of `g/gesture.perf.json`
 to a median of 0.000 dB per 250 ms (largest 0.151 dB), and to 0.001 dB in brightness (the level of the first
-difference; largest 0.032 dB), where the performance before the write is 2.3 dB away in brightness (largest 3.2 dB).
+difference; largest 0.032 dB), where the performance before the write is 2.4 dB away in brightness (largest 3.3 dB).
+The same on VST3, to the digits shown. (Numbers from the scenario on main with lanes MPE and JDG merged; before
+them the curve fitted in step 6 differed slightly: joins inside at 0.326 and 0.527, 2.3 dB before the write.)
 Live instead: `--live` writes `enth-exchange/{guid}.automation.json`; with the bass track selected, "enth: write
 automation" writes the same 13 points as one undo point, and one undo restores Edge with the 23 other facts
 untouched. See [Macro moves into a REAPER project](agent-cli.md#macro-moves-into-a-reaper-project-enth-rpp-automate).
