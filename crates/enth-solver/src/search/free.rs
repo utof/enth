@@ -62,6 +62,21 @@ pub struct FreeSet {
     axes: Vec<Axis>,
     cont: Vec<usize>,
     cat: Vec<usize>,
+    /// Per categorical axis (in [`categorical`](Self::categorical) order): for an **interval axis** ([`FreeSet::with_intervals`]),
+    /// the value indices the probe tries first; `None` for an ordinary categorical axis, whose every value is probed.
+    probe: Vec<Option<Vec<usize>>>,
+}
+
+/// A pitch-class parameter taken off the continuous vector (lane RCH, S2b): its whole-semitone values, and the
+/// intervals the probe tries first ([`FreeSet::with_intervals`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct IntervalPlan {
+    /// The parameter (an `osc`, `wt` or `comb` module's `semi`).
+    pub addr: ParamAddr,
+    /// Every value the axis may take (plain units, any order; the start's value is added).
+    pub values: Vec<f32>,
+    /// The values the probe tries as interval branches (each must be in `values`; the start's value is added).
+    pub probe: Vec<f32>,
 }
 
 fn categorical_values(spec: &ParamSpec) -> Option<Vec<f32>> {
@@ -110,10 +125,98 @@ impl FreeSet {
         let cont = (0..axes.len())
             .filter(|&i| axes[i].kind == AxisKind::Continuous)
             .collect();
-        let cat = (0..axes.len())
+        let cat: Vec<usize> = (0..axes.len())
             .filter(|&i| axes[i].kind != AxisKind::Continuous)
             .collect();
-        Ok(FreeSet { axes, cont, cat })
+        let probe = vec![None; cat.len()];
+        Ok(FreeSet {
+            axes,
+            cont,
+            cat,
+            probe,
+        })
+    }
+
+    /// This set with the planned axes turned into **interval axes** (lane RCH, S2b, step 1): each named continuous
+    /// axis becomes a categorical one over its plan's values plus the start's own value (ascending, duplicates
+    /// dropped), so CMA-ES no longer moves it and the search's choices (its probe, its runs per choice, its
+    /// expansions) branch over it instead. The probe tries the plan's `probe` values (and the start's) one flip
+    /// away from the start; the expansion after the runs tries every value ([`FreeSet::neighbours`]). A plan that
+    /// names no continuous axis of the set is ignored, and the axes keep their order.
+    #[must_use]
+    pub fn with_intervals(&self, plans: &[IntervalPlan]) -> FreeSet {
+        let mut axes = self.axes.clone();
+        let mut probes: Vec<(usize, Vec<f32>)> = Vec::new();
+        for plan in plans {
+            let Some(i) = axes
+                .iter()
+                .position(|a| a.addr == plan.addr && a.kind == AxisKind::Continuous)
+            else {
+                continue;
+            };
+            let start = axes[i].start;
+            let mut values: Vec<f32> = plan
+                .values
+                .iter()
+                .copied()
+                .chain(core::iter::once(start))
+                .filter(|v| v.is_finite())
+                .collect();
+            values.sort_by(f32::total_cmp);
+            values.dedup();
+            if values.len() < 2 {
+                continue;
+            }
+            let mut probe = plan.probe.clone();
+            probe.push(start);
+            axes[i].kind = AxisKind::Categorical { values };
+            probes.push((i, probe));
+        }
+        let cont: Vec<usize> = (0..axes.len())
+            .filter(|&i| axes[i].kind == AxisKind::Continuous)
+            .collect();
+        let cat: Vec<usize> = (0..axes.len())
+            .filter(|&i| axes[i].kind != AxisKind::Continuous)
+            .collect();
+        let probe = cat
+            .iter()
+            .map(|&i| {
+                if let Some((_, want)) = probes.iter().find(|(j, _)| *j == i) {
+                    let AxisKind::Categorical { values } = &axes[i].kind else {
+                        return None;
+                    };
+                    let mut idx: Vec<usize> = values
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, v)| want.contains(v))
+                        .map(|(n, _)| n)
+                        .collect();
+                    idx.dedup();
+                    Some(idx)
+                } else {
+                    self.probe_of_axis(i)
+                }
+            })
+            .collect();
+        FreeSet {
+            axes,
+            cont,
+            cat,
+            probe,
+        }
+    }
+
+    /// The probe list of axis `i` in this set, if it is an interval axis.
+    fn probe_of_axis(&self, i: usize) -> Option<Vec<usize>> {
+        let k = self.cat.iter().position(|&j| j == i)?;
+        self.probe.get(k).cloned().flatten()
+    }
+
+    /// Whether categorical axis `k` (an index into [`categorical`](Self::categorical)) is an interval axis: its
+    /// values are ordered semitones, not unordered items.
+    #[must_use]
+    pub fn is_interval(&self, k: usize) -> bool {
+        self.probe.get(k).is_some_and(Option::is_some)
     }
 
     /// The observable parameters of `start` under a phrase's mask (`enth_challenge::random::observable`): gauges,
@@ -256,6 +359,29 @@ impl FreeSet {
         let mut patch = base.clone();
         apply_all(&mut patch, &ops).ok()?;
         Some(patch)
+    }
+
+    /// The assignments the probe tries one flip away from `cat`: as [`neighbours`](Self::neighbours), but an
+    /// interval axis flips only to its probe values (the interval branches). Without interval axes, the same list.
+    #[must_use]
+    pub fn probe_neighbours(&self, cat: &[usize]) -> Vec<Vec<usize>> {
+        let mut out = Vec::new();
+        for (k, &i) in self.cat.iter().enumerate() {
+            if let AxisKind::Categorical { values } = &self.axes[i].kind {
+                let probe = self.probe.get(k).cloned().flatten();
+                for v in 0..values.len() {
+                    if probe.as_ref().is_some_and(|p| !p.contains(&v)) {
+                        continue;
+                    }
+                    if cat.get(k) != Some(&v) {
+                        let mut n = cat.to_vec();
+                        n[k] = v;
+                        out.push(n);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// The assignments one flip away from `cat`: for each categorical axis in order, each other value in order.
