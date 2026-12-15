@@ -30,6 +30,7 @@ use core::fmt;
 use enth_params::ParamSpec;
 
 use crate::addr::{ModSource, ModuleId, ParamAddr, Position, Target};
+use crate::asset::Assets;
 use crate::catalogue::{
     Builtin, MACRO_VALUE, MASTER_PARAMS, MasterParam, ModuleKind, ModuleSpec, Rate, VOICE_PARAMS,
     VoiceParam,
@@ -244,6 +245,9 @@ pub struct Patch {
     /// Host automation slots, each pointing at an automatable parameter or empty (design.md §4); index with
     /// [`SlotIndex::get`](crate::addr::SlotIndex::get).
     pub slots: [Option<ParamAddr>; SLOTS],
+    /// The audio assets the asset kinds play, and which module plays which (lane TEX, docs/assets.md). Empty in
+    /// every patch without an asset kind; an empty table is absent from the file and from both hashes.
+    pub assets: Assets,
 }
 
 impl Patch {
@@ -268,6 +272,7 @@ impl Patch {
                 name: None,
             }),
             slots: core::array::from_fn(|_| None),
+            assets: Assets::default(),
         }
     }
 

@@ -1020,6 +1020,7 @@ pub fn compile_with(
                 &mut map,
                 section,
                 m,
+                &patch.assets,
             );
             if is_amp_env {
                 plan.amp_env = plan.voice_mods.len() - 1;
@@ -1213,10 +1214,17 @@ fn add_module(
     map: &mut PlanMap,
     section: Section,
     m: &ModuleInstance,
+    assets: &enth_patch::Assets,
 ) {
     let key = module_key(&m.id);
     let specs = m.kind.params();
-    let module = ModuleImpl::new(m.kind, &m.values, &plan.cfg);
+    let mut module = ModuleImpl::new(m.kind, &m.values, &plan.cfg);
+    // Lane TEX: a kind that plays an asset gets its bound asset here, at compile (docs/assets.md).
+    if m.kind.takes_asset()
+        && let ModuleImpl::VoiceProcessor(vp) = &mut module
+    {
+        vp.attach(assets.of(&m.id).map(AsRef::as_ref));
+    }
     let (params, voice_rate) = match &module {
         ModuleImpl::VoiceProcessor(_) | ModuleImpl::VoiceModulator(_) => {
             (voice_table.push(specs, &m.values), true)

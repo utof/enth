@@ -268,6 +268,9 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     ("pad", ModuleAlias::Kind(ModuleKind::Pad)),
     // Lane STR's hidden kind: its key only, likewise.
     ("string", ModuleAlias::Kind(ModuleKind::String)),
+    // Lane TEX's hidden kind: its key only, likewise.
+    ("attack", ModuleAlias::Kind(ModuleKind::Attack)),
+    ("grain", ModuleAlias::Kind(ModuleKind::Grain)),
 ];
 
 /// The keys among `keys` that the guessed parameter name `param` may mean.

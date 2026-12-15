@@ -154,6 +154,9 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Pad => "Pad 1",
         // Hidden (lane STR), likewise.
         ModuleKind::String => "String 1",
+        // Hidden (lane TEX), likewise.
+        ModuleKind::Attack => "Attack 1",
+        ModuleKind::Grain => "Grain 1",
     }
 }
 

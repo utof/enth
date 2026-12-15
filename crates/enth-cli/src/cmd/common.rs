@@ -433,6 +433,30 @@ fn change(p: &Patch, op: &Op) -> ChangeOut {
                 Some(side(true)),
             )
         }
+        Op::SetAsset { id, asset } => {
+            let state = |a: Option<&enth_patch::Asset>| {
+                a.map(|a| {
+                    format!(
+                        "{} frames at {} Hz{}",
+                        a.frames(),
+                        a.rate(),
+                        if a.is_present() { "" } else { ", missing" }
+                    )
+                })
+            };
+            c(
+                "asset",
+                id.short(),
+                state(p.assets.get(id).map(AsRef::as_ref)),
+                state(asset.as_deref()),
+            )
+        }
+        Op::UseAsset { module, asset } => c(
+            "use_asset",
+            module.to_string(),
+            p.assets.uses.get(module).map(enth_patch::AssetId::short),
+            asset.as_ref().map(enth_patch::AssetId::short),
+        ),
         other => c(other.name(), String::new(), None, None),
     }
 }

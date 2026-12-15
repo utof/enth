@@ -60,8 +60,8 @@ use crate::model::PatchMeta;
 mod convert;
 mod load;
 
-pub(crate) use convert::module_values;
 pub use convert::resolve_value;
+pub(crate) use convert::{asset_file, module_values};
 pub use load::{Loaded, load, load_value};
 
 /// The current patch file schema version. Bump it only with a migration step and fixtures: `migrate::STEPS` must
@@ -118,6 +118,36 @@ pub struct PatchFile {
     /// Assigned automation slots: 1-based slot number → address text.
     #[serde(default)]
     pub slots: BTreeMap<u8, String>,
+    /// Audio assets (lane TEX, docs/assets.md), sorted by id; **absent** when the patch has none, so a patch without
+    /// assets writes exactly the text it always did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assets: Vec<AssetFile>,
+}
+
+/// One audio asset in a file (lane TEX, docs/assets.md): its id, shape and provenance, and its data as `pcm16`
+/// (RFC 4648 base64 of the little-endian `i16` samples). Without `pcm16` the entry is a reference: the asset is
+/// missing and the modules that play it are silent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetFile {
+    /// 64 hex digits: SHA-256 of the canonical PCM ([`crate::asset::AssetId`]).
+    pub id: String,
+    /// Samples per second.
+    pub rate: u32,
+    /// Number of frames (mono).
+    pub frames: u32,
+    /// Display name; omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Where the sound comes from; omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Its licence; omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    /// The samples, base64; omitted for a reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pcm16: Option<String>,
 }
 
 /// File form of [`PatchMeta`]; every field optional on input.
@@ -174,6 +204,9 @@ pub struct ModuleFile {
     /// UI label; omitted when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The id of the asset this module plays (lane TEX; only an asset kind takes one); omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
     /// Parameter values by key.
     #[serde(default)]
     pub params: Params,

@@ -278,4 +278,8 @@ pub enum Cmd {
     /// A patch judged over windows of a played phrase against a target that may be a full mix, listening only where
     /// the instrument lives: `judge` one patch, `rank` several, `refine` one with the judge as the objective.
     Phrase(crate::cmd::phrase::Args),
+    // Lane TEX (2026-12-15), in its own file under `cmd/`; the model is `enth_patch::asset`.
+    /// Audio assets a patch carries (an attack layer's or a grain source's sound): `add` a sound file (or put a
+    /// missing one's data back), `list`, `verify`, `extract` one as a WAV, `strip` the data to share a patch without it.
+    Asset(crate::cmd::asset::Args),
 }

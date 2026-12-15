@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "TEX pad: after, its texture stripped",
+    "description": "pad-grain with the texture's samples taken out (what `enth asset strip` writes): the grain layer is silent until `enth asset add` puts sounds/texture.wav back.",
+    "tags": [
+      "pad",
+      "tex-kit"
+    ]
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -14
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "fine": -8
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "fine": 8,
+        "level": 80
+      }
+    },
+    {
+      "id": "grain1",
+      "kind": "grain",
+      "asset": "6e6a4d42042af682e04f4c9e478253279cff274fd0872672689732d88b080065",
+      "params": {
+        "level": 100,
+        "density": 30,
+        "length": 90,
+        "shape": 40,
+        "position_spread": 40,
+        "pitch_spread": 0.15,
+        "stereo_spread": 100,
+        "seed": 3
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 1800,
+        "resonance": 10
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "reverb1",
+      "kind": "reverb",
+      "params": {
+        "wet": -12
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 600,
+        "decay": 800,
+        "sustain": 85,
+        "release": 1500
+      }
+    },
+    {
+      "id": "lfo2",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 0.15
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo2",
+      "dst": "grain1.position",
+      "depth": 35
+    }
+  ],
+  "assets": [
+    {
+      "id": "6e6a4d42042af682e04f4c9e478253279cff274fd0872672689732d88b080065",
+      "rate": 24000,
+      "frames": 24000,
+      "name": "texture",
+      "source": "synthesised by content/tex/make_kit.py (lane TEX)",
+      "licence": "CC0-1.0"
+    }
+  ]
+}

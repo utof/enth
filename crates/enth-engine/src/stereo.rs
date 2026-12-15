@@ -12,9 +12,9 @@
 //! A plan carries one `stereo` flag, set when it is compiled ([`compile_with`](crate::plan::compile_with)):
 //!
 //! - **[`StereoMode::Auto`]** (what [`compile`](crate::plan::compile) uses): the flag is [`patch_needs_stereo`]: an
-//!   enabled `wt` with `unison` ≥ 2 (lane UNI) or an enabled `pad` (lane PAD). It reads only structural parameters
-//!   and enabled flags (`wt.spread` is modulatable and changing it never recompiles the plan, so a flag keyed to it
-//!   would go stale). While the flag is clear, **today's mono path runs untouched and bit for bit**: no right-channel
+//!   enabled `wt` with `unison` ≥ 2 (lane UNI), an enabled `pad` (lane PAD) or `grain` (lane TEX). It reads only
+//!   structural parameters and enabled flags (`wt.spread` is modulatable and changing it never recompiles the plan, so
+//!   a flag keyed to it would go stale). While the flag is clear, **today's mono path runs untouched and bit for bit**: no right-channel
 //!   instance exists, no bus is copied, and the engine takes one branch per active voice and segment to learn that.
 //! - **[`StereoMode::Forced`]** sets it for any patch. It is the test and bench hook (no catalogue change, no
 //!   parameter): the goldens without unison render through it in `tests/golden/tests/stereo_path.rs`.
@@ -149,8 +149,8 @@ pub enum StereoMode {
 }
 
 /// Whether `patch` has a module that makes a per-voice stereo signal, so its plan needs the stereo voice path: an
-/// enabled `wt` with `unison` of 2 or more (lane UNI), or an enabled `pad` (lane PAD; at `spread` 0 its two channels
-/// are equal bit for bit).
+/// enabled `wt` with `unison` of 2 or more (lane UNI), an enabled `pad` (lane PAD; at `spread` 0 its two channels
+/// are equal bit for bit) or an enabled `grain` (lane TEX; at `stereo_spread` 0 likewise).
 ///
 /// It reads only structural parameters and enabled flags, a function of the patch alone and never of a running plan:
 /// a non-structural value such as the modulatable `wt.spread` never recompiles, so a flag keyed to it would go
@@ -161,7 +161,9 @@ pub fn patch_needs_stereo(patch: &Patch) -> bool {
     patch.generators.iter().any(|m| {
         m.enabled
             && ((m.kind == ModuleKind::Wt && unison_count(&m.values) >= 2)
-                || m.kind == ModuleKind::Pad)
+                || m.kind == ModuleKind::Pad
+                // Lane TEX: a `grain` pans each grain.
+                || m.kind == ModuleKind::Grain)
     })
 }
 

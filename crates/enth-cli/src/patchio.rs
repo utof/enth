@@ -43,12 +43,36 @@ pub fn parse(bytes: &[u8], name: &str) -> Result<(Patch, Vec<String>), CliError>
             },
         )
     })?;
-    let notes = loaded
+    let mut notes: Vec<String> = loaded
         .notes
         .iter()
         .map(|n| format!("migrated from schema {}: {} {}", n.from, n.path, n.message))
         .collect();
+    notes.extend(missing_assets(&loaded.patch, name));
     Ok((loaded.patch, notes))
+}
+
+/// A note for each asset whose data the patch lacks (lane TEX, docs/assets.md): which modules are silent for it and the
+/// command that puts it back.
+pub fn missing_assets(p: &Patch, name: &str) -> Vec<String> {
+    p.assets
+        .missing()
+        .into_iter()
+        .map(|a| {
+            let users: Vec<String> = p.assets.users(&a.id()).iter().map(ToString::to_string).collect();
+            let who = if users.is_empty() {
+                "no module plays it".to_owned()
+            } else {
+                format!("{} plays silence", users.join(", "))
+            };
+            format!(
+                "asset {} ({}) is {}: {who}; put it back with `enth asset add {name} SOUND` (the sound whose 16-bit mono samples hash to that id)",
+                a.id().short(),
+                a.name.as_deref().unwrap_or("no name"),
+                if a.is_damaged() { "damaged (its data does not match its id)" } else { "missing" },
+            )
+        })
+        .collect()
 }
 
 /// Write a patch file (indented, dense, stamped with this build's engine version).

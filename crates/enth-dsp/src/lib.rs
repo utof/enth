@@ -32,6 +32,8 @@ pub mod phaser;
 pub mod resample;
 pub mod reverb;
 pub mod safety;
+// Lane TEX (2026-12-15): an audio asset prepared to play at any pitch (the hidden `attack` and `grain` kinds).
+pub mod sample;
 // Lane WID (2026-12-14): the ducked, pre-delayed returns' pre-delay and ducker.
 pub mod send;
 pub mod smoothing;

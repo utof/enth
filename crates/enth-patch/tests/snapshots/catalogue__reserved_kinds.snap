@@ -8048,5 +8048,555 @@ expression: reserved
     "section": "voice_fx",
     "tier": "advanced",
     "time_based": false
+  },
+  {
+    "desc": "A short recorded sound kept inside the patch, played once at each note's start: a click, a pick or a breath layered over a synthesised sustain, at its own speed or the note's pitch.",
+    "id_prefix": "attack",
+    "index": 29,
+    "key": "attack",
+    "name": "Attack",
+    "params": [
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Output level of the attack layer into the voice, as a linear percentage.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ms",
+        "desc": "Where in the sound each note starts, in ms: 0 plays it from its beginning; later skips its first part (with a 1 ms fade-in).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "start",
+        "kind": {
+          "k": 2.0,
+          "max": 2000.0,
+          "min": 0.0,
+          "scale": "power",
+          "type": "float"
+        },
+        "name": "Start",
+        "perceptual": "envelope.attack_ms",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 0.0,
+        "default_text": "off",
+        "desc": "Off plays the sound at its own speed on every note (a fixed click or breath); on plays it at the note's pitch, at its own speed on the root key, following bends.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "track",
+        "kind": {
+          "type": "toggle"
+        },
+        "name": "Key track",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 60.0,
+        "default_text": "60",
+        "desc": "With key tracking on, the MIDI key on which the sound plays at its own speed (60 is middle C).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "root",
+        "kind": {
+          "max": 127,
+          "min": 0,
+          "type": "int"
+        },
+        "name": "Root key",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "Transposition in semitones, with key tracking on or off: +12 plays the sound twice as fast, an octave up.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "semi",
+        "kind": {
+          "k": null,
+          "max": 48.0,
+          "min": -48.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Semitones",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "semitones"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Fine transposition in cents.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fine",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Fine",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "cents"
+      },
+      {
+        "default": 20000.0,
+        "default_text": "20s",
+        "desc": "How long the sound plays before it fades out, in ms of what you hear; the top plays the whole sound.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "length",
+        "kind": {
+          "k": null,
+          "max": 20000.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Length",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 10.0,
+        "default_text": "10ms",
+        "desc": "How long the fade-out after the length takes, in ms (a raised cosine).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fade",
+        "kind": {
+          "k": null,
+          "max": 5000.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Fade",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 50.0,
+        "default_text": "50%",
+        "desc": "How much the note's velocity sets the layer's level: 0 % plays every note at full level, 100 % scales it by the velocity.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "velocity",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Velocity",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "percent"
+      }
+    ],
+    "section": "generators",
+    "tier": "advanced",
+    "time_based": false
+  },
+  {
+    "desc": "A cloud of short grains read from a sound kept inside the patch: evolving textures, shimmer and smeared pads from a short recording, with seeded position, pitch and stereo spreads.",
+    "id_prefix": "grain",
+    "index": 30,
+    "key": "grain",
+    "name": "Grain",
+    "params": [
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Output level of the grain cloud into the voice, as a linear percentage.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 50.0,
+        "default_text": "50%",
+        "desc": "Where in the sound the grains are read, from its start (0 %) to its end (100 %); route an envelope or a slow LFO here to scan through it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "position",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Position",
+        "perceptual": "spectrum.flux",
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 10.0,
+        "default_text": "10%",
+        "desc": "How far each grain's start strays from the position, either way, as a percentage of the sound: 0 % reads one place, more scatters the grains for a smeared texture.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "position_spread",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Position spread",
+        "perceptual": "spectrum.flux",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 80.0,
+        "default_text": "80ms",
+        "desc": "How long each grain lasts, in ms: short grains buzz and blur, long ones keep the sound's own shape.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "length",
+        "kind": {
+          "k": null,
+          "max": 500.0,
+          "min": 5.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Grain length",
+        "perceptual": "spectrum.flux",
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "ms"
+      },
+      {
+        "default": 20.0,
+        "default_text": "20Hz",
+        "desc": "How many grains start per second: few leave gaps, many overlap into a continuous cloud (at most 8 sound at once).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "density",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Density",
+        "perceptual": "envelope.am_depth",
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "hz"
+      },
+      {
+        "default": 1.0,
+        "default_text": "on",
+        "desc": "On plays the grains at the note's pitch, at the sound's own speed on the root key, following bends; off plays them at the sound's own speed on every note.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "track",
+        "kind": {
+          "type": "toggle"
+        },
+        "name": "Key track",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 60.0,
+        "default_text": "60",
+        "desc": "With key tracking on, the MIDI key on which the grains play at the sound's own speed (60 is middle C).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "root",
+        "kind": {
+          "max": 127,
+          "min": 0,
+          "type": "int"
+        },
+        "name": "Root key",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "Transposition of every grain in semitones, with key tracking on or off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "semi",
+        "kind": {
+          "k": null,
+          "max": 48.0,
+          "min": -48.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Semitones",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "semitones"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Fine transposition of every grain in cents.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fine",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Fine",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "How far each grain's pitch strays from the note, either way, in semitones: a little thickens the cloud like a chorus, a lot scatters it into a shimmer.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "pitch_spread",
+        "kind": {
+          "k": 2.0,
+          "max": 24.0,
+          "min": 0.0,
+          "scale": "power",
+          "type": "float"
+        },
+        "name": "Pitch spread",
+        "perceptual": "spectrum.flatness",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "semitones"
+      },
+      {
+        "default": 50.0,
+        "default_text": "50%",
+        "desc": "The grain's window: 0 % is all fade (a smooth Hann bell), 100 % fades only its first and last 5 % (a firmer, clearer grain); the fades never go under 1 ms, so no setting clicks.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "shape",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Window shape",
+        "perceptual": "spectrum.flux",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 50.0,
+        "default_text": "50%",
+        "desc": "How far each grain is panned at random, either way: 0 % keeps the cloud in the centre, 100 % scatters grains from hard left to hard right.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "stereo_spread",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Stereo spread",
+        "perceptual": "stereo.width",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0",
+        "desc": "The seed of the grains' random positions, pitches and pans; part of the patch, unlike the render seed, so the cloud is the same in every render.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "seed",
+        "kind": {
+          "max": 65535,
+          "min": 0,
+          "type": "int"
+        },
+        "name": "Seed",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      }
+    ],
+    "section": "generators",
+    "tier": "advanced",
+    "time_based": false
   }
 ]

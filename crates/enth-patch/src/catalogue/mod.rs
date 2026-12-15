@@ -69,6 +69,8 @@
 //! | 26 | `modal` (hidden) | `voice_fx` | `modal` | voice | RES | `semi`, `keytrack`, `strike`, `structure`, `brightness`, `damping`, `position`, `mix`, `gain`, then `r1` … `r16`, `l1` … `l16`, `d1` … `d16` (`partials`' layout from `r1` on) |
 //! | 27 | `pad` (hidden) | `generators` | `pad` | voice | PAD | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `width`, `phase_mode`, `start`, `seed`, then `a1` … `a24`, `b1` … `b24` (`spectrum`'s, at its indices), then `width_scale`, `spread` |
 //! | 28 | `string` (hidden) | `voice_fx` | `string` | voice | STR | `semi`, `keytrack`, `strike`, `decay`, `damping`, `stiffness`, `position`, `mix`, `gain`, `excite` |
+//! | 29 | `attack` (hidden, plays an asset) | `generators` | `attack` | voice | TEX | `level`, `start`, `track`, `root`, `semi`, `fine`, `length`, `fade`, `velocity` |
+//! | 30 | `grain` (hidden, plays an asset) | `generators` | `grain` | voice | TEX | `level`, `position`, `position_spread`, `length`, `density`, `track`, `root`, `semi`, `fine`, `pitch_spread`, `shape`, `stereo_spread`, `seed` |
 //!
 //! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
 //! sends start with their effect's own parameter table, spec for spec.
@@ -199,6 +201,9 @@ mod modal;
 mod pad;
 // Lane STR (2026-12-15): the hidden plucked string.
 mod string;
+// Lane TEX (2026-12-15): the hidden attack layer, the first kind that plays an asset, and the grain cloud.
+mod attack;
+mod grain;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
 pub use builtin::{
@@ -256,6 +261,9 @@ pub use string::{
     GAIN_DEFAULT as STRING_GAIN_DEFAULT, STRING_EXCITE_OPEN_HZ, STRING_OPEN_MS, STRING_PARAMS,
     StringParam,
 };
+// Lane TEX (2026-12-15).
+pub use attack::{ATTACK_PARAMS, ATTACK_WHOLE_MS, AttackParam};
+pub use grain::{GRAIN_PARAMS, GrainParam, MAX_GRAINS};
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
 pub(crate) const SMOOTH: Smoothing = Smoothing::Linear { ms: 10.0 };
@@ -457,7 +465,16 @@ pub enum ModuleKind {
     /// A plucked or struck string per voice (an extended Karplus-Strong loop) that the voice's sound excites, with a
     /// decay time, damping, stiffness and a pick position (lane STR, 2026-12-15; hidden).
     String = 28,
+    /// A short sound from the patch's assets played once at each note's start, at its own speed or the note's pitch:
+    /// an attack layer over a synthesised sustain (lane TEX, 2026-12-15; hidden; plays an asset).
+    Attack = 29,
+    /// A cloud of short grains read from a sound of the patch's assets, with seeded position, pitch and pan spreads
+    /// (lane TEX, 2026-12-15; hidden; plays an asset; stereo).
+    Grain = 30,
 }
+
+/// The kinds that play an audio asset ([`ModuleKind::takes_asset`]; lane TEX).
+pub const ASSET_KINDS: &[ModuleKind] = &[ModuleKind::Attack, ModuleKind::Grain];
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
 #[derive(Clone, Copy, Debug)]
@@ -903,6 +920,37 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         // come with it (docs/dsp/string.md).
         hidden: true,
     },
+    ModuleSpec {
+        kind: ModuleKind::Attack,
+        key: "attack",
+        name: "Attack",
+        id_prefix: "attack",
+        section: Section::Generators,
+        time_based: false,
+        params: &ATTACK_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A short recorded sound kept inside the patch, played once at each note's start: a click, a pick or a breath layered over a synthesised sustain, at its own speed or the note's pitch.",
+        },
+        // Lane TEX (2026-12-15): hidden until a listener has judged its comparison kit (content/tex/) and a listing
+        // lane gives it a lesson, an answer-code row and the Add menu's tests (docs/dsp/attack.md).
+        hidden: true,
+    },
+    ModuleSpec {
+        kind: ModuleKind::Grain,
+        key: "grain",
+        name: "Grain",
+        id_prefix: "grain",
+        section: Section::Generators,
+        time_based: false,
+        params: &GRAIN_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A cloud of short grains read from a sound kept inside the patch: evolving textures, shimmer and smeared pads from a short recording, with seeded position, pitch and stereo spreads.",
+        },
+        // Lane TEX (2026-12-15): hidden as `attack` is (docs/dsp/grain.md).
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -937,6 +985,8 @@ impl ModuleKind {
         ModuleKind::Modal,
         ModuleKind::Pad,
         ModuleKind::String,
+        ModuleKind::Attack,
+        ModuleKind::Grain,
     ];
 
     /// Lane WID's hidden kinds (2026-12-14), in discriminant order (19–21).
@@ -992,6 +1042,13 @@ impl ModuleKind {
         self.spec().hidden
     }
 
+    /// Whether a module of this kind plays an audio asset of the patch (lane TEX, docs/assets.md): only these kinds
+    /// take an `asset` binding ([`crate::asset::Assets::uses`]); a binding on any other is `no_asset_input`.
+    #[inline]
+    pub fn takes_asset(self) -> bool {
+        ASSET_KINDS.contains(&self)
+    }
+
     /// Every kind the Add menu, `enth modules`, the generator, `lesson-coverage` and user-facing suggestions may
     /// list, in discriminant order: [`ModuleKind::ALL`] without the hidden (reserved) kinds.
     pub fn listed() -> impl Iterator<Item = ModuleKind> + Clone {
@@ -1039,7 +1096,9 @@ impl ModuleKind {
             | ModuleKind::Partials
             | ModuleKind::Modal
             | ModuleKind::Pad
-            | ModuleKind::String => Rate::Voice,
+            | ModuleKind::String
+            | ModuleKind::Attack
+            | ModuleKind::Grain => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
             | ModuleKind::Ott
@@ -1307,8 +1366,9 @@ mod tests {
         }
         // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22), lane SAF
         // `safety` (23), lane GLO `glottis` (24), lane SNP `partials` (25), lane RES `modal` (26), lane PAD `pad` (27)
-        // and lane STR `string` (28), each hidden until a listing lane lists it.
-        assert_eq!(ModuleKind::ALL.len(), 29);
+        // and lane STR `string` (28), lane TEX `attack` (29) and `grain` (30), each hidden until a listing lane
+        // lists it.
+        assert_eq!(ModuleKind::ALL.len(), 31);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
@@ -1344,6 +1404,19 @@ mod tests {
         assert_eq!(ModuleKind::ALL[28], ModuleKind::String);
         assert_eq!(ModuleKind::String.section(), Section::VoiceFx);
         assert!(ModuleKind::String.is_hidden());
+        assert_eq!(ModuleKind::from_key("attack"), Some(ModuleKind::Attack));
+        assert_eq!(ModuleKind::Attack as u8, 29);
+        assert_eq!(ModuleKind::ALL[29], ModuleKind::Attack);
+        assert_eq!(ModuleKind::Attack.section(), Section::Generators);
+        assert!(ModuleKind::Attack.is_hidden());
+        assert!(ModuleKind::Attack.takes_asset());
+        assert!(!ModuleKind::String.takes_asset());
+        assert_eq!(ModuleKind::from_key("grain"), Some(ModuleKind::Grain));
+        assert_eq!(ModuleKind::Grain as u8, 30);
+        assert_eq!(ModuleKind::ALL[30], ModuleKind::Grain);
+        assert_eq!(ModuleKind::Grain.section(), Section::Generators);
+        assert!(ModuleKind::Grain.is_hidden());
+        assert!(ModuleKind::Grain.takes_asset());
     }
 
     /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
@@ -1391,6 +1464,8 @@ mod tests {
         assert_eq!("glottis".parse::<ModuleKind>(), Ok(ModuleKind::Glottis));
         assert_eq!("modal".parse::<ModuleKind>(), Ok(ModuleKind::Modal));
         assert_eq!("string".parse::<ModuleKind>(), Ok(ModuleKind::String));
+        assert_eq!("attack".parse::<ModuleKind>(), Ok(ModuleKind::Attack));
+        assert_eq!("grain".parse::<ModuleKind>(), Ok(ModuleKind::Grain));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(
@@ -1465,6 +1540,20 @@ mod tests {
         let k = ModuleKind::String;
         assert_eq!(k.rate(&k.defaults()), Rate::Voice);
         assert_eq!(k.params().len(), 10);
+    }
+
+    #[test]
+    fn attack_runs_per_voice() {
+        let k = ModuleKind::Attack;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 9);
+    }
+
+    #[test]
+    fn grain_runs_per_voice() {
+        let k = ModuleKind::Grain;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 13);
     }
 
     #[test]

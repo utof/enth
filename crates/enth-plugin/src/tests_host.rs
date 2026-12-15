@@ -1802,3 +1802,86 @@ fn a_reset_centres_every_bend() {
         &cli(&golden(), &perf)
     ));
 }
+
+/// Lane TEX (docs/assets.md): a patch that carries audio assets, one with its data and one missing, loads through the
+/// state's `patch` field, saves back byte for byte, plays like the CLI renders it, and a patch at the asset caps fits
+/// the field with room to spare.
+#[test]
+fn a_patch_with_assets_round_trips_through_the_state_and_plays_like_the_cli() {
+    use enth_patch::asset::{Asset, MAX_EMBEDDED_FRAMES};
+    // Synthesised here: a decaying burst of a fixed sequence (no outside audio).
+    let burst = |len: usize, seed: u32| -> Vec<i16> {
+        let mut x = seed;
+        (0..len)
+            .map(|i| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let decay = 1.0 - i as f32 / len as f32;
+                (f32::from((x >> 16) as u16 as i16) * decay * 0.7) as i16
+            })
+            .collect()
+    };
+    let put = |p: &mut Patch, a: Asset| {
+        enth_patch::apply(
+            p,
+            enth_patch::Op::SetAsset {
+                id: a.id(),
+                asset: Some(Arc::new(a)),
+            },
+        )
+        .unwrap();
+    };
+    let mut patch = golden();
+    put(
+        &mut patch,
+        Asset::from_pcm(48_000, burst(4_800, 7))
+            .unwrap()
+            .with_provenance(
+                Some("burst".to_owned()),
+                Some("synthesised by the plugin tests".to_owned()),
+                Some("CC0-1.0".to_owned()),
+            )
+            .unwrap(),
+    );
+    put(
+        &mut patch,
+        Asset::from_pcm(44_100, burst(2_000, 9)).unwrap().stripped(),
+    );
+    let text = patch.to_json();
+    let mut host = Host::new(Some(&text), None);
+    let saved = host.plugin.host_params().serialize_fields();
+    assert_eq!(saved["patch"], text, "the patch comes back byte for byte");
+    let loaded = host.plugin.shared().session.lock().patch().clone();
+    assert_eq!(loaded, patch);
+    assert!(!host.plugin.shared().session.lock().status().patch_unloaded);
+    let perf = Performance {
+        notes: vec![Note::new(60, 0.8, 0.0, 0.2)],
+        duration_s: 0.4,
+        ..Performance::default()
+    };
+    let got = host.render(19_200, 64, &[on(0, 60, 0, 0.8), off(9_600, 60, 0)]);
+    assert!(loud(&got));
+    assert!(same(&got, &cli(&patch, &perf)));
+
+    // At the caps: one entry with all the data a patch embeds, seven references.
+    let mut full = golden();
+    put(
+        &mut full,
+        Asset::from_pcm(192_000, burst(MAX_EMBEDDED_FRAMES as usize, 3)).unwrap(),
+    );
+    for seed in 0..7 {
+        put(
+            &mut full,
+            Asset::from_pcm(48_000, burst(100, 20 + seed))
+                .unwrap()
+                .stripped(),
+        );
+    }
+    let text = full.to_json();
+    assert!(
+        text.len() < (1 << 20) * 2 / 5,
+        "{} bytes in a 1 MiB field",
+        text.len()
+    );
+    let host = Host::new(Some(&text), None);
+    assert_eq!(host.plugin.host_params().serialize_fields()["patch"], text);
+}

@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "TEX pluck: after",
+    "description": "The same pluck with an attack layer: a synthesised 30 ms noise-and-click played at its own speed at each note's start (level 40 %, velocity 50 %).",
+    "tags": [
+      "pluck",
+      "tex-kit"
+    ]
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "triangle"
+      }
+    },
+    {
+      "id": "attack1",
+      "kind": "attack",
+      "asset": "d5603d3e43ebfaa17998a6e13b3792fc33c8a91c2eb613cc1834e144bf84ea8b",
+      "params": {
+        "level": 40,
+        "velocity": 50
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 1,
+        "decay": 400,
+        "sustain": 0,
+        "release": 200
+      }
+    }
+  ],
+  "master": {
+    "level": -10
+  },
+  "assets": [
+    {
+      "id": "d5603d3e43ebfaa17998a6e13b3792fc33c8a91c2eb613cc1834e144bf84ea8b",
+      "rate": 48000,
+      "frames": 1440,
+      "name": "click",
+      "source": "synthesised by content/tex/make_kit.py (lane TEX)",
+      "licence": "CC0-1.0",
+      "pcm16": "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"
+    }
+  ]
+}
