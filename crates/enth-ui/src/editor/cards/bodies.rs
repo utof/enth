@@ -21,13 +21,17 @@
 //!
 //! [`Intent`]: super::Intent
 
+mod harmonics;
+
 use egui::Ui;
 use enth_patch::ModuleKind;
 
+use super::card::{self, Form};
 use super::intent::Intents;
 use super::view::{CardKind, CardView, ParamView};
 use crate::Theme;
-use crate::widgets::CardShape;
+use crate::editor::overlay::Emphasis;
+use crate::widgets::{CardShape, Knob};
 
 /// A purpose-made body: the functions a card calls instead of the generic ones.
 pub struct Body {
@@ -45,7 +49,23 @@ pub struct Body {
 }
 
 /// The registry: every purpose-made body. A kind appears in one body at most.
-pub static BODIES: &[Body] = &[];
+pub static BODIES: &[Body] = &[harmonics::BODY];
+
+/// The kinds whose structural edits inside a drag wait for the drag's release: their plan takes longer than a frame to
+/// build, on the editor's thread (a `pad` rebuilds its table: lane PAD measured 30 to 90 ms, and a stroke over its bars
+/// took 78 ms a frame before this, lane UIB). The editor holds such an edit, shows it on its control, and hands the
+/// session all of a drag's held edits at its release, in its gesture: one plan, one undo step. A `spectrum`'s plan is
+/// built in 4 to 7 ms, so it stays live while it is painted.
+pub static HELD: &[ModuleKind] = &[ModuleKind::Pad];
+
+/// Whether an edit of `addr` inside a drag waits for the release ([`HELD`]): a structural parameter of a held kind.
+pub fn held(patch: &enth_patch::Patch, addr: &enth_patch::ParamAddr) -> bool {
+    let enth_patch::Target::Module(id) = addr.target() else {
+        return false;
+    };
+    patch.find(id).is_some_and(|(_, m)| HELD.contains(&m.kind))
+        && patch.spec(addr).is_some_and(|s| s.flags.structural)
+}
 
 /// The body registered for a card's kind; `None` for the generic card (and for the built-ins).
 pub fn of(kind: CardKind) -> Option<&'static Body> {
@@ -53,6 +73,56 @@ pub fn of(kind: CardKind) -> Option<&'static Body> {
         return None;
     };
     BODIES.iter().find(|b| b.kinds.contains(&kind))
+}
+
+/// Lays out `group` as knob cells: a strip's rows as wide as the body (`room`), a lane card's rows spread over its
+/// width with its enums first. The generic card's [`control`](card::control) draws each, so a body's knobs are the
+/// generic card's knobs (modulation rings, menus, drop targets, overlays).
+pub(super) fn controls(
+    ui: &mut Ui,
+    t: &Theme,
+    view: &CardView,
+    shape: CardShape,
+    group: &[&ParamView],
+    out: &mut Intents,
+) {
+    match shape {
+        CardShape::Strip => {
+            let room = ui.available_width();
+            for row in card::strip_group_rows(ui, t, view, group, usize::MAX, room) {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = t.space.tight;
+                    for p in row {
+                        card::control(ui, t, view, p, Form::Cell, out);
+                    }
+                });
+            }
+        }
+        CardShape::Stacked => card::lane_group(ui, t, view, group, out),
+    }
+}
+
+/// The height [`controls`] takes in a strip whose body is `width` wide: its rows of knob cells and the gaps between.
+pub(super) fn controls_height(
+    ui: &Ui,
+    t: &Theme,
+    view: &CardView,
+    group: &[&ParamView],
+    width: f32,
+) -> f32 {
+    let rows = card::strip_group_rows(ui, t, view, group, usize::MAX, width).len() as f32;
+    if rows == 0.0 {
+        return 0.0;
+    }
+    rows * Knob::cell_size(t, ui).y + (rows - 1.0) * t.space.tight
+}
+
+/// The parameters with these keys, in this order, that the overlay does not hide.
+pub(super) fn keyed<'v>(view: &'v CardView, keys: &[&str]) -> Vec<&'v ParamView> {
+    keys.iter()
+        .filter_map(|k| view.param(k))
+        .filter(|p| p.emphasis != Emphasis::Hidden)
+        .collect()
 }
 
 #[cfg(test)]

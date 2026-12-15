@@ -16,7 +16,7 @@ use std::time::Duration;
 use egui::{Context, DragAndDrop, Rect, Ui, Vec2};
 use enth_patch::history::GestureId;
 use enth_patch::modulation::source_span;
-use enth_patch::{ModSource, Patch, Section, modulation_range};
+use enth_patch::{ModSource, ParamAddr, Patch, Section, modulation_range};
 use enth_session::{SessionEdit, SessionView};
 
 use super::add_module::{self, Room};
@@ -77,6 +77,11 @@ pub struct Editor {
     midi_settings: bool,
     /// The gesture a drag opened, until its `End` (or the pointer's release anywhere).
     gesture: Option<GestureId>,
+    /// The edits a drag holds back until its release (lane UIB): the structural edits of a kind whose plan takes
+    /// longer than a frame to build ([`bodies::held`](crate::editor::cards::bodies::held): a `pad` rebuilds its table,
+    /// 30 to 90 ms). The cards show them as they are made; the session gets them all at the release, in the drag's
+    /// gesture (one undo step, one plan), so the editor's thread never builds a table a frame.
+    held: Vec<(ParamAddr, f32)>,
     /// Cards whose "More" disclosure is open.
     more: BTreeSet<CardKey>,
     overlay: Box<dyn Overlay + Send + Sync>,
@@ -133,6 +138,7 @@ impl std::fmt::Debug for Editor {
         f.debug_struct("Editor")
             .field("layout", &self.layout.name())
             .field("gesture", &self.gesture)
+            .field("held", &self.held)
             .field("more", &self.more)
             .finish_non_exhaustive()
     }
@@ -159,6 +165,7 @@ impl Editor {
             auto_dense: false,
             midi_settings: false,
             gesture: None,
+            held: Vec::new(),
             more: BTreeSet::new(),
             overlay: Box::new(NoOverlay),
             notice: String::new(),
@@ -573,6 +580,16 @@ impl Editor {
         for card in &mut cards {
             if let (CardKey::Module(id), Part::Generators) = (&card.key, part) {
                 card.audio_source = takes_audio(id);
+            }
+        }
+        // A drag's held edits (lane UIB) show on their controls before the session has them.
+        for (addr, value) in &self.held {
+            if let Some(p) = cards
+                .iter_mut()
+                .flat_map(|c| c.params.iter_mut())
+                .find(|p| p.addr == *addr)
+            {
+                p.value = *value;
             }
         }
         self.with_overlay(|o| overlay::apply(o, &mut cards));
@@ -1054,10 +1071,24 @@ impl Editor {
                         self.create.push(super::create::CreateIntent::Toggle);
                     }
                 }
-                Intent::Begin(_) => self.gesture = Some(session.begin_gesture()),
+                Intent::Begin(_) => {
+                    self.release_held(session);
+                    self.gesture = Some(session.begin_gesture());
+                }
                 Intent::End(_) => {
+                    self.release_held(session);
                     session.end_gesture();
                     self.gesture = None;
+                }
+                // A structural edit of a slow kind inside a drag waits for the drag's release (lane UIB).
+                Intent::Set { addr, value }
+                    if self.gesture.is_some()
+                        && crate::editor::cards::bodies::held(session.patch(), addr) =>
+                {
+                    match self.held.iter_mut().find(|(a, _)| a == addr) {
+                        Some(held) => held.1 = *value,
+                        None => self.held.push((addr.clone(), *value)),
+                    }
                 }
                 Intent::ShowMore { card, open } => {
                     if *open {
@@ -1069,9 +1100,11 @@ impl Editor {
                 Intent::BendRange(range) => session.set_bend_range(*range),
                 Intent::Mpe(zones) => session.set_mpe(*zones),
                 Intent::Undo => {
+                    self.release_held(session);
                     let _ = session.undo();
                 }
                 Intent::Redo => {
+                    self.release_held(session);
                     let _ = session.redo();
                 }
                 Intent::Set { .. } | Intent::SetMacro { .. } | Intent::SetDepth { .. } => {
@@ -1091,6 +1124,7 @@ impl Editor {
             }
         }
         if self.gesture.is_some() && !pointer_down {
+            self.release_held(session);
             session.end_gesture();
             self.gesture = None;
         }
@@ -1099,8 +1133,25 @@ impl Editor {
 
     /// Close any drag's gesture: at every open of the window (`build()`) and when it closes.
     pub fn end_drag(&mut self, session: &mut dyn SessionEdit) {
+        self.release_held(session);
         session.end_gesture();
         self.gesture = None;
+    }
+
+    /// Hands the session the edits the open drag held back (lane UIB): one edit, in the drag's gesture, so one plan
+    /// and one undo step. An address that is gone (its module removed meanwhile) is left out.
+    fn release_held(&mut self, session: &mut dyn SessionEdit) {
+        if self.held.is_empty() {
+            return;
+        }
+        let ops: Vec<_> = std::mem::take(&mut self.held)
+            .into_iter()
+            .flat_map(|(addr, value)| Intent::Set { addr, value }.ops(session.patch()))
+            .collect();
+        if !ops.is_empty() {
+            self.said = None;
+            let _ = session.edit(ops, self.gesture);
+        }
     }
 }
 

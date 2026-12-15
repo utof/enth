@@ -1,0 +1,517 @@
+//! The purpose-made card bodies (lane UIB): the harmonic bars of `spectrum` and `pad`, the partial table of
+//! `partials` and `modal`. Snapshots of each body with a starter loaded (layout 1's theme and the dense one), the
+//! edits through the real editor and session (a stroke over the bars is one undo step), the overlays (a locked bar
+//! cannot be painted, a hidden one is not drawn), and the texts fit their places. The starters are read from disk at
+//! test time (`content/starters/`), so a starter's edit changes the picture, not this file.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test: it reads the starters and the lesson packs from content/"
+)]
+
+mod common;
+
+use std::path::Path;
+
+use egui::{Pos2, Rect, Ui, UiBuilder, vec2};
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::{Harness, SnapshotResults};
+use enth_patch::{ModuleId, ParamAddr, Patch};
+use enth_session::Session;
+use enth_ui::Theme;
+use enth_ui::editor::Editor;
+use enth_ui::editor::cards::view::CardView;
+use enth_ui::editor::cards::{Card, Grip, Intent, Intents, bodies, ids};
+use enth_ui::editor::overlay::Emphasis;
+
+/// A starter patch, read from disk.
+fn starter(name: &str) -> Patch {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/starters")
+        .join(format!("{name}.patch.json"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    enth_patch::file::load(&text)
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"))
+        .patch
+}
+
+fn id(s: &str) -> ModuleId {
+    ModuleId::new(s).unwrap()
+}
+
+fn addr(s: &str) -> ParamAddr {
+    s.parse().unwrap()
+}
+
+fn module_view(patch: &Patch, module: &str) -> CardView {
+    let (_, m) = patch.find(&id(module)).unwrap();
+    CardView::module(patch, m)
+}
+
+/// The width layout 1 gives a generator strip at the default window (1200 × 800): the sources region's.
+const STRIP_WIDTH: f32 = 728.0;
+
+/// How a card is drawn: a strip (generators) or a lane card (voice effects).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Strip,
+    Lane,
+}
+
+/// The theme a layout draws its cards with: layout 1's, or the dense layout's.
+fn theme(dense: bool) -> Theme {
+    if dense {
+        Theme::dark().dense()
+    } else {
+        Theme::dark()
+    }
+}
+
+fn card_snapshot(results: &mut SnapshotResults, name: &str, view: CardView, shape: Shape) {
+    let t = theme(view.dense);
+    let theme_ = t.clone();
+    let width = match shape {
+        Shape::Strip => STRIP_WIDTH,
+        Shape::Lane => t.size.card.lane_width,
+    };
+    let mut h = common::harness(
+        &t,
+        vec2(width + 2.0 * t.space.gap, 900.0),
+        move |ui: &mut Ui, view: &mut CardView| {
+            egui::Frame::new()
+                .fill(theme_.color.surface.background)
+                .inner_margin(theme_.space.gap)
+                .show(ui, |ui| {
+                    let mut out = Intents::default();
+                    let card = Card::new(&theme_, view);
+                    match shape {
+                        Shape::Strip => card.strip().show(ui, &mut out),
+                        Shape::Lane => card.stacked().show(ui, &mut out),
+                    };
+                });
+        },
+        view,
+    );
+    h.run();
+    h.fit_contents();
+    h.snapshot(name);
+    results.extend_harness(&mut h);
+}
+
+/// Each body with a starter loaded, as layout 1 and the dense layout draw it (`mallet` holds a `comb`, so the plugin
+/// draws it dense; the other three open in layout 1): its strip or lane card, and once with "More" open.
+#[test]
+fn body_snapshots() {
+    let mut results = SnapshotResults::new();
+    let cases: [(&str, &str, &str, Shape); 2] = [
+        ("body_pad_choir", "choir-pad", "pad1", Shape::Strip),
+        (
+            "body_spectrum_morph_lead",
+            "morph-lead",
+            "spectrum1",
+            Shape::Strip,
+        ),
+    ];
+    for (name, patch, module, shape) in cases {
+        let patch = starter(patch);
+        let view = module_view(&patch, module);
+        card_snapshot(&mut results, name, view.clone(), shape);
+        let mut dense = view.clone();
+        dense.dense = true;
+        card_snapshot(&mut results, &format!("{name}_dense"), dense, shape);
+        card_snapshot(
+            &mut results,
+            &format!("{name}_more"),
+            view.with_more(true),
+            shape,
+        );
+    }
+    // A generator in a band of lane cards (a layout that stacks them, e.g. lane PLG's band arrangement).
+    let patch = starter("choir-pad");
+    card_snapshot(
+        &mut results,
+        "body_pad_lane",
+        module_view(&patch, "pad1"),
+        Shape::Lane,
+    );
+    results.unwrap();
+}
+
+/// The editor and a session on a patch, as the plugin draws them.
+struct App {
+    theme: Theme,
+    editor: Editor,
+    session: Session,
+}
+
+fn editor(patch: Patch) -> Harness<'static, App> {
+    let theme = Theme::dark();
+    let app = App {
+        editor: Editor::new(&theme),
+        theme: theme.clone(),
+        session: Session::new(patch),
+    };
+    Harness::builder()
+        .with_size(theme.size.window.default)
+        .with_pixels_per_point(1.0)
+        .with_step_dt(1.0 / 60.0)
+        .with_context_setup(move |ctx| theme.apply(ctx))
+        .build_ui_state(
+            |ui, app: &mut App| {
+                let down = ui.input(|i| i.pointer.any_down());
+                let rect = ui.ctx().content_rect();
+                let mut root = ui.new_child(UiBuilder::new().max_rect(rect));
+                app.editor
+                    .frame(&mut root, &app.theme, &mut app.session, down);
+                app.session.drain_requests();
+            },
+            app,
+        )
+}
+
+/// The rectangle of the control labelled `label`.
+fn rect_of<S>(h: &Harness<'_, S>, label: &str) -> Rect {
+    h.get_by_label(label).rect()
+}
+
+/// Presses at `from`, moves to `to` in `frames` equal steps (a frame each), releases there.
+fn stroke<S>(h: &mut Harness<'_, S>, from: Pos2, to: Pos2, frames: usize) {
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    for i in 1..=frames {
+        h.hover_at(from + (to - from) * i as f32 / frames as f32);
+        h.step();
+    }
+    h.drop_at(to);
+    h.step();
+    h.step();
+}
+
+/// Right-clicks the control at `at` and clicks the menu item `item`.
+fn menu<S>(h: &mut Harness<'_, S>, at: Pos2, item: &str) {
+    h.hover_at(at);
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(2);
+    h.get_by_label(item).click();
+    h.run_steps(3);
+}
+
+fn value(patch: &Patch, a: &str) -> f32 {
+    patch.value(&addr(a)).unwrap()
+}
+
+/// A point at `fraction` of a bar's height (0 the bottom) in the middle of its column.
+fn on_bar(bar: Rect, fraction: f32) -> Pos2 {
+    egui::pos2(bar.center().x, bar.bottom() - bar.height() * fraction)
+}
+
+#[test]
+fn a_stroke_over_the_bars_paints_every_bar_it_crosses_and_one_undo_restores_them_all() {
+    let patch = starter("choir-pad");
+    let mut h = editor(patch.clone());
+    h.run_steps(3);
+    let from = rect_of(&h, "A harmonic 3");
+    let to = rect_of(&h, "A harmonic 9");
+    // From the bottom band of harmonic 3 (off) up to the top of harmonic 9 (0 dB), in four frames: the bars between
+    // are on the line between the two, whichever frames the pointer skipped them in.
+    stroke(&mut h, on_bar(from, 0.0), on_bar(to, 1.0), 4);
+    let after = h.state().session.patch().clone();
+    let levels: Vec<f32> = (3..=9)
+        .map(|k| value(&after, &format!("pad1.a{k}")))
+        .collect();
+    assert_eq!(levels[0], -60.0, "the bottom band is off: {levels:?}");
+    assert!(levels[6] > -1.0, "the top is about 0 dB: {levels:?}");
+    assert!(
+        levels.windows(2).all(|w| w[1] > w[0]),
+        "the bars between rise along the stroke: {levels:?}"
+    );
+    for k in (1..=2).chain(10..=24) {
+        let a = format!("pad1.a{k}");
+        assert_eq!(
+            value(&after, &a),
+            value(&patch, &a),
+            "{a} is outside the stroke"
+        );
+    }
+    for k in 1..=24 {
+        let b = format!("pad1.b{k}");
+        assert_eq!(
+            value(&after, &b),
+            value(&patch, &b),
+            "a stroke stays on profile A"
+        );
+    }
+    // Every painted level is on a tenth of a dB.
+    for v in &levels {
+        assert!(((v * 10.0).round() - v * 10.0).abs() < 1e-3, "{v}");
+    }
+    let app = h.state_mut();
+    let step = app.session.history().next_undo().expect("one step");
+    assert_eq!(
+        step.forward.len(),
+        7,
+        "one step, a SetParam per bar painted: {step:?}"
+    );
+    assert!(app.session.undo().unwrap(), "the stroke is in the history");
+    assert!(
+        enth_patch::canon::identical(&patch, app.session.patch()),
+        "one undo restores every bar the stroke painted"
+    );
+}
+
+#[test]
+fn a_click_on_a_bar_sets_it_and_a_right_click_types_a_value() {
+    let patch = starter("morph-lead");
+    let mut h = editor(patch);
+    h.run_steps(3);
+    let bar = rect_of(&h, "B harmonic 5");
+    let at = on_bar(bar, 0.5);
+    h.hover_at(at);
+    h.step();
+    h.drag_at(at);
+    h.step();
+    h.drop_at(at);
+    h.run_steps(2);
+    assert_eq!(value(h.state().session.patch(), "spectrum1.b5"), -30.0);
+    // The control menu of a bar is a knob's: "Type value…" with units.
+    menu(&mut h, at, "Type value…");
+    h.get_by_label("B harmonic 5 value").type_text("-12 dB");
+    h.step();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(value(h.state().session.patch(), "spectrum1.b5"), -12.0);
+}
+
+/// One card drawn alone, from a patch it edits through the intents' ops (as `tests/cards.rs` does), with an overlay
+/// applied to its view: what a lesson or a Recreate round would ask for.
+struct Bench {
+    patch: Patch,
+    module: ModuleId,
+    tweak: fn(&mut CardView),
+    log: Vec<Intent>,
+}
+
+impl Bench {
+    fn frame(&mut self, ui: &mut Ui, t: &Theme) {
+        let (_, m) = self.patch.find(&self.module).unwrap();
+        let mut view = CardView::module(&self.patch, m);
+        (self.tweak)(&mut view);
+        let mut out = Intents::default();
+        ui.set_width(STRIP_WIDTH);
+        Card::new(t, &view).strip().show(ui, &mut out);
+        for intent in out {
+            for op in intent.ops(&self.patch) {
+                enth_patch::apply(&mut self.patch, op).expect("an intent's op applies");
+            }
+            self.log.push(intent);
+        }
+    }
+}
+
+fn bench(patch: Patch, module: &str, tweak: fn(&mut CardView)) -> Harness<'static, Bench> {
+    let t = Theme::dark();
+    let theme = t.clone();
+    Harness::builder()
+        .with_size(vec2(STRIP_WIDTH + 2.0 * t.space.gap, 600.0))
+        .with_pixels_per_point(1.0)
+        .with_step_dt(1.0 / 60.0)
+        .with_context_setup(move |ctx| theme.apply(ctx))
+        .build_ui_state(
+            move |ui, b: &mut Bench| b.frame(ui, &t),
+            Bench {
+                patch,
+                module: id(module),
+                tweak,
+                log: Vec::new(),
+            },
+        )
+}
+
+fn param_mut<'v>(view: &'v mut CardView, key: &str) -> &'v mut enth_ui::editor::cards::ParamView {
+    view.params.iter_mut().find(|p| p.spec.key == key).unwrap()
+}
+
+#[test]
+fn a_locked_bar_is_not_painted_a_hidden_one_is_not_drawn_and_a_dimmed_one_stays_editable() {
+    let patch = starter("choir-pad");
+    let mut h = bench(patch.clone(), "pad1", |view| {
+        param_mut(view, "a5").locked = true;
+        param_mut(view, "a6").emphasis = Emphasis::Hidden;
+        param_mut(view, "a7").emphasis = Emphasis::Dimmed;
+    });
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("A harmonic 6").is_none(),
+        "a hidden level is not drawn"
+    );
+    let from = rect_of(&h, "A harmonic 3");
+    let to = rect_of(&h, "A harmonic 8");
+    stroke(&mut h, on_bar(from, 1.0), on_bar(to, 1.0), 3);
+    let b = h.state();
+    for k in [3, 4, 7, 8] {
+        assert_eq!(
+            value(&b.patch, &format!("pad1.a{k}")),
+            0.0,
+            "a{k} is painted"
+        );
+    }
+    for k in [5, 6] {
+        let a = format!("pad1.a{k}");
+        assert_eq!(
+            value(&b.patch, &a),
+            value(&patch, &a),
+            "{a} is locked or hidden"
+        );
+    }
+    // One stroke, one gesture: a Begin and an End on the body, and only Sets between.
+    let begins: Vec<&Intent> = b
+        .log
+        .iter()
+        .filter(|i| matches!(i, Intent::Begin(_)))
+        .collect();
+    let ends: Vec<&Intent> = b
+        .log
+        .iter()
+        .filter(|i| matches!(i, Intent::End(_)))
+        .collect();
+    assert_eq!(begins, [&Intent::Begin(Grip::Body(id("pad1")))]);
+    assert_eq!(ends, [&Intent::End(Grip::Body(id("pad1")))]);
+    let first = b
+        .log
+        .iter()
+        .position(|i| matches!(i, Intent::Begin(_)))
+        .unwrap();
+    let last = b
+        .log
+        .iter()
+        .position(|i| matches!(i, Intent::End(_)))
+        .unwrap();
+    assert!(
+        b.log[first + 1..last]
+            .iter()
+            .all(|i| matches!(i, Intent::Set { .. }))
+    );
+}
+
+#[test]
+fn every_level_is_its_own_control_and_every_parameter_is_drawn_once() {
+    for (patch, module) in [("choir-pad", "pad1"), ("morph-lead", "spectrum1")] {
+        let patch = starter(patch);
+        let view = module_view(&patch, module).with_more(true);
+        assert!(bodies::of(view.kind).is_some(), "{module} has a body");
+        let mut h = bench(patch, module, |view| view.more_open = true);
+        h.run_steps(2);
+        let mut missing = Vec::new();
+        for p in &view.params {
+            if h.ctx.read_response(ids::param(&p.addr)).is_none() {
+                missing.push(p.addr.to_string());
+            }
+        }
+        assert!(missing.is_empty(), "{module}: not drawn: {missing:?}");
+        // "More" holds the phase settings and the seed; the bars and the knobs show without it.
+        let closed = module_view(&starter_of(module), module);
+        let behind: Vec<&str> = closed.hidden().map(|p| p.spec.key).collect();
+        assert!(
+            behind.contains(&"seed") && behind.contains(&"phase_mode"),
+            "{behind:?}"
+        );
+        assert!(
+            !behind
+                .iter()
+                .any(|k| k.starts_with('a') || k.starts_with('b'))
+        );
+    }
+}
+
+fn starter_of(module: &str) -> Patch {
+    starter(match module {
+        "pad1" => "choir-pad",
+        _ => "morph-lead",
+    })
+}
+
+/// The status line over a bar reads its path and its level ("off" at the bottom).
+#[test]
+fn a_hovered_bar_reads_its_level_on_the_status_line() {
+    let patch = starter("choir-pad");
+    let t = Theme::dark();
+    let theme = t.clone();
+    let mut h = Harness::builder()
+        .with_size(vec2(STRIP_WIDTH + 2.0 * t.space.gap, 600.0))
+        .with_pixels_per_point(1.0)
+        .with_context_setup(move |ctx| theme.apply(ctx))
+        .build_ui_state(
+            move |ui, state: &mut (CardView, Option<enth_ui::editor::cards::Hovered>)| {
+                let mut out = Intents::default();
+                ui.set_width(STRIP_WIDTH);
+                Card::new(&t, &state.0).strip().show(ui, &mut out);
+                state.1 = out.hovered;
+            },
+            (module_view(&patch, "pad1"), None),
+        );
+    h.run_steps(2);
+    let bar = rect_of(&h, "A harmonic 24");
+    h.hover_at(bar.center());
+    h.run_steps(2);
+    let hovered = h.state().1.clone().expect("a reading");
+    assert_eq!(hovered.value, "off");
+    assert!(hovered.path.ends_with("A harmonic 24"), "{}", hovered.path);
+    let bar = rect_of(&h, "A harmonic 2");
+    h.hover_at(bar.center());
+    h.run_steps(2);
+    assert_eq!(h.state().1.clone().unwrap().value, "\u{2212}4 dB");
+}
+
+/// A `pad`'s levels rebuild its table (30 to 90 ms): a stroke holds them until the release, and the bars show them
+/// meanwhile; a `spectrum`'s plan builds in a few ms, so its stroke reaches the session as it goes.
+#[test]
+fn a_pads_stroke_waits_for_the_release_and_shows_on_its_bars_meanwhile() {
+    for (name, module, held) in [
+        ("choir-pad", "pad1", true),
+        ("morph-lead", "spectrum1", false),
+    ] {
+        let patch = starter(name);
+        let mut h = editor(patch.clone());
+        h.run_steps(3);
+        let a4 = format!("{module}.a4");
+        let at = on_bar(rect_of(&h, "A harmonic 4"), 0.5);
+        h.hover_at(at);
+        h.step();
+        h.drag_at(at);
+        h.run_steps(3);
+        let during = value(h.state().session.patch(), &a4);
+        if held {
+            assert_eq!(
+                during,
+                value(&patch, &a4),
+                "{module}: held until the release"
+            );
+        } else {
+            assert_eq!(during, -30.0, "{module}: live");
+        }
+        let shown = h.get_by_label("A harmonic 4").accesskit_node().value();
+        assert_eq!(
+            shown.as_deref(),
+            Some("\u{2212}30 dB"),
+            "{module}: the bar shows it"
+        );
+        h.drop_at(at);
+        h.run_steps(3);
+        assert_eq!(value(h.state().session.patch(), &a4), -30.0, "{module}");
+        let app = h.state_mut();
+        assert!(app.session.undo().unwrap());
+        assert!(
+            enth_patch::canon::identical(&patch, app.session.patch()),
+            "{module}"
+        );
+    }
+}
