@@ -50,6 +50,7 @@ mod exchange;
 mod rpp_audition;
 mod soak;
 mod song;
+mod song_automate;
 
 /// The state-chunk code `cargo xtask extract-presets` and `starter-project` share with the scenarios (`crate::preset`).
 pub(crate) use chunk::{base64_decode, base64_encode, nice_plug_state};

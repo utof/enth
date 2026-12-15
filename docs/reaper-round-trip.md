@@ -121,6 +121,26 @@ render within 0.005 dB per 250 ms), `enth apply lead.patch.json --set glottis1.r
 `enth rpp audition song.rpp lead-pressed.patch.json --performance enth-exchange/{lead-guid}.receipt.json` (no FX
 after it: the synth is the track, rendered once), `enth rpp apply` on the copy: both candidates in.
 
+**11. The fitted curve into REAPER** (lane ENV, 2026-12-15; steps 15 and 16 of the scenario). The Edge curve of
+step 6 becomes the bass's macro 1 envelope, placed by the receipt, over the performance's window (0.5-6.0 s):
+
+```sh
+enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid}.receipt.json
+# exit 2 envelope_exists: "macro1 already has an envelope with 4 point(s) …, 2 of them inside the range"
+enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid}.receipt.json --controls Edge --replace
+# song.enth.rpp, verified: 9 moves as 11 points (2 replaced, 1 kept before, 1 after); joins at 0.5 s (0.2 outside,
+# 0.326 inside) and 6.0 s (0.35 outside, 0.527 inside); the same fingerprint (Edge had an envelope)
+```
+
+Opened in REAPER, Edge holds the 13 points the file has (difference 0); Tide, the lead's Vowel, every item, chain
+and send and both fingerprints are as built. "enth: export patch" over the same selection gives the gesture's 9 Edge
+moves back exactly and Tide's 462 as before. REAPER's render of the copy is `enth render` of `g/gesture.perf.json`
+to a median of 0.000 dB per 250 ms (largest 0.151 dB), and to 0.001 dB in brightness (the level of the first
+difference; largest 0.032 dB), where the performance before the write is 2.3 dB away in brightness (largest 3.2 dB).
+Live instead: `--live` writes `enth-exchange/{guid}.automation.json`; with the bass track selected, "enth: write
+automation" writes the same 13 points as one undo point, and one undo restores Edge with the 23 other facts
+untouched. See [Macro moves into a REAPER project](agent-cli.md#macro-moves-into-a-reaper-project-enth-rpp-automate).
+
 ## Timing
 
 This laptop, release CLI, CLAP (VST3 within 1.7 s of each). REAPER's renders dominate.
@@ -131,17 +151,15 @@ This laptop, release CLI, CLAP (VST3 within 1.7 s of each). REAPER's renders dom
 | `gesture`, one macro on a 5.5 s passage | 12.2 s |
 | `rpp audition`, lead: 1 candidate, track and mix (4 renders) | 8.2 s |
 | `rpp audition`, baseline: synth, track, mix | 4.5 s |
+| `rpp audition` of the automated copy (synth, track, mix) | 4.4 s |
 | `phrase refine`, 200 renders | 1.9 s |
 | `render` of the lead's capture | 0.32 s |
 | `phrase judge` / `rank` (2 patches) | 0.15 / 0.19 s |
 | `render` of the bass's capture | 0.06 s |
-| `rpp list`, `export`, `apply`, `check`, `enth apply` | under 0.01 s each |
+| `rpp list`, `export`, `apply`, `automate`, `check`, `enth apply` | under 0.01 s each |
 
 ## Where the pieces do not fit yet
 
-- **A fitted curve cannot go back into REAPER.** `enth gesture` merges its curve into a performance file; writing it
-  as an envelope is not built ([what it would take](agent-cli.md#gestures-from-moments-enth-gesture)). The musician
-  redraws the 8 points by hand.
 - **`rpp check` sees an envelope change only through a new capture.** Given the receipt from before the change, the
   same check says all 12 clips fresh: it compares fingerprints, not the project's envelopes. Capture again first.
 - **An undo in REAPER is not in the exchange record.** After "enth: apply patch" and Edit > Undo,

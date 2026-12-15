@@ -259,6 +259,16 @@ exit: 0
       "name": "rpp-check"
     },
     {
+      "describes": "the output of enth rpp automate (a performance's macro moves written as an instance's automation envelopes in a copy of a REAPER project: the range, the joins, the points kept)",
+      "id": "enth.rpp-automate/1",
+      "name": "rpp-automate"
+    },
+    {
+      "describes": "what enth rpp automate --live writes for REAPER's \"enth: write automation\" action (<fx-guid>.automation.json: the range and the new points per macro)",
+      "id": "enth.rpp-automation/1",
+      "name": "rpp-automation"
+    },
+    {
       "describes": "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
       "id": "enth.spectrum/1",
       "name": "spectrum"

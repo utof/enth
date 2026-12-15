@@ -8,9 +8,12 @@
 //!                  [--out COPY.rpp [--overwrite] | --in-place]
 //! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] (--start S --end E | --performance RECEIPT.json)
 //!                  (--reaper PATH | --reaper-command T) --out DIR
+//! enth rpp automate PROJECT.rpp PERF.json (--performance RECEIPT.json | --at T) [--controls …] [--replace]
+//!                  [--out COPY.rpp | --in-place | --live]
 //! ```
 //!
-//! `audition` (lane CAP) is in `cmd/rpp_audition.rs`.
+//! `audition` (lane CAP) is in `cmd/rpp_audition.rs`, `check` (lane EXC) in `cmd/rpp_check.rs`, `automate` (lane ENV)
+//! in `cmd/rpp_automate.rs`.
 //!
 //! `apply` reads the candidate as every command does (validated and migrated), writes it as `Patch::to_json()` (what
 //! the plugin saves, so the next export gives the same text) into one instance, and writes the result to a copy
@@ -41,10 +44,6 @@ pub struct Args {
 
 /// `enth rpp`'s subcommands.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Subcommand)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "parsed once per run; `audition`'s flags are the largest"
-)]
 pub enum Sub {
     /// The enth instances in a REAPER project (or FX chain): track, FX index and GUID, format, automation envelopes,
     /// patch name and fingerprint.
@@ -99,6 +98,10 @@ pub enum Sub {
     /// Whether an audition's clips still stand for the project, clip by clip: fresh, or stale because the patch, the
     /// performance or the span changed since.
     Check(super::rpp_check::Args),
+    /// A performance's macro moves (an `enth gesture` curve) written as the instance's automation envelopes, in a copy
+    /// of the project (or, with `--live`, as a plan for the running REAPER's "enth: write automation" action): the
+    /// envelope's points outside the range stay, and the edges join its old curve.
+    Automate(super::rpp_automate::Args),
 }
 
 /// Run `enth rpp`.
@@ -107,6 +110,7 @@ pub fn run(args: &Args) -> Res {
         Sub::List { project } => list(project),
         Sub::Audition(a) => super::rpp_audition::run(a),
         Sub::Check(a) => super::rpp_check::run(a),
+        Sub::Automate(a) => super::rpp_automate::run(a),
         Sub::Export { project, fx, out } => export(project, fx.as_deref(), out.as_deref()),
         Sub::Apply {
             project,
