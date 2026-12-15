@@ -6,7 +6,10 @@
 //! `origin/main`): committed work, uncommitted edits and untracked files all count. A file inside a crate's
 //! directory touches that crate. A change to the workspace's build configuration (the root manifest, the lock
 //! file, the toolchain, the lint and tool configs) or to a file outside every crate that is not known to be
-//! documentation or tooling (for example `content/`) touches every crate: unknown means everything.
+//! documentation or tooling (for example `content/`) touches every crate: unknown means everything. A page some tests
+//! read selects the crates whose tests read it ([`READ_BY`]): every page under `docs/` and `AGENTS.md` select
+//! `enth-cli` (`doc_schema_ids`, the command table, the judge's table), the GR1 pages also `xtask` (lane FIX,
+//! 2026-12-15: a docs-only lane gate ran none of them).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -22,13 +25,25 @@ struct Member {
     deps: Vec<String>,
 }
 
+/// Pages (files or directory prefixes) that some crates' tests read, and those crates: a change selects them (and not
+/// their dependants, which do not read the page). Checked before [`INERT`]; a name no workspace member has is skipped.
+const READ_BY: &[(&str, &str)] = &[
+    // `tests/doc_schema_ids.rs` and `tests/commands.rs` read every page and AGENTS.md; `judge/facts.rs` includes
+    // `docs/agent-cli.md`.
+    ("docs/", "enth-cli"),
+    ("AGENTS.md", "enth-cli"),
+    // `gr1_report/docs_sync.rs`: the GR1 pages and the page they link to.
+    ("docs/gr1.md", "xtask"),
+    ("docs/gr1-owner.md", "xtask"),
+    ("docs/gr1-friends.md", "xtask"),
+    ("docs/friends-install.md", "xtask"),
+];
+
 /// Paths (files or directory prefixes) that cannot change what a Rust crate builds or tests.
 const INERT: &[&str] = &[
-    "docs/",
     "_local/",
     ".github/",
     "scripts/",
-    "AGENTS.md",
     "CLAUDE.md",
     "README.md",
     "LICENSE",
@@ -137,12 +152,25 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
 
 /// The crates touched by `changed` and everything that depends on them, sorted.
 fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
+    let under = |path: &str, p: &str| path == p || (p.ends_with('/') && path.starts_with(p));
     let mut touched: BTreeSet<&str> = BTreeSet::new();
+    let mut read: BTreeSet<&str> = BTreeSet::new();
     for path in changed {
-        if INERT
+        let readers: Vec<&str> = READ_BY
             .iter()
-            .any(|p| path == p || (p.ends_with('/') && path.starts_with(p)))
-        {
+            .filter(|(p, _)| under(path, p))
+            .map(|(_, name)| *name)
+            .collect();
+        if !readers.is_empty() {
+            read.extend(
+                members
+                    .iter()
+                    .map(|m| m.name.as_str())
+                    .filter(|n| readers.contains(n)),
+            );
+            continue;
+        }
+        if INERT.iter().any(|p| under(path, p)) {
             continue;
         }
         // The crate with the longest directory prefix owns the file.
@@ -181,6 +209,7 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
             queue.extend(dependants.get(name).into_iter().flatten());
         }
     }
+    result.extend(read);
     result.into_iter().map(str::to_owned).collect()
 }
 
@@ -236,6 +265,7 @@ mod tests {
         );
     }
 
+    /// In a workspace with no crate whose tests read the pages (the next test has those).
     #[test]
     fn documentation_and_scripts_touch_nothing() {
         assert_eq!(
@@ -248,6 +278,35 @@ mod tests {
             Vec::<String>::new()
         );
         assert_eq!(changed(&[]), Vec::<String>::new());
+    }
+
+    /// Lane FIX (2026-12-15, lane DOC's decision 1): a page the tests read selects the crate whose tests read it, so
+    /// a docs-only lane gate still runs them (`enth-cli`'s `doc_schema_ids` and the command-table check over every
+    /// page and `AGENTS.md`, the judge's table in `agent-cli.md`; `xtask`'s check of the GR1 pages). Only that crate:
+    /// nothing that depends on it reads the page.
+    #[test]
+    fn pages_the_tests_read_select_their_crate() {
+        let mut members = workspace();
+        members.push(member("enth-cli", "crates/enth-cli", &[]));
+        members.push(member("uses-cli", "crates/uses-cli", &["enth-cli"]));
+        let got = |paths: &[&str]| {
+            compute(
+                &paths.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>(),
+                &members,
+            )
+        };
+        assert_eq!(got(&["docs/agent-cli.md"]), ["enth-cli"]);
+        assert_eq!(got(&["docs/dsp/pad.md", "AGENTS.md"]), ["enth-cli"]);
+        assert_eq!(
+            got(&["crates/enth-cli/src/guide/listen.md"]),
+            ["enth-cli", "uses-cli"]
+        );
+        assert_eq!(got(&["docs/gr1-owner.md"]), ["enth-cli", "xtask"]);
+        assert_eq!(got(&["docs/friends-install.md"]), ["enth-cli", "xtask"]);
+        assert_eq!(
+            got(&["scripts/gate.sh", ".github/workflows/ci.yml", "CLAUDE.md"]),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
