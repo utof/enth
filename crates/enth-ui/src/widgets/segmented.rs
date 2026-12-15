@@ -63,6 +63,20 @@ impl<'a> Segmented<'a> {
         self
     }
 
+    /// The width the control takes in its knob-cell shape (with a [`Segmented::label`] and no
+    /// [`Segmented::inline`] width): its track, its label or a knob cell, whichever is widest. A strip
+    /// packs its rows of cells by it (lane PLG).
+    pub fn cell_width(&self, ui: &Ui) -> f32 {
+        let t = self.theme;
+        let track_width = self.segment_widths(ui).iter().sum::<f32>() + 2.0 * t.space.hairline;
+        let label_width = self.label.map_or(0.0, |label| {
+            paint::one_line(ui, label, &t.text.label, t.color.text.label, f32::INFINITY)
+                .size()
+                .x
+        });
+        track_width.max(label_width).max(Knob::cell_size(t, ui).x)
+    }
+
     fn segment_widths(&self, ui: &Ui) -> Vec<f32> {
         let t = self.theme;
         self.options
@@ -98,14 +112,10 @@ impl Widget for Segmented<'_> {
                 let rect = ui.allocate_space(size).1;
                 (rect, rect)
             }
-            (Some(label), None) => {
+            (Some(_), None) => {
                 // A knob cell's height, and wide enough for the label too.
                 let cell = Knob::cell_size(t, ui);
-                let label_width =
-                    paint::one_line(ui, label, &t.text.label, t.color.text.label, f32::INFINITY)
-                        .size()
-                        .x;
-                let width = track_width.max(label_width).max(cell.x);
+                let width = self.cell_width(ui);
                 let rect = ui.allocate_space(vec2(width, cell.y)).1;
                 let label_h = paint::row_height(ui, &t.text.label);
                 let center_y = rect.top() + label_h + t.space.hairline + t.size.knob.diameter / 2.0;

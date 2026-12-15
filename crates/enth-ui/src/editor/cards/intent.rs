@@ -116,6 +116,11 @@ pub enum Intent {
     Rename { id: ModuleId, label: Option<String> },
     /// Make an envelope the voice's amplitude envelope (a card's "Make amp envelope"). One edit, no gesture (lane AM).
     MakeAmpEnv(ModuleId),
+    /// The header's MIDI menu (lane PLG): the instance's pitch-bend range in semitones (0–96). An instance setting,
+    /// not an edit: no op, no undo step; the session marks the host project dirty.
+    BendRange(u8),
+    /// The header's MIDI menu (lane PLG): the instance's MPE mode. An instance setting, like [`Intent::BendRange`].
+    Mpe(enth_session::MpeZones),
 }
 
 impl Intent {
@@ -288,7 +293,9 @@ impl Intent {
             | Intent::End(_)
             | Intent::ShowMore { .. }
             | Intent::Undo
-            | Intent::Redo => Vec::new(),
+            | Intent::Redo
+            | Intent::BendRange(_)
+            | Intent::Mpe(_) => Vec::new(),
         }
     }
 }

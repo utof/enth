@@ -29,6 +29,7 @@
 //! | `ear` | (lane SKE, F2e; only on a bundle built with the `ear` feature: `--features ear`, or `--scenario ear`) the two skeleton ear games through the minimal Ear panel (real clicks), the transport stopped: Interval stacks' clip sounds on the track's meter, plays once from the top and is silent after its end; an answer is judged at once (the ear log, `ENTH_EAR_LOG`); Spot the change's A and B sound, B taking over from A, and Stop silences; a second launch with REAPER's "Run FX when stopped" off reports what a clip does then (`reaper/ear.rs`) |
 //! | `starter-project` | (CLAP) the project `cargo xtask starter-project` writes opens with the starter patch on each of its four tracks, and `extract-presets` gets it back from REAPER's save, each sound named and typed after its track (not "Init") |
 //! | `song-roundtrip` | (lane DOG) the whole round trip on a song-like project, with the shipped actions and released commands only: capture a bass fed by a MIDI send, judge and rank candidates against the mix, audition them in the song, the musician's last change marks the clips stale, apply to a copy and live with one undo |
+//! | `host-values` | (lane PLG) two starters with non-default macros: what REAPER shows for the 8 macros, what the state saves and what the patch holds after a state load, a small move, the live apply, REAPER's undo and redo of it and an `enth rpp apply` copy reopened; REAPER's renders after the load and the move set against `enth render`; an envelope on macro 1 in touch, latch and write mode while a load arrives |
 //! | `cross-format` | CLAP and VST3 agree: parameter ids, the saved patch, the rendered audio |
 //!
 //! It runs the product plugin only (`enth-plugin`, the default package). The Phase 0 shell spike's three scenarios went
@@ -48,6 +49,7 @@ mod checks;
 mod chunk;
 mod ear;
 mod exchange;
+mod host_values;
 mod rpp_audition;
 mod soak;
 mod song;
@@ -130,13 +132,16 @@ enum Scenario {
     /// Lane DOG: the whole round trip on a song-like project: capture, judge, audition, the musician's last change,
     /// apply to a copy and live, with released commands only.
     SongRoundtrip,
+    /// Lane PLG: what REAPER holds and shows for the macros after each way a patch reaches the plugin, a small move
+    /// after it, and automation modes while a load arrives.
+    HostValues,
     /// Lane SKE (F2e): not in [`Scenario::PRODUCT`], because it needs a bundle built with the `ear` feature; it joins
     /// the run when `--features` names `ear`, or by name.
     Ear,
 }
 
 impl Scenario {
-    const PRODUCT: [Scenario; 22] = [
+    const PRODUCT: [Scenario; 23] = [
         Scenario::State,
         Scenario::PatchRoundtrip,
         Scenario::SlotAutomation,
@@ -159,6 +164,7 @@ impl Scenario {
         Scenario::Capture,
         Scenario::RppAudition,
         Scenario::SongRoundtrip,
+        Scenario::HostValues,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -184,6 +190,7 @@ impl Scenario {
             Scenario::Capture => "capture",
             Scenario::RppAudition => "rpp-audition",
             Scenario::SongRoundtrip => "song-roundtrip",
+            Scenario::HostValues => "host-values",
             Scenario::Ear => "ear",
         }
     }
@@ -900,6 +907,7 @@ fn run_scenario(
             chunks.song_bass.as_ref(),
             chunks.song_lead.as_ref(),
         )?,
+        Scenario::HostValues => host_values::run(sb, report, format)?,
         Scenario::Ear => ear::ear(
             sb,
             report,

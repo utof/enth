@@ -1072,8 +1072,8 @@ mod tests {
     }
 
     /// An editor preset load, its undo and its redo, through `Shared::with_session` like the editor makes them:
-    /// each marks the host project dirty once, none writes a host parameter, and only a load that changes the
-    /// parameter names asks for a rescan.
+    /// each marks the host project dirty once, none writes a host parameter (the host's values are shown, not
+    /// written: lane PLG), and only a load that changes the parameter names asks for a rescan.
     #[test]
     fn a_preset_load_undo_and_redo_mark_the_project_dirty_and_write_nothing_to_the_host() {
         use nice_plug::prelude::{HostRequests, Plugin};
@@ -1129,10 +1129,18 @@ mod tests {
         assert_eq!(dirty(), 3);
         assert_eq!(rescans(), 3);
 
-        // The host's own parameters were never touched: slot 1 still reports its default.
+        // No host write, but the host's parameters show the preset (lane PLG, `ShellRequest::ShowPatch`): slot 1 its
+        // target's value and the macros the patch's; the slots with no target keep their default.
         let values = shared.host_values().unwrap();
+        let (want, _) = shared.with_session(|s| s.host_values());
         let default = Session::default().host_values();
-        assert_eq!(values.slots, default.slots);
+        assert_eq!(values.macros, want.macros);
+        assert_eq!(values.slots[0], want.slots[0]);
+        assert_ne!(
+            values.slots[0], default.slots[0],
+            "osc1.semi = 7 is not the default"
+        );
+        assert_eq!(values.slots[1..], default.slots[1..]);
 
         // Loading what is loaded already is nothing: no dirty mark, no rescan.
         let (again, writes) =

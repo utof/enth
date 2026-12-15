@@ -287,6 +287,13 @@ impl Session {
         }
     }
 
+    /// The editor changed an instance setting: ask the shell to mark the project dirty, once per drain.
+    fn instance_edited(&mut self) {
+        if !self.requests.contains(&ShellRequest::InstanceEdited) {
+            self.requests.push(ShellRequest::InstanceEdited);
+        }
+    }
+
     /// The address map of the telemetry tap's values for `epoch`, if the session still knows that plan. The tap
     /// may publish an older epoch for a few blocks after a plan is sent; a reader hides values with no map.
     pub fn telemetry_map(&self, epoch: u64) -> Option<&TelemetryMap> {
@@ -417,6 +424,18 @@ pub enum ShellRequest {
     /// The patch changed through the editor (edits, undo, redo), which the host cannot see. Coalesce per frame; the
     /// shell marks the host project dirty through the fork's `HostRequests::mark_dirty()` (patch 6).
     PatchEdited,
+    /// A whole patch replaced the old one (a host state load, an editor preset load and its undo and redo, a Recreate
+    /// round's or a lesson's seat: every caller of the host baseline's reset; once per drain), so the host's 72
+    /// parameters still show the old values (lane PLG). Under the session lock the shell sets all 72 to
+    /// [`Session::host_values`] the way a state restore sets parameters (no gesture, no output event: nothing the
+    /// host records as automation), makes `process()` take them as sent and records them as the fold's baseline
+    /// ([`Session::fold_host`]), so the sound and the patch do not change; a later move of a host parameter then
+    /// continues from the patch's value.
+    ShowPatch,
+    /// An instance setting changed through the editor (the MIDI menu's bend range or MPE mode, lane PLG), which the
+    /// host cannot see: the shell marks the host project dirty, as for [`ShellRequest::PatchEdited`]. Never pushed by
+    /// a load. Once per drain.
+    InstanceEdited,
 }
 
 /// The editor's read model: what `enth-ui` reads every frame. [`Session`] implements it; a kittest fake may too.
@@ -466,6 +485,17 @@ pub trait SessionEdit: SessionView {
     fn set_ui(&mut self, ui: UiState);
     /// Turn the monitor FX bypass on or off.
     fn set_monitor_bypass(&mut self, on: bool);
+    /// The editor's MIDI menu (lane PLG): set the pitch-bend range ([`Session::set_bend_range`]) and, when it changed,
+    /// push [`ShellRequest::InstanceEdited`] so the host project is marked dirty. Not an undo step, like every
+    /// instance setting. A fake keeps this default, which does nothing.
+    fn set_bend_range(&mut self, semitones: u8) {
+        let _ = semitones;
+    }
+    /// The editor's MIDI menu (lane PLG): set the MPE mode ([`Session::set_mpe`]) and, when it changed, push
+    /// [`ShellRequest::InstanceEdited`]. Not an undo step. A fake keeps this default, which does nothing.
+    fn set_mpe(&mut self, zones: crate::state::MpeZones) {
+        let _ = zones;
+    }
     /// Play an audition note (the editor's keyboard): key 0–127, velocity 0–1. Returns the note's key for the
     /// note-off. Refused while inactive, offline, or when the queue is full.
     fn audition_on(&mut self, key: u8, velocity: f32)
@@ -551,6 +581,22 @@ impl SessionEdit for Session {
 
     fn set_monitor_bypass(&mut self, on: bool) {
         Session::set_monitor_bypass(self, on);
+    }
+
+    fn set_bend_range(&mut self, semitones: u8) {
+        let before = self.instance.bend_range();
+        Session::set_bend_range(self, semitones);
+        if self.instance.bend_range() != before {
+            self.instance_edited();
+        }
+    }
+
+    fn set_mpe(&mut self, zones: crate::state::MpeZones) {
+        let before = self.instance.mpe();
+        Session::set_mpe(self, zones);
+        if self.instance.mpe() != before {
+            self.instance_edited();
+        }
     }
 
     fn audition_on(

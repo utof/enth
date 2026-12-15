@@ -89,8 +89,11 @@ pub struct Glue {
 impl Glue {
     /// The editor with layout 1 for `theme`.
     pub fn new(theme: &Theme) -> Self {
+        let mut editor = Editor::new(theme);
+        // Lane PLG: the header's MIDI menu (the instance's bend range and MPE mode).
+        editor.set_midi_settings(true);
         Glue {
-            editor: Editor::new(theme),
+            editor,
             #[cfg(feature = "learn")]
             progress_seen: 0,
         }
