@@ -378,16 +378,51 @@ struct Raw {
     truncated: bool,
 }
 
-/// The most interleaved samples read for `channels` at `rate` in `max_s` seconds.
+/// The most interleaved samples read for `channels` at `rate` in `max_s` seconds (saturating: a huge `max_s`, as
+/// `enth phrase judge --offset` can ask for, means the whole file).
 fn limit(channels: u16, rate: u32, max_s: f64) -> usize {
-    (max_s * f64::from(rate)) as usize * usize::from(channels.max(1))
+    ((max_s * f64::from(rate)) as usize).saturating_mul(usize::from(channels.max(1)))
+}
+
+/// The most samples a decoder reserves before it has read any. A buffer grows as samples are read, and is never
+/// sized from what a header claims alone: a damaged or lying header (a stream-written WAV's placeholder data size, a
+/// FLAC `STREAMINFO` that claims 655,350 Hz, 8 channels and $2^{36}-1$ samples) could ask for gigabytes, and a refused
+/// reservation aborts the process (in the plugin, the host with it). Review of lane UIC's drop path, 2026-12-15.
+const RESERVE: usize = 1 << 20;
+
+/// An empty buffer for at most `max` samples, of which the header claims `claimed`: reserved for at most [`RESERVE`].
+fn reserve(max: usize, claimed: usize) -> Vec<f32> {
+    Vec::with_capacity(max.min(claimed).min(RESERVE))
+}
+
+/// Whether [`finish`] takes a file at `rate`: within the analysis's range once halved while it is at or above the
+/// range's top and even. Checked before a decoder reads (as [`wav_window`] does), so a header with a rate no file has
+/// reads nothing; for every rate it accepts, nothing changes.
+fn rate_taken(rate: u32) -> bool {
+    let mut r = rate;
+    while r >= SAMPLE_RATES.end && r.is_multiple_of(2) {
+        r /= 2;
+    }
+    SAMPLE_RATES.contains(&r)
+}
+
+/// [`finish`]'s error for a file at `rate` ([`rate_taken`] false).
+fn rate_refused(rate: u32) -> DecodeError {
+    DecodeError {
+        code: "sample_rate",
+        message: format!("the file is at {rate} Hz"),
+        hint: rate_hint(),
+    }
 }
 
 fn wav(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, DecodeError> {
     let mut r = hound::WavReader::new(reader).map_err(|e| bad(Format::Wav, e))?;
     let spec = r.spec();
+    if !rate_taken(spec.sample_rate) {
+        return Err(rate_refused(spec.sample_rate));
+    }
     let max = limit(spec.channels, spec.sample_rate, max_s);
-    let mut out = Vec::with_capacity(max.min(r.len() as usize));
+    let mut out = reserve(max, r.len() as usize);
     let mut truncated = false;
     match spec.sample_format {
         hound::SampleFormat::Float => {
@@ -480,8 +515,8 @@ fn wav_window(
         return Ok(None);
     }
     r.seek(at).map_err(|e| bad(Format::Wav, e))?;
-    let want = (end - first) * channels;
-    let mut out = Vec::with_capacity(want);
+    let want = (end - first).saturating_mul(channels);
+    let mut out = reserve(want, want);
     match spec.sample_format {
         hound::SampleFormat::Float => {
             for (i, s) in r.samples::<f32>().take(want).enumerate() {
@@ -762,7 +797,7 @@ fn aiff_from(
         .map_err(io)?;
     let want = total.min(max) - skip;
     // Grown as read, never sized from the header alone: a damaged header cannot ask for gigabytes.
-    let mut out = Vec::with_capacity(want.min(1 << 20));
+    let mut out = reserve(want, want);
     let mut buf = vec![0u8; POLL * bps];
     while out.len() < want {
         if stop() {
@@ -794,14 +829,17 @@ fn flac(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, D
     let mut r = claxon::FlacReader::new(reader).map_err(|e| bad(Format::Flac, e))?;
     let info = r.streaminfo();
     let channels = u16::try_from(info.channels).unwrap_or(u16::MAX);
+    if !rate_taken(info.sample_rate) {
+        return Err(rate_refused(info.sample_rate));
+    }
     let max = limit(channels, info.sample_rate, max_s);
     let scale = 1.0 / f64::from(1u32 << (info.bits_per_sample.clamp(1, 32) - 1));
-    let mut out = Vec::with_capacity(
-        max.min(
-            info.samples
-                .map_or(0, |s| s as usize * usize::from(channels)),
-        ),
-    );
+    let claimed = info.samples.map_or(0, |s| {
+        usize::try_from(s)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(usize::from(channels))
+    });
+    let mut out = reserve(max, claimed);
     let mut truncated = false;
     for (i, s) in r.samples().enumerate() {
         if i >= max {
@@ -1524,11 +1562,7 @@ fn finish(raw: Raw, format: Format) -> Result<Decoded, DecodeError> {
         decimation *= 2;
     }
     if !SAMPLE_RATES.contains(&rate) {
-        return Err(DecodeError {
-            code: "sample_rate",
-            message: format!("the file is at {} Hz", raw.rate),
-            hint: rate_hint(),
-        });
+        return Err(rate_refused(raw.rate));
     }
     Ok(Decoded {
         interleaved,
@@ -1596,6 +1630,92 @@ pub fn decimate2(x: &[f32], channels: usize) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- Reservations (the review of lane UIC's drop path): a header's claims never size a buffer ----
+
+    /// A FLAC stream whose `STREAMINFO` claims 655,350 Hz, 8 channels, 16 bits and $2^{36}-1$ samples, and holds no
+    /// frame.
+    fn lying_flac() -> Vec<u8> {
+        let mut b = b"fLaC\x80\x00\x00\x22".to_vec();
+        b.extend_from_slice(&[0x10, 0, 0x10, 0, 0, 0, 0, 0, 0, 0]);
+        b.extend_from_slice(&[0x9F, 0xFF, 0x6E, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        b.extend_from_slice(&[0u8; 16]);
+        b
+    }
+
+    /// A 16-bit mono WAV at 48 kHz whose data chunk claims 0xFFFFFFFF bytes and holds 100 samples.
+    fn lying_wav() -> Vec<u8> {
+        let mut b = b"RIFF".to_vec();
+        b.extend_from_slice(&u32::MAX.to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&48_000u32.to_le_bytes());
+        b.extend_from_slice(&96_000u32.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&u32::MAX.to_le_bytes());
+        for i in 0..100i16 {
+            b.extend_from_slice(&(i * 100).to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn a_header_that_claims_too_much_reserves_at_most_a_mebisample() {
+        // What the two lying headers would have reserved, through the helper both decoders use now.
+        let flac_max = limit(8, 655_350, MAX_DECODE_S);
+        assert!(flac_max > 300_000_000, "{flac_max}: about 1.3 GB of f32");
+        let flac_claimed = ((1u64 << 36) - 1) as usize * 8;
+        assert!(reserve(flac_max, flac_claimed).capacity() <= RESERVE);
+        let wav_claimed = (u32::MAX / 2) as usize;
+        assert!(reserve(limit(1, 48_000, MAX_DECODE_S), wav_claimed).capacity() <= RESERVE);
+        // A huge decode cap (`enth phrase judge --offset 1e300`) saturates instead of overflowing.
+        assert_eq!(limit(2, 48_000, 1e300), usize::MAX);
+        assert_eq!(limit(2, 48_000, f64::INFINITY), usize::MAX);
+        // A cap under the claim still sizes the buffer as before (valid files decode as they did).
+        assert_eq!(reserve(1000, 5000).capacity(), 1000);
+        // The FLAC returns: refused for its rate, before any sample is read.
+        let e = flac(std::io::Cursor::new(lying_flac()), &|| false, MAX_DECODE_S).unwrap_err();
+        assert_eq!(e.code, "sample_rate");
+        assert_eq!(e.message, "the file is at 655350 Hz");
+        // The WAV returns: its 100 samples, then the end of the file where the header promised more (the decoder's
+        // error, as for any file cut short), with nothing like the claim reserved on the way.
+        let e = wav(std::io::Cursor::new(lying_wav()), &|| false, MAX_DECODE_S).unwrap_err();
+        assert_eq!(e.code, "bad_file");
+        // Through the public reads, as a drop on a card reaches them: errors, no abort.
+        let dir = std::env::temp_dir().join(format!("enth-import-reserve-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, bytes) in [("lying.flac", lying_flac()), ("lying.wav", lying_wav())] {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            assert!(decode_path(&path, &|| false).is_err(), "{name}");
+            assert!(
+                decode_path_up_to(&path, &|| false, 1e300).is_err(),
+                "{name}"
+            );
+            assert!(
+                matches!(decode_window(&path, &|| false, 0.0, 0.25), Ok(None)),
+                "{name}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_rate_the_analysis_takes_is_still_taken_and_the_rest_are_refused_early() {
+        for rate in [
+            8_000, 11_025, 22_050, 44_100, 48_000, 96_000, 176_400, 191_999, 192_000, 352_800,
+            384_000, 768_000,
+        ] {
+            assert!(rate_taken(rate), "{rate}");
+        }
+        for rate in [0, 7_999, 192_001, 655_350, 1_000_001, u32::MAX] {
+            assert!(!rate_taken(rate), "{rate}");
+        }
+    }
 
     // ---- AIFF (lane `INTa`): files built in the test, so no binary fixture is committed ----
 
