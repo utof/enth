@@ -128,6 +128,11 @@ use enth_patch::catalogue::{AttackParam, GrainParam};
 param_index!(AttackParam);
 param_index!(GrainParam);
 
+// Lane LAG (the hidden `lag` kind).
+use enth_patch::catalogue::LagParam;
+
+param_index!(LagParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {

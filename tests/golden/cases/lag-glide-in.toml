@@ -1,0 +1,28 @@
+description = "Lane LAG (ADR-0010): a voice `lag` that starts from zero (exponential, rise 150 ms, fall 60 ms) with its input at 100 %: every fresh voice glides its filter1.cutoff (+45 %) and osc1.fine (+30 %) in from their own values. Legato voice mode: the second note lands on the sounding voice and the lag goes on moving; after the release the third note is a fresh voice and glides in again. velocity routes into lag1.input at -40 %, so a softer note settles higher."
+sample_rate = 48000
+seconds = 1.6
+
+[source]
+kind = "patch"
+notes = [
+    { key = 45, velocity = 1.0, on_s = 0.0, off_s = 0.5 },
+    { key = 48, velocity = 0.5, on_s = 0.06, off_s = 0.7 },
+    { key = 43, velocity = 0.3, on_s = 0.9, off_s = 1.4 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1", mode = "legato" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "filter1", kind = "svf", params = { mode = "lp", cutoff = "500Hz", resonance = 25 } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 30 } },
+    { id = "lag1", kind = "lag", params = { input = 100, rise = 150, fall = 60, shape = "exponential", start = "zero" } },
+]
+routes = [
+    { src = "velocity", dst = "lag1.input", depth = -40.0 },
+    { src = "lag1", dst = "filter1.cutoff", depth = 45.0 },
+    { src = "lag1", dst = "osc1.fine", depth = 30.0 },
+]

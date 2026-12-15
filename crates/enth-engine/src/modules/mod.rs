@@ -49,6 +49,7 @@
 //! | `string` | `string.rs` | voice processor (per-voice effect) | built (2026-12-15), hidden | STR |
 //! | `attack` | `attack.rs` | voice processor (generator), plays an asset | built (2026-12-15), hidden | TEX |
 //! | `grain` | `grain.rs` | voice processor (generator, stereo), plays an asset | built (2026-12-15), hidden | TEX |
+//! | `lag` | `lag.rs` | voice or global modulator (`scope`) | built (2026-12-15), hidden | LAG |
 //!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
@@ -68,6 +69,8 @@ pub mod grain;
 // Lane GLO (2026-12-15).
 pub mod glottis;
 pub mod ladder;
+// Lane LAG (2026-12-15).
+pub mod lag;
 pub mod lfo;
 pub mod modal;
 pub mod mseg;
@@ -106,6 +109,7 @@ pub use eq::Eq;
 pub use formant::Formant;
 pub use glottis::Glottis;
 pub use ladder::Ladder;
+pub use lag::Lag;
 pub use lfo::Lfo;
 pub use modal::Modal;
 pub use mseg::Mseg;
@@ -209,6 +213,8 @@ pub enum VoiceModulatorImpl {
     Lfo(Lfo),
     /// `mseg` with `scope = voice`.
     Mseg(Mseg),
+    /// `lag` with `scope = voice` (lane LAG, hidden).
+    Lag(Lag),
 }
 
 /// The global modulators.
@@ -222,6 +228,8 @@ pub enum GlobalModulatorImpl {
     Lfo(Lfo),
     /// `mseg` with `scope = global`.
     Mseg(Mseg),
+    /// `lag` with `scope = global` (lane LAG, hidden).
+    Lag(Lag),
 }
 
 /// The global processors.
@@ -367,6 +375,14 @@ impl ModuleImpl {
             ModuleKind::Safety => {
                 ModuleImpl::GlobalProcessor(GlobalProcessorImpl::Safety(Safety::new(values, cfg)))
             }
+            ModuleKind::Lag => match kind.rate(values) {
+                Rate::Voice => {
+                    ModuleImpl::VoiceModulator(VoiceModulatorImpl::Lag(Lag::new(values, cfg)))
+                }
+                Rate::Global => {
+                    ModuleImpl::GlobalModulator(GlobalModulatorImpl::Lag(Lag::new(values, cfg)))
+                }
+            },
         }
     }
 
@@ -635,6 +651,7 @@ impl VoiceModulatorImpl {
             VoiceModulatorImpl::Adsr(_) => ModuleKind::Adsr,
             VoiceModulatorImpl::Lfo(_) => ModuleKind::Lfo,
             VoiceModulatorImpl::Mseg(_) => ModuleKind::Mseg,
+            VoiceModulatorImpl::Lag(_) => ModuleKind::Lag,
         }
     }
 
@@ -650,6 +667,9 @@ impl VoiceModulatorImpl {
             (VoiceModulatorImpl::Mseg(a), VoiceModulatorImpl::Mseg(b)) => {
                 VoiceModulator::copy_state_from(a, b);
             }
+            (VoiceModulatorImpl::Lag(a), VoiceModulatorImpl::Lag(b)) => {
+                VoiceModulator::copy_state_from(a, b);
+            }
             _ => return false,
         }
         true
@@ -661,6 +681,7 @@ impl VoiceModulatorImpl {
             VoiceModulatorImpl::Adsr(m) => VoiceModulator::start_voice(m, start),
             VoiceModulatorImpl::Lfo(m) => VoiceModulator::start_voice(m, start),
             VoiceModulatorImpl::Mseg(m) => VoiceModulator::start_voice(m, start),
+            VoiceModulatorImpl::Lag(m) => VoiceModulator::start_voice(m, start),
         }
     }
 
@@ -670,6 +691,7 @@ impl VoiceModulatorImpl {
             VoiceModulatorImpl::Adsr(m) => VoiceModulator::tick(m, cx),
             VoiceModulatorImpl::Lfo(m) => VoiceModulator::tick(m, cx),
             VoiceModulatorImpl::Mseg(m) => VoiceModulator::tick(m, cx),
+            VoiceModulatorImpl::Lag(m) => VoiceModulator::tick(m, cx),
         }
     }
 
@@ -680,6 +702,7 @@ impl VoiceModulatorImpl {
             VoiceModulatorImpl::Adsr(m) => m.voice_finished(v),
             VoiceModulatorImpl::Lfo(m) => m.voice_finished(v),
             VoiceModulatorImpl::Mseg(m) => m.voice_finished(v),
+            VoiceModulatorImpl::Lag(m) => m.voice_finished(v),
         }
     }
 
@@ -690,6 +713,7 @@ impl VoiceModulatorImpl {
             VoiceModulatorImpl::Adsr(m) => VoiceModulator::subnormals(m),
             VoiceModulatorImpl::Lfo(m) => VoiceModulator::subnormals(m),
             VoiceModulatorImpl::Mseg(m) => VoiceModulator::subnormals(m),
+            VoiceModulatorImpl::Lag(m) => VoiceModulator::subnormals(m),
         }
     }
 }
@@ -701,6 +725,7 @@ impl GlobalModulatorImpl {
         match self {
             GlobalModulatorImpl::Lfo(_) => ModuleKind::Lfo,
             GlobalModulatorImpl::Mseg(_) => ModuleKind::Mseg,
+            GlobalModulatorImpl::Lag(_) => ModuleKind::Lag,
         }
     }
 
@@ -713,6 +738,9 @@ impl GlobalModulatorImpl {
             (GlobalModulatorImpl::Mseg(a), GlobalModulatorImpl::Mseg(b)) => {
                 GlobalModulator::copy_state_from(a, b);
             }
+            (GlobalModulatorImpl::Lag(a), GlobalModulatorImpl::Lag(b)) => {
+                GlobalModulator::copy_state_from(a, b);
+            }
             _ => return false,
         }
         true
@@ -723,6 +751,7 @@ impl GlobalModulatorImpl {
         match self {
             GlobalModulatorImpl::Lfo(m) => GlobalModulator::reset(m, start),
             GlobalModulatorImpl::Mseg(m) => GlobalModulator::reset(m, start),
+            GlobalModulatorImpl::Lag(m) => GlobalModulator::reset(m, start),
         }
     }
 
@@ -731,6 +760,7 @@ impl GlobalModulatorImpl {
         match self {
             GlobalModulatorImpl::Lfo(m) => GlobalModulator::keys(m, held, phrase_start),
             GlobalModulatorImpl::Mseg(m) => GlobalModulator::keys(m, held, phrase_start),
+            GlobalModulatorImpl::Lag(m) => GlobalModulator::keys(m, held, phrase_start),
         }
     }
 
@@ -739,6 +769,7 @@ impl GlobalModulatorImpl {
         match self {
             GlobalModulatorImpl::Lfo(m) => GlobalModulator::tick(m, cx),
             GlobalModulatorImpl::Mseg(m) => GlobalModulator::tick(m, cx),
+            GlobalModulatorImpl::Lag(m) => GlobalModulator::tick(m, cx),
         }
     }
 
@@ -748,6 +779,7 @@ impl GlobalModulatorImpl {
         match self {
             GlobalModulatorImpl::Lfo(m) => GlobalModulator::subnormals(m),
             GlobalModulatorImpl::Mseg(m) => GlobalModulator::subnormals(m),
+            GlobalModulatorImpl::Lag(m) => GlobalModulator::subnormals(m),
         }
     }
 }
@@ -918,7 +950,7 @@ impl GlobalProcessorImpl {
 mod tests {
     use super::*;
     use enth_patch::Section;
-    use enth_patch::catalogue::{LfoParam, LfoScope, MsegParam, MsegScope};
+    use enth_patch::catalogue::{LagParam, LagScope, LfoParam, LfoScope, MsegParam, MsegScope};
 
     /// Every value of every structural parameter that changes the role: for P1a, only `lfo.scope`.
     fn variants(kind: ModuleKind) -> Vec<Vec<f32>> {
@@ -931,6 +963,11 @@ mod tests {
         if kind == ModuleKind::Mseg {
             let mut global = kind.defaults();
             global[MsegParam::Scope.index()] = MsegScope::Global.index() as f32;
+            out.push(global);
+        }
+        if kind == ModuleKind::Lag {
+            let mut global = kind.defaults();
+            global[LagParam::Scope.index()] = LagScope::Global.index() as f32;
             out.push(global);
         }
         out
@@ -1004,6 +1041,9 @@ mod tests {
             // Lane TEX's hidden kind.
             (Role::VoiceProcessor, ModuleKind::Attack),
             (Role::VoiceProcessor, ModuleKind::Grain),
+            // Lane LAG's hidden kind, in both modulator roles.
+            (Role::VoiceModulator, ModuleKind::Lag),
+            (Role::GlobalModulator, ModuleKind::Lag),
         ]
         .into_iter()
         .collect();

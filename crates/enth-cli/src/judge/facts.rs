@@ -439,6 +439,12 @@ pub static ROWS: &[Facts] = &[
         Partials::Harmonic,
         "reads its asset as a cloud of grains at the asset's own pitch plus semi and fine, from the note's distance to root with track on (off: one pitch on every note); pitch_spread scatters each grain's pitch around it, and short dense grains add sidebands at the density. As attack's, the asset's own pitch is not known",
     ),
+    // Lane LAG: a modulator, as `mseg`.
+    plain(
+        ModuleKind::Lag,
+        Role::Modulator,
+        "no sound; a route from it into a pitch key moves the pitch, slewed (a portamento-like glide)",
+    ),
 ];
 
 /// The row of `kind`, when the table has one.
