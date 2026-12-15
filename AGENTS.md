@@ -2,7 +2,7 @@
 
 Rules for AI coding agents working on `enth`. Read `docs/README.md` first, then the doc for the area you're touching. This is the single copy of the rules (`docs/AGENTS.md` only points here).
 
-For the December 13, 2026 OpenAI Codex REAPER/Drums75 handoff, `enth step --no-wav`, or audio feedback for agents, see [the ENTH agent feedback backlog](docs/agent-feedback-backlog.md). The owner deferred this backlog in favor of making music.
+For the December 13, 2026 OpenAI Codex REAPER/drum-study handoff, `enth step --no-wav`, or audio feedback for agents, see [the ENTH agent feedback backlog](docs/agent-feedback-backlog.md). The owner deferred this backlog in favor of making music.
 
 ## Architecture (non-negotiable)
 

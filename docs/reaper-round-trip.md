@@ -31,7 +31,7 @@ that scenario's files. Steps marked **(REAPER)** ran only inside the scenario.
 > - Seven starting patches in `content/starters/` (lane PST).
 > - The judge reads a target that went through a saturator, and knows where each module's pitch comes from (lanes
 >   JDG, JDT); hidden kinds and audio assets for voices, resonators, pads, strings, attacks and grains (see
->   [the status of every wish](sola-recreation-wishlist.md#status-2026-12-15)).
+>   [the status of every wish](recreation-wishlist.md#status-2026-12-15)).
 
 ## 0. Orient, and start from a starter
 

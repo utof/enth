@@ -1,6 +1,6 @@
 # Spectrum comparison kit: a choir whose third harmonic falls as the fourth rises (lane SPC, 2026-12-14)
 
-**Nobody has listened to these yet.** The numbers below are measurements, not a verdict. The kit lets one listener (a person or an audio model) judge whether the hidden [`spectrum`](../../docs/dsp/spectrum.md) oscillator does with one lane what the listed modules need two lanes for: hand one harmonic over to another at a steady loudness ([the backlog row](../../docs/agent-feedback-backlog.md); the Sola lead's gesture, [sola-recreation-wishlist.md](../../docs/sola-recreation-wishlist.md) item 4).
+**Nobody has listened to these yet.** The numbers below are measurements, not a verdict. The kit lets one listener (a person or an audio model) judge whether the hidden [`spectrum`](../../docs/dsp/spectrum.md) oscillator does with one lane what the listed modules need two lanes for: hand one harmonic over to another at a steady loudness ([the backlog row](../../docs/agent-feedback-backlog.md); the song's lead's gesture, [recreation-wishlist.md](../../docs/recreation-wishlist.md) item 4).
 
 Nothing here is audio: `python3 make_kit.py ENTH` builds the three patches with the CLI's ops and writes the four performances, byte for byte the files here (lane FIX moved the lane's scratch kit here on 2026-12-15; today's `enth` writes the same bytes the lane's did).
 

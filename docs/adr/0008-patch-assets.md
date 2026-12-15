@@ -6,7 +6,7 @@
 
 ## Context
 
-- The last bullet of [the Sola wishlist](../sola-recreation-wishlist.md) ("Evolving textures") asks for a small portable attack
+- The last bullet of [the recreation wishlist](../recreation-wishlist.md) ("Evolving textures") asks for a small portable attack
   layer, imported cycles and a short grain source, "with missing assets recoverable" and "samples optional so a
   synthesized patch still travels on its own".
 - Until now a patch held no audio. That is why it travels as one JSON text, hashes exactly ([ADR-0005](0005-patch-format.md),
