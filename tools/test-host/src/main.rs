@@ -32,8 +32,8 @@ usage:
   enth-test-host instances <plugin.clap> --notes <script|file> [-n 2] [--sr 48000] [--block 64] [--dur 2]
         [--state FILE ...] [--param NAME=VALUE]... [--modes sequential-fresh,sequential-late,lockstep,concurrent]
   enth-test-host cli-equal <plugin.clap> [--cases DIR|FILE]... [--expected DIR | --no-expected] [--only NAME]...
-        [--blocks 1,64,100,4096] [--profile FILE] [--state-field patch] [--min-compared 1]
-        [--write-expected DIR] [--inject flip-bit]
+        [--blocks 1,64,100,4096] [--profile FILE] [--state-field patch] [--min-compared 1] [--every-case]
+        [--engine-samples DIR] [--write-expected DIR] [--inject flip-bit]
   enth-test-host churn <plugin.clap> [-n 200] [--warmup 10] [--notes SCRIPT] [--state FILE ...] [--sr 48000]
         [--block 64] [--blocks 64] [--settle-ms 10] [--max-kb-per-cycle 1] [--max-thread-growth 0] [--system-malloc] [--system-thp]
         [--max-fd-growth 0] [--process-on thread|caller] [--inject leak-kb=N|fd|thread]
@@ -596,8 +596,9 @@ fn cmd_cli_equal(rest: &[String]) -> Outcome {
             "write-expected",
             "inject",
             "plugin-id",
+            "engine-samples",
         ],
-        &["no-expected"],
+        &["no-expected", "every-case"],
     )?;
     let (path, entry, id) = load(&args)?;
     let cases: Vec<PathBuf> = if args.many("cases").is_empty() {
@@ -667,6 +668,8 @@ fn cmd_cli_equal(rest: &[String]) -> Outcome {
         min_compared: args.number("min-compared", 1)?,
         write_expected: args.one("write-expected").map(PathBuf::from),
         inject,
+        every_case: args.options.contains_key("every-case"),
+        engine_samples: args.one("engine-samples").map(PathBuf::from),
     };
     let report = cli_equal::run(&entry, &id, &opts)?;
     let mut out = report.to_json();

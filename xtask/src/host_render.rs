@@ -6,11 +6,16 @@
 //! committed hash. A mismatch means the plugin's sound, its parameter handling, its state loading or the
 //! test host changed: update the golden deliberately with `--update` and say why in the commit message.
 //!
-//! Then, for a package with a `crates/<package>/tests/cli-equal.profile.toml` (enth-plugin), **CLI = plugin**: the
-//! engine's own golden cases (`tests/golden`) rendered through the plugin at host blocks 1, 64, 100 and 4096 must give
-//! the engine's hashes (`enth-test-host cli-equal --min-compared 60`; P1b lane INT wired it here, so `gate.sh full`
-//! and CI's `host-render` job check it on every plugin change instead of only by hand). Since lane PLG the starting
-//! patches' checks (`content/starters/checks`) run the same way, all seven compared.
+//! Then, for a package with a `crates/<package>/tests/cli-equal.profile.toml` (enth-plugin), **CLI = plugin**: every
+//! one of the engine's own golden cases (`tests/golden/cases`) rendered through the plugin at host blocks 1, 64, 100
+//! and 4096 must give the engine's hashes, unless the profile excludes it with a reason (`[exclude]`: what a plugin
+//! cannot be given, such as another render seed or the automation of an engine address) or lists it as known to
+//! differ (`[differs]`: under investigation, rendered and reported but not failing). `enth-test-host cli-equal
+//! --every-case` fails on a case that is neither compared nor excluded, and the floor is the number of case files
+//! minus the exclusions, counted here (lane TST, 2026-12-15: the profile was a hand-kept list of 100 cases to run and
+//! the floor a constant 60, so no case added after the list was written was compared). P1b lane INT wired it here, so
+//! `gate.sh full` and CI's `host-render` job check it on every plugin change instead of only by hand. Since lane PLG
+//! the starting patches' checks (`content/starters/checks`) run the same way, all seven compared.
 //!
 //! Linux only: the bundle layout (a bare `.clap` file) and the CI job are Linux's.
 
@@ -183,48 +188,171 @@ pub fn host_render(args: &[String]) -> Result<(), String> {
     }
 }
 
-/// The engine's golden cases through the plugin must give the engine's hashes, at every host block size, with at least
-/// 60 cases compared (the test host skips the ones a plugin cannot play; 76 are compared today, with lane SKS's `wt-*`).
-const CLI_EQUAL_MIN_COMPARED: &str = "60";
+/// What the profile leaves out of CLI = plugin (lane TST): `[exclude]` (not rendered, each with its reason) and
+/// `[differs]` (known to differ, under investigation: rendered and reported). No `cases` list: every other golden case
+/// is compared. (The test host reads the other keys, `state_field`, `blocks`.)
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct CliEqualProfile {
+    #[serde(default)]
+    pub(crate) exclude: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub(crate) differs: std::collections::BTreeMap<String, String>,
+    /// Host parameter events standing in for a case's engine automation: such a case is rendered.
+    #[serde(default)]
+    pub(crate) automation: std::collections::BTreeMap<String, String>,
+    /// The old shape, a list of the cases to run: refused.
+    pub(crate) cases: Option<toml::Value>,
+}
+
+/// The golden case names (`tests/golden/cases/*.toml`), sorted.
+pub(crate) fn golden_case_names(root: &Path) -> Result<Vec<String>, String> {
+    let dir = root.join("tests").join("golden").join("cases");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension()? == "toml").then(|| path.file_stem()?.to_str().map(str::to_owned))?
+        })
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
+/// The floor of CLI = plugin: every golden case that the profile does not exclude (the known-to-differ ones are
+/// rendered, so they count). Errors on a profile entry that names no case.
+pub(crate) fn cli_equal_floor(
+    names: &[String],
+    profile: &CliEqualProfile,
+) -> Result<usize, String> {
+    if profile.cases.is_some() {
+        return Err(
+            "cli-equal profile: `cases` (a list of the cases to run) is gone; every golden case is compared unless \
+             [exclude] names it with a reason"
+                .to_owned(),
+        );
+    }
+    if let Some(name) = profile
+        .automation
+        .keys()
+        .find(|name| profile.exclude.contains_key(*name))
+    {
+        return Err(format!(
+            "cli-equal profile: {name} has host automation in [automation] and is excluded: one or the other"
+        ));
+    }
+    for (table, entries) in [
+        ("exclude", &profile.exclude),
+        ("differs", &profile.differs),
+        ("automation", &profile.automation),
+    ] {
+        for (name, reason) in entries {
+            if !names.contains(name) {
+                return Err(format!(
+                    "cli-equal profile: [{table}] names {name:?}, which is no golden case"
+                ));
+            }
+            if reason.trim().is_empty() {
+                return Err(format!("cli-equal profile: [{table}] {name} has no reason"));
+            }
+        }
+    }
+    Ok(names.len() - profile.exclude.len())
+}
 
 fn cli_equal(host: &Path, clap: &Path, root: &Path, profile: &Path) -> Result<(), String> {
+    let text =
+        std::fs::read_to_string(profile).map_err(|e| format!("{}: {e}", profile.display()))?;
+    let parsed: CliEqualProfile =
+        toml::from_str(&text).map_err(|e| format!("{}: {e}", profile.display()))?;
+    let floor = cli_equal_floor(&golden_case_names(root)?, &parsed)?.to_string();
     let output = Command::new(host)
         .current_dir(root)
         .arg("cli-equal")
         .arg(clap)
         .arg("--profile")
         .arg(profile)
-        .args(["--min-compared", CLI_EQUAL_MIN_COMPARED])
+        .args(["--every-case", "--min-compared", &floor])
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
         .output()
         .map_err(|e| format!("cannot run {}: {e}", host.display()))?;
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    let count = |key: &str| {
-        report[key]
-            .as_u64()
-            .map_or("?".to_owned(), |n| n.to_string())
-    };
-    let summary = format!(
-        "{} compared, {} equal, {} differ, {} skipped",
-        count("compared"),
-        count("equal"),
-        count("differs"),
-        count("skipped")
-    );
+    let summary = summary_line(&report);
+    let known: Vec<&str> = report["cases"]
+        .as_array()
+        .map(|cases| {
+            cases
+                .iter()
+                .filter(|c| c["status"] == "known-differs")
+                .filter_map(|c| c["name"].as_str())
+                .collect()
+        })
+        .unwrap_or_default();
     if output.status.success() {
-        println!("host-render: cli-equal ok ({summary}; the engine's goldens through the plugin)");
+        println!(
+            "host-render: cli-equal ok ({summary}; every golden case of the engine through the plugin, floor {floor})"
+        );
+        if !known.is_empty() {
+            println!(
+                "host-render: cli-equal: {} case(s) DIFFER from the CLI and are listed as under investigation \
+                 (the profile's [differs]): {}",
+                known.len(),
+                known.join(", ")
+            );
+        }
         Ok(())
     } else {
+        let failing: Vec<String> = report["cases"]
+            .as_array()
+            .map(|cases| {
+                cases
+                    .iter()
+                    .filter(|c| {
+                        matches!(
+                            c["status"].as_str(),
+                            Some("differs" | "block-dependent" | "error")
+                        )
+                    })
+                    .map(|c| {
+                        format!(
+                            "{} {}: {}",
+                            c["name"].as_str().unwrap_or("?"),
+                            c["status"].as_str().unwrap_or("?"),
+                            c["reason"].as_str().unwrap_or("")
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Err(format!(
             "host-render: cli-equal failed ({}; {summary}): the plugin no longer renders the engine's golden cases like \
-             the CLI. Rerun: enth-test-host cli-equal {} --profile {}\n{}",
+             the CLI, or a case is neither compared nor excluded.\n  {}\nRerun: enth-test-host cli-equal {} --profile {} \
+             --every-case --min-compared {floor}\n{}",
             output.status,
+            failing.join("\n  "),
             clap.display(),
             profile.display(),
             String::from_utf8_lossy(&output.stderr)
         ))
     }
+}
+
+/// The counts of a cli-equal report, in one line.
+fn summary_line(report: &serde_json::Value) -> String {
+    let count = |key: &str| {
+        report[key]
+            .as_u64()
+            .map_or("?".to_owned(), |n| n.to_string())
+    };
+    format!(
+        "{} compared, {} equal, {} differ, {} known to differ, {} excluded, {} skipped",
+        count("compared"),
+        count("equal"),
+        count("differs"),
+        count("known_differs"),
+        count("excluded"),
+        count("skipped")
+    )
 }
 
 /// The starting patches' checks (`content/starters/checks`, lane PST): each starter's performance, with a jump of every
@@ -240,24 +368,17 @@ fn starter_checks(host: &Path, clap: &Path, root: &Path, checks: &Path) -> Resul
         .arg(checks.join("cases"))
         .arg("--expected")
         .arg(checks.join("expected"))
-        .args(["--min-compared", STARTER_CHECKS_MIN_COMPARED])
+        .args([
+            "--every-case",
+            "--min-compared",
+            STARTER_CHECKS_MIN_COMPARED,
+        ])
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
         .output()
         .map_err(|e| format!("cannot run {}: {e}", host.display()))?;
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    let count = |key: &str| {
-        report[key]
-            .as_u64()
-            .map_or("?".to_owned(), |n| n.to_string())
-    };
-    let summary = format!(
-        "{} compared, {} equal, {} differ, {} skipped",
-        count("compared"),
-        count("equal"),
-        count("differs"),
-        count("skipped")
-    );
+    let summary = summary_line(&report);
     if output.status.success() {
         println!(
             "host-render: starter checks ok ({summary}; content/starters/checks through the plugin)"
@@ -370,6 +491,116 @@ fn rewrite_hashes(text: &str, hashes: &[(String, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    }
+
+    fn profile() -> CliEqualProfile {
+        let path = root().join("crates/enth-plugin/tests/cli-equal.profile.toml");
+        toml::from_str(&std::fs::read_to_string(&path).unwrap())
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// Why the test host cannot play a case, read from the case file the way it reads it: `None` when it can.
+    fn rule_skip(case: &toml::Value) -> Option<String> {
+        let source = &case["source"];
+        let kind = source["kind"].as_str().unwrap_or("?");
+        if kind != "patch" {
+            return Some(format!("source kind {kind}"));
+        }
+        if let Some(seed) = source.get("seed").and_then(toml::Value::as_integer)
+            && seed != 0x0E17_5EED
+        {
+            return Some(format!("render seed {seed}"));
+        }
+        let automation = source.get("automation").and_then(toml::Value::as_array)?;
+        let addr = automation.first()?["addr"].as_str().unwrap_or("?");
+        Some(format!("engine-address automation ({addr})"))
+    }
+
+    /// Lane TST (F1 of the 2026-12-15 test review): the CLI = plugin profile is a list of EXCLUSIONS, and each one is
+    /// true of its case file. Every golden case the test host would skip by its own rule (a render seed, a source
+    /// that is not a patch, automation of an engine address) is excluded with that rule as its reason, and nothing
+    /// else is excluded: a case that a plugin can play cannot be quietly left out. The floor is every case minus the
+    /// exclusions. It fails today's main (04d64e07), whose profile listed 99 cases to run and none of the 136 others.
+    #[test]
+    fn the_cli_equal_profile_excludes_exactly_what_a_plugin_cannot_play() {
+        let names = golden_case_names(&root()).unwrap();
+        assert!(names.len() > 200, "{} golden cases", names.len());
+        let profile = profile();
+        let floor = cli_equal_floor(&names, &profile).unwrap();
+        assert_eq!(floor, names.len() - profile.exclude.len());
+        let mut wrong = Vec::new();
+        for name in &names {
+            let path = root().join(format!("tests/golden/cases/{name}.toml"));
+            let case: toml::Value =
+                toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let rule = rule_skip(&case).filter(|_| !profile.automation.contains_key(name));
+            match (rule, profile.exclude.get(name)) {
+                (None, None) => {}
+                (Some(rule), Some(reason)) if reason.starts_with(&rule) => {}
+                (Some(rule), Some(reason)) => wrong.push(format!(
+                    "{name}: excluded for {reason:?}, but the case file says {rule:?}"
+                )),
+                (Some(rule), None) => wrong.push(format!(
+                    "{name}: the test host cannot play it ({rule}): list it under [exclude] with that reason"
+                )),
+                (None, Some(reason)) => wrong.push(format!(
+                    "{name}: a plugin can play it, but it is excluded ({reason:?}); a case that differs belongs under \
+                     [differs] with its measured difference"
+                )),
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        for (name, measured) in &profile.differs {
+            assert!(
+                measured.contains("under investigation"),
+                "[differs] {name}: say what was measured and that it is under investigation"
+            );
+        }
+    }
+
+    #[test]
+    fn a_profile_entry_that_names_no_case_or_gives_no_reason_is_refused() {
+        let names = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        let mut profile = CliEqualProfile::default();
+        profile
+            .exclude
+            .insert("a".to_owned(), "render seed 7".to_owned());
+        profile.differs.insert(
+            "b".to_owned(),
+            "1 of 2 samples; under investigation".to_owned(),
+        );
+        assert_eq!(
+            cli_equal_floor(&names, &profile),
+            Ok(2),
+            "the differing case is still rendered"
+        );
+        profile
+            .exclude
+            .insert("gone".to_owned(), "render seed 7".to_owned());
+        assert!(
+            cli_equal_floor(&names, &profile)
+                .unwrap_err()
+                .contains("gone")
+        );
+        profile.exclude.remove("gone");
+        profile.differs.insert("c".to_owned(), " ".to_owned());
+        assert!(
+            cli_equal_floor(&names, &profile)
+                .unwrap_err()
+                .contains("no reason")
+        );
+        // The old shape, a list of cases to run, is refused outright.
+        profile.differs.remove("c");
+        profile.cases = Some(toml::Value::Array(Vec::new()));
+        assert!(
+            cli_equal_floor(&names, &profile)
+                .unwrap_err()
+                .contains("`cases`")
+        );
+    }
 
     #[test]
     fn rewrite_replaces_only_the_named_cases_hash() {
