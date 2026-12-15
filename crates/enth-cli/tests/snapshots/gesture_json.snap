@@ -1,0 +1,249 @@
+---
+source: crates/enth-cli/tests/gesture.rs
+expression: "masked(&s, &o)"
+---
+exit: 0
+--- stdout
+{
+  "audition": "enth audition [TMP]/target.wav [TMP]/out/dense.wav [TMP]/out/simplified.wav --labels target,dense,simplified --signals reference,synth,synth --out [TMP]/out/clips",
+  "controls": [
+    {
+      "carrier": null,
+      "control": "macro1",
+      "dense_points": "<num>",
+      "deviations": [
+        {
+          "dense": [
+            "<text>"
+          ],
+          "off_pct": "<num>",
+          "simplified": [
+            "<text>"
+          ],
+          "time_s": "<num>"
+        },
+        "..."
+      ],
+      "drives": [
+        "spectrum1.morph"
+      ],
+      "name": "Vowel",
+      "points": [
+        {
+          "label": null,
+          "macro_value": "<num>",
+          "pinned": false,
+          "real": [
+            "<text>"
+          ],
+          "shape": "hold",
+          "time_s": "<num>"
+        },
+        "..."
+      ],
+      "replaced": false
+    },
+    {
+      "carrier": null,
+      "control": "macro2",
+      "dense_points": "<num>",
+      "deviations": [
+        {
+          "dense": [
+            "<text>"
+          ],
+          "off_pct": "<num>",
+          "simplified": [
+            "<text>"
+          ],
+          "time_s": "<num>"
+        },
+        "..."
+      ],
+      "drives": [
+        "noise1.level"
+      ],
+      "name": "Breath",
+      "points": [
+        {
+          "label": null,
+          "macro_value": "<num>",
+          "pinned": false,
+          "real": [
+            "<text>"
+          ],
+          "shape": "hold",
+          "time_s": "<num>"
+        },
+        "..."
+      ],
+      "replaced": false
+    }
+  ],
+  "distances": {
+    "dense": "<num>",
+    "fit": "<num>",
+    "simplified": "<num>",
+    "unmoved": "<num>",
+    "worst_growth": "<num>",
+    "worst_growth_at_s": "<num>"
+  },
+  "forms": {
+    "mseg": {
+      "fits": "unknown",
+      "ops": "<6 ops>",
+      "shapes": [
+        {
+          "control": "macro1",
+          "id": "<text>",
+          "length_s": "<num>",
+          "points": "<num>",
+          "worst_pct": "<num>"
+        },
+        {
+          "control": "macro2",
+          "id": "<text>",
+          "length_s": "<num>",
+          "points": "<num>",
+          "worst_pct": "<num>"
+        }
+      ],
+      "skipped": [],
+      "why": "<text>"
+    },
+    "perf": {
+      "fits_when": "always: a DAW plays macro automation as these moves; they are tied to this performance's timing, so another phrase needs its own fit",
+      "moves": "<num>",
+      "ops": "<0 ops>",
+      "perf_json": {
+        "controls": null,
+        "dur_s": 1.4,
+        "moves": [
+          {
+            "control": "modwheel",
+            "time_s": "<num>",
+            "value": "<num>"
+          },
+          "..."
+        ],
+        "notes": [
+          {
+            "note": "C3",
+            "off_s": 1.2,
+            "on_s": 0.0,
+            "vel": 100
+          }
+        ],
+        "schema": "enth.perf/1"
+      }
+    }
+  },
+  "hint": "listen with the audition command; edit with --pin CONTROL@T=V, --max-points N or a moment's time in --at, and run again",
+  "kept": [
+    {
+      "control": "modwheel",
+      "moves": "<num>"
+    }
+  ],
+  "lanes": {
+    "controls": "<num>",
+    "dense_points": "<num>",
+    "points": "<num>",
+    "text": "<text>"
+  },
+  "loss": {
+    "descriptors": [
+      {
+        "at_s": "<num>",
+        "dense_off": "<num>",
+        "descriptor": "harmonic 3",
+        "max_growth": "<num>",
+        "mean_growth": "<num>",
+        "simplified_off": "<num>",
+        "sounds_like": "the vowel colour (one harmonic's level)",
+        "unit": "dB"
+      },
+      "..."
+    ],
+    "refined": "<num>",
+    "windows": [
+      {
+        "dense": "<num>",
+        "grew": [
+          "<text>",
+          "..."
+        ],
+        "simplified": "<num>",
+        "time_s": "<num>"
+      },
+      "..."
+    ],
+    "within": null
+  },
+  "moments": [
+    {
+      "distance": "<num>",
+      "label": "open",
+      "picked": "marked",
+      "time_s": "<num>",
+      "values": [
+        "<num>",
+        "<num>"
+      ],
+      "why": null
+    },
+    {
+      "distance": "<num>",
+      "label": "closing",
+      "picked": "marked",
+      "time_s": "<num>",
+      "values": [
+        "<num>",
+        "<num>"
+      ],
+      "why": null
+    }
+  ],
+  "patch": "[TMP]/voice.patch.json",
+  "perf": {
+    "dur_s": 1.4,
+    "notes": [
+      {
+        "note": "C3",
+        "off_s": 1.2,
+        "on_s": 0,
+        "vel": 100
+      }
+    ],
+    "source": "flag"
+  },
+  "renders": "<num>",
+  "rerun": "<text>",
+  "schema": "enth.gesture/1",
+  "settings": {
+    "budget": "<num>",
+    "frame_budget": "<num>",
+    "hop_ms": "<num>",
+    "max_loss": null,
+    "max_points": null,
+    "metric": "window-logmel-l1/1",
+    "seed": 1,
+    "simplify": "greedy Ramer-Douglas-Peucker (vertical error, farthest point first; pins kept)",
+    "tolerance_pct": "<num>",
+    "window_ms": "<num>"
+  },
+  "target": {
+    "kind": "file",
+    "perf_from": "--perf",
+    "source": "[TMP]/target.wav",
+    "start_s": "<num>"
+  },
+  "wrote": [
+    "[TMP]/out/gesture.perf.json",
+    "[TMP]/out/dense.perf.json",
+    "[TMP]/out/mseg.ops.json",
+    "[TMP]/out/dense.wav",
+    "[TMP]/out/simplified.wav"
+  ]
+}
+--- stderr

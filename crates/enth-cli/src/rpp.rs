@@ -128,7 +128,7 @@ pub const FNV1A64: &str = "fnv1a64:";
 /// The host parameters: 8 macros, then 64 slots (`macro_1..8`, `slot_1..64`, REAPER's indices 0-71).
 pub const HOST_PARAMS: usize = MACROS + SLOTS;
 
-fn fnv1a64_of(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a64_of(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in bytes {
         h ^= u64::from(b);

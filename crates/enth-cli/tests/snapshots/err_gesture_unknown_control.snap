@@ -1,0 +1,14 @@
+---
+source: crates/enth-cli/tests/gesture.rs
+expression: "err(&s, &[&p, \"--target\", &wav, \"--perf\", &main, \"--controls\", \"macro9\"], 3,\n\"unknown_control\")"
+---
+exit: 3
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "unknown_control",
+  "exit": 3,
+  "hint": "name a macro (macro1 to macro8, or its name) or a parameter (filter1.cutoff)",
+  "message": "'macro9': the macros are 1 to 8",
+  "schema": "enth.error/1"
+}

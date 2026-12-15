@@ -33,6 +33,7 @@ pub mod error;
 pub mod eval;
 pub mod fix;
 mod guide;
+mod judge;
 pub mod knobs;
 pub mod listen;
 pub mod midi;

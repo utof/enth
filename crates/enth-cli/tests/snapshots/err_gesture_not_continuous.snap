@@ -1,0 +1,14 @@
+---
+source: crates/enth-cli/tests/gesture.rs
+expression: "err(&s,\n&[&p, \"--target\", &wav, \"--perf\", &main, \"--controls\", \"filter1.mode\"], 3,\n\"not_continuous\")"
+---
+exit: 3
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "not_continuous",
+  "exit": 3,
+  "hint": "name macros (macro1, or a name) or continuous parameters (filter1.cutoff, spectrum1.morph)",
+  "message": "'filter1.mode' is not a continuous parameter, so it cannot follow a curve",
+  "schema": "enth.error/1"
+}

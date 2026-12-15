@@ -1,0 +1,36 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "damaged": [],
+  "entries": [
+    {
+      "at": "2026-12-15T10:00:00Z",
+      "excerpt": "song.wav @10s +4s",
+      "id": "j-<id>",
+      "patch": "fp2:<fp>",
+      "preferred": "v2",
+      "reason": "more edge in the gap",
+      "rejected": [
+        "v1"
+      ],
+      "tags": [
+        "edge",
+        "warm"
+      ],
+      "why": [],
+      "withdrawn": false
+    }
+  ],
+  "hint": "`enth journal show ID` gives one entry whole and whether its files are still there",
+  "journal": "[TMP]/enth-journal.jsonl",
+  "matched": 1,
+  "mode": "list",
+  "schema": "enth.journal-list/1",
+  "total": 3,
+  "withdrawn": 0
+}
+--- stderr
