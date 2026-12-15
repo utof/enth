@@ -12,10 +12,10 @@
 //! A plan carries one `stereo` flag, set when it is compiled ([`compile_with`](crate::plan::compile_with)):
 //!
 //! - **[`StereoMode::Auto`]** (what [`compile`](crate::plan::compile) uses): the flag is [`patch_needs_stereo`]: an
-//!   enabled `wt` with `unison` ≥ 2 (lane UNI). It reads only structural parameters and enabled flags (`wt.spread` is
-//!   modulatable and changing it never recompiles the plan, so a flag keyed to it would go stale). While the flag is
-//!   clear, **today's mono path runs untouched and bit for bit**: no right-channel instance exists, no bus is copied,
-//!   and the engine takes one branch per active voice and segment to learn that.
+//!   enabled `wt` with `unison` ≥ 2 (lane UNI) or an enabled `pad` (lane PAD). It reads only structural parameters
+//!   and enabled flags (`wt.spread` is modulatable and changing it never recompiles the plan, so a flag keyed to it
+//!   would go stale). While the flag is clear, **today's mono path runs untouched and bit for bit**: no right-channel
+//!   instance exists, no bus is copied, and the engine takes one branch per active voice and segment to learn that.
 //! - **[`StereoMode::Forced`]** sets it for any patch. It is the test and bench hook (no catalogue change, no
 //!   parameter): the goldens without unison render through it in `tests/golden/tests/stereo_path.rs`.
 //! - **[`StereoMode::Off`]** clears it for any patch: a `wt` with unison then renders its mono mix. It is the mono
@@ -26,8 +26,8 @@
 //! # What runs when it is set
 //!
 //! 1. **The generators** sum into the left voice bus exactly as before. A mono generator is "the same signal on both
-//!    channels"; a **stereo generator** (a `wt` with `unison` ≥ 2, [`VoiceProcessorImpl::is_stereo`]) is given a
-//!    right bus too ([`VoiceCx::io_r`]) and makes a different signal there. When the plan has none,
+//!    channels"; a **stereo generator** (a `wt` with `unison` ≥ 2 or a `pad`, [`VoiceProcessorImpl::is_stereo`]) is
+//!    given a right bus too ([`VoiceCx::io_r`]) and makes a different signal there. When the plan has none,
 //!    [`StereoPath::split`] copies the summed left bus to the right once, after all the generators. When it has one,
 //!    the engine sums per channel, in patch order: each generator's left output into the left bus, its right output
 //!    (a mono generator's left output again) into the right bus, so an `osc` beside a stereo `wt` lands on both
@@ -137,7 +137,8 @@ pub const fn channel_key(module_key: u64, channel: Channel) -> u64 {
 /// How [`compile_with`](crate::plan::compile_with) decides a plan's stereo flag.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StereoMode {
-    /// The flag is [`patch_needs_stereo`]: set for a patch with an enabled `wt` whose `unison` is 2 or more.
+    /// The flag is [`patch_needs_stereo`]: set for a patch with an enabled `wt` whose `unison` is 2 or more, or an
+    /// enabled `pad`.
     #[default]
     Auto,
     /// The flag is set whatever the patch holds (tests and benches: the stereo path with mono content).
@@ -148,7 +149,8 @@ pub enum StereoMode {
 }
 
 /// Whether `patch` has a module that makes a per-voice stereo signal, so its plan needs the stereo voice path: an
-/// enabled `wt` with `unison` of 2 or more (lane UNI).
+/// enabled `wt` with `unison` of 2 or more (lane UNI), or an enabled `pad` (lane PAD; at `spread` 0 its two channels
+/// are equal bit for bit).
 ///
 /// It reads only structural parameters and enabled flags, a function of the patch alone and never of a running plan:
 /// a non-structural value such as the modulatable `wt.spread` never recompiles, so a flag keyed to it would go
@@ -156,10 +158,11 @@ pub enum StereoMode {
 /// mix.
 #[must_use]
 pub fn patch_needs_stereo(patch: &Patch) -> bool {
-    patch
-        .generators
-        .iter()
-        .any(|m| m.enabled && m.kind == ModuleKind::Wt && unison_count(&m.values) >= 2)
+    patch.generators.iter().any(|m| {
+        m.enabled
+            && ((m.kind == ModuleKind::Wt && unison_count(&m.values) >= 2)
+                || m.kind == ModuleKind::Pad)
+    })
 }
 
 /// A plan's stereo half: the flag and the right-channel instances of its `voice_fx` chain.

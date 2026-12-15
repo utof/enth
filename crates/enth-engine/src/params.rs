@@ -112,6 +112,11 @@ use enth_patch::catalogue::ModalParam;
 
 param_index!(ModalParam);
 
+// Lane PAD (the hidden `pad` kind).
+use enth_patch::catalogue::PadParam;
+
+param_index!(PadParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {

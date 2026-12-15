@@ -1,0 +1,10 @@
+{
+  "schema": "enth.perf/1",
+  "dur_s": 6.0,
+  "notes": [
+    { "note": "C3", "vel": 90, "on_s": 0.0, "off_s": 5.0 },
+    { "note": "G3", "vel": 90, "on_s": 0.0, "off_s": 5.0 },
+    { "note": "C4", "vel": 90, "on_s": 0.0, "off_s": 5.0 },
+    { "note": "E4", "vel": 90, "on_s": 0.0, "off_s": 5.0 }
+  ]
+}

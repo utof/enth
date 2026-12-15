@@ -172,6 +172,16 @@ Appended after lane SNP's `partials` (25) and **hidden** the same way, until a l
 
 A bank of 16 ringing modes per voice (complex one-pole phasor filters in increment form) that the voice's own sound strikes; four of Rings' laws (MIT) shape it, each at rest by default. Nothing is structural; the nine controls except `keytrack` and `strike` are modulatable. Its lists are `partials`' (`modal1.ratios`, `.levels`, `.decays`; `enth spectrum --partials modal1`). **Rule 3 exception**, as `delay`'s: a resonance driven at its own frequency gains up to $1/(2(1 - r))$, so the level is bounded by `gain`, the `strike` window and a soft ceiling on the wet sum (the identity to full scale, at most +6 dBFS) instead of a normalised feedback path.
 
+## Lane PAD's hidden kind (2026-12-15)
+
+Appended after lane RES's `modal` (26) and **hidden** the same way as `spectrum`, until a listener has judged its comparison kit (`content/pad/`) and a listing lane gives it an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `pad` | 27 | generators | 62: `morph`, `semi`, `fine`, `level`, the macros (`tilt`, `odd_even`, `formant`, `formant_gain`) and the 48 levels of profiles A and B at `spectrum`'s indices; `width`, `phase_mode`, `start`, `seed` where `spectrum` has `phases`, `phase_mode`, `phase`, `seed`; then `width_scale` and `spread` | A saw's harmonics (B a square's) at morph 0, each spread into a 25-cent band with random phases; free starts, spread 50 % | [pad.md](pad.md) (lane PAD, 2026-12-15) |
+
+A PADsynth generator: each harmonic of the profile becomes a narrow band of frequencies with random phases, baked at plan-compile time into long looping tables (2^18 samples, up to 5 band-limited zones, A, B and a half-way table for a level-flat `morph`), so one voice per note sounds like an ensemble. Its profiles, `width`, `width_scale` and `seed` are structural (a change rebuilds the tables: 30–90 ms per module per compile, cached by content); `morph`, `spread`, `semi`, `fine` and `level` are modulatable. It plays in stereo (the right channel a quadrature mix of the same table), so an enabled `pad` turns the plan's stereo voice path on. Its profiles are set and read as lists in the CLI exactly like `spectrum`'s (`pad1.a`, `pad1.b`), and `enth spectrum FILE@START --into pad1.a` fills one from a sound. Its 62 parameters leave 1 of the answer code's 63 free.
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.
