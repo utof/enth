@@ -234,6 +234,9 @@ pub enum Cmd {
     Suggest(crate::cmd::suggest::Args),
     /// Fit a patch to a sound, a patch or a challenge's target.
     Match(crate::cmd::matching::Args),
+    /// Turn a few moments of a target sound into editable automation: fit the controls at each, simplify the
+    /// curves to a few points, offer performance moves or an MSEG.
+    Gesture(crate::cmd::gesture::Args),
     /// What a parameter, module or module kind does.
     Explain(crate::cmd::explain::Args),
     /// Challenges and their codes: `new`, `show` (lanes SKR, then CL).

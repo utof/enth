@@ -114,6 +114,11 @@ exit: 0
       "name": "explain"
     },
     {
+      "describes": "the output of enth gesture (controls fitted to a target's moments, simplified to a few points, as performance moves or an MSEG, with what the simplification loses)",
+      "id": "enth.gesture/1",
+      "name": "gesture"
+    },
+    {
       "describes": "the output of enth bench",
       "id": "enth.bench/1",
       "name": "bench"

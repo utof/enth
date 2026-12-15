@@ -11,6 +11,7 @@ pub(crate) mod ear;
 mod edit;
 pub(crate) mod explain;
 mod game;
+pub(crate) mod gesture;
 mod info;
 pub(crate) mod lesson;
 pub(crate) mod matching;
@@ -227,6 +228,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
         Cmd::Compare(args) => compare::run(&args, stdin),
         Cmd::Suggest(args) => suggest::run(&args),
         Cmd::Match(args) => matching::run(&args, stdin),
+        Cmd::Gesture(args) => gesture::run(&args, stdin),
         Cmd::Explain(args) => explain::run(&args, stdin),
         Cmd::Challenge(args) => challenge::run(&args),
         Cmd::Lesson(args) => lesson::run(&args),
