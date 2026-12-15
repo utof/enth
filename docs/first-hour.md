@@ -186,7 +186,7 @@ terminal; errors carry a `hint`. The outputs below are trimmed. The commands wor
      best in notes: v2.patch.json
    ```
 
-   (JSON: `enth.phrase-rank/3`.) A score is a distance in dB between the patch's partials and the target's, lower is
+   (JSON: `enth.phrase-rank/4`.) A score is a distance in dB between the patch's partials and the target's, lower is
    closer; it is a measurement, not a judgement of the sound. `enth phrase judge v2.patch.json --spec phrase.json
    --listen zoom` writes each window's clips (the target, the target through the judge's focus, the patch through it)
    for a listener, and `enth audition target.wav v1.patch.json v2.patch.json --perf phrase.perf.json --labels
