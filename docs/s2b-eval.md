@@ -273,6 +273,16 @@ One row per adopted change. Lane EVB's kit prints the row; the lane that adopts 
 
 "Carried over" is **yes** when the change is on in flash and wins there at 4,000; **partly** when it is on and its estimate favours it without winning; **no** when it is on and shows nothing; **off** when it loses in flash or costs more, and so lives behind the quality mode.
 
+**Measured and not adopted.** The kit's rows for changes that won in neither mode, kept so their numbers are not lost. Each stays off in both modes, so none takes a number in the table above. The rows are the kit's, with the quality CPU ratio added and spread's flash ratio taken on one machine (the kit's pair ran on two).
+
+| Change, lane, build | Metric id | Quality at `Q_t`: Δ passes, Δ JND (95 % interval), targets | Flash at 250, 500, 4,000: Δ passes, Δ JND (interval), targets | B, C: percent closer (interval) | CPU ratio, flash; quality | Why not adopted |
+| --- | --- | --- | --- | --- | --- | --- |
+| Interval axes (`CreateCfg::reach.intervals`), lane RCH, `18af859`, against every step off (main `1ab58aa`) | `logmel-pool85-robust-guard/1` | +1 passes, 0.00 (−0.32 to 0.24), 24 | 250: −1 passes, 0.00 (0.00 to 0.00), 141; 500: −2, 0.00 (0.00 to 0.00), 141; 4,000: +1, 0.00 (−0.02 to 0.01), 141 | quality `mfcc-dtw/1` 1.1 % (−0.3–20.3), `sot/1` 7.8 % (0.4–32.1); flash 4,000 `mfcc-dtw/1` 0.0 % (0.0–0.0), `sot/1` 0.0 % (0.0–0.0) | 0.92; 0.95 | Neither wins nor loses in either mode |
+| The mixed-variable optimiser (`reach.mixed`), lane RCH, `18af859`, the same baseline | `logmel-pool85-robust-guard/1` | +1 passes, −0.11 (−0.35 to 0.02), 24 | 250: +0, 0.00 (0.00 to 0.00), 141; 500: +0, 0.00 (−0.02 to 0.00), 141; 4,000: −1, −0.02 (−0.07 to 0.01), 141 | quality `mfcc-dtw/1` 0.3 % (−0.5–10.7), `sot/1` 5.8 % (−0.1–11.6); flash 4,000 `mfcc-dtw/1` 0.0 % (−1.6–0.7), `sot/1` 0.0 % (−4.7–1.9) | 0.92; 0.97 | Neither wins nor loses; leans to the baseline in quality (Wilcoxon p 0.064) |
+| First steps from the starts' spread (`reach.spread`), lane RCH, `18af859`, the same baseline | `logmel-pool85-robust-guard/1` | +2 passes, −0.01 (−0.06 to 0.04), 24 | 250: +0, 0.00 (0.00 to 0.00), 141; 500: +5, 0.00 (0.00 to 0.03), 141; 4,000: −1, 0.00 (−0.04 to 0.03), 141 | quality `mfcc-dtw/1` 0.0 % (−3.8–5.1), `sot/1` 0.0 % (−11.6–5.9); flash 4,000 `mfcc-dtw/1` 0.0 % (−1.2–1.2), `sot/1` 0.0 % (−4.6–2.4) | 0.93 (one machine, 53 units); 1.01 | Neither wins nor loses; ahead at 500 (Wilcoxon p 0.042), level at the verdict marks |
+
+The readings and the decision are in [r3.md](r3.md#search-reach-on-the-axes-lane-rch-s2b-part-1).
+
 ## The gates on these sets
 
 | Gate | Read on | Reading |
