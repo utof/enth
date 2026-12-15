@@ -20,6 +20,8 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use enth_import::asset::Provenance;
 use enth_patch::{ModuleId, ModuleInstance, ModuleKind, Patch};
 use enth_session::Session;
+#[cfg(feature = "recreate")]
+use enth_session::game::GameEdit;
 use enth_ui::Theme;
 use enth_ui::editor::Editor;
 use enth_ui::editor::overlay::{Emphasis, Overlay, ParamOverlay};
@@ -155,8 +157,14 @@ fn editor(patch: Patch) -> Harness<'static, App> {
                 let down = ui.input(|i| i.pointer.any_down());
                 let rect = ui.ctx().content_rect();
                 let mut root = ui.new_child(UiBuilder::new().max_rect(rect));
+                // The plugin's glue around a frame: the round in, the challenge bar's intents out (no round is
+                // played here; it shows the bar's Recreate button).
+                #[cfg(feature = "recreate")]
+                app.editor.set_round(app.session.round());
                 app.editor
                     .frame(&mut root, &app.theme, &mut app.session, down);
+                #[cfg(feature = "recreate")]
+                app.editor.apply_game(&mut app.session, &mut || 0);
                 app.session.drain_requests();
             },
             app,
@@ -470,6 +478,55 @@ fn a_drop_on_a_locked_card_is_refused_and_a_drop_elsewhere_does_nothing() {
             .assets
             .uses
             .contains_key(&id("grain1"))
+    );
+}
+
+/// Recreate mode is one of the places the editor is `restricted` (a round, a duel and a live lesson are the others:
+/// the same flag the Add menu and the browser use). A drop there is refused before anything is read; back in the
+/// Synth editor the same drop stores the sound.
+#[cfg(feature = "recreate")]
+#[test]
+fn a_drop_in_recreate_mode_is_refused_and_taken_again_after_it() {
+    let dir = scratch("recreate");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let start = patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    h.get_by_label("Recreate").click();
+    h.run_steps(3);
+    assert!(h.state().editor.presets().restricted(), "Recreate mode");
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    let state = h
+        .state()
+        .editor
+        .sounds()
+        .file_state(&id("attack1"))
+        .unwrap();
+    assert_eq!(state.reading, None, "nothing was read");
+    assert_eq!(
+        state.error.map(|e| e.0).as_deref(),
+        Some("No sounds are dropped in Recreate or a lesson")
+    );
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        start.to_json_pretty()
+    );
+    assert!(!h.state().session.history().can_undo());
+    // Out of Recreate mode, the same drop stores it.
+    h.get_by_label("Leave Recreate").click();
+    h.run_steps(3);
+    assert!(!h.state().editor.presets().restricted());
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    assert!(
+        h.state()
+            .session
+            .patch()
+            .assets
+            .uses
+            .contains_key(&id("attack1"))
     );
 }
 
