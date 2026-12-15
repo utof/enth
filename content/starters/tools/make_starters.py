@@ -109,7 +109,10 @@ def sung_lead():
             # Voicing in over 60 ms after a 25 ms consonant-and-air onset (one shot per phrase: legato notes do not
             # restart it).
             mseg("mseg1", 400, [(0, 0), (6, 0), (21, 100), (100, 100)]),
-            mseg("mseg2", 400, [(0, 100), (8, 100), (25, 0), (100, 0)])]
+            mseg("mseg2", 400, [(0, 100), (8, 100), (25, 0), (100, 0)]),
+            # The vibrato's amount (lane VIA, ADR-0009): attack and decay 0, so env2 holds its sustain, which the
+            # Vibrato macro, the mod wheel and pressure drive together; env2 is the via of the LFO's pitch route.
+            adsr("env2", 0, 0, 0, 260)]
     vowel = [route("macro1", f"vocal1.{k}", depth(f"vocal1.{k}", a, b))
              for k, a, b in zip(("f1", "f2", "f3"), U, A)]
     timbre = [route("timbre", r["dst"], round(r["depth"] / 2, 2)) for r in vowel]
@@ -117,14 +120,19 @@ def sung_lead():
         route("mseg1", "glottis1.level", 60),
         route("mseg2", "vocal1.consonant", 10),
         route("mseg2", "vocal1.breath", 14),
-        route("lfo1", "glottis1.fine", 3.5),
+        # Vibrato: 5.4 Hz, up to +-60 cents with env2 at full (the Vibrato macro gives 60 % of it, the mod wheel and
+        # pressure 40 % each, summed and clamped at 100 %), plus a little of the glottis's own irregular flutter.
+        route("lfo1", "glottis1.fine", 30),
+        route("macro4", "env2.sustain", 60),
+        route("modwheel", "env2.sustain", 40),
+        route("pressure", "env2.sustain", 40),
         *vowel,
         route("macro2", "glottis1.breath", 22),
         route("macro2", "vocal1.breath", 3),
         route("macro3", "glottis1.rd", depth("glottis1.rd", rd_lax, rd_tense)),
         route("macro3", "glottis1.level", 25),
         route("macro3", "glottis1.tilt", -15),
-        route("macro4", "glottis1.flutter", 70),
+        route("macro4", "glottis1.flutter", 30),
         *timbre,
         route("pressure", "glottis1.rd", round(depth("glottis1.rd", rd_lax, rd_tense) / 2, 2)),
         route("pressure", "glottis1.level", 15),
@@ -133,7 +141,7 @@ def sung_lead():
         route("key", "vocal1.f1", 100),
         route("key", "vocal1.shift", 60),
     ]
-    return patch(
+    out = patch(
         "Sung Lead", "A sung, choir-like lead: a glottal source into a vowel filter, played legato with glide.",
         ["lead", "vocal"],
         {"mode": "legato", "polyphony": 1, "glide": 70, "glide_mode": "legato", "amp_env": "env1"},
@@ -143,6 +151,10 @@ def sung_lead():
         [("Vowel", 0.5), ("Breath", 0.2), ("Effort", 0.4), ("Vibrato", 0.3)],
         ending(width={"stereoize": 20, "high_width": 110}, reverb={"wet": -16}),
     )
+    for r in out["routes"]:
+        if r["src"] == "lfo1" and r["dst"] == "glottis1.fine":
+            r["via"] = "env2"
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------

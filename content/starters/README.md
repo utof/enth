@@ -10,7 +10,7 @@ menu; the patches, the CLI and the plugin play them all.
 
 | Patch | For | Voices | Macros (1 to 4) | Pressure / timbre |
 | --- | --- | --- | --- | --- |
-| `sung-lead` | a sung line: `glottis` into a `vocal` formant filter | 1, legato, 70 ms glide | Vowel, Breath, Effort, Vibrato | pressure: effort and level; timbre: vowel |
+| `sung-lead` | a sung line: `glottis` into a `vocal` formant filter | 1, legato, 70 ms glide | Vowel, Breath, Effort, Vibrato (also the mod wheel) | pressure: effort, level and vibrato; timbre: vowel |
 | `choir-pad` | slow choir chords: one `pad` (PADsynth) voice per note | 8 | Vowel, Ensemble, Brightness, Swell | pressure: brightness and level; timbre: vowel |
 | `morph-lead` | a lead moving between two measured spectra (`spectrum`) | 1, legato, 45 ms glide | Morph (also the mod wheel), Tone, Edge, Attack | none |
 | `bent-bass` | a bass for scoops and bends: saw, sine sub, filter, then drive | 1, legato | Edge, Sub, Pluck, Tone | none |
@@ -61,14 +61,18 @@ loudness of the note's window; "peak" is the sample peak. No macro end made the 
 **sung-lead** (saved 0.5, 0.2, 0.4, 0.3)
 
 - **Vowel**: the formants slide in a straight line from [u] (300, 870, 2240 Hz) through about [ʊ] to [ɑ] (730, 1090,
-  2440 Hz), as written in the routes. Spectral centroid 276 to 677 Hz; level -23.3 to -19.4 LUFS (it rises with the
+  2440 Hz), as written in the routes. Spectral centroid 276 to 676 Hz; level -23.3 to -19.4 LUFS (it rises with the
   vowel; 3.9 LU at C4, more at higher notes).
-- **Breath**: the noise between the harmonics, -36.0 to -26.4 dB under them; level flat (0.0 LU).
+- **Breath**: the noise between the harmonics, -35.9 to -26.3 dB under them; level flat (0.0 LU).
 - **Effort**: lax and breathy at 0 (glottis Rd 1.7), pressed at 1 (Rd 0.55), the glottis level and tilt moving with
-  it. H1-H2 +5.0 to -7.8 dB, centroid 339 to 525 Hz; level -25.2, -21.6 at 0.5, -22.4 at 1 (a pressed glottis has less
+  it. H1-H2 +5.0 to -7.9 dB, centroid 339 to 525 Hz; level -25.2, -21.6 at 0.5, -22.4 at 1 (a pressed glottis has less
   power, so the level peaks in the middle).
-- **Vibrato**: a fixed 5.4 Hz vibrato of ±7 cents plus the glottis's slower, irregular flutter: pitch deviation 4.6 to
-  24.3 cents RMS (8.3 to 46.5 cents half peak-to-peak); level flat.
+- **Vibrato** (and the mod wheel and pressure, added; lane VIA): how deep a 5.4 Hz vibrato goes, through a route's via
+  (`lfo1 -> glottis1.fine via env2`; env2 holds its sustain, which the macro drives 60 %, the wheel and pressure 40 %
+  each, summed and clamped), plus a little of the glottis's irregular flutter. The 5.4 Hz component 0.4 to 32 cents
+  (half peak-to-peak, a sine fit to the pitch track), pitch deviation 2.1 to 24.9 cents RMS; with the macro at 0, the
+  wheel or pressure at full gives 21 cents, all three at full 54; level flat. (Before lane VIA the macro moved only
+  the flutter, and the 5.4 Hz vibrato stayed at about 6 cents at every setting.)
 - Onset: two one-shot MSEGs at each note-on bring the voice in between 24 and 84 ms while a frication burst (the
   vocal filter's consonant noise at 4.5 kHz) and extra breath fall away: in the first 40 ms the 3-8 kHz band is 10 dB
   under the whole, against 39 dB under it in the sustain. A legato C4 to G4 glides 10 % to 90 % in 58 ms.
