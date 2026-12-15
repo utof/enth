@@ -274,4 +274,8 @@ pub enum Cmd {
     /// An optional local record of listening decisions (JSON Lines): `add` the preferred take, the rejected ones and
     /// the reason (from an audition manifest or by hand), `list` and `find` them later, `show` one, `forget` one.
     Journal(crate::cmd::journal::Args),
+    // Lane PHR (2026-12-15), in its own file under `cmd/`; the judge is `judge/`.
+    /// A patch judged over windows of a played phrase against a target that may be a full mix, listening only where
+    /// the instrument lives: `judge` one patch, `rank` several, `refine` one with the judge as the objective.
+    Phrase(crate::cmd::phrase::Args),
 }

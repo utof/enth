@@ -1,0 +1,22 @@
+{
+  "schema": "enth.phrase-spec/1",
+  "target": "song-section.wav",
+  "target_offset_s": 12.5,
+  "target_signal": "mix",
+  "perf": "bass.perf.json",
+  "reference": "bass-v7.patch.json",
+  "focus": { "kind": "partials", "band": [40, 6000], "channel": "mid", "width_cents": 60, "max_harmonic": 32 },
+  "windows": [
+    { "name": "scoop", "start_s": 0.0, "end_s": 1.9, "weight": 2 },
+    { "name": "under-the-voice", "start_s": 2.0, "end_s": 3.4, "focus": { "band": [40, 900] } },
+    {
+      "name": "the-low-end",
+      "start_s": 3.5,
+      "end_s": 4.9,
+      "role": "protect",
+      "bound_db": 1.5,
+      "level_bound_db": 1.0,
+      "focus": { "kind": "band", "band": [30, 160] }
+    }
+  ]
+}

@@ -74,3 +74,9 @@ result side by side; `loss` says which harmonic or the breath the simplification
 `enth journal add --from clips --prefer "B: v2.json" --reason "more edge in the gap" --tag edge` records the take
 chosen, the rest, the reason and the fingerprints in `enth-journal.jsonl`; later `enth journal find --patch p.json`
 (or `--file take.wav --start 2:42 --len 4`) says what was decided about that patch or passage before.
+
+## A phrase in a mix
+`enth phrase judge v7.json --spec phrase.json --full --listen z` judges a patch over windows of one played
+phrase against a full mix, only where the instrument lives (the played notes' harmonics, a band, mid or side):
+a distance, the target's evidence, "another source may dominate here", and guards (gain only, notes changed,
+drowning). `rank` orders candidates; `refine` searches, protect windows held. `enth schema phrase-spec`.
