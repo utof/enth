@@ -149,6 +149,10 @@ Both pitches give the same errors within 0.02 dB (the snapshots taken at C3 play
 
 The glass tone of the backlog needs partials that are not harmonics, each with its own decay; a single-cycle table cannot hold them. The hidden [`partials`](partials.md) module is that bank: 16 sine partials per voice with a free ratio, level and decay each, plus `stretch`, `decay_tilt` and `detune`, set as lists like the spectra here (`partials1.ratios`, `.levels`, `.decays`). `enth spectrum FILE@START --partials` reads a sound's strongest peaks into it. Its comparison kit (a wine glass and a small handbell against the best `spectrum` approximations) is in [partials.md](partials.md#the-comparison-kit-a-wine-glass-and-a-small-handbell).
 
+## Ensembles: the PADsynth pad (built 2026-12-15, lane PAD)
+
+A `spectrum` note is one still tone: every harmonic a single line. A choir or a string section is many voices a few cents apart, which unison copies imitate with a regular beating. The hidden [`pad`](pad.md) module takes the same profiles (its A and B are `spectrum`'s 48 levels and three macros at the same indices, set as the same lists: `pad1.a`, `pad1.b`; `enth spectrum FILE@START --into pad1.a` fills one) and spreads each harmonic into a narrow band of random-phase noise (`width` in cents), baked into long looping tables at plan-compile time: one voice per note that sounds like an ensemble, in stereo, with a level-flat `morph` like this one's. So the three relate as: `spectrum` for a still harmonic tone (and its fast, cheap morph), `pad` for the same profile as an ensemble, [`partials`](partials.md) for partials off the harmonics. A `spectrum` patch moves to a `pad` by copying the levels (`enth get … spectrum1.a`, then `set pad1.a`); the two kits compare them in [pad.md](pad.md#the-comparison-kit-contentpad).
+
 ## Parameters
 
 The table, generated from `crates/enth-patch/src/catalogue/spectrum.rs` by `cargo test -p enth-patch --test catalogue -- --ignored --nocapture print_reserved_markdown`:
