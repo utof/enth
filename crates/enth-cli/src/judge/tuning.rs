@@ -70,7 +70,13 @@ fn source_settings(p: &Patch, src: &ModSource) -> String {
             None => "missing".to_owned(),
         },
         ModSource::Macro(i) => format!("value {}", p.macros[i.get()].value),
-        ModSource::Velocity | ModSource::Key | ModSource::ModWheel => String::new(),
+        // Played sources: nothing in the patch sets them (a pressure or timbre route into a pitch is a mover, so
+        // such a patch is never taken to play the notes as written).
+        ModSource::Velocity
+        | ModSource::Key
+        | ModSource::ModWheel
+        | ModSource::Pressure
+        | ModSource::Timbre => String::new(),
     }
 }
 

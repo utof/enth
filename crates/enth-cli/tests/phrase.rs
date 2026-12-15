@@ -991,6 +991,60 @@ fn a_driven_candidate_keeps_its_notes_in_a_narrow_focus() {
     assert_eq!(det.overall.verdict, "rejected");
 }
 
+/// Lane MPE's pressure and timbre curves (`enth.perf/1`): the judge renders them, and a patch whose pitch a pressure
+/// route moves is not taken to play the notes as written (its notes are read from its sound).
+#[test]
+fn pressure_and_timbre_reach_the_judge() {
+    let s = Scratch::new("phrase_pressure");
+    let k = sub_kit(&s);
+    let perf = SUB_PERF
+        .replace(
+            r#"{"note":40,"vel":100,"on_s":0.0,"off_s":2.5}"#,
+            r#"{"note":40,"vel":100,"on_s":0.0,"off_s":2.5,
+              "pressure":[{"time_s":0.2,"value":0},{"time_s":1.5,"value":0.8}],
+              "timbre":[{"time_s":0.0,"value":-0.5},{"time_s":2.0,"value":0.5}]}"#,
+        )
+        .replace(
+            r#""bend":["#,
+            r#""pressure":[{"time_s":2.7,"value":0.3}],"timbre":[{"time_s":3.0,"value":0.2}],"bend":["#,
+        );
+    let perf = s.write("expr.perf.json", &perf);
+    let pressed = s.write(
+        "pressed.patch.json",
+        &sub_bass(0.0, 0.0, -6.0).replace(
+            r#""routes":["#,
+            r#""routes":[{"src":"pressure","dst":"osc1.fine","depth":20},"#,
+        ),
+    );
+    let spec = s.write(
+        "expr.phrase.json",
+        &format!(
+            r#"{{"target":"{}","target_signal":"track","perf":"{perf}","reference":"{}",
+ "windows":[{{"name":"held-bend","start_s":1.0,"end_s":2.5}},{{"name":"g2-a2","start_s":2.7,"end_s":4.7}}]}}"#,
+            k.track, k.dry
+        ),
+    );
+    let r = rank_of(&spec, &[&k.dry, &k.clipped, &pressed]);
+    eprint!("{}", rank_lines("expr", &r));
+    for p in [&k.dry, &k.clipped] {
+        let x = by_patch(&r, p);
+        assert_eq!(x.overall.notes, "kept", "{p}: {x:?}");
+        assert!(
+            x.windows.iter().flatten().all(|w| w.distance.is_some()),
+            "{x:?}"
+        );
+    }
+    let x = by_patch(&r, &pressed);
+    assert_eq!(x.overall.notes, "estimate", "{x:?}");
+    assert!(
+        x.overall
+            .tuning_differs
+            .iter()
+            .any(|d| d.contains("pressure")),
+        "{x:?}"
+    );
+}
+
 /// Item 3: lane PHR's refine put 7.9 dB more energy between the partials of its protect window than the start does,
 /// and passed. Measured against the reference's own render, that now drowns.
 #[test]
