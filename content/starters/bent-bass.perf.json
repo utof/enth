@@ -1,0 +1,163 @@
+{
+ "schema": "enth.perf/1",
+ "dur_s": 8.0,
+ "notes": [
+  {
+   "note": "E1",
+   "vel": 110,
+   "on_s": 0.0,
+   "off_s": 0.45
+  },
+  {
+   "note": "E1",
+   "vel": 90,
+   "on_s": 0.5,
+   "off_s": 0.95
+  },
+  {
+   "note": "G1",
+   "vel": 105,
+   "on_s": 1.0,
+   "off_s": 1.7
+  },
+  {
+   "note": "A1",
+   "vel": 100,
+   "on_s": 2.0,
+   "off_s": 2.45
+  },
+  {
+   "note": "E1",
+   "vel": 112,
+   "on_s": 2.5,
+   "off_s": 3.4
+  },
+  {
+   "note": "D2",
+   "vel": 100,
+   "on_s": 4.0,
+   "off_s": 4.45
+  },
+  {
+   "note": "B1",
+   "vel": 96,
+   "on_s": 4.5,
+   "off_s": 4.95
+  },
+  {
+   "note": "A1",
+   "vel": 100,
+   "on_s": 5.0,
+   "off_s": 5.45
+  },
+  {
+   "note": "E1",
+   "vel": 115,
+   "on_s": 6.0,
+   "off_s": 7.6,
+   "pitch": [
+    {
+     "time_s": 6.0,
+     "cents": 0
+    },
+    {
+     "time_s": 7.0,
+     "cents": 0
+    },
+    {
+     "time_s": 7.6,
+     "cents": -1200
+    }
+   ]
+  }
+ ],
+ "bend": [
+  {
+   "time_s": 0,
+   "cents": -200
+  },
+  {
+   "time_s": 0.1,
+   "cents": 0
+  },
+  {
+   "time_s": 0.99,
+   "cents": 0
+  },
+  {
+   "time_s": 1.0,
+   "cents": -200
+  },
+  {
+   "time_s": 1.12,
+   "cents": 0
+  },
+  {
+   "time_s": 2.49,
+   "cents": 0
+  },
+  {
+   "time_s": 2.5,
+   "cents": -200
+  },
+  {
+   "time_s": 2.62,
+   "cents": 0
+  },
+  {
+   "time_s": 3.99,
+   "cents": 0
+  },
+  {
+   "time_s": 4.0,
+   "cents": -200
+  },
+  {
+   "time_s": 4.1,
+   "cents": 0
+  }
+ ],
+ "bend_range": 2,
+ "controls": [
+  {
+   "control": "macro1",
+   "time_s": 0,
+   "value": 0.2
+  },
+  {
+   "control": "macro3",
+   "time_s": 0,
+   "value": 0.3
+  },
+  {
+   "control": "macro1",
+   "time_s": 3.4,
+   "value": 0.2,
+   "ramp": true
+  },
+  {
+   "control": "macro1",
+   "time_s": 3.7,
+   "value": 0.8,
+   "ramp": true
+  },
+  {
+   "control": "macro1",
+   "time_s": 4.0,
+   "value": 0.25,
+   "ramp": true
+  },
+  {
+   "control": "macro3",
+   "time_s": 5.5,
+   "value": 0.3,
+   "ramp": true
+  },
+  {
+   "control": "macro3",
+   "time_s": 6.0,
+   "value": 0.0,
+   "ramp": true
+  }
+ ]
+}
