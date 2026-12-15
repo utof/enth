@@ -419,6 +419,8 @@ pub struct FrameTarget {
 /// so one per thread. A distance depends only on the candidate and the frame, never on the worker.
 pub struct FrameWorker {
     fx: FeatureExtractor,
+    /// Frames this worker has rendered (lane GFT: what a fit costs in audio).
+    rendered: u64,
 }
 
 impl core::fmt::Debug for FrameWorker {
@@ -433,7 +435,15 @@ impl FrameWorker {
     pub fn new(sample_rate: u32) -> FrameWorker {
         FrameWorker {
             fx: FeatureExtractor::new(feature_cfg(sample_rate)),
+            rendered: 0,
         }
+    }
+
+    /// Frames this worker has rendered so far, every candidate's render counted from where it started (frame 0, a
+    /// kept render's pause or a continued render's pause) to where it stopped (lane GFT).
+    #[must_use]
+    pub fn rendered_frames(&self) -> u64 {
+        self.rendered
     }
 
     /// The window metric between the frame's target and `patch` rendered with the frame's performance; [`FAILED`]
@@ -442,6 +452,7 @@ impl FrameWorker {
         let Ok(out) = render(patch, &frame.perf, &frame.spec) else {
             return FAILED;
         };
+        self.rendered += out.left.len() as u64;
         let mid = out.mid();
         if mid.len() < frame.span.end {
             return FAILED;
@@ -478,6 +489,7 @@ impl FrameWorker {
                 if let Ok(out) = renderer.play_until(&frame.perf, end)
                     && renderer.frame() == end
                 {
+                    self.rendered += out.left.len() as u64;
                     let mut mid = tail;
                     mid.extend(out.mid());
                     let d = self.distance_of(&frame.features, &mid[start - first..end - first]);
@@ -499,6 +511,7 @@ impl FrameWorker {
         let Ok(out) = renderer.play_until(&frame.perf, end) else {
             return (FAILED, None);
         };
+        self.rendered += out.left.len() as u64;
         let mut mid = out.mid();
         if mid.len() < end {
             return (FAILED, None);
@@ -513,6 +526,54 @@ impl FrameWorker {
                 tail: mid,
             }),
         )
+    }
+
+    /// The window metric of `patch` played with `perf` (lane GFT, the causal fit): `perf` continues the render
+    /// `copy` is paused in (a copy of the fitted curve's render, of the same patch, that played the same events as
+    /// `perf` before its pause, [`enth_render::Renderer::play_until`]; `tail` its mid signal before the pause), so the
+    /// copy renders on from its pause to the window's end and the window is read from `tail` and what follows. The
+    /// distance is exactly what rendering `patch` with `perf` from frame 0 gives ([`enth_render::resume`]), which is
+    /// what happens when `tail` starts after the window does or the copy refuses `perf`; [`FAILED`] when it does not
+    /// render. (The copy is the caller's: a paused render is `Send`, not `Sync`, so a pool copies it on one thread
+    /// and renders the copies on many.)
+    pub fn distance_continued(
+        &mut self,
+        frame: &FrameTarget,
+        patch: &enth_patch::Patch,
+        copy: Renderer,
+        tail: &[f32],
+        perf: &Performance,
+    ) -> f64 {
+        let Span { start, end } = frame.span;
+        let at = copy.frame();
+        let first = at.saturating_sub(tail.len());
+        if first <= start {
+            let mut renderer = copy;
+            if let Ok(out) = renderer.play_until(perf, end)
+                && renderer.frame() == end.max(at)
+            {
+                self.rendered += out.left.len() as u64;
+                // The window: what the kept signal holds of it, then the new frames from where it starts.
+                let mut x: Vec<f32> = tail[(start - first).min(tail.len())..].to_vec();
+                x.extend(out.mid().into_iter().skip(start.saturating_sub(at)));
+                x.truncate(end - start);
+                if x.len() == end - start {
+                    return self.distance_of(&frame.features, &x);
+                }
+            }
+        }
+        let Ok(mut renderer) = Renderer::new(patch, &frame.spec) else {
+            return FAILED;
+        };
+        let Ok(out) = renderer.play_until(perf, end) else {
+            return FAILED;
+        };
+        self.rendered += out.left.len() as u64;
+        let mid = out.mid();
+        if mid.len() < end {
+            return FAILED;
+        }
+        self.distance_of(&frame.features, &mid[start..end])
     }
 
     /// The window metric of `x` (a window of a render) against `target`.
@@ -565,6 +626,33 @@ pub trait FrameObjective {
             .map(|d| (d, None))
             .collect()
     }
+
+    /// The distances of candidates that are performances, not patches (lane GFT, the causal fit): candidate `i` is
+    /// `patch` played with `perfs[i]` up to the window's end, and every `perfs[i]` plays, before `from`'s pause,
+    /// exactly the events `from` played (they differ only from the pause on). Returns, in input order, what rendering
+    /// each from frame 0 gives, which is also what continuing a copy of `from` gives ([`enth_render::resume`]). The
+    /// default renders each from frame 0 through [`distances`](Self::distances); [`FrameWorker`] continues
+    /// ([`FrameWorker::distance_continued`]).
+    fn continued(
+        &mut self,
+        frame: &FrameTarget,
+        patch: &enth_patch::Patch,
+        from: &Paused,
+        perfs: &[Performance],
+    ) -> Vec<f64> {
+        let _ = from;
+        perfs
+            .iter()
+            .map(|perf| {
+                let mut f = frame.clone();
+                f.perf = perf.clone();
+                self.distances(&f, core::slice::from_ref(patch))
+                    .first()
+                    .copied()
+                    .unwrap_or(FAILED)
+            })
+            .collect()
+    }
 }
 
 impl FrameObjective for FrameWorker {
@@ -583,6 +671,21 @@ impl FrameObjective for FrameWorker {
             .iter()
             .zip(from)
             .map(|(p, f)| self.distance_resumed(frame, p, f, keep))
+            .collect()
+    }
+
+    fn continued(
+        &mut self,
+        frame: &FrameTarget,
+        patch: &enth_patch::Patch,
+        from: &Paused,
+        perfs: &[Performance],
+    ) -> Vec<f64> {
+        perfs
+            .iter()
+            .map(|perf| {
+                self.distance_continued(frame, patch, from.renderer.clone(), &from.tail, perf)
+            })
             .collect()
     }
 }

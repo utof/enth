@@ -17,16 +17,22 @@
 //!   really plays there. The target is read once and resampled to 48 kHz when it is at another rate.
 //! - **Deterministic.** Each judgement is a pure function of its patch; the renders and readings run on one rayon pool
 //!   and come back by index, so `--workers` changes the speed only. The refine is `enth_solver::search::search_with`
-//!   (the solver's public API; its files are untouched) with this judge as the `Objective`.
+//!   (the solver's public API; its files are untouched) with this judge as the `Objective`; with
+//!   `--bounds constraints` (lane GFT) `search_constrained`, the judge's rejecting guards kept as bounds
+//!   (`judge::constraint_components`) and the reward distance the ranking value. `--macro` adds macro positions to
+//!   the free set (`FreeSet::new_with_macros`); their routes never move.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use enth_challenge::random;
-use enth_patch::{ModSource, Op, ParamAddr, Patch, canon, wire};
+use enth_patch::{MacroIndex, ModSource, Op, ParamAddr, Patch, canon, wire};
 use enth_render::PitchPoint;
-use enth_solver::search::{FAILED, FreeSet, Objective, SearchCfg, StopCause, search_with};
+use enth_solver::search::{
+    Constraint, Evaluation, FAILED, FreeSet, Objective, SearchCfg, StopCause, search_constrained,
+    search_with,
+};
 use rayon::prelude::*;
 
 use super::audition::{Prepared, deliver, empty_source};
@@ -46,12 +52,12 @@ use crate::listen::{self, Settings, View};
 use crate::patchio;
 use crate::perf::{MAX_DUR_S, Perf, PerfArgs, note_name};
 use crate::schema::{
-    CollisionOut, EvidenceOut, FamilyOut, FocusFile, FreeOut, GuardsOut, MacroBaseOut,
-    MacroSweepOut, OtherOut, OwnOut, PerfRefFile, PhraseFocusOut, PhraseFreeOut, PhraseJudgeOut,
-    PhrasePerfOut, PhraseRankOut, PhraseRankedOut, PhraseRefineOut, PhraseRefineSettingsOut,
-    PhraseScoreOut, PhraseSpecFile, PhraseTargetOut, PhraseWindowHeadOut, PhraseWindowOut,
-    PinnedOut, ProtectOut, RefineWindowOut, RenderSettingsOut, WindowBestOut, WindowDetailOut,
-    WindowListenOut, ids,
+    BrokenBoundOut, CollisionOut, EvidenceOut, FamilyOut, FocusFile, FreeOut, GuardsOut,
+    MacroBaseOut, MacroSweepOut, OtherOut, OwnOut, PerfRefFile, PhraseFocusOut, PhraseFreeOut,
+    PhraseJudgeOut, PhrasePerfOut, PhraseRankOut, PhraseRankedOut, PhraseRefineOut,
+    PhraseRefineSettingsOut, PhraseScoreOut, PhraseSpecFile, PhraseTargetOut, PhraseWindowHeadOut,
+    PhraseWindowOut, PinnedOut, ProtectOut, RefineMacroOut, RefineWindowOut, RenderSettingsOut,
+    WindowBestOut, WindowDetailOut, WindowListenOut, ids,
 };
 
 /// Windows a spec may hold.
@@ -176,6 +182,35 @@ pub struct RefineArgs {
     /// Write the best patch here.
     #[arg(long, value_name = "PATCH")]
     pub out: Option<PathBuf>,
+    /// How the judge's rejecting guards (notes changed, drowning, a protect window broken, silence) shape the
+    /// search: `penalty` adds them to the score (lane PHR), `constraints` keeps them as bounds (lane GFT): every
+    /// candidate that keeps them ranks before every one that breaks one, and the reward distance alone ranks those
+    /// that keep them.
+    #[arg(long, value_enum, default_value = "penalty")]
+    pub bounds: Bounds,
+    /// Macros whose position (0 to 1) may move, comma-separated: a number (`2`, `macro2`) or a name (`Edge`). Only
+    /// the knob moves, never its routes; refused for a macro the performance moves before the last window ends
+    /// (there its position is the performance's, not the patch's).
+    #[arg(long = "macro", value_name = "NAME|N", value_delimiter = ',')]
+    pub macros: Vec<String>,
+}
+
+/// How a refine treats the judge's rejecting guards (`--bounds`, lane GFT).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Bounds {
+    /// Added to the score: the guards' penalty (lane PHR).
+    Penalty,
+    /// Kept as bounds of a constrained search.
+    Constraints,
+}
+
+impl Bounds {
+    const fn name(self) -> &'static str {
+        match self {
+            Bounds::Penalty => "penalty",
+            Bounds::Constraints => "constraints",
+        }
+    }
 }
 
 /// Run `enth phrase`.
@@ -1769,13 +1804,32 @@ struct PhraseObjective<'a> {
     l: &'a Loaded,
     s: &'a Sides,
     ev: &'a Evaluator,
+    /// How the guards count (lane GFT): `penalty` ranks by [`objective_of`]; `constraints` by [`reward_of`], with
+    /// the guards as [`Evaluation::components`].
+    bounds: Bounds,
 }
 
 impl PhraseObjective<'_> {
     fn one(&self, patch: &Patch) -> f64 {
         match judge_patch(self.l, self.s, self.ev, patch) {
-            Ok(j) => objective_of(&j),
+            Ok(j) => match self.bounds {
+                Bounds::Penalty => objective_of(&j),
+                Bounds::Constraints => reward_of(&j),
+            },
             Err(_) => FAILED,
+        }
+    }
+
+    fn evaluation(&self, patch: &Patch) -> Evaluation {
+        match judge_patch(self.l, self.s, self.ev, patch) {
+            Ok(j) => Evaluation {
+                distance: reward_of(&j),
+                components: judge::constraint_components(&self.l.windows, &j),
+            },
+            Err(_) => Evaluation {
+                distance: FAILED,
+                components: Vec::new(),
+            },
         }
     }
 }
@@ -1785,10 +1839,91 @@ fn objective_of(j: &Judgement) -> f64 {
     if v.is_finite() { v } else { FAILED }
 }
 
+/// The reward distance alone (lane GFT, `--bounds constraints`): the weighted mean of the reward windows, 0 when
+/// none could be scored. Within every bound it is [`objective_of`] (the protect penalty and the guards are 0 there).
+fn reward_of(j: &Judgement) -> f64 {
+    let v = j.reward.unwrap_or(0.0);
+    if v.is_finite() { v } else { FAILED }
+}
+
+/// The judge's rejecting guards as the search's constraints, in [`judge::constraint_components`]' layout.
+fn constraints_of(windows: &[Window]) -> Vec<Constraint> {
+    judge::constraint_limits(windows)
+        .into_iter()
+        .enumerate()
+        .map(|(i, upper)| Constraint::at_most(i, upper))
+        .collect()
+}
+
 impl Objective for PhraseObjective<'_> {
     fn distances(&mut self, candidates: &[Patch]) -> Vec<f64> {
         candidates.par_iter().map(|p| self.one(p)).collect()
     }
+
+    fn evaluate(&mut self, candidates: &[Patch]) -> Vec<Evaluation> {
+        candidates.par_iter().map(|p| self.evaluation(p)).collect()
+    }
+}
+
+/// `--macro`'s macros (lane GFT): a number (`2`, `macro2`) or a name; refused when the performance moves one before
+/// the last window ends.
+fn refine_macros(a: &RefineArgs, l: &Loaded, start: &Patch) -> Result<Vec<MacroIndex>, CliError> {
+    let end = l.windows.iter().map(|w| w.spec.end_s).fold(0.0, f64::max);
+    let mut out: Vec<MacroIndex> = Vec::new();
+    for t in a.macros.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        let lower = t.to_ascii_lowercase();
+        let number = lower.strip_prefix("macro").unwrap_or(&lower);
+        let index = match number.parse::<usize>() {
+            Ok(n) => MacroIndex::from_one_based(n),
+            Err(_) => start
+                .macros
+                .iter()
+                .position(|m| m.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(t)))
+                .and_then(MacroIndex::new),
+        };
+        let Some(index) = index else {
+            let names: Vec<String> = start
+                .macros
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| m.name.as_ref().map(|n| format!("macro{} {n}", i + 1)))
+                .collect();
+            return Err(error::usage(
+                "bad_macro",
+                format!(
+                    "--macro {t}: not a macro of the start patch (1 to {}{})",
+                    enth_patch::model::MACROS,
+                    if names.is_empty() {
+                        String::new()
+                    } else {
+                        format!("; named: {}", names.join(", "))
+                    }
+                ),
+                "name a macro by number (2, macro2) or by its name",
+            ));
+        };
+        if let Some(m) = l
+            .perf
+            .controls
+            .iter()
+            .find(|m| m.control == enth_render::Controller::Macro(index) && m.time_s < end)
+        {
+            return Err(error::usage(
+                "macro_has_moves",
+                format!(
+                    "--macro {t}: the performance moves macro{} at {} s, before the last window ends at {} s; there its position is the performance's, not the patch's",
+                    index.one_based(),
+                    crate::out::round4(m.time_s),
+                    crate::out::round4(end)
+                ),
+                "refine its position against a performance without its moves, or fit its curve with `enth gesture`",
+            ));
+        }
+        if !out.contains(&index) {
+            out.push(index);
+        }
+    }
+    Ok(out)
 }
 
 /// The free set: `--free` minus `--protect`, what macros drive and the tuning (unless named by address).
@@ -1805,6 +1940,7 @@ fn is_tuning(p: &Patch, addr: &ParamAddr) -> bool {
 fn refine_free(
     a: &RefineArgs,
     start: &Patch,
+    macros: &[MacroIndex],
 ) -> Result<(FreeSet, FreeOut, Vec<PinnedOut>, Vec<ParamAddr>), CliError> {
     let mask = random::observable(start, game::held());
     let tokens: Vec<&str> = a
@@ -1942,10 +2078,10 @@ fn refine_free(
         }
     }
     pinned.sort_by(|a, b| a.addr.cmp(&b.addr));
-    let free = FreeSet::new(start, &keep).map_err(|e| {
+    let free = FreeSet::new_with_macros(start, &keep, macros).map_err(|e| {
         let mut err = game::from_search(&e);
         if matches!(e, enth_solver::search::SearchError::NoFreeParameters) {
-            "everything that can move is pinned (protected, macro-driven or tuning) or inaudible; name parameters with --free (--macro-base frees a macro-driven base)".clone_into(&mut err.0.hint);
+            "everything that can move is pinned (protected, macro-driven or tuning) or inaudible; name parameters with --free (--macro-base frees a macro-driven base, --macro a macro's position)".clone_into(&mut err.0.hint);
         }
         err
     })?;
@@ -2083,7 +2219,8 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
     let mut l = load(&a.common, stdin)?;
     let (start, snotes) = patchio::load(&a.start)?;
     let start_name = patchio::show(&a.start);
-    let (free, free_out, pinned, bases) = refine_free(a, &start)?;
+    let macros = refine_macros(a, &l, &start)?;
+    let (free, free_out, pinned, bases) = refine_free(a, &start, &macros)?;
     let (ref_name, ref_patch) = if let Some((n, p)) = &l.reference {
         (n.clone(), p.clone())
     } else {
@@ -2114,10 +2251,23 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
                 l: &l,
                 s: &s,
                 ev: &ev,
+                bounds: a.bounds,
             };
-            let found = search_with(&start, &free, None, &mut objective, &cfg, &mut |_| {
-                cap.is_none_or(|c| t0.elapsed().as_secs_f64() < c)
-            })
+            let mut go_on = |_: &_| cap.is_none_or(|c| t0.elapsed().as_secs_f64() < c);
+            let found = match a.bounds {
+                Bounds::Penalty => {
+                    search_with(&start, &free, None, &mut objective, &cfg, &mut go_on)
+                }
+                Bounds::Constraints => search_constrained(
+                    &start,
+                    &free,
+                    None,
+                    &mut objective,
+                    &cfg,
+                    &constraints_of(&l.windows),
+                    &mut go_on,
+                ),
+            }
             .map_err(|e| game::from_search(&e))?;
             let start_j = judge_patch(&l, &s, &ev, &start)?;
             let best_j = judge_patch(&l, &s, &ev, &found.best)?;
@@ -2132,7 +2282,7 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
             found.renders
         ));
     }
-    let ops: Vec<Op> = free
+    let mut ops: Vec<Op> = free
         .addrs()
         .filter_map(|addr| {
             let (from, to) = (start.value(addr)?, found.best.value(addr)?);
@@ -2140,6 +2290,48 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
                 addr: addr.clone(),
                 value: to,
             })
+        })
+        .collect();
+    let mut macros_out = Vec::new();
+    for &i in &macros {
+        let (from, to) = (
+            start.macros[i.get()].value,
+            found.best.macros[i.get()].value,
+        );
+        if from != to {
+            ops.push(Op::SetMacro {
+                index: i,
+                value: to,
+            });
+        }
+        macros_out.push(RefineMacroOut {
+            macro_: format!("macro{}", i.one_based()),
+            name: start.macros[i.get()].name.clone(),
+            from: f64::from(from),
+            to: f64::from(to),
+            moved: from != to,
+        });
+    }
+    let broken: Vec<BrokenBoundOut> = l
+        .windows
+        .iter()
+        .zip(&best_j.windows)
+        .flat_map(|(w, v)| {
+            v.bounds
+                .iter()
+                .filter(|b| b.broken())
+                .map(|b| BrokenBoundOut {
+                    window: w.spec.name.clone(),
+                    bound: b.kind.name().to_owned(),
+                    value: crate::out::round4(b.value),
+                    // Drowning's limit is the largest value below 0: shown as 0 (`drowns` rejects 0 and over).
+                    limit: if b.kind == judge::BoundKind::Drowns {
+                        0.0
+                    } else {
+                        crate::out::round4(b.limit)
+                    },
+                    unit: b.kind.unit().to_owned(),
+                })
         })
         .collect();
     let macro_base: Vec<MacroBaseOut> = bases
@@ -2197,12 +2389,23 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
             seed: a.seed,
             stop_at: a.stop_at,
             max_seconds: a.max_seconds,
+            bounds: a.bounds.name().to_owned(),
+            macros: macros
+                .iter()
+                .map(|i| match &start.macros[i.get()].name {
+                    Some(n) => format!("macro{} ({n})", i.one_based()),
+                    None => format!("macro{}", i.one_based()),
+                })
+                .collect(),
         },
         stop: matching::stop_name(found.stop).to_owned(),
         renders: found.renders,
         runs: found.runs,
         objective: objective_of(&best_j),
         start_objective: objective_of(&start_j),
+        feasible: best_j.verdict != Verdict::Rejected,
+        broken,
+        macros: macros_out,
         start_score: score_out(&start_j),
         score: score_out(&best_j),
         windows,
@@ -2258,6 +2461,13 @@ fn refine_table(o: &PhraseRefineOut) -> String {
             c.target,
             c.from.as_deref().unwrap_or("-"),
             c.to.as_deref().unwrap_or("-")
+        );
+    }
+    for b in &o.broken {
+        let _ = writeln!(
+            s,
+            "  breaks {} in {}: {} {} (limit {})",
+            b.bound, b.window, b.value, b.unit, b.limit
         );
     }
     let _ = writeln!(s, "{}", o.hint);

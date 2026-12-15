@@ -115,7 +115,7 @@ exit: 0
     },
     {
       "describes": "the output of enth gesture (controls fitted to a target's moments, simplified to a few points, as performance moves or an MSEG, with what the simplification loses)",
-      "id": "enth.gesture/1",
+      "id": "enth.gesture/2",
       "name": "gesture"
     },
     {
@@ -320,7 +320,7 @@ exit: 0
     },
     {
       "describes": "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
-      "id": "enth.phrase-refine/2",
+      "id": "enth.phrase-refine/3",
       "name": "phrase-refine"
     },
     {

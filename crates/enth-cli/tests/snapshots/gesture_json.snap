@@ -217,11 +217,13 @@ exit: 0
     ],
     "source": "flag"
   },
+  "rendered_s": "<num>",
   "renders": "<num>",
   "rerun": "<text>",
-  "schema": "enth.gesture/1",
+  "schema": "enth.gesture/2",
   "settings": {
     "budget": "<num>",
+    "fit": "held",
     "frame_budget": "<num>",
     "hop_ms": "<num>",
     "max_loss": null,
@@ -229,6 +231,7 @@ exit: 0
     "metric": "window-logmel-l1/1",
     "seed": 1,
     "simplify": "greedy Ramer-Douglas-Peucker (vertical error, farthest point first; pins kept)",
+    "sweeps": null,
     "tolerance_pct": "<num>",
     "window_ms": "<num>"
   },

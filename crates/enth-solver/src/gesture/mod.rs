@@ -42,6 +42,7 @@
 //! candidate. The caller's pool size changes the speed only.
 
 pub mod auto;
+pub mod causal;
 pub mod curve;
 pub mod forms;
 pub mod loss;
@@ -168,6 +169,11 @@ pub struct GestureCfg {
     pub frame_budget: usize,
     /// The seed of every CMA-ES stream.
     pub seed: u64,
+    /// How a candidate plays the time before its window ([`FitMode`]).
+    pub fit: FitMode,
+    /// The causal fit's passes over the phrase ([`causal`]): the first sees nothing after a frame (the candidate
+    /// holds), each later one sees the pass before's settings there. Unused by the held fit.
+    pub sweeps: usize,
 }
 
 impl Default for GestureCfg {
@@ -178,7 +184,39 @@ impl Default for GestureCfg {
             moment_budget: 48,
             frame_budget: 12,
             seed: 1,
+            fit: FitMode::Held,
+            sweeps: 3,
         }
+    }
+}
+
+/// How a fit's candidate plays the time before its window (lane GFT).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FitMode {
+    /// Every candidate holds its setting from time 0 (lane MOM): each frame is fitted on its own, the anchors first,
+    /// then the grid outwards from them, then propagation. Its renders grow with the square of the phrase.
+    #[default]
+    Held,
+    /// Frames in time order, each candidate the render of the curve already fitted up to the frame before, resumed
+    /// with a ramp from there to the candidate's setting and held after it ([`causal`]): what the performance plays
+    /// up to the window. Its renders grow with the phrase.
+    Causal,
+}
+
+impl FitMode {
+    /// Its name in the CLI and the output: `held` or `causal`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            FitMode::Held => "held",
+            FitMode::Causal => "causal",
+        }
+    }
+}
+
+impl fmt::Display for FitMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
     }
 }
 
@@ -222,6 +260,9 @@ pub enum GestureError {
     },
     /// A candidate's ops did not apply (a bug: positions are clamped and controls checked).
     Patch(String),
+    /// The causal fit's chosen curve did not render (the patch does not compile, or the renderer refused the
+    /// performance).
+    Render(String),
 }
 
 impl GestureError {
@@ -236,6 +277,7 @@ impl GestureError {
             GestureError::NoFrames => "no_frames",
             GestureError::ObjectiveCount { .. } => "objective_count",
             GestureError::Patch(_) => "patch_failed",
+            GestureError::Render(_) => "render_failed",
         }
     }
 }
@@ -256,6 +298,7 @@ impl fmt::Display for GestureError {
                 "the objective returned {got} distances for {expected} candidates"
             ),
             GestureError::Patch(m) => write!(f, "a candidate did not apply: {m}"),
+            GestureError::Render(m) => write!(f, "the fitted curve did not render: {m}"),
         }
     }
 }
@@ -325,8 +368,11 @@ pub struct Fit {
     pub frames: Vec<Frame>,
     /// Their fits, in the same order.
     pub fits: Vec<FrameFit>,
-    /// Renders used in all.
+    /// Renders used in all (candidates judged).
     pub renders: usize,
+    /// Frames the fit rendered itself, besides its candidates: the causal fit carries the chosen curve forward from
+    /// frame to frame (one pass over the fitted span in all); 0 for the held fit.
+    pub path_frames: u64,
 }
 
 impl Fit {
@@ -620,14 +666,18 @@ impl Kept {
     }
 }
 
+/// The distances of a batch of settings at one frame, in input order (the fit's way to its objective: the held fit
+/// through [`Kept`], the causal fit through [`causal`]'s continued renders).
+type Eval<'e> = dyn FnMut(&[Vec<f64>]) -> Result<Vec<f64>, GestureError> + 'e;
+
+/// One frame's search (see the [module docs](self)): the warm start and the extra starts (and, for an anchor, a coarse
+/// grid) in one batch, an anchor's CMA-ES, then the compass search and its parabolic finish. `n` controls; `eval`
+/// scores a batch. Returns the best setting, its distance, the warm start's distance and the renders used.
 fn search_frame(
-    job: &Job<'_>,
-    frame: &FrameTarget,
-    objective: &mut dyn FrameObjective,
-    kept: &mut Kept,
+    n: usize,
     s: &FrameSearch<'_>,
+    eval_raw: &mut Eval<'_>,
 ) -> Result<(Vec<f64>, f64, f64, usize), GestureError> {
-    let n = job.controls.len();
     let fix = |mut x: Vec<f64>| -> Vec<f64> {
         for (v, f) in x.iter_mut().zip(s.fixed) {
             *v = match f {
@@ -659,18 +709,11 @@ fn search_frame(
         }
     }
     first.truncate(s.budget.max(1));
-    let eval = |xs: &[Vec<f64>],
-                objective: &mut dyn FrameObjective,
-                kept: &mut Kept|
-     -> Result<Vec<f64>, GestureError> {
-        let patches = xs
-            .iter()
-            .map(|x| candidate(job, x))
-            .collect::<Result<Vec<_>, _>>()?;
-        let d = kept.distances(objective, frame, xs, &patches);
-        if d.len() != patches.len() {
+    let mut eval = |xs: &[Vec<f64>]| -> Result<Vec<f64>, GestureError> {
+        let d = eval_raw(xs)?;
+        if d.len() != xs.len() {
             return Err(GestureError::ObjectiveCount {
-                expected: patches.len(),
+                expected: xs.len(),
                 got: d.len(),
             });
         }
@@ -678,7 +721,7 @@ fn search_frame(
             .map(|v| if v.is_finite() { v } else { FAILED })
             .collect())
     };
-    let d0 = eval(&first, objective, kept)?;
+    let d0 = eval(&first)?;
     let mut renders = first.len();
     let start_distance = d0[0];
     let (mut best_x, mut best_d) = (first[0].clone(), d0[0]);
@@ -714,7 +757,7 @@ fn search_frame(
                     fix(x)
                 })
                 .collect();
-            let d = eval(&xs, objective, kept)?;
+            let d = eval(&xs)?;
             renders += xs.len();
             for (x, v) in xs.iter().zip(&d) {
                 if *v < best_d {
@@ -752,7 +795,7 @@ fn search_frame(
         if xs.is_empty() {
             break;
         }
-        let d = eval(&xs, objective, kept)?;
+        let d = eval(&xs)?;
         renders += xs.len();
         let mut moved: Option<usize> = None;
         let mut best_round = best_d;
@@ -798,7 +841,7 @@ fn search_frame(
         }
         let x = fix(x);
         if x != best_x {
-            let d = eval(std::slice::from_ref(&x), objective, kept)?;
+            let d = eval(std::slice::from_ref(&x))?;
             renders += 1;
             if d[0] < best_d {
                 best_d = d[0];
@@ -825,12 +868,21 @@ fn kept_frames(frames: &[Frame]) -> usize {
     window + 3 * gap
 }
 
-/// Fit the controls at every frame (see the [module docs](self)): anchors first, then the grid outwards from them.
+/// Fit the controls at every frame (see the [module docs](self)), the way [`GestureCfg::fit`] says: held (anchors
+/// first, then the grid outwards from them) or causal (in time order, [`causal`]).
 ///
 /// # Errors
 /// A bad setting or control ([`GestureError`]), no frame to fit, or an objective that breaks its contract.
 pub fn fit(job: &Job<'_>, objective: &mut dyn FrameObjective) -> Result<Fit, GestureError> {
     validate(job)?;
+    match job.cfg.fit {
+        FitMode::Held => fit_held(job, objective),
+        FitMode::Causal => causal::fit(job, objective),
+    }
+}
+
+/// The held fit (lane MOM): anchors first, then the grid outwards from them, then propagation.
+fn fit_held(job: &Job<'_>, objective: &mut dyn FrameObjective) -> Result<Fit, GestureError> {
     let frames = frames(job)?;
     let n = job.controls.len();
     let start: Vec<f64> = job
@@ -887,7 +939,15 @@ pub fn fit(job: &Job<'_>, objective: &mut dyn FrameObjective) -> Result<Fit, Ges
             step: if anchor { STEP_ANCHOR } else { STEP_FRAME },
             seed: derive(job.cfg.seed, i as u64 + 1),
         };
-        let (x, d, d0, r) = search_frame(job, &f.target, objective, &mut kept, &s)?;
+        let frame = &f.target;
+        let mut eval = |xs: &[Vec<f64>]| -> Result<Vec<f64>, GestureError> {
+            let patches = xs
+                .iter()
+                .map(|x| candidate(job, x))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(kept.distances(objective, frame, xs, &patches))
+        };
+        let (x, d, d0, r) = search_frame(n, &s, &mut eval)?;
         renders += r;
         fits[i] = Some(FrameFit {
             time_s: f.time_s,
@@ -1021,6 +1081,7 @@ pub fn fit(job: &Job<'_>, objective: &mut dyn FrameObjective) -> Result<Fit, Ges
         frames,
         fits,
         renders,
+        path_frames: 0,
     })
 }
 
