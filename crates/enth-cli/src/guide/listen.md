@@ -62,3 +62,9 @@ then `enth rpp apply song.rpp p.json --fx N --fingerprint <from export>` writes 
 Candidates in the song, rendered by REAPER itself from copies of the saved project (never the project):
 `enth rpp audition song.rpp c.json --fx N --start 12 --end 18 --reaper PATH --out clips` gives the baseline and
 `c.json` as aligned `synth`, `track` and `mix` clips, each with REAPER's level beside its matching gain.
+
+## A phrase in a mix
+`enth phrase judge v7.json --spec phrase.json --full --listen z` judges a patch over windows of one played
+phrase against a full mix, only where the instrument lives (the played notes' harmonics, a band, mid or side):
+a distance, the target's evidence, "another source may dominate here", and guards (gain only, notes changed,
+drowning). `rank` orders candidates; `refine` searches, protect windows held. `enth schema phrase-spec`.

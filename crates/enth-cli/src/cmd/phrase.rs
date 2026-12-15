@@ -1,9 +1,12 @@
-//! **Owner: lane PHR** (2026-12-15). `enth phrase judge`: a patch judged over several windows of a played phrase
-//! against a target that may be a full mix, listening only where the instrument lives (`crate::judge`; wishlist
-//! item 3).
+//! **Owner: lane PHR** (2026-12-15). `enth phrase judge|rank|refine`: a patch judged over several windows of a played
+//! phrase against a target that may be a full mix, listening only where the instrument lives (`crate::judge`); then
+//! several patches ranked by it, and a patch refined with it as the search's objective (docs/agent-cli.md, "Judging
+//! a patch in a phrase"; wishlist item 3).
 //!
 //! ```text
 //! enth phrase judge v7.patch.json --spec phrase.json [--full] [--listen DIR]
+//! enth phrase rank a.patch.json b.patch.json c.patch.json --spec phrase.json
+//! enth phrase refine v7.patch.json --spec phrase.json --free filter1,osc2.level --protect filter1.resonance --out v8.patch.json
 //! ```
 //!
 //! - **The spec** (`enth.phrase-spec/1`, `enth schema phrase-spec`) names the target, the performance, the reference
@@ -13,18 +16,23 @@
 //!   performance's tempo and seed, and cut into the windows, so a held note and a release tail are what the phrase
 //!   really plays there. The target is read once and resampled to 48 kHz when it is at another rate.
 //! - **Deterministic.** Each judgement is a pure function of its patch; the renders and readings run on one rayon pool
-//!   and come back by index, so `--workers` changes the speed only.
+//!   and come back by index, so `--workers` changes the speed only. The refine is `enth_solver::search::search_with`
+//!   (the solver's public API; its files are untouched) with this judge as the `Objective`.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
-use enth_patch::{Patch, canon};
+use enth_challenge::random;
+use enth_patch::{ModSource, Op, ParamAddr, Patch, canon, wire};
 use enth_render::PitchPoint;
+use enth_solver::search::{FAILED, FreeSet, Objective, SearchCfg, StopCause, search_with};
 use rayon::prelude::*;
 
 use super::audition::{Prepared, deliver, empty_source};
+use super::common::{as_array, changes};
 use super::create::decode;
-use super::{Reply, Res, game};
+use super::{Reply, Res, game, matching};
 use crate::error::{self, CliError};
 use crate::eval::Evaluator;
 use crate::judge::{
@@ -35,13 +43,19 @@ use crate::listen::{self, Settings, View};
 use crate::patchio;
 use crate::perf::{MAX_DUR_S, Perf, PerfArgs, note_name};
 use crate::schema::{
-    CollisionOut, EvidenceOut, FamilyOut, FocusFile, GuardsOut, OtherOut, PerfRefFile,
-    PhraseFocusOut, PhraseJudgeOut, PhrasePerfOut, PhraseScoreOut, PhraseSpecFile, PhraseTargetOut,
-    PhraseWindowOut, ProtectOut, RenderSettingsOut, WindowDetailOut, WindowListenOut, ids,
+    CollisionOut, EvidenceOut, FamilyOut, FocusFile, FreeOut, GuardsOut, OtherOut, PerfRefFile,
+    PhraseFocusOut, PhraseFreeOut, PhraseJudgeOut, PhrasePerfOut, PhraseRankOut, PhraseRankedOut,
+    PhraseRefineOut, PhraseRefineSettingsOut, PhraseScoreOut, PhraseSpecFile, PhraseTargetOut,
+    PhraseWindowHeadOut, PhraseWindowOut, PinnedOut, ProtectOut, RefineWindowOut,
+    RenderSettingsOut, WindowBestOut, WindowDetailOut, WindowListenOut, ids,
 };
 
 /// Windows a spec may hold.
 const MAX_WINDOWS: usize = 16;
+/// Candidates `rank` takes.
+const MAX_CANDIDATES: usize = 32;
+/// The default refine budget: each render plays the whole phrase.
+const DEFAULT_BUDGET: usize = 200;
 /// Defaults of a focus.
 const DEFAULT_BAND: [f64; 2] = [30.0, 16_000.0];
 const DEFAULT_WIDTH_CENTS: f64 = 60.0;
@@ -50,6 +64,10 @@ const DEFAULT_TAIL_S: f64 = 0.3;
 /// Defaults of a window.
 const DEFAULT_BOUND_DB: f64 = 1.5;
 const DEFAULT_LEVEL_BOUND_DB: f64 = 1.0;
+/// Parameter keys that move the notes: pinned in a refine unless named.
+const TUNING_KEYS: [&str; 2] = ["semi", "fine"];
+/// A distance counts as worse in a ranking's reasons beyond this (dB).
+const WORSE_DB: f64 = 0.05;
 
 /// `enth phrase`'s arguments.
 #[derive(Debug, clap::Args)]
@@ -64,6 +82,11 @@ pub enum Sub {
     /// Judge one patch over the spec's windows: focused distances, the target's evidence, other sources, collisions
     /// and guards (level, notes, drowning).
     Judge(JudgeArgs),
+    /// Rank patches by the judge, best first, with why each loses and each window's best.
+    Rank(RankArgs),
+    /// Refine a patch with the judge as the search's objective; the performance, protected parameters, what macros
+    /// drive and the tuning never move, and protect windows act as a penalty.
+    Refine(RefineArgs),
 }
 
 /// What every subcommand reads.
@@ -105,10 +128,53 @@ pub struct JudgeArgs {
     pub listen: Option<PathBuf>,
 }
 
+/// `enth phrase rank`.
+#[derive(Debug, clap::Args)]
+pub struct RankArgs {
+    /// The candidate patches (2 to 32; one works too).
+    #[arg(required = true)]
+    pub patches: Vec<PathBuf>,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+/// `enth phrase refine`.
+#[derive(Debug, clap::Args)]
+pub struct RefineArgs {
+    /// The patch to refine.
+    pub start: PathBuf,
+    #[command(flatten)]
+    pub common: Common,
+    /// What may move, comma-separated: addresses (`filter1.cutoff`), module ids (`filter1`) or `observable` (the
+    /// default). Tuning (`semi`, `fine`) moves only when named by address.
+    #[arg(long, value_name = "LIST", value_delimiter = ',')]
+    pub free: Vec<String>,
+    /// Parameters that never move, comma-separated: addresses or module ids.
+    #[arg(long, value_name = "LIST", value_delimiter = ',')]
+    pub protect: Vec<String>,
+    /// The most renders, each playing the phrase once.
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_BUDGET)]
+    pub budget: usize,
+    /// The search's random seed.
+    #[arg(long, value_name = "SEED", default_value_t = 1)]
+    pub seed: u64,
+    /// Stop as soon as the objective is at or under this.
+    #[arg(long, value_name = "D")]
+    pub stop_at: Option<f64>,
+    /// A wall-clock cap in seconds (off by default: with it the result depends on the machine).
+    #[arg(long, value_name = "SECONDS")]
+    pub max_seconds: Option<f64>,
+    /// Write the best patch here.
+    #[arg(long, value_name = "PATCH")]
+    pub out: Option<PathBuf>,
+}
+
 /// Run `enth phrase`.
 pub fn run(args: &Args, stdin: &str) -> Res {
     match &args.cmd {
         Sub::Judge(a) => judge_cmd(a, stdin),
+        Sub::Rank(a) => rank_cmd(a, stdin),
+        Sub::Refine(a) => refine_cmd(a, stdin),
     }
 }
 
@@ -723,6 +789,21 @@ fn focus_out(w: &Window) -> PhraseFocusOut {
     }
 }
 
+fn focus_line(w: &Window) -> String {
+    let f = &w.spec.focus;
+    format!(
+        "{} {}-{} Hz {}",
+        if f.partials.is_some() {
+            "partials"
+        } else {
+            "band"
+        },
+        crate::out::round4(f.lo_hz),
+        crate::out::round4(f.hi_hz),
+        f.channel.name()
+    )
+}
+
 /// Quote an argument for a POSIX shell when it needs it.
 fn sh(arg: &str) -> String {
     if !arg.is_empty()
@@ -1133,4 +1214,635 @@ fn slug(name: &str) -> String {
         .collect();
     let s = s.trim_matches('-').to_owned();
     if s.is_empty() { "window".to_owned() } else { s }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// rank
+// ---------------------------------------------------------------------------------------------------------------
+
+fn rank_cmd(a: &RankArgs, stdin: &str) -> Res {
+    if a.patches.len() > MAX_CANDIDATES {
+        return Err(error::usage(
+            "too_many_candidates",
+            format!(
+                "{} candidates: rank takes at most {MAX_CANDIDATES}",
+                a.patches.len()
+            ),
+            "rank the most promising, or rank in groups",
+        ));
+    }
+    let l = load(&a.common, stdin)?;
+    let mut notes = l.notes.clone();
+    let mut patches = Vec::with_capacity(a.patches.len());
+    for p in &a.patches {
+        let (patch, n) = patchio::load(p)?;
+        notes.extend(n);
+        patches.push((patchio::show(p), patch));
+    }
+    let ev = Evaluator::new(
+        &cut_perf(&l),
+        l.seed,
+        enth_analysis::descriptors::Want::CORE,
+    )
+    .with_tempo(l.bpm);
+    let (s, judged) = game::with_workers(a.common.workers, || -> Result<_, CliError> {
+        let s = sides(&l, &ev, l.reference.as_ref().map(|(_, p)| p))?;
+        let judged = patches
+            .par_iter()
+            .map(|(_, p)| render(&l, &ev, p).map(|audio| judgement(&l, &s, &audio)))
+            .collect::<Vec<_>>();
+        Ok((s, judged))
+    })??;
+    let judged: Vec<Judgement> = judged.into_iter().collect::<Result<_, _>>()?;
+    let ref_score = s.reference.as_ref().map(|(ra, _)| {
+        let j = judgement(&l, &s, ra);
+        (score_out(&j), j)
+    });
+    // Not rejected before rejected, then by score to 0.01 dB, a flagged one after an unflagged one of that score,
+    // then by the exact score, then in the order given.
+    let mut order: Vec<usize> = (0..patches.len()).collect();
+    let centi = |j: &Judgement| (j.score * 100.0).round() as i64;
+    order.sort_by(|x, y| {
+        let (a, b) = (&judged[*x], &judged[*y]);
+        (a.verdict == Verdict::Rejected)
+            .cmp(&(b.verdict == Verdict::Rejected))
+            .then(centi(a).cmp(&centi(b)))
+            .then(a.verdict.cmp(&b.verdict))
+            .then(a.score.total_cmp(&b.score))
+            .then(x.cmp(y))
+    });
+    let winner = order.first().map(|i| &judged[*i]);
+    let ranking: Vec<PhraseRankedOut> = order
+        .iter()
+        .enumerate()
+        .map(|(r, i)| {
+            let j = &judged[*i];
+            PhraseRankedOut {
+                rank: r + 1,
+                patch: patches[*i].0.clone(),
+                overall: score_out(j),
+                distances: j.windows.iter().map(|v| v.reading.distance).collect(),
+                loses: if r == 0 {
+                    Vec::new()
+                } else {
+                    reasons(
+                        &l,
+                        j,
+                        winner.unwrap_or(j),
+                        &patches[order[0]].0,
+                        ref_score.as_ref().map(|x| &x.1),
+                    )
+                },
+                windows: a.common.full.then(|| {
+                    l.windows
+                        .iter()
+                        .enumerate()
+                        .map(|(wi, w)| {
+                            let rf = s.reference.as_ref().map(|(_, r)| &r[wi]);
+                            window_out(
+                                &l,
+                                w,
+                                &s.against[wi],
+                                &j.windows[wi],
+                                rf,
+                                &patches[*i].0,
+                                true,
+                            )
+                        })
+                        .collect()
+                }),
+            }
+        })
+        .collect();
+    let best_per_window = l
+        .windows
+        .iter()
+        .enumerate()
+        .map(|(wi, w)| {
+            let best = (0..patches.len())
+                .filter(|i| !judged[*i].windows[wi].flags.iter().any(|f| f.rejects()))
+                .filter_map(|i| judged[i].windows[wi].reading.distance.map(|d| (i, d)))
+                .min_by(|x, y| x.1.total_cmp(&y.1).then(x.0.cmp(&y.0)));
+            WindowBestOut {
+                window: w.spec.name.clone(),
+                patch: best.map(|(i, _)| patches[i].0.clone()),
+                distance: best.map(|(_, d)| d),
+            }
+        })
+        .collect();
+    let heads = l
+        .windows
+        .iter()
+        .zip(&s.against)
+        .map(|(w, a)| PhraseWindowHeadOut {
+            name: w.spec.name.clone(),
+            role: w.spec.role.name().to_owned(),
+            start_s: w.spec.start_s,
+            end_s: w.spec.end_s,
+            focus: focus_line(w),
+            evidence: a.evidence.as_ref().map(|e| e.words.clone()),
+            other_source: a.other.as_ref().and_then(|o| o.words.clone()),
+        })
+        .collect();
+    if patches.len() == 1 {
+        notes.push("one candidate: `enth phrase judge` gives it in more detail".to_owned());
+    }
+    let out = PhraseRankOut {
+        schema: ids::PHRASE_RANK.to_owned(),
+        target: l.target_out.clone(),
+        perf: l.perf_out.clone(),
+        reference: l.reference.as_ref().map(|(n, _)| n.clone()),
+        windows: heads,
+        reference_score: ref_score.map(|x| x.0),
+        ranking,
+        best_per_window,
+        notes,
+        hint: "the first is the best by the judge; `loses` says why each other ranks lower; `enth phrase judge <patch> --listen DIR` writes clips of the focus to hear".to_owned(),
+    };
+    let mut reply = Reply::new(&out).text(rank_table(&out));
+    for n in &out.notes {
+        reply = reply.note(&format!("note: {n}"));
+    }
+    Ok(reply)
+}
+
+/// Why `j` ranks under `best` (named `best_name`), in words.
+fn reasons(
+    l: &Loaded,
+    j: &Judgement,
+    best: &Judgement,
+    best_name: &str,
+    reference: Option<&Judgement>,
+) -> Vec<String> {
+    let r1 = crate::out::round4;
+    let mut out = Vec::new();
+    for (w, v) in l.windows.iter().zip(&j.windows) {
+        let name = &w.spec.name;
+        let rd = &v.reading;
+        for f in &v.flags {
+            let text = match f {
+                Flag::NotesChanged => format!(
+                    "rejected: its notes moved in {name} (the partials sit {} cents from the performance{})",
+                    rd.pitch.map_or(0.0, |p| r1(p.offset_cents)),
+                    if rd.pitch.is_some_and(|p| p.sub_octave) {
+                        ", with a sub-octave"
+                    } else {
+                        ""
+                    }
+                ),
+                Flag::Drowns => format!(
+                    "rejected: it drowns what else plays in {name} (between the partials, {} dB against the target's other sources there, its partials level-matched)",
+                    rd.drown_db.map_or(0.0, r1)
+                ),
+                Flag::ProtectBroken => format!(
+                    "rejected: it leaves protect window {name} (distance {} dB, bound {} dB; level {} dB, bound {} dB)",
+                    rd.distance.map_or(0.0, r1),
+                    r1(w.spec.bound_db),
+                    rd.level_db.map_or(0.0, r1),
+                    r1(w.spec.level_bound_db)
+                ),
+                Flag::Silent => format!("rejected: it is silent in {name}'s focus"),
+                Flag::Louder => format!(
+                    "flagged: {} dB louder than the target's partials in {name}",
+                    rd.level_db.map_or(0.0, r1)
+                ),
+                Flag::GainOnly => format!(
+                    "flagged: the reference's sound in {name}, only at another level ({} dB)",
+                    rd.level_db.map_or(0.0, r1)
+                ),
+            };
+            out.push(text);
+        }
+    }
+    out.dedup();
+    let worse: Vec<String> = l
+        .windows
+        .iter()
+        .zip(j.windows.iter().zip(&best.windows))
+        .filter(|(w, _)| w.spec.role == Role::Reward)
+        .filter_map(
+            |(w, (a, b))| match (a.reading.distance, b.reading.distance) {
+                (Some(x), Some(y)) if x > y + WORSE_DB => Some(format!(
+                    "{} ({} dB against {} dB)",
+                    w.spec.name,
+                    r1(x),
+                    r1(y)
+                )),
+                _ => None,
+            },
+        )
+        .collect();
+    if !worse.is_empty() {
+        out.push(format!(
+            "farther from the target than {best_name} in {}",
+            worse.join(", ")
+        ));
+    }
+    if j.penalty > best.penalty + 1e-9 {
+        out.push(format!(
+            "protect penalty {} against {}",
+            r1(j.penalty),
+            r1(best.penalty)
+        ));
+    }
+    if let Some(rf) = reference
+        && j.score >= rf.score - WORSE_DB
+        && j.verdict != Verdict::Rejected
+    {
+        out.push(format!(
+            "no better than the reference (score {} against {})",
+            r1(j.score),
+            r1(rf.score)
+        ));
+    }
+    if out.is_empty() {
+        out.push(format!(
+            "score {} against {} for {best_name}",
+            r1(j.score),
+            r1(best.score)
+        ));
+    }
+    out
+}
+
+fn rank_table(o: &PhraseRankOut) -> String {
+    let mut s = format!(
+        "phrase rank against {} ({})\n",
+        o.target.file, o.target.signal
+    );
+    for r in &o.ranking {
+        let _ = writeln!(
+            s,
+            "  {}. {} score {} ({})",
+            r.rank,
+            r.patch,
+            crate::out::round4(r.overall.score),
+            r.overall.verdict
+        );
+        for why in &r.loses {
+            let _ = writeln!(s, "     {why}");
+        }
+    }
+    for b in &o.best_per_window {
+        let _ = writeln!(
+            s,
+            "  best in {}: {}",
+            b.window,
+            b.patch.as_deref().unwrap_or("-")
+        );
+    }
+    let _ = writeln!(s, "{}", o.hint);
+    s
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// refine
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The judge as the search's objective: one render of the phrase per candidate, on the pool, by index.
+struct PhraseObjective<'a> {
+    l: &'a Loaded,
+    s: &'a Sides,
+    ev: &'a Evaluator,
+}
+
+impl PhraseObjective<'_> {
+    fn one(&self, patch: &Patch) -> f64 {
+        match render(self.l, self.ev, patch) {
+            Ok(audio) => {
+                let j = judgement(self.l, self.s, &audio);
+                objective_of(&j)
+            }
+            Err(_) => FAILED,
+        }
+    }
+}
+
+fn objective_of(j: &Judgement) -> f64 {
+    let v = j.score + j.guard_penalty;
+    if v.is_finite() { v } else { FAILED }
+}
+
+impl Objective for PhraseObjective<'_> {
+    fn distances(&mut self, candidates: &[Patch]) -> Vec<f64> {
+        candidates.par_iter().map(|p| self.one(p)).collect()
+    }
+}
+
+/// The free set: `--free` minus `--protect`, what macros drive and the tuning (unless named by address).
+fn refine_free(
+    a: &RefineArgs,
+    start: &Patch,
+) -> Result<(FreeSet, FreeOut, Vec<PinnedOut>), CliError> {
+    let mask = random::observable(start, game::held());
+    let tokens: Vec<&str> = a
+        .free
+        .iter()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let tokens = if tokens.is_empty() {
+        vec!["observable"]
+    } else {
+        tokens
+    };
+    let mut addrs: Vec<ParamAddr> = Vec::new();
+    let mut named: Vec<ParamAddr> = Vec::new();
+    for t in &tokens {
+        if *t == "drawn" {
+            return Err(error::usage(
+                "bad_free",
+                "--free drawn needs a challenge; a phrase has none",
+                "use observable, module ids (filter1) or addresses (filter1.cutoff)",
+            ));
+        }
+        let got = matching::expand(t, start, &mask, None)?;
+        if t.contains('.') {
+            named.extend(got.iter().cloned());
+        }
+        addrs.extend(got);
+    }
+    let mut protected: Vec<ParamAddr> = Vec::new();
+    for t in a.protect.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        if t.contains('.') {
+            protected.extend(matching::expand(t, start, &mask, None)?);
+        } else {
+            let id = enth_patch::ModuleId::new(t)
+                .ok()
+                .filter(|id| start.find(id).is_some());
+            match (t, id) {
+                ("voice" | "master", _) => protected.extend(
+                    addrs
+                        .iter()
+                        .filter(|x| x.module_id().is_none() && x.target().to_string() == t)
+                        .cloned(),
+                ),
+                (_, Some(id)) => {
+                    protected.extend(addrs.iter().filter(|x| x.module_id() == Some(&id)).cloned());
+                }
+                _ => {
+                    return Err(error::usage(
+                        "bad_protect",
+                        format!("--protect {t}: not a module of the start patch or an address"),
+                        "name addresses (filter1.cutoff) or module ids (filter1) the start patch has",
+                    ));
+                }
+            }
+        }
+    }
+    let macro_driven: Vec<(ParamAddr, String)> = start
+        .routes
+        .iter()
+        .filter_map(|r| match &r.src {
+            ModSource::Macro(_) => Some((r.dst.clone(), r.src.to_string())),
+            _ => None,
+        })
+        .collect();
+    addrs.sort();
+    addrs.dedup();
+    let mut pinned = Vec::new();
+    let mut keep = Vec::new();
+    // A protected address stays listed even when it was not free anyway (an inaudible one, or one outside --free).
+    protected.sort();
+    protected.dedup();
+    for addr in protected.iter().filter(|a| !addrs.contains(a)) {
+        pinned.push(PinnedOut {
+            addr: addr.to_string(),
+            why: "protected".to_owned(),
+        });
+    }
+    for addr in addrs {
+        let why = if protected.contains(&addr) {
+            Some("protected".to_owned())
+        } else if let Some((_, m)) = macro_driven.iter().find(|(d, _)| *d == addr) {
+            Some(format!("macro ({m} drives it)"))
+        } else if TUNING_KEYS.contains(&addr.param()) && !named.contains(&addr) {
+            Some("tuning".to_owned())
+        } else {
+            None
+        };
+        match why {
+            Some(why) => pinned.push(PinnedOut {
+                addr: addr.to_string(),
+                why,
+            }),
+            None => keep.push(addr),
+        }
+    }
+    pinned.sort_by(|a, b| a.addr.cmp(&b.addr));
+    let free = FreeSet::new(start, &keep).map_err(|e| {
+        let mut err = game::from_search(&e);
+        if matches!(e, enth_solver::search::SearchError::NoFreeParameters) {
+            "everything that can move is pinned (protected, macro-driven or tuning) or inaudible; name parameters with --free".clone_into(&mut err.0.hint);
+        }
+        err
+    })?;
+    let how = match tokens.as_slice() {
+        ["observable"] => "observable",
+        _ => "listed",
+    };
+    let out = FreeOut {
+        how: how.to_owned(),
+        count: free.len(),
+        continuous: free.continuous().len(),
+        categorical: free.categorical().len(),
+        addrs: free.addrs().map(ToString::to_string).collect(),
+    };
+    Ok((free, out, pinned))
+}
+
+fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
+    if a.budget == 0 {
+        return Err(error::usage(
+            "bad_budget",
+            "--budget 0: a search needs at least one render",
+            "the default is 200; each render plays the whole phrase",
+        ));
+    }
+    if let Some(d) = a.stop_at
+        && !(d.is_finite() && d >= 0.0)
+    {
+        return Err(error::usage(
+            "bad_stop_at",
+            format!("--stop-at {d}: the objective is zero or more"),
+            "the objective is the judge's score (dB) plus the guards' penalty",
+        ));
+    }
+    if let Some(sec) = a.max_seconds
+        && !(sec.is_finite() && sec > 0.0)
+    {
+        return Err(error::usage(
+            "bad_seconds",
+            format!("--max-seconds {sec}: the cap is a positive number of seconds"),
+            "leave it out for no cap; without one the result is the same on any machine",
+        ));
+    }
+    let l = load(&a.common, stdin)?;
+    let (start, snotes) = patchio::load(&a.start)?;
+    let start_name = patchio::show(&a.start);
+    let (free, free_out, pinned) = refine_free(a, &start)?;
+    let (ref_name, ref_patch) = match &l.reference {
+        Some((n, p)) => (n.clone(), p.clone()),
+        None => (start_name.clone(), start.clone()),
+    };
+    let ev = Evaluator::new(
+        &cut_perf(&l),
+        l.seed,
+        enth_analysis::descriptors::Want::CORE,
+    )
+    .with_tempo(l.bpm);
+    let cfg = SearchCfg {
+        seed: a.seed,
+        budget: a.budget,
+        stop_at: a.stop_at,
+        ..SearchCfg::default()
+    };
+    let t0 = Instant::now();
+    let cap = a.max_seconds;
+    let (found, start_j, best_j) =
+        game::with_workers(a.common.workers, || -> Result<_, CliError> {
+            let s = sides(&l, &ev, Some(&ref_patch))?;
+            let mut objective = PhraseObjective {
+                l: &l,
+                s: &s,
+                ev: &ev,
+            };
+            let found = search_with(&start, &free, None, &mut objective, &cfg, &mut |_| {
+                cap.is_none_or(|c| t0.elapsed().as_secs_f64() < c)
+            })
+            .map_err(|e| game::from_search(&e))?;
+            let start_j = judgement(&l, &s, &render(&l, &ev, &start)?);
+            let best_j = judgement(&l, &s, &render(&l, &ev, &found.best)?);
+            Ok((found, start_j, best_j))
+        })??;
+    let mut notes = l.notes.clone();
+    notes.extend(snotes);
+    if found.stop == StopCause::Cancelled {
+        notes.push(format!(
+            "stopped at the --max-seconds cap after {} renders; the result depends on this machine's speed",
+            found.renders
+        ));
+    }
+    let ops: Vec<Op> = free
+        .addrs()
+        .filter_map(|addr| {
+            let (from, to) = (start.value(addr)?, found.best.value(addr)?);
+            (from != to).then(|| Op::SetParam {
+                addr: addr.clone(),
+                value: to,
+            })
+        })
+        .collect();
+    let wrote = match &a.out {
+        Some(path) => {
+            patchio::write(path, &found.best)?;
+            Some(patchio::show(path))
+        }
+        None => None,
+    };
+    let windows = l
+        .windows
+        .iter()
+        .zip(start_j.windows.iter().zip(&best_j.windows))
+        .map(|(w, (b, f))| RefineWindowOut {
+            name: w.spec.name.clone(),
+            role: w.spec.role.name().to_owned(),
+            before: b.reading.distance,
+            after: f.reading.distance,
+            protect: (w.spec.role == Role::Protect).then_some(ProtectOut {
+                bound_db: w.spec.bound_db,
+                level_bound_db: w.spec.level_bound_db,
+                ok: f.protect_ok,
+                penalty: f.penalty,
+            }),
+            flags: flag_names(&f.flags),
+        })
+        .collect();
+    let hint = if a.out.is_some() {
+        "the best patch is written to --out; `enth phrase judge` it with --listen to hear the focus"
+            .to_owned()
+    } else {
+        "rerun with --out <patch>, or `enth apply <start> --ops '<ops>'`, to write the best patch"
+            .to_owned()
+    };
+    let out = PhraseRefineOut {
+        schema: ids::PHRASE_REFINE.to_owned(),
+        start: start_name,
+        target: l.target_out.clone(),
+        perf: l.perf_out.clone(),
+        reference: ref_name,
+        free: PhraseFreeOut {
+            free: free_out,
+            pinned,
+        },
+        settings: PhraseRefineSettingsOut {
+            budget: a.budget,
+            seed: a.seed,
+            stop_at: a.stop_at,
+            max_seconds: a.max_seconds,
+        },
+        stop: matching::stop_name(found.stop).to_owned(),
+        renders: found.renders,
+        runs: found.runs,
+        objective: objective_of(&best_j),
+        start_objective: objective_of(&start_j),
+        start_score: score_out(&start_j),
+        score: score_out(&best_j),
+        windows,
+        changes: changes(&start, &ops),
+        ops: as_array(wire::to_json(&start, &ops)),
+        wrote,
+        trace: matching::trace_out(&found.trace, a.common.full),
+        notes,
+        hint,
+    };
+    let mut reply = Reply::new(&out).text(refine_table(&out));
+    for n in &out.notes {
+        reply = reply.note(&format!("note: {n}"));
+    }
+    Ok(reply)
+}
+
+fn refine_table(o: &PhraseRefineOut) -> String {
+    let r = crate::out::round4;
+    let mut s = format!(
+        "phrase refine {} against {}: objective {} -> {} ({} renders, stopped on {})\n",
+        o.start,
+        o.target.file,
+        r(o.start_objective),
+        r(o.objective),
+        o.renders,
+        o.stop
+    );
+    for w in &o.windows {
+        let _ = writeln!(
+            s,
+            "  {} [{}]: {} -> {}{}",
+            w.name,
+            w.role,
+            w.before
+                .map_or_else(|| "-".to_owned(), |d| r(d).to_string()),
+            w.after.map_or_else(|| "-".to_owned(), |d| r(d).to_string()),
+            w.protect.as_ref().map_or_else(String::new, |p| format!(
+                " (bound {} dB: {})",
+                r(p.bound_db),
+                match p.ok {
+                    Some(true) => "kept",
+                    Some(false) => "broken",
+                    None => "nothing to keep",
+                }
+            ))
+        );
+    }
+    for c in &o.changes {
+        let _ = writeln!(
+            s,
+            "  {} {} -> {}",
+            c.target,
+            c.from.as_deref().unwrap_or("-"),
+            c.to.as_deref().unwrap_or("-")
+        );
+    }
+    let _ = writeln!(s, "{}", o.hint);
+    s
 }

@@ -7,7 +7,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::types::PerfFile;
+use super::game::{FreeOut, TraceOut};
+use super::types::{ChangeOut, PerfFile};
 
 // ---------------------------------------------------------------------------------------------------------------
 // The spec (input)
@@ -411,6 +412,189 @@ pub struct PhraseJudgeOut {
     /// The clips' folder (`--listen DIR`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listen: Option<String>,
+    /// What to know.
+    pub notes: Vec<String>,
+    /// The next step.
+    pub hint: String,
+}
+
+/// A window's heading in a ranking.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseWindowHeadOut {
+    /// Its name.
+    pub name: String,
+    /// `reward` or `protect`.
+    pub role: String,
+    /// Start, performance seconds.
+    pub start_s: f64,
+    /// End, performance seconds.
+    pub end_s: f64,
+    /// `partials` or `band`, its band and channel: `partials 30-16000 Hz mid`.
+    pub focus: String,
+    /// The target's evidence in words (reward windows with partials).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    /// What else is there, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_source: Option<String>,
+}
+
+/// One candidate in a ranking.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseRankedOut {
+    /// 1 is the best.
+    pub rank: usize,
+    /// The patch.
+    pub patch: String,
+    /// Its judgement.
+    pub overall: PhraseScoreOut,
+    /// Its distance per window, in the spec's order (null where nothing could be scored).
+    pub distances: Vec<Option<f64>>,
+    /// Why it ranks under the one above it (empty for the first).
+    pub loses: Vec<String>,
+    /// Per window (`--full`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows: Option<Vec<PhraseWindowOut>>,
+}
+
+/// The best candidate of one window, judged alone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WindowBestOut {
+    /// The window.
+    pub window: String,
+    /// The candidate with the smallest distance there that no guard rejects there (null: none).
+    pub patch: Option<String>,
+    /// Its distance.
+    pub distance: Option<f64>,
+}
+
+/// `enth.phrase-rank/1`: several patches over the windows, best first, with why each loses.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseRankOut {
+    /// `enth.phrase-rank/1`.
+    pub schema: String,
+    /// The target.
+    pub target: PhraseTargetOut,
+    /// The performance.
+    pub perf: PhrasePerfOut,
+    /// The reference patch, when there is one.
+    pub reference: Option<String>,
+    /// The windows.
+    pub windows: Vec<PhraseWindowHeadOut>,
+    /// The reference's own judgement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_score: Option<PhraseScoreOut>,
+    /// The candidates: not rejected before rejected, then by score (to 0.01 dB; a flagged one after an unflagged one
+    /// of the same score).
+    pub ranking: Vec<PhraseRankedOut>,
+    /// Each window's best candidate alone (an attack and a ring-out can disagree).
+    pub best_per_window: Vec<WindowBestOut>,
+    /// What to know.
+    pub notes: Vec<String>,
+    /// The next step.
+    pub hint: String,
+}
+
+/// A parameter the search was not allowed to move, and why.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PinnedOut {
+    /// The address.
+    pub addr: String,
+    /// `protected` (`--protect`), `macro` (a macro drives it: moving it changes what the macro means) or `tuning` (it
+    /// moves the notes; name it in `--free` to search it anyway).
+    pub why: String,
+}
+
+/// What a refine could move.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseFreeOut {
+    /// What moved, as `enth match` says it.
+    pub free: FreeOut,
+    /// What was left out of it.
+    pub pinned: Vec<PinnedOut>,
+}
+
+/// A refine's settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseRefineSettingsOut {
+    /// The most renders (each renders the phrase once).
+    pub budget: usize,
+    /// The search's seed.
+    pub seed: u64,
+    /// Stop at or under this objective.
+    pub stop_at: Option<f64>,
+    /// The wall-clock cap, when given.
+    pub max_seconds: Option<f64>,
+}
+
+/// A window before and after a refine.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RefineWindowOut {
+    /// Its name.
+    pub name: String,
+    /// `reward` or `protect`.
+    pub role: String,
+    /// The start patch's distance.
+    pub before: Option<f64>,
+    /// The best patch's distance.
+    pub after: Option<f64>,
+    /// A protect window's bounds after.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect: Option<ProtectOut>,
+    /// What the guards say about the best patch here.
+    pub flags: Vec<String>,
+}
+
+/// `enth.phrase-refine/1`: a patch refined with the phrase judge as the objective.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseRefineOut {
+    /// `enth.phrase-refine/1`.
+    pub schema: String,
+    /// The start patch.
+    pub start: String,
+    /// The target.
+    pub target: PhraseTargetOut,
+    /// The performance (never changed by the search).
+    pub perf: PhrasePerfOut,
+    /// What protect windows keep: the spec's reference, or the start patch.
+    pub reference: String,
+    /// What could move and what was pinned.
+    pub free: PhraseFreeOut,
+    /// The settings that shaped the result.
+    pub settings: PhraseRefineSettingsOut,
+    /// Why it ended: `goal`, `budget`, `time` or `exhausted`.
+    pub stop: String,
+    /// Renders used.
+    pub renders: usize,
+    /// CMA-ES runs begun.
+    pub runs: usize,
+    /// The objective: `score` plus the guards' penalty (notes moved, drowning, silence); what the search minimised.
+    pub objective: f64,
+    /// The start's objective.
+    pub start_objective: f64,
+    /// The start patch's judgement.
+    pub start_score: PhraseScoreOut,
+    /// The best patch's judgement.
+    pub score: PhraseScoreOut,
+    /// Per window, before and after.
+    pub windows: Vec<RefineWindowOut>,
+    /// What the best patch changes, in real units.
+    pub changes: Vec<ChangeOut>,
+    /// The same as exact ops: `enth apply <start> --ops '<ops>'` writes the best patch.
+    pub ops: Vec<serde_json::Value>,
+    /// The file the best patch was written to (`--out`).
+    pub wrote: Option<String>,
+    /// How the search went.
+    pub trace: TraceOut,
     /// What to know.
     pub notes: Vec<String>,
     /// The next step.

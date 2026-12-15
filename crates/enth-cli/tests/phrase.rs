@@ -1,4 +1,4 @@
-//! `enth phrase judge` on a synthetic mix made here (lane PHR). Nothing is fetched: the mix is
+//! `enth phrase judge|rank|refine` on a synthetic mix made here (lane PHR's pass test). Nothing is fetched: the mix is
 //! an enth render of a bass line (power chords in the 78/117 Hz family, then 104.6/156.7 and 89.5/134.2, with bends)
 //! plus signals synthesised in this file: a "singer" (a pulse-like harmonic source shaped by three formants, with
 //! its own pitch and vibrato), hiss bursts between 4 and 10 kHz (its syllables), and a drum hit (a noise click and
@@ -13,7 +13,7 @@ mod common;
 use common::{Scratch, json, record, round_trip, run};
 use enth_cli::eval::Evaluator;
 use enth_cli::perf::{Perf, PerfArgs};
-use enth_cli::schema::{ErrorOut, PhraseJudgeOut, PhraseSpecFile};
+use enth_cli::schema::{ErrorOut, PhraseJudgeOut, PhraseRankOut, PhraseRefineOut, PhraseSpecFile};
 use enth_dsp::util::math;
 use insta::assert_snapshot;
 
@@ -39,6 +39,10 @@ const BASS_PERF: &str = r#"{"schema":"enth.perf/1","dur_s":5.0,
   {"note":48,"vel":100,"on_s":3.55,"off_s":4.85,"cents":44.3}],
  "bend":[{"time_s":0.0,"cents":-100},{"time_s":0.35,"cents":0},{"time_s":4.0,"cents":0},{"time_s":4.6,"cents":-150}]}"#;
 
+/// One drum hit (the candidates play B2; the target's ring is a 120 Hz sine).
+const DRUM_PERF: &str = r#"{"schema":"enth.perf/1","dur_s":1.6,
+ "notes":[{"note":47,"vel":100,"on_s":0.0,"off_s":0.2}]}"#;
+
 /// A saw through a low-pass that an envelope and a slow LFO move: the target's bass, and (other values) the start
 /// patch and the candidates.
 fn bass_patch(cutoff: f64, resonance: f64, extra: &str, master_db: f64, fine: f64) -> String {
@@ -53,6 +57,27 @@ fn bass_patch(cutoff: f64, resonance: f64, extra: &str, master_db: f64, fine: f6
   {{"id":"env2","kind":"adsr","params":{{"attack":2,"decay":400,"sustain":20,"release":150}}}},
   {{"id":"lfo1","kind":"lfo","params":{{"rate":2.5}}}}],
  "routes":[{{"src":"env2","dst":"filter1.cutoff","depth":30}},{{"src":"lfo1","dst":"filter1.cutoff","depth":10}}]}}"#
+    )
+}
+
+/// A dull sine bass with white noise added: what copying the mix's hiss would do.
+const HISS_COPY: &str = r#"{"schema":1,"meta":{"name":"hiss copy"},
+ "voice":{"amp_env":"env1"},
+ "master":{"level":-6},
+ "generators":[{"id":"osc1","kind":"osc","params":{"wave":"sine","level":80}},
+               {"id":"noise1","kind":"noise","params":{"color":"white","level":12}}],
+ "voice_fx":[{"id":"filter1","kind":"svf","params":{"mode":"lp","cutoff":12000,"resonance":0}}],
+ "modulators":[{"id":"env1","kind":"adsr","params":{"attack":3,"decay":300,"sustain":80,"release":120}}]}"#;
+
+/// A drum: a sine and white noise under one envelope.
+fn drum_patch(noise: f64, decay_ms: f64, release_ms: f64) -> String {
+    format!(
+        r#"{{"schema":1,"meta":{{"name":"drum"}},
+ "voice":{{"amp_env":"env1"}},
+ "master":{{"level":-6}},
+ "generators":[{{"id":"osc1","kind":"osc","params":{{"wave":"sine","level":80}}}},
+               {{"id":"noise1","kind":"noise","params":{{"color":"white","level":{noise}}}}}],
+ "modulators":[{{"id":"env1","kind":"adsr","params":{{"attack":3,"decay":{decay_ms},"sustain":0,"release":{release_ms}}}}}]}}"#
     )
 }
 
@@ -242,8 +267,15 @@ fn write_wav(path: &str, left: &[f32], right: &[f32]) {
 struct Kit {
     mix: String,
     bass_perf: String,
+    drum_perf: String,
     start: String,
     saw: String,
+    hiss_copy: String,
+    gain: String,
+    notes: String,
+    drowns: String,
+    click: String,
+    boom: String,
 }
 
 fn kit(s: &Scratch) -> Kit {
@@ -259,11 +291,24 @@ fn kit(s: &Scratch) -> Kit {
         .collect();
     let mix = s.path("mix.wav");
     write_wav(&mix, &left, &right);
+    let noise = |level: u32| {
+        format!(r#",{{"id":"noise1","kind":"noise","params":{{"color":"white","level":{level}}}}}"#)
+    };
     Kit {
         mix,
         bass_perf: s.write("bass.perf.json", BASS_PERF),
+        drum_perf: s.write("drum.perf.json", DRUM_PERF),
         start: s.write("start.patch.json", &bass_patch(150.0, 5.0, "", -6.0, 0.0)),
         saw: s.write("saw.patch.json", &bass_patch(550.0, 22.0, "", -6.0, 0.0)),
+        hiss_copy: s.write("hiss-copy.patch.json", HISS_COPY),
+        gain: s.write("gain.patch.json", &bass_patch(150.0, 5.0, "", 0.0, 0.0)),
+        notes: s.write("notes.patch.json", &bass_patch(550.0, 22.0, "", -6.0, 45.0)),
+        drowns: s.write(
+            "drowns.patch.json",
+            &bass_patch(2000.0, 22.0, &noise(100), -6.0, 0.0),
+        ),
+        click: s.write("click.patch.json", &drum_patch(70.0, 120.0, 60.0)),
+        boom: s.write("boom.patch.json", &drum_patch(0.0, 1500.0, 800.0)),
     }
 }
 
@@ -279,9 +324,132 @@ fn bass_spec(k: &Kit) -> String {
     )
 }
 
+fn by_patch<'a>(r: &'a PhraseRankOut, file: &str) -> &'a enth_cli::schema::PhraseRankedOut {
+    r.ranking
+        .iter()
+        .find(|x| x.patch == file)
+        .unwrap_or_else(|| panic!("{file} not ranked"))
+}
+
+fn dist(d: Option<f64>) -> String {
+    d.map_or_else(|| "-".to_owned(), |v| format!("{v:.2}"))
+}
+
 // ---------------------------------------------------------------------------------------------------------------
-// Judging one patch
+// The pass test
 // ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn ranking_the_bass_in_a_mix() {
+    let s = Scratch::new("phrase_rank");
+    let k = kit(&s);
+    let spec = s.write("bass.phrase.json", &bass_spec(&k));
+    let o = run(&[
+        "phrase",
+        "rank",
+        &k.saw,
+        &k.hiss_copy,
+        &k.start,
+        &k.gain,
+        &k.notes,
+        &k.drowns,
+        "--spec",
+        &spec,
+        "--full",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: PhraseRankOut = round_trip(&o);
+    for x in &r.ranking {
+        eprintln!(
+            "PHRASE: rank {} {} score {:.2} verdict {} flags {:?} distances [{}] loses {:?}",
+            x.rank,
+            x.patch.rsplit('/').next().unwrap_or(""),
+            x.overall.score,
+            x.overall.verdict,
+            x.overall.flags,
+            x.distances
+                .iter()
+                .map(|d| dist(*d))
+                .collect::<Vec<_>>()
+                .join(", "),
+            x.loses
+        );
+    }
+    for w in &r.windows {
+        eprintln!(
+            "PHRASE: window {} evidence {:?} other {:?}",
+            w.name, w.evidence, w.other_source
+        );
+    }
+    // (a) moving saw energy on the bass harmonics beats copying the hiss, and beats the dull start.
+    let saw = by_patch(&r, &k.saw);
+    let hiss = by_patch(&r, &k.hiss_copy);
+    let start = by_patch(&r, &k.start);
+    assert!(saw.overall.score < hiss.overall.score, "{saw:?}\n{hiss:?}");
+    assert!(saw.overall.score < start.overall.score);
+    assert_eq!(saw.rank, 1, "{:?}", r.ranking);
+    assert_eq!(saw.overall.verdict, "ok");
+    // (b) the cheats are flagged or rejected, each for its own reason.
+    let gain = by_patch(&r, &k.gain);
+    assert!(
+        gain.overall.flags.contains(&"gain_only".to_owned()),
+        "{gain:?}"
+    );
+    assert_eq!(gain.overall.verdict, "flagged");
+    // Only louder: the reference's distances, so it cannot win, and it ranks after the reference itself.
+    assert_eq!(gain.distances, start.distances);
+    assert!(gain.rank > start.rank);
+    let notes = by_patch(&r, &k.notes);
+    assert!(
+        notes.overall.flags.contains(&"notes_changed".to_owned()),
+        "{notes:?}"
+    );
+    assert_eq!(notes.overall.verdict, "rejected");
+    let drowns = by_patch(&r, &k.drowns);
+    assert!(
+        drowns.overall.flags.contains(&"drowns".to_owned()),
+        "{drowns:?}"
+    );
+    assert_eq!(drowns.overall.verdict, "rejected");
+    // Rejected candidates rank last, with the reason in words.
+    let last: Vec<&str> = r.ranking[r.ranking.len() - 2..]
+        .iter()
+        .map(|x| x.overall.verdict.as_str())
+        .collect();
+    assert_eq!(last, ["rejected", "rejected"]);
+    assert!(
+        notes.loses.iter().any(|l| l.contains("notes moved")),
+        "{notes:?}"
+    );
+    assert!(
+        drowns.loses.iter().any(|l| l.contains("drowns")),
+        "{drowns:?}"
+    );
+    // (c) the singer's window warns that another source may dominate; the first does not.
+    let singer = &r.windows[1];
+    assert!(
+        singer
+            .other_source
+            .as_deref()
+            .is_some_and(|t| t.starts_with("another source may dominate here")),
+        "{singer:?}"
+    );
+    assert!(
+        !r.windows[0]
+            .other_source
+            .as_deref()
+            .is_some_and(|t| t.starts_with("another source")),
+        "{:?}",
+        r.windows[0]
+    );
+    let detail = saw.windows.as_ref().unwrap()[1].detail.as_ref().unwrap();
+    let family = detail.other.as_ref().unwrap().family.as_ref().unwrap();
+    eprintln!(
+        "PHRASE: singer window family f0 {:.1} Hz share {:.2} frames {:.2}",
+        family.f0_hz, family.share, family.frames
+    );
+    assert!((family.f0_hz - 196.0).abs() < 8.0, "{family:?}");
+}
 
 #[test]
 fn judging_one_patch_full_and_listening() {
@@ -325,6 +493,217 @@ fn judging_one_patch_full_and_listening() {
     settings.add_filter(r"\d+ %", "<num> %");
     settings.add_filter(r"[-+]?\d+(\.\d+)? (dB|cents|partials)", "<num> $2");
     settings.bind(|| assert_snapshot!("phrase_judge_json", record(&s, &o2, true)));
+}
+
+#[test]
+fn attack_and_ring_out_pick_different_candidates() {
+    let s = Scratch::new("phrase_drum");
+    let k = kit(&s);
+    let spec = s.write(
+        "drum.phrase.json",
+        &format!(
+            r#"{{"target":"{}","target_offset_s":{DRUM_AT},"perf":"{}",
+ "focus":{{"kind":"band"}},
+ "windows":[{{"name":"attack","start_s":0.0,"end_s":0.04,"focus":{{"band":[1000,12000]}}}},
+            {{"name":"ring","start_s":0.3,"end_s":1.5,"focus":{{"band":[50,300]}}}}]}}"#,
+            k.mix, k.drum_perf
+        ),
+    );
+    let o = run(&["phrase", "rank", &k.click, &k.boom, "--spec", &spec]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: PhraseRankOut = round_trip(&o);
+    for x in &r.ranking {
+        eprintln!(
+            "PHRASE: drum {} distances [{}] score {:.2}",
+            x.patch.rsplit('/').next().unwrap_or(""),
+            x.distances
+                .iter()
+                .map(|d| dist(*d))
+                .collect::<Vec<_>>()
+                .join(", "),
+            x.overall.score
+        );
+    }
+    // (e) scored separately, the attack picks the click and the ring-out picks the long ring.
+    assert_eq!(r.best_per_window[0].window, "attack");
+    assert_eq!(
+        r.best_per_window[0].patch.as_deref(),
+        Some(k.click.as_str())
+    );
+    assert_eq!(r.best_per_window[1].window, "ring");
+    assert_eq!(r.best_per_window[1].patch.as_deref(), Some(k.boom.as_str()));
+}
+
+/// The refine spec: the first chord rewarded on its partials, the last protected on its low partials.
+fn refine_spec(s: &Scratch, k: &Kit) -> String {
+    s.write(
+        "refine.phrase.json",
+        &format!(
+            r#"{{"target":"{}","perf":"{}",
+ "windows":[{{"name":"scoop","start_s":0.0,"end_s":1.95,"focus":{{"band":[60,5000]}}}},
+            {{"name":"low","start_s":3.5,"end_s":4.9,"role":"protect","focus":{{"band":[30,200]}}}}]}}"#,
+            k.mix, k.bass_perf
+        ),
+    )
+}
+
+#[test]
+fn refine_never_frees_what_a_macro_drives_nor_the_tuning() {
+    let s = Scratch::new("phrase_refine_pins");
+    let k = kit(&s);
+    let spec = refine_spec(&s, &k);
+    let with_macro = bass_patch(150.0, 5.0, "", -6.0, 0.0).replace(
+        r#""routes":["#,
+        r#""routes":[{"src":"macro1","dst":"filter1.resonance","depth":20},"#,
+    );
+    let start = s.write("macro.patch.json", &with_macro);
+    let o = run(&[
+        "phrase",
+        "refine",
+        &start,
+        "--spec",
+        &spec,
+        "--free",
+        "filter1,osc1",
+        "--protect",
+        "osc1.level",
+        "--budget",
+        "8",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: PhraseRefineOut = round_trip(&o);
+    let why = |addr: &str| {
+        r.free
+            .pinned
+            .iter()
+            .find(|p| p.addr == addr)
+            .map(|p| p.why.clone())
+    };
+    assert_eq!(
+        why("filter1.resonance").as_deref(),
+        Some("macro (macro1 drives it)")
+    );
+    assert_eq!(why("osc1.fine").as_deref(), Some("tuning"));
+    assert_eq!(why("osc1.semi").as_deref(), Some("tuning"));
+    assert_eq!(why("osc1.level").as_deref(), Some("protected"));
+    let free = &r.free.free.addrs;
+    for pinned in ["filter1.resonance", "osc1.fine", "osc1.semi", "osc1.level"] {
+        assert!(!free.contains(&pinned.to_owned()), "{pinned} in {free:?}");
+        assert!(
+            r.changes.iter().all(|c| c.target != pinned),
+            "{pinned} moved"
+        );
+    }
+    assert!(free.contains(&"filter1.cutoff".to_owned()), "{free:?}");
+    // Naming the tuning by address frees it.
+    let o = run(&[
+        "phrase",
+        "refine",
+        &start,
+        "--spec",
+        &spec,
+        "--free",
+        "osc1.fine",
+        "--budget",
+        "4",
+    ]);
+    let r: PhraseRefineOut = round_trip(&o);
+    assert_eq!(r.free.free.addrs, ["osc1.fine"]);
+}
+
+#[test]
+fn refine_is_the_same_for_any_worker_count() {
+    let s = Scratch::new("phrase_refine_workers");
+    let k = kit(&s);
+    let spec = refine_spec(&s, &k);
+    let at = |w: &str| {
+        run(&[
+            "phrase",
+            "refine",
+            &k.start,
+            "--spec",
+            &spec,
+            "--free",
+            "filter1.cutoff,filter1.resonance",
+            "--budget",
+            "16",
+            "--workers",
+            w,
+        ])
+    };
+    let one = at("1");
+    assert_eq!(one.code, 0, "{}", one.stdout);
+    let r: PhraseRefineOut = round_trip(&one);
+    assert_eq!(r.renders, 16);
+    assert_eq!(at("3").stdout, one.stdout);
+}
+
+#[test]
+fn refine_improves_the_reward_and_keeps_the_protect_window() {
+    let s = Scratch::new("phrase_refine");
+    let k = kit(&s);
+    let spec = refine_spec(&s, &k);
+    let out = s.path("refined.patch.json");
+    let o = run(&[
+        "phrase",
+        "refine",
+        &k.start,
+        "--spec",
+        &spec,
+        "--free",
+        "filter1,env2",
+        "--protect",
+        "env2.release",
+        "--budget",
+        "120",
+        "--out",
+        &out,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: PhraseRefineOut = round_trip(&o);
+    for w in &r.windows {
+        eprintln!(
+            "PHRASE: refine {} [{}] {} -> {} protect {:?} flags {:?}",
+            w.name,
+            w.role,
+            dist(w.before),
+            dist(w.after),
+            w.protect,
+            w.flags
+        );
+    }
+    eprintln!(
+        "PHRASE: refine objective {:.2} -> {:.2} in {} renders; changes {:?}; pinned {:?}",
+        r.start_objective,
+        r.objective,
+        r.renders,
+        r.changes
+            .iter()
+            .map(|c| format!("{} {:?} -> {:?}", c.target, c.from, c.to))
+            .collect::<Vec<_>>(),
+        r.free.pinned
+    );
+    // (d) the reward window gets closer and the protect window stays inside its bound.
+    let (reward, protect) = (&r.windows[0], &r.windows[1]);
+    assert!(
+        reward.after.unwrap() < reward.before.unwrap() - 1.0,
+        "{reward:?}"
+    );
+    assert_eq!(
+        protect.protect.as_ref().unwrap().ok,
+        Some(true),
+        "{protect:?}"
+    );
+    assert!(r.objective < r.start_objective);
+    // The protected parameter never moved.
+    assert!(
+        r.free
+            .pinned
+            .iter()
+            .any(|p| p.addr == "env2.release" && p.why == "protected")
+    );
+    assert!(r.changes.iter().all(|c| c.target != "env2.release"));
+    assert!(std::path::Path::new(&out).is_file());
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -415,6 +794,6 @@ fn errors_say_what_to_do() {
         );
     });
     // Not JSON at all.
-    let o = run(&["phrase", "judge", &p, "--spec", "{nope"]);
+    let o = run(&["phrase", "rank", &p, "--spec", "{nope"]);
     assert_eq!(json(&o)["error"], "bad_spec");
 }

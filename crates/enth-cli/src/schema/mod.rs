@@ -134,6 +134,10 @@ pub mod ids {
     pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
     /// `enth phrase judge` (lane PHR).
     pub const PHRASE_JUDGE: &str = "enth.phrase-judge/1";
+    /// `enth phrase rank` (lane PHR).
+    pub const PHRASE_RANK: &str = "enth.phrase-rank/1";
+    /// `enth phrase refine` (lane PHR).
+    pub const PHRASE_REFINE: &str = "enth.phrase-refine/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -472,6 +476,18 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::PHRASE_JUDGE,
         describes: "the output of enth phrase judge (a patch over windows of a phrase: focused distances, evidence, other sources, collisions and guards)",
         generate: gen_schema::<PhraseJudgeOut>,
+    },
+    Entry {
+        name: "phrase-rank",
+        id: ids::PHRASE_RANK,
+        describes: "the output of enth phrase rank (patches in order by the phrase judge, with why each loses and each window's best)",
+        generate: gen_schema::<PhraseRankOut>,
+    },
+    Entry {
+        name: "phrase-refine",
+        id: ids::PHRASE_REFINE,
+        describes: "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
+        generate: gen_schema::<PhraseRefineOut>,
     },
 ];
 
