@@ -10,10 +10,10 @@
 //! | --- | --- | --- |
 //! | `SetParam { addr, value }` | a parameter of a module, `voice` or `master`, in plain units | `SetParam` with the old value |
 //! | `AddModule { at, module }` | inserts the full instance (so an inverse can re-add it) | `RemoveModule` |
-//! | `RemoveModule { id }` | removes a module, its routes, its slot assignments and its asset binding | `AddModule`, then `InsertRoute`s at their original indices (ascending), then `SetSlot`s, then `UseAsset` |
+//! | `RemoveModule { id }` | removes a module, its routes (from it, to it, or with it as their via), its slot assignments and its asset binding | `AddModule`, then `InsertRoute`s at their original indices (ascending), then their `SetVia`s, then `SetSlot`s, then `UseAsset` |
 //! | `Move { id, to }` | reorders a module within its section (`to.index` is the final index) | `Move` back |
 //! | `InsertRoute { index, route }` | inserts a route at a place in the summation order (`index == routes.len()` appends) | `RemoveRoute` |
-//! | `RemoveRoute { route }` | removes the route with this source and destination | `InsertRoute` at its old index |
+//! | `RemoveRoute { route }` | removes the route with this source and destination, and its via | `InsertRoute` at its old index, then `SetVia` if it had one |
 //! | `SetDepth { route, depth }` | changes the depth of an existing route | `SetDepth` with the old depth |
 //! | `SetEnabled { id, enabled }` | bypasses or restores a module | `SetEnabled` |
 //! | `SetAmpEnv { id }` | names the amplitude envelope (an enabled `adsr`) | `SetAmpEnv` with the old one |
@@ -24,6 +24,7 @@
 //! | `SetMacroName { index, name }` | a macro's display name | `SetMacroName` |
 //! | `SetAsset { id, asset }` | puts, replaces (`Some`) or removes (`None`) the audio asset entry `id` (lane TEX) | `SetAsset` with the old entry (or `None`) |
 //! | `UseAsset { module, asset }` | gives a module of an asset kind an entry to play, or takes it away (lane TEX) | `UseAsset` with the old one |
+//! | `SetVia { route, via }` | gives an existing control route a via (a second source that scales it), or takes it away (lane VIA, ADR-0009) | `SetVia` with the old one |
 //!
 //! `Move` is `MoveModule`, `RemoveRoute` is `Unroute`, `SetDepth` is the update half of `SetRoute` and `SetSlot`
 //! is `AssignSlot` in docs/design.md: the lane decision split `SetRoute` (insert or update) in two so every op
@@ -52,6 +53,10 @@
 //!   `in_use_as_amp_env`: name another envelope with `SetAmpEnv` first.
 //! - A route may never send a per-voice source to a global destination (`route_rate_mismatch`). Changing an LFO's
 //!   `scope` is checked against its routes the same way, so the rule survives structural edits.
+//! - **Vias** (lane VIA, ADR-0009): a route's via is checked as `validate` checks it (`validate::check_via`: it
+//!   exists and is a modulator or a built-in, the route is a control route, a per-voice via only on a route into a
+//!   per-voice destination), and a route touches its via module: removing the module removes the route, and an LFO's
+//!   `scope` change is checked against the routes it is the via of.
 //! - There is no cycle rule for control routes: a modulator may modulate an earlier one, or itself, and reads that
 //!   source's previous-segment value (docs/design.md §2).
 //! - **Audio routes** (S2a lane RTE): a generator may drive only an `audio` parameter of a generator
@@ -76,7 +81,7 @@ use crate::asset::{Asset, AssetId, MAX_ASSETS, MAX_EMBEDDED_FRAMES};
 use crate::catalogue::{Builtin, MACRO_VALUE, MASTER_PARAMS, ModuleKind, Rate, VOICE_PARAMS};
 use crate::error::{OpError, PatchError};
 use crate::model::{MAX_ROUTES, ModuleInstance, Patch, PatchMeta, Route};
-use crate::validate::{audio_into_sync_master, check_route_ends, closes_audio_cycle};
+use crate::validate::{audio_into_sync_master, check_route_ends, check_via, closes_audio_cycle};
 
 /// One edit to a patch. See the [module docs](self) for what each does and its inverse.
 ///
@@ -191,6 +196,14 @@ pub enum Op {
         /// The entry's id.
         asset: Option<AssetId>,
     },
+    /// Give an existing control route a via, a second source that scales it (`Some`), or take it away (`None`; lane
+    /// VIA, ADR-0009). The route must exist (`no_such_route`); the via is checked as `validate` checks it.
+    SetVia {
+        /// The route's source and destination.
+        route: RouteAddr,
+        /// The via.
+        via: Option<ModSource>,
+    },
 }
 
 impl Op {
@@ -213,6 +226,7 @@ impl Op {
             Op::SetMacroName { .. } => "SetMacroName",
             Op::SetAsset { .. } => "SetAsset",
             Op::UseAsset { .. } => "UseAsset",
+            Op::SetVia { .. } => "SetVia",
         }
     }
 
@@ -262,7 +276,8 @@ pub fn effect(patch: &Patch, op: &Op) -> Effect {
         | Op::SetEnabled { .. }
         | Op::SetAmpEnv { .. }
         | Op::SetAsset { .. }
-        | Op::UseAsset { .. } => Effect::Structural,
+        | Op::UseAsset { .. }
+        | Op::SetVia { .. } => Effect::Structural,
     }
 }
 
@@ -375,7 +390,26 @@ fn apply_one(p: &mut Patch, op: &Op) -> Result<Vec<Op>, OpError> {
         }
         Op::SetAsset { id, asset } => set_asset(p, *id, asset.as_ref()),
         Op::UseAsset { module, asset } => use_asset(p, module, *asset),
+        Op::SetVia { route, via } => set_via(p, route, via.as_ref()),
     }
+}
+
+fn set_via(p: &mut Patch, route: &RouteAddr, via: Option<&ModSource>) -> Result<Vec<Op>, OpError> {
+    let index = route_index(p, route)?;
+    if let Some(v) = via {
+        let r = &p.routes[index];
+        if let Some(e) = check_via(p, r, v, check_route_ends(p, r).kind) {
+            return Err(e);
+        }
+    }
+    let old = match via {
+        Some(v) => p.vias.insert(route.clone(), v.clone()),
+        None => p.vias.remove(route),
+    };
+    Ok(vec![Op::SetVia {
+        route: route.clone(),
+        via: old,
+    }])
 }
 
 fn set_asset(p: &mut Patch, id: AssetId, asset: Option<&Arc<Asset>>) -> Result<Vec<Op>, OpError> {
@@ -585,18 +619,37 @@ fn check_route_rate(
         Target::Module(id) => rate_of_module(id, p.target_rate(route.dst.target())),
         other => p.target_rate(other),
     };
-    match (src, dst) {
-        (Some(Rate::Voice), Some(Rate::Global)) => Err(PatchError::RouteRateMismatch {
+    if let (Some(Rate::Voice), Some(Rate::Global)) = (src, dst) {
+        return Err(PatchError::RouteRateMismatch {
             route: route_text(&route.src, &route.dst),
             src: Rate::Voice,
             dst: Rate::Global,
-        }),
-        _ => Ok(()),
+        });
     }
+    // Lane VIA: the route's via runs at its own rate, and a per-voice one may only scale a per-voice destination.
+    if let Some(via) = p.via_of(route) {
+        let via_rate = match via {
+            ModSource::Module(id) => rate_of_module(id, p.source_rate(via)),
+            other => p.source_rate(other),
+        };
+        if let (Some(Rate::Voice), Some(Rate::Global)) = (via_rate, dst) {
+            return Err(PatchError::RouteRateMismatch {
+                route: format!("{} via {via}", route_text(&route.src, &route.dst)),
+                src: Rate::Voice,
+                dst: Rate::Global,
+            });
+        }
+    }
+    Ok(())
 }
 
 fn touches(route: &Route, id: &ModuleId) -> bool {
     route.dst.module_id() == Some(id) || matches!(&route.src, ModSource::Module(src) if src == id)
+}
+
+/// Whether `route` touches module `id` in `p`: from it, to it, or with it as its via (lane VIA).
+fn touches_in(p: &Patch, route: &Route, id: &ModuleId) -> bool {
+    touches(route, id) || matches!(p.via_of(route), Some(ModSource::Module(via)) if via == id)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -614,7 +667,7 @@ fn set_param(p: &mut Patch, addr: &ParamAddr, value: f32) -> Result<Vec<Op>, OpE
             values[i] = new;
             let new_rate = m.kind.rate(&values);
             if new_rate != m.rate() {
-                for route in p.routes.iter().filter(|r| touches(r, &m.id)) {
+                for route in p.routes.iter().filter(|r| touches_in(p, r, &m.id)) {
                     check_route_rate(p, route, Some((&m.id, new_rate)))?;
                 }
             }
@@ -680,19 +733,37 @@ fn remove_module(p: &mut Patch, id: &ModuleId) -> Result<Vec<Op>, OpError> {
             action: "removed",
         });
     }
+    // Routes that touch the module go with it (lane VIA: those it is the via of too); the inverse puts each back at
+    // its original index, then their vias. Ascending order is exact: when route `i` is re-inserted, every route
+    // before it is already in place.
+    let gone: Vec<bool> = p.routes.iter().map(|r| touches_in(p, r, id)).collect();
     let module = p.section_mut(pos.section).remove(pos.index);
     let mut inverse = vec![Op::AddModule { at: pos, module }];
-    // Routes that touch the module go with it; the inverse puts each back at its original index. Ascending
-    // order is exact: when route `i` is re-inserted, every route before it is already in place.
     let mut kept = Vec::with_capacity(p.routes.len());
-    for (index, route) in core::mem::take(&mut p.routes).into_iter().enumerate() {
-        if touches(&route, id) {
+    let mut vias = Vec::new();
+    for ((index, route), gone) in core::mem::take(&mut p.routes)
+        .into_iter()
+        .enumerate()
+        .zip(gone)
+    {
+        if gone {
+            let addr = RouteAddr {
+                src: route.src.clone(),
+                dst: route.dst.clone(),
+            };
+            if let Some(via) = p.vias.remove(&addr) {
+                vias.push(Op::SetVia {
+                    route: addr,
+                    via: Some(via),
+                });
+            }
             inverse.push(Op::InsertRoute { index, route });
         } else {
             kept.push(route);
         }
     }
     p.routes = kept;
+    inverse.extend(vias);
     for (n, slot) in p.slots.iter_mut().enumerate() {
         if slot.as_ref().and_then(ParamAddr::module_id) == Some(id)
             && let Some(index) = SlotIndex::new(n)
@@ -819,10 +890,18 @@ fn route_index(p: &Patch, route: &RouteAddr) -> Result<usize, PatchError> {
 fn remove_route(p: &mut Patch, route: &RouteAddr) -> Result<Vec<Op>, OpError> {
     let index = route_index(p, route)?;
     let removed = p.routes.remove(index);
-    Ok(vec![Op::InsertRoute {
+    let mut inverse = vec![Op::InsertRoute {
         index,
         route: removed,
-    }])
+    }];
+    // Lane VIA: its via goes with it and comes back after it.
+    if let Some(via) = p.vias.remove(route) {
+        inverse.push(Op::SetVia {
+            route: route.clone(),
+            via: Some(via),
+        });
+    }
+    Ok(inverse)
 }
 
 fn set_depth(p: &mut Patch, route: &RouteAddr, depth: f32) -> Result<Vec<Op>, OpError> {

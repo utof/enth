@@ -23,6 +23,11 @@
 //!
 //! A parameter with at least one route always takes `from_norm(n)`; one without keeps the exact plain value when
 //! its smoother is settled ([`crate::params`]).
+//!
+//! **Vias** (lane VIA, ADR-0009): a route with a via adds `((depth / 100) · source) · via` instead, the via read
+//! like a source, in the same segment. Its vias sit beside the terms (`Matrix::vias`) and only a destination with a
+//! via ([`Dest::via`]) reads them, so a destination without one runs the loop it always did, bit for bit. A via that
+//! has one value per voice makes the destination per voice, as a voice-rate source does.
 
 use std::collections::BTreeMap;
 
@@ -105,6 +110,8 @@ struct Dest {
     voice_rate: bool,
     /// A route from a macro: per voice while polyphonic offsets are active.
     from_macro: bool,
+    /// A route into it has a via (lane VIA): `Matrix::vias[start..start + len]` is read.
+    via: bool,
 }
 
 /// A route depth moving to a new value (a depth value event).
@@ -123,6 +130,8 @@ type Run = (usize, usize);
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Matrix {
     terms: Vec<Term>,
+    /// Per term: its route's via (lane VIA), if any. Read only for a [`Dest`] whose `via` is set.
+    vias: Vec<Option<Src>>,
     /// Voice-table destinations, by stage.
     voice: Vec<Dest>,
     /// Global-table destinations, by stage.
@@ -133,7 +142,7 @@ pub(crate) struct Matrix {
     global_by_gmod: Vec<Run>,
     voice_final: Run,
     global_final: Run,
-    /// Per term: the caller's tag ([`MatrixBuilder::add_tagged`]; the patch route index), or `usize::MAX`.
+    /// Per term: the caller's tag ([`MatrixBuilder::add_via`]; the patch route index), or `usize::MAX`.
     tags: Vec<usize>,
     /// Per term: its depth ramp (depth value events).
     ramps: Vec<DepthRamp>,
@@ -143,27 +152,39 @@ pub(crate) struct Matrix {
     ramp_segments: u32,
 }
 
+/// A term as the builder holds it: the term, its tag and its via.
+type Entry = (Term, usize, Option<Src>);
+
 /// Collects routes in patch order (compile time).
 #[derive(Debug, Default)]
 pub(crate) struct MatrixBuilder {
-    /// (stage, in the voice table, parameter index) → terms in patch order, with their tags.
-    dests: BTreeMap<(Stage, bool, usize), Vec<(Term, usize)>>,
+    /// (stage, in the voice table, parameter index) → terms in patch order, with their tags and vias.
+    dests: BTreeMap<(Stage, bool, usize), Vec<Entry>>,
 }
 
 impl MatrixBuilder {
     /// Add a route into parameter `param` of the voice table (`voice`) or the global table.
     #[cfg(test)]
     pub fn add(&mut self, stage: Stage, voice: bool, param: usize, term: Term) {
-        self.add_tagged(stage, voice, param, term, usize::MAX);
+        self.add_via(stage, voice, param, term, usize::MAX, None);
     }
 
     /// [`MatrixBuilder::add`] with a tag (the patch route index) that [`Matrix::tags`] reports with the term's
-    /// index, so a depth value event can address it.
-    pub fn add_tagged(&mut self, stage: Stage, voice: bool, param: usize, term: Term, tag: usize) {
+    /// index, so a depth value event can address it, and the route's via (lane VIA), a second source that scales
+    /// it.
+    pub fn add_via(
+        &mut self,
+        stage: Stage,
+        voice: bool,
+        param: usize,
+        term: Term,
+        tag: usize,
+        via: Option<Src>,
+    ) {
         self.dests
             .entry((stage, voice, param))
             .or_default()
-            .push((term, tag));
+            .push((term, tag, via));
     }
 
     /// The matrix for a plan with `n_vmods` voice and `n_gmods` global modulators at `sample_rate`; marks the routed
@@ -185,15 +206,22 @@ impl MatrixBuilder {
             ..Matrix::default()
         };
         for ((stage, voice, param), terms) in self.dests {
+            let srcs = || {
+                terms
+                    .iter()
+                    .flat_map(|(t, _, via)| core::iter::once(t.src).chain(*via))
+            };
             let dest = Dest {
                 param,
                 start: m.terms.len(),
                 len: terms.len(),
-                voice_rate: terms.iter().any(|(t, _)| t.src.is_voice_rate()),
-                from_macro: terms.iter().any(|(t, _)| matches!(t.src, Src::Macro(_))),
+                voice_rate: srcs().any(Src::is_voice_rate),
+                from_macro: srcs().any(|s| matches!(s, Src::Macro(_))),
+                via: terms.iter().any(|(_, _, via)| via.is_some()),
             };
-            for (term, tag) in terms {
+            for (term, tag, via) in terms {
                 m.terms.push(term);
+                m.vias.push(via);
                 m.tags.push(tag);
                 m.ramps.push(DepthRamp {
                     target: term.depth,
@@ -386,8 +414,19 @@ impl Matrix {
         for d in &self.global[start..start + len] {
             let n0 = table.smooth[d.param].norm();
             let mut n = n0;
-            for t in &self.terms[d.start..d.start + d.len] {
-                n += t.depth * src.global(t.src);
+            if d.via {
+                let vias = &self.vias[d.start..d.start + d.len];
+                for (t, via) in self.terms[d.start..d.start + d.len].iter().zip(vias) {
+                    let x = t.depth * src.global(t.src);
+                    n += match *via {
+                        Some(v) => x * src.global(v),
+                        None => x,
+                    };
+                }
+            } else {
+                for t in &self.terms[d.start..d.start + d.len] {
+                    n += t.depth * src.global(t.src);
+                }
             }
             table.cur[d.param] = table.specs[d.param].from_norm(settle(n, n0));
         }
@@ -406,11 +445,22 @@ impl Matrix {
             let n0 = table.smooth[d.param].norm();
             let terms = &self.terms[d.start..d.start + d.len];
             let (cur, prev) = (&mut table.cur[d.param], &mut table.prev[d.param]);
+            let vias = &self.vias[d.start..d.start + d.len];
             if d.voice_rate || (d.from_macro && src.poly.is_some()) {
                 for &v in voices {
                     let mut n = n0;
-                    for t in terms {
-                        n += t.depth * src.voice(t.src, v);
+                    if d.via {
+                        for (t, via) in terms.iter().zip(vias) {
+                            let x = t.depth * src.voice(t.src, v);
+                            n += match *via {
+                                Some(w) => x * src.voice(w, v),
+                                None => x,
+                            };
+                        }
+                    } else {
+                        for t in terms {
+                            n += t.depth * src.voice(t.src, v);
+                        }
                     }
                     cur[v] = spec.from_norm(settle(n, n0));
                     if reset[v] {
@@ -419,8 +469,18 @@ impl Matrix {
                 }
             } else {
                 let mut n = n0;
-                for t in terms {
-                    n += t.depth * src.global(t.src);
+                if d.via {
+                    for (t, via) in terms.iter().zip(vias) {
+                        let x = t.depth * src.global(t.src);
+                        n += match *via {
+                            Some(w) => x * src.global(w),
+                            None => x,
+                        };
+                    }
+                } else {
+                    for t in terms {
+                        n += t.depth * src.global(t.src);
+                    }
                 }
                 let value = spec.from_norm(settle(n, n0));
                 for &v in voices {

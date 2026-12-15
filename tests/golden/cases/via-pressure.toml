@@ -1,0 +1,37 @@
+description = "Lane VIA (ADR-0009): pressure deepens a per-voice tremolo and timbre bends its sign. A 7 Hz sine LFO into osc1.level (-50 %) with pressure as its via, and an envelope into the filter's cutoff (+40 %) with timbre (-1..1) as its via, so timbre below centre turns the sweep down. MPE: note 0 presses to 1.0 at 0.2 s and lets go at 0.6 s, note 1 presses to 0.5 at 0.3 s; note 0's timbre goes to -1 at 0.25 s, note 1's to +0.5 at 0.35 s. Pressure and timbre ramp over at most 10 ms in the engine."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+mpe = true
+notes = [
+    { key = 50, velocity = 0.8, on_s = 0.0, off_s = 0.8 },
+    { key = 57, velocity = 0.8, on_s = 0.05, off_s = 0.8 },
+]
+note_pressure = [
+    { time_s = 0.2, note = 0, value = 1.0 },
+    { time_s = 0.3, note = 1, value = 0.5039370059967041 },
+    { time_s = 0.6, note = 0, value = 0.0 },
+]
+note_timbre = [
+    { time_s = 0.25, note = 0, value = -1.0 },
+    { time_s = 0.35, note = 1, value = 0.5079365372657776 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "filter1", kind = "svf", params = { cutoff = 1500 } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 2, decay = 0, sustain = 100, release = 80 } },
+    { id = "env2", kind = "adsr", params = { attack = 150, decay = 400, sustain = 40, release = 100 } },
+    { id = "lfo1", kind = "lfo", params = { shape = "sine", rate = 7.0 } },
+]
+routes = [
+    { src = "lfo1", dst = "osc1.level", depth = -50.0, via = "pressure" },
+    { src = "env2", dst = "filter1.cutoff", depth = 40.0, via = "timbre" },
+]

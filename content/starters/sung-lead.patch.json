@@ -155,6 +155,17 @@
     "time4": 100,
     "level4": 0
    }
+  },
+  {
+   "id": "env2",
+   "kind": "adsr",
+   "params": {
+    "attack": 0,
+    "decay": 0,
+    "sustain": 0,
+    "release": 260,
+    "velocity": 0
+   }
   }
  ],
  "routes": [
@@ -176,7 +187,23 @@
   {
    "src": "lfo1",
    "dst": "glottis1.fine",
-   "depth": 3.5
+   "depth": 30,
+   "via": "env2"
+  },
+  {
+   "src": "macro4",
+   "dst": "env2.sustain",
+   "depth": 60
+  },
+  {
+   "src": "modwheel",
+   "dst": "env2.sustain",
+   "depth": 40
+  },
+  {
+   "src": "pressure",
+   "dst": "env2.sustain",
+   "depth": 40
   },
   {
    "src": "macro1",
@@ -221,7 +248,7 @@
   {
    "src": "macro4",
    "dst": "glottis1.flutter",
-   "depth": 70
+   "depth": 30
   },
   {
    "src": "timbre",

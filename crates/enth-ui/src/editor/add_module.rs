@@ -127,7 +127,7 @@ pub fn section_name(section: Section) -> &'static str {
     }
 }
 
-/// One module of a section, for the "+ Add" slot's name and the refusals ("Add effect", "4 effects").
+/// One module of a section, for the "+ Add" slot's name and the refusals ("Add effect", "8 effects").
 fn section_noun(section: Section) -> (&'static str, &'static str) {
     match section {
         Section::Generators => ("source", "sources"),

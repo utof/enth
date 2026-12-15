@@ -317,6 +317,10 @@ expression: v
         {
           "$ref": "#/$defs/UseAssetOp",
           "description": "`{\"use_asset\": \"attack1\", \"to\": \"3f0c12ab\"}`: give a module of an asset kind an entry to play, or (with null)\ntake it away (lane TEX)."
+        },
+        {
+          "$ref": "#/$defs/ViaOp",
+          "description": "`{\"via\": \"lfo1 -> osc1.fine\", \"to\": \"modwheel\"}`: give a route a second source that scales it, or (with null)\ntake it away (lane VIA)."
         }
       ],
       "description": "One op of the ops JSON (`--ops`). Values are plain numbers in the parameter's unit, unit strings (`\"1.2kHz\"`,\n`\"600ms\"`, `\"-6dB\"`), enum keys or booleans. The verb is the key that names it."
@@ -411,6 +415,13 @@ expression: v
         "route": {
           "description": "`src -> dst`.",
           "type": "string"
+        },
+        "via": {
+          "description": "A second source that scales the route (lane VIA): set it with the route; null takes it away, and leaving it\nout keeps an existing route's via.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -494,6 +505,27 @@ expression: v
       },
       "required": [
         "use_asset"
+      ],
+      "type": "object"
+    },
+    "ViaOp": {
+      "additionalProperties": false,
+      "description": "`via` (lane VIA, ADR-0009).",
+      "properties": {
+        "to": {
+          "description": "The via: a modulator id, `velocity`, `key`, `modwheel`, `pressure`, `timbre` or `macro1`..`macro8`; or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "via": {
+          "description": "The route, `src -> dst`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "via"
       ],
       "type": "object"
     }

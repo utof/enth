@@ -13,6 +13,7 @@
 //!   {"move": "filter2", "to": "voice_fx[0]"},
 //!   {"route": "lfo1 -> filter1.cutoff", "depth": "+1oct"},
 //!   {"route": "env2 -> filter1.cutoff", "depth": 30, "index": 2},
+//!   {"route": "lfo1 -> osc1.fine", "depth": 12, "via": "modwheel"},
 //!   {"unroute": "lfo1 -> filter1.cutoff"},
 //!   {"enable": "fx1", "to": false},
 //!   {"macro": 1, "to": 0.5, "name": "Brightness"},
@@ -21,7 +22,8 @@
 //!   {"label": "osc1", "to": "Bass"},
 //!   {"meta": {"name": "Soft pluck", "tags": ["pluck"]}},
 //!   {"asset": "3f0c…64 hex…", "to": {"rate": 48000, "frames": 4800, "licence": "CC0-1.0", "pcm16": "AAAB…"}},
-//!   {"use_asset": "attack1", "to": "3f0c12ab"}
+//!   {"use_asset": "attack1", "to": "3f0c12ab"},
+//!   {"via": "lfo1 -> osc1.fine", "to": "pressure"}
 //! ]
 //! ```
 //!
@@ -31,7 +33,7 @@
 //! | `add` | kind; `id` (default: lowest free `<prefix><n>`), `at` (`section[i]`, default: end of the kind's section), `params` (sparse, like a file), `enabled` (default true), `label`, `asset` (an entry's id or prefix, for an asset kind) | `AddModule` (then `UseAsset` with `asset`) |
 //! | `remove` | module id | `RemoveModule` |
 //! | `move` | `to` (`section[i]`) | `Move` |
-//! | `route` | `"src -> dst"`, `depth` (percent number, or `30%`, `+1oct`, `+12st` converted at the destination's **current** value), `index` | `SetDepth` if the route exists (then `index` is an error), else `InsertRoute` at `index` (default: append) |
+//! | `route` | `"src -> dst"`, `depth` (percent number, or `30%`, `+1oct`, `+12st` converted at the destination's **current** value), `index`, `via` (a source, or `null` to take the via off; lane VIA) | `SetDepth` if the route exists (then `index` is an error), else `InsertRoute` at `index` (default: append); then `SetVia` when `via` is given (left out, an existing route keeps its via) |
 //! | `unroute` | `"src -> dst"` | `RemoveRoute` |
 //! | `enable` | `to` (bool, default true) | `SetEnabled` |
 //! | `macro` | 1-based number; `to` (0–1), `name` (text or null); at least one | `SetMacro` and/or `SetMacroName` |
@@ -41,6 +43,7 @@
 //! | `meta` | any of `name`, `author`, `description`, `tags`; the others keep their value | `SetMeta` |
 //! | `asset` | the entry's id (64 hex digits, or a unique prefix of 8 or more naming an entry the patch has); `to`: the entry (`rate`, `frames`, optional `name`, `source`, `licence`, `pcm16`, as in a file's `assets`) or `null` to remove it | `SetAsset` (lane TEX; data that does not hash to the id is `bad_asset`) |
 //! | `use_asset` | module id; `to`: an entry's id or prefix, or `null` | `UseAsset` (lane TEX) |
+//! | `via` | `"src -> dst"` of an existing route; `to`: a source (`modwheel`, `pressure`, `macro3`, `env2`, …) or `null` | `SetVia` (lane VIA, ADR-0009): the route then adds `depth · src · via` |
 //!
 //! Input is an array of ops (a single object is one op). An object is read by finding its verb key in the order
 //! above (`add` comes before `label`, so `{"add": "osc", "label": "Bass"}` is an `add`); a key the verb does not use
@@ -54,7 +57,9 @@ use serde_json::{Map, Number, Value};
 
 use std::sync::Arc;
 
-use crate::addr::{AddrError, MacroIndex, ModuleId, ParamAddr, Position, RouteAddr, SlotIndex};
+use crate::addr::{
+    AddrError, MacroIndex, ModSource, ModuleId, ParamAddr, Position, RouteAddr, SlotIndex,
+};
 use crate::asset::{Asset, AssetId};
 use crate::catalogue::{MACRO_VALUE, ModuleKind};
 use crate::error::{Invalid, PatchError, Violation};
@@ -78,6 +83,7 @@ pub const VERBS: &[&str] = &[
     "meta",
     "asset",
     "use_asset",
+    "via",
 ];
 
 type Failure = (String, PatchError);
@@ -409,6 +415,22 @@ fn parse_op(p: &Patch, elem: &Value) -> Result<Vec<Op>, Failure> {
             };
             Ok(vec![Op::UseAsset { module, asset }])
         }
+        "via" => {
+            let k = Keys::new("via", map, &["to"])?;
+            let route = k
+                .text("via")?
+                .parse::<RouteAddr>()
+                .map_err(|e| ("via".to_owned(), e.into()))?;
+            let via = match k.opt_text("to")? {
+                Field::Text(t) => Some(
+                    t.parse::<ModSource>()
+                        .map_err(|e| ("to".to_owned(), e.into()))?,
+                ),
+                Field::Null => None,
+                Field::Missing => return bad_op("via", "to", "missing 'to'"),
+            };
+            Ok(vec![Op::SetVia { route, via }])
+        }
         _ => fail(
             "",
             PatchError::UnknownOp {
@@ -580,7 +602,16 @@ fn parse_add(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
 }
 
 fn parse_route(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
-    let k = Keys::new("route", map, &["depth", "index"])?;
+    let k = Keys::new("route", map, &["depth", "index", "via"])?;
+    // Lane VIA: an optional via, set once the route is in place.
+    let via = match k.opt_text("via")? {
+        Field::Text(t) => Some(Some(
+            t.parse::<ModSource>()
+                .map_err(|e| ("via".to_owned(), e.into()))?,
+        )),
+        Field::Null => Some(None),
+        Field::Missing => None,
+    };
     let addr = k
         .text("route")?
         .parse::<RouteAddr>()
@@ -629,20 +660,31 @@ fn parse_route(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> 
                 },
             );
         }
-        return Ok(vec![Op::SetDepth { route: addr, depth }]);
+        let mut ops = vec![Op::SetDepth {
+            route: addr.clone(),
+            depth,
+        }];
+        if let Some(via) = via {
+            ops.push(Op::SetVia { route: addr, via });
+        }
+        return Ok(ops);
     }
     let index = match k.get("index") {
         None => p.routes.len(),
         Some(_) => k.count("index")?,
     };
-    Ok(vec![Op::InsertRoute {
+    let mut ops = vec![Op::InsertRoute {
         index,
         route: Route {
-            src: addr.src,
-            dst: addr.dst,
+            src: addr.src.clone(),
+            dst: addr.dst.clone(),
             depth,
         },
-    }])
+    }];
+    if let Some(via) = via {
+        ops.push(Op::SetVia { route: addr, via });
+    }
+    Ok(ops)
 }
 
 fn parse_macro(map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
@@ -880,6 +922,14 @@ fn op_json(p: &Patch, op: &Op) -> Value {
         Op::UseAsset { module, asset } => obj([
             ("use_asset", Value::from(module.as_str())),
             ("to", asset.map_or(Value::Null, |a| Value::from(a.to_hex()))),
+        ]),
+        Op::SetVia { route, via } => obj([
+            ("via", Value::from(route.to_string())),
+            (
+                "to",
+                via.as_ref()
+                    .map_or(Value::Null, |v| Value::from(v.to_string())),
+            ),
         ]),
     }
 }

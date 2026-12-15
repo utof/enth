@@ -109,7 +109,10 @@ def sung_lead():
             # Voicing in over 60 ms after a 25 ms consonant-and-air onset (one shot per phrase: legato notes do not
             # restart it).
             mseg("mseg1", 400, [(0, 0), (6, 0), (21, 100), (100, 100)]),
-            mseg("mseg2", 400, [(0, 100), (8, 100), (25, 0), (100, 0)])]
+            mseg("mseg2", 400, [(0, 100), (8, 100), (25, 0), (100, 0)]),
+            # The vibrato's amount (lane VIA, ADR-0009): attack and decay 0, so env2 holds its sustain, which the
+            # Vibrato macro, the mod wheel and pressure drive together; env2 is the via of the LFO's pitch route.
+            adsr("env2", 0, 0, 0, 260)]
     vowel = [route("macro1", f"vocal1.{k}", depth(f"vocal1.{k}", a, b))
              for k, a, b in zip(("f1", "f2", "f3"), U, A)]
     timbre = [route("timbre", r["dst"], round(r["depth"] / 2, 2)) for r in vowel]
@@ -117,14 +120,19 @@ def sung_lead():
         route("mseg1", "glottis1.level", 60),
         route("mseg2", "vocal1.consonant", 10),
         route("mseg2", "vocal1.breath", 14),
-        route("lfo1", "glottis1.fine", 3.5),
+        # Vibrato: 5.4 Hz, up to +-60 cents with env2 at full (the Vibrato macro gives 60 % of it, the mod wheel and
+        # pressure 40 % each, summed and clamped at 100 %), plus a little of the glottis's own irregular flutter.
+        route("lfo1", "glottis1.fine", 30),
+        route("macro4", "env2.sustain", 60),
+        route("modwheel", "env2.sustain", 40),
+        route("pressure", "env2.sustain", 40),
         *vowel,
         route("macro2", "glottis1.breath", 22),
         route("macro2", "vocal1.breath", 3),
         route("macro3", "glottis1.rd", depth("glottis1.rd", rd_lax, rd_tense)),
         route("macro3", "glottis1.level", 25),
         route("macro3", "glottis1.tilt", -15),
-        route("macro4", "glottis1.flutter", 70),
+        route("macro4", "glottis1.flutter", 30),
         *timbre,
         route("pressure", "glottis1.rd", round(depth("glottis1.rd", rd_lax, rd_tense) / 2, 2)),
         route("pressure", "glottis1.level", 15),
@@ -133,7 +141,7 @@ def sung_lead():
         route("key", "vocal1.f1", 100),
         route("key", "vocal1.shift", 60),
     ]
-    return patch(
+    out = patch(
         "Sung Lead", "A sung, choir-like lead: a glottal source into a vowel filter, played legato with glide.",
         ["lead", "vocal"],
         {"mode": "legato", "polyphony": 1, "glide": 70, "glide_mode": "legato", "amp_env": "env1"},
@@ -143,6 +151,10 @@ def sung_lead():
         [("Vowel", 0.5), ("Breath", 0.2), ("Effort", 0.4), ("Vibrato", 0.3)],
         ending(width={"stereoize": 20, "high_width": 110}, reverb={"wet": -16}),
     )
+    for r in out["routes"]:
+        if r["src"] == "lfo1" and r["dst"] == "glottis1.fine":
+            r["via"] = "env2"
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -227,6 +239,10 @@ def morph_lead():
         route("macro3", "filter1.resonance", 25),
         route("macro4", "env1.attack", 35),
         route("velocity", "filter1.cutoff", depth("filter1.cutoff", 400, 566)),
+        # Chorus (lane VIA: a fifth global effect, MAX_FX 8): a stereo chorus before the ending, 0 to 50 % mix. Its
+        # output is (dry + taps) / 2, so it costs about 2 LU at 50 %; a compensation on the source's level would change
+        # how hard Edge drives the filter, so the macro keeps that cost (measured in the README).
+        route("macro5", "chorus1.mix", 50),
     ]
     return patch(
         "Morph Lead", "A lead between two measured spectra (harmonic 3 handing over to harmonic 4) on a macro and the "
@@ -236,8 +252,10 @@ def morph_lead():
         [{"id": "spectrum1", "kind": "spectrum", "params": sp}],
         [{"id": "filter1", "kind": "svf", "params": {"mode": "lp", "cutoff": 400, "resonance": 12, "keytrack": 50}}],
         mods, routes,
-        [("Morph", 0.0), ("Tone", 0.5), ("Edge", 0.2), ("Attack", 0.0)],
-        ending(width={"stereoize": 25, "high_width": 110}),
+        [("Morph", 0.0), ("Tone", 0.5), ("Edge", 0.2), ("Attack", 0.0), ("Chorus", 0.3)],
+        [{"id": "chorus1", "kind": "chorus", "params": {"mode": "chorus", "rate": 0.8, "depth": 40, "delay": 9,
+                                                         "mix": 0}},
+         *ending(width={"stereoize": 25, "high_width": 110})],
     )
 
 
@@ -409,7 +427,7 @@ PATCHES = {"sung-lead": sung_lead, "choir-pad": choir_pad, "morph-lead": morph_l
 
 
 # master.level (dB) per patch: each patch's reference phrase (measure/ref.py) at -23 LUFS (measure/level_match.py).
-LEVELS = {"sung-lead": -9.3, "choir-pad": -13.1, "morph-lead": -9.1, "bent-bass": -8.4, "bell-glass": -11.2, "mallet": 0.4, "plucked-string": 0.0}
+LEVELS = {"sung-lead": -9.3, "choir-pad": -13.1, "morph-lead": -8.4, "bent-bass": -8.4, "bell-glass": -11.2, "mallet": 0.4, "plucked-string": 0.0}
 
 
 def main():

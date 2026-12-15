@@ -8,7 +8,8 @@
 # MPE Configuration Message, notes on member channels with their own bend, pressure and CC 74, the master's on channel
 # 1; the engine renders its offline form) is in. Since lane TEX the five `attack-*` and `grain-*` cases are in: their patches
 # carry audio assets, loaded through the state's `patch` field (`attack-retrigger` automates an engine address and is
-# skipped, as `wt-automation` is). Run with --min-compared 60.
+# skipped, as `wt-automation` is). Since lane VIA the four `via-*` cases (a route's via: the mod wheel, macros, MPE
+# pressure, a global chorus) are in. Run with --min-compared 60.
 cases = [
     "adsr-long-release",
     "adsr-pad",
@@ -91,6 +92,10 @@ cases = [
     "voice-mono",
     "voice-poly-glide-legato",
     "voice-poly-steal",
+    "via-envelope-sum",
+    "via-global",
+    "via-modwheel-vibrato",
+    "via-pressure",
     "wt-am",
     "wt-automation",
     "wt-feedback",

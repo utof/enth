@@ -183,7 +183,7 @@ expression: catalogue_json()
     }
   ],
   "limits": {
-    "fx": 4,
+    "fx": 8,
     "generators": 4,
     "macros": 8,
     "modulators": 8,

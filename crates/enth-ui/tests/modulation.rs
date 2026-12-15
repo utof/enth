@@ -384,3 +384,108 @@ fn the_maximum_patch_shows_the_grid_where_it_fits() {
     // The grid also has the empty cells: a source × target pair with no route.
     assert!(h.query_by_label("Osc 1 Fine from Env 2").is_some());
 }
+
+/// Opens the right-click menu of the control at `at`.
+fn right_click(h: &mut Rig, at: Pos2) {
+    h.hover_at(at);
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(2);
+}
+
+#[test]
+fn a_routes_via_is_set_and_cleared_from_its_cells_menu() {
+    // Lane VIA: the route list's cell menu has "Scale by"; each choice is one undo step.
+    let mut h = p1();
+    let via = |h: &Rig| {
+        h.state()
+            .session
+            .patch()
+            .via(&"lfo1".parse().unwrap(), &"osc1.fine".parse().unwrap())
+            .cloned()
+    };
+    assert_eq!(via(&h), None);
+    let cell = h.get_by_label("Osc 1 Fine from LFO 1").rect().center();
+    right_click(&mut h, cell);
+    h.get_by_label("Scale by").hover();
+    h.run_steps(2);
+    h.get_by_label("Scale by Wheel").click();
+    h.run_steps(3);
+    assert_eq!(via(&h), Some(ModSource::ModWheel));
+    let step = h.state().session.history().next_undo().unwrap();
+    assert!(matches!(
+        step.forward.as_slice(),
+        [enth_patch::Op::SetVia {
+            via: Some(ModSource::ModWheel),
+            ..
+        }]
+    ));
+    // The menu ticks it and offers to take it away.
+    right_click(&mut h, cell);
+    h.get_by_label("Scale by").hover();
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("Scale by Press").is_some(),
+        "a voice target takes a voice via"
+    );
+    h.get_by_label("Not scaled").click();
+    h.run_steps(3);
+    assert_eq!(via(&h), None);
+    // Undo puts the wheel back.
+    let _ = h.state_mut().session.undo();
+    h.run_steps(2);
+    assert_eq!(via(&h), Some(ModSource::ModWheel));
+}
+
+#[test]
+fn a_global_target_offers_only_global_vias() {
+    let mut h = p1();
+    let cell = h.get_by_label("Reverb 1 Wet from LFO 2").rect().center();
+    right_click(&mut h, cell);
+    h.get_by_label("Scale by").hover();
+    h.run_steps(2);
+    assert!(h.query_by_label("Scale by Wheel").is_some());
+    assert!(h.query_by_label("Scale by M3").is_some());
+    for voice in [
+        "Scale by Vel",
+        "Scale by Press",
+        "Scale by Key",
+        "Scale by LFO 1",
+    ] {
+        assert!(h.query_by_label(voice).is_none(), "{voice} is per voice");
+    }
+}
+
+#[test]
+fn the_grid_cells_menu_sets_a_via_too() {
+    // The grid (a 1200 x 1000 window holds it): the same "Scale by" menu on a cell, and the view lists the via.
+    let theme = Theme::dark();
+    let mut h = harness(common::patches::p1_default(), false);
+    h.set_size(vec2(theme.size.window.default.x, 1000.0));
+    h.run_steps(3);
+    let cell = h.get_by_label("Osc 1 Fine from LFO 1").rect().center();
+    right_click(&mut h, cell);
+    h.get_by_label("Scale by").hover();
+    h.run_steps(2);
+    h.get_by_label("Scale by M2").click();
+    h.run_steps(3);
+    let p = h.state().session.patch().clone();
+    assert_eq!(
+        p.via(&"lfo1".parse().unwrap(), &"osc1.fine".parse().unwrap()),
+        Some(&"macro2".parse().unwrap())
+    );
+    let view = enth_ui::editor::regions::MatrixView::of(&p);
+    assert_eq!(view.vias.len(), 1);
+    assert_eq!(view.vias[0].2, "M2");
+    // An empty cell has no menu entry to scale.
+    let empty = h.get_by_label("Osc 1 Fine from Env 2").rect().center();
+    right_click(&mut h, empty);
+    assert!(h.query_by_label("Scale by").is_none());
+}

@@ -38,17 +38,17 @@ def pitch_dev(x, f0):
 
 def one(name, c):
     ctrls = [{"control": k, "time_s": 0, "value": v} for k, v in c.items()]
-    P = P(name)
+    path = P(name)
     if name == "choir-pad":
-        x, i = render(P, {"dur_s": 7.0, "notes": [perf_note(n, 0.1, 3.9, 100) for n in (48, 55, 60, 64)], "controls": ctrls})
+        x, i = render(path, {"dur_s": 7.0, "notes": [perf_note(n, 0.1, 3.9, 100) for n in (48, 55, 60, 64)], "controls": ctrls})
         s = seg(x, 3.0, 3.8); h = harmonics_db(seg(x, 3.0, 3.8), 130.81, 9)
-        x1, _ = render(P, {"dur_s": 12.0, "notes": [perf_note("C4", 0.1, 6.0, 100)], "controls": ctrls})
+        x1, _ = render(path, {"dur_s": 12.0, "notes": [perf_note("C4", 0.1, 6.0, 100)], "controls": ctrls})
         sus = rms_db(mono(seg(x1, 5.0, 5.9)))
         e = envelope_db(seg(x1, 6.0, 12.0), 0.005); rel = np.argmax(e < sus - 30) * 5
         m = f"cen {centroid(s):5.0f}Hz H5-H1 {h[4]-h[0]:5.1f} side/mid {side_mid_db(s):5.1f}dB corr {correlation(s):5.2f} attack(-6dB) {att_ms(x1,0.1,sus):5.0f}ms release(-30dB) {rel:5.0f}ms"
         L = lufs(seg(x, 0.1, 3.9))
     elif name in ("sung-lead", "morph-lead"):
-        x, i = render(P, {"dur_s": 2.6, "notes": [perf_note("C4", 0.1, 2.1, 100)], "controls": ctrls})
+        x, i = render(path, {"dur_s": 2.6, "notes": [perf_note("C4", 0.1, 2.1, 100)], "controls": ctrls})
         s = seg(x, 0.8, 2.0); h = harmonics_db(s, 261.63, 6)
         L = lufs(seg(x, 0.1, 2.1))
         if name == "sung-lead":
@@ -58,14 +58,14 @@ def one(name, c):
             e = envelope_db(seg(x, 0.1, 1.1), 0.002); rise = (np.argmax(e >= e.max() - 3)) * 2
             m = f"cen {centroid(s):5.0f}Hz H3 {h[2]:5.1f} H4 {h[3]:5.1f} >2k {band_db(s,2000,8000)-rms_db(mono(s)):6.1f}dB rise(-3dB) {rise:4d}ms"
     elif name == "bent-bass":
-        x, i = render(P, {"dur_s": 1.6, "notes": [perf_note("E2", 0.1, 1.4, 100)], "controls": ctrls})
+        x, i = render(path, {"dur_s": 1.6, "notes": [perf_note("E2", 0.1, 1.4, 100)], "controls": ctrls})
         s = seg(x, 0.15, 0.7); t = rms_db(mono(s)); e = envelope_db(seg(x, 0.1, 1.5), 0.01)
         L = lufs(seg(x, 0.1, 1.4))
         m = f"cen {centroid(s):5.0f}Hz <80 {band_db(s,20,80)-t:5.1f} 300-2k {band_db(s,300,2000)-t:6.1f} 2.4-5k {band_db(s,2400,5000)-t:6.1f}dB level@1.2s {e[110]-e.max():5.1f}dB"
     else:
         f0 = {"bell-glass": 523.25, "mallet": 261.63, "plucked-string": 130.81}[name]
         note = {"bell-glass": "C5", "mallet": "C4", "plucked-string": "C3"}[name]
-        x, i = render(P, {"dur_s": 4.0, "notes": [perf_note(note, 0.1, 0.3 if name != "plucked-string" else 3.0, 100)], "controls": ctrls})
+        x, i = render(path, {"dur_s": 4.0, "notes": [perf_note(note, 0.1, 0.3 if name != "plucked-string" else 3.0, 100)], "controls": ctrls})
         L = lufs(seg(x, 0.1, 3.0))
         a = seg(x, 0.1, 0.2)
         if name == "plucked-string":

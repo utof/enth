@@ -784,7 +784,8 @@ pub enum CompileError {
         /// The route, as text (`velocity -> osc1.level`).
         route: String,
         /// Why (stable wording: `unknown_source`, `not_a_modulator`, `unknown_destination`, `not_modulatable`,
-        /// `depth_out_of_range`, `route_rate_mismatch`; audio routes, lane RTE: `not_audio_dest`, `not_audio_source`,
+        /// `depth_out_of_range`, `route_rate_mismatch`; a route's via, lane VIA: `unknown_via`, `via_not_a_modulator`,
+        /// `via_on_audio_route`; audio routes, lane RTE: `not_audio_dest`, `not_audio_source`,
         /// `too_many_audio_routes`, `audio_into_sync_master`).
         reason: &'static str,
     },
@@ -1133,36 +1134,19 @@ fn compile_routes(
             return Err(bad("depth_out_of_range"));
         }
         match classify(patch, r) {
+            RouteClass::Audio if patch.via_of(r).is_some() => {
+                return Err(bad("via_on_audio_route"));
+            }
             RouteClass::Audio => continue, // `AudioRoutes::build`
             RouteClass::Reject(reason) => return Err(bad(reason)),
             RouteClass::Control => {}
         }
-        let src = match &r.src {
-            ModSource::Velocity => Some(Src::Velocity),
-            ModSource::Key => Some(Src::Key),
-            ModSource::ModWheel => Some(Src::ModWheel),
-            ModSource::Macro(i) => Some(Src::Macro(i.get() as u8)),
-            ModSource::Pressure => Some(Src::Pressure),
-            ModSource::Timbre => Some(Src::Timbre),
-            ModSource::Module(id) => {
-                let Some((_, m)) = patch.find(id) else {
-                    return Err(bad("unknown_source"));
-                };
-                if m.kind.section() != Section::Modulators {
-                    return Err(bad("not_a_modulator"));
-                }
-                // A disabled modulator is not in the plan: the route contributes nothing.
-                plan.voice_mods
-                    .iter()
-                    .position(|s| &s.id == id)
-                    .map(|i| Src::VoiceMod(i as u16))
-                    .or_else(|| {
-                        plan.global_mods
-                            .iter()
-                            .position(|s| &s.id == id)
-                            .map(|i| Src::GlobalMod(i as u16))
-                    })
-            }
+        let src = resolve_src(patch, plan, &r.src).map_err(bad)?;
+        // Lane VIA (ADR-0009): the route's via, resolved like a source; `Some(None)` is a via from a disabled
+        // modulator, which silences the route.
+        let via = match patch.via_of(r) {
+            None => None,
+            Some(v) => Some(resolve_src(patch, plan, v).map_err(|e| bad(via_reason(e)))?),
         };
         let Some(spec) = patch.spec(&r.dst) else {
             return Err(bad("unknown_destination"));
@@ -1170,13 +1154,20 @@ fn compile_routes(
         if !spec.flags.modulatable {
             return Err(bad("not_modulatable"));
         }
-        if patch.source_rate(&r.src) == Some(Rate::Voice)
-            && patch.target_rate(r.dst.target()) == Some(Rate::Global)
+        let to_global = patch.target_rate(r.dst.target()) == Some(Rate::Global);
+        if to_global
+            && (patch.source_rate(&r.src) == Some(Rate::Voice)
+                || patch.via_of(r).and_then(|v| patch.source_rate(v)) == Some(Rate::Voice))
         {
             return Err(bad("route_rate_mismatch"));
         }
         let (Some(src), Some(dst)) = (src, map.get(&r.dst)) else {
             continue; // from or to a disabled module
+        };
+        let via = match via {
+            None => None,
+            Some(Some(v)) => Some(v),
+            Some(None) => continue, // a via from a disabled modulator
         };
         if r.depth == 0.0 {
             continue;
@@ -1188,14 +1179,14 @@ fn compile_routes(
         match dst {
             ParamId::Voice(i) => {
                 let i = usize::from(i);
-                builder.add_tagged(voice_stage[i], true, i, term, route_index);
+                builder.add_via(voice_stage[i], true, i, term, route_index, via);
             }
             ParamId::Global(i) => {
-                if src.is_voice_rate() {
+                if src.is_voice_rate() || via.is_some_and(Src::is_voice_rate) {
                     return Err(bad("route_rate_mismatch"));
                 }
                 let i = usize::from(i);
-                builder.add_tagged(global_stage[i], false, i, term, route_index);
+                builder.add_via(global_stage[i], false, i, term, route_index, via);
             }
         }
     }
@@ -1205,6 +1196,46 @@ fn compile_routes(
         voice_table,
         global_table,
     ))
+}
+
+/// A route source (or a route's via) against the plan: `Ok(None)` for a disabled modulator (not in the plan, so the
+/// route contributes nothing), an error reason for a module that is missing or not a modulator.
+fn resolve_src(patch: &Patch, plan: &Plan, src: &ModSource) -> Result<Option<Src>, &'static str> {
+    Ok(match src {
+        ModSource::Velocity => Some(Src::Velocity),
+        ModSource::Key => Some(Src::Key),
+        ModSource::ModWheel => Some(Src::ModWheel),
+        ModSource::Macro(i) => Some(Src::Macro(i.get() as u8)),
+        ModSource::Pressure => Some(Src::Pressure),
+        ModSource::Timbre => Some(Src::Timbre),
+        ModSource::Module(id) => {
+            let Some((_, m)) = patch.find(id) else {
+                return Err("unknown_source");
+            };
+            if m.kind.section() != Section::Modulators {
+                return Err("not_a_modulator");
+            }
+            plan.voice_mods
+                .iter()
+                .position(|s| &s.id == id)
+                .map(|i| Src::VoiceMod(i as u16))
+                .or_else(|| {
+                    plan.global_mods
+                        .iter()
+                        .position(|s| &s.id == id)
+                        .map(|i| Src::GlobalMod(i as u16))
+                })
+        }
+    })
+}
+
+/// [`resolve_src`]'s reasons, said of a via.
+fn via_reason(reason: &'static str) -> &'static str {
+    match reason {
+        "unknown_source" => "unknown_via",
+        "not_a_modulator" => "via_not_a_modulator",
+        other => other,
+    }
 }
 
 fn add_module(

@@ -11,6 +11,10 @@
 //! and a unipolar LFO 0..1, a bipolar LFO and `timbre` −1..1, and `key` `(note − 60) / 120` over MIDI notes 0..=127. Since the clamp is
 //! monotonic, the span of `n` is the clamped sum of each route's lowest and highest contribution. Routes from or to a
 //! disabled module have no term in the engine's plan, so they contribute nothing here either.
+//!
+//! A route with a **via** (lane VIA, ADR-0009) contributes `(depth / 100) · source · via`, each over its own span, so its
+//! lowest and highest contribution are the depth times the lowest and highest of the four products of the two spans'
+//! ends. A route whose via is a disabled module contributes nothing.
 
 use crate::addr::{ModSource, ParamAddr, Target};
 use crate::catalogue::{LfoParam, ModuleKind, MsegParam, Polarity};
@@ -104,9 +108,24 @@ pub fn modulation_range(patch: &Patch, addr: &ParamAddr) -> Option<ModulationRan
             if !enabled(patch, src_module) {
                 continue;
             }
-            let Some((a, b)) = source_span(patch, &r.src) else {
+            let Some((mut a, mut b)) = source_span(patch, &r.src) else {
                 continue;
             };
+            if let Some(via) = patch.via_of(r) {
+                let via_module = match via {
+                    ModSource::Module(id) => Some(id),
+                    _ => None,
+                };
+                if !enabled(patch, via_module) {
+                    continue;
+                }
+                let Some((c, e)) = source_span(patch, via) else {
+                    continue;
+                };
+                let corners = [a * c, a * e, b * c, b * e];
+                a = corners.iter().copied().fold(f32::INFINITY, f32::min);
+                b = corners.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            }
             let d = r.depth / 100.0;
             let (x, y) = (d * a, d * b);
             lo += x.min(y);
@@ -216,6 +235,36 @@ mod tests {
         route(&mut p, "lfo1", "master.level", 10.0);
         let r = modulation_range(&p, &"master.level".parse().unwrap()).unwrap();
         assert!(r.is_modulated());
+    }
+
+    #[test]
+    fn a_via_scales_the_span_by_its_own() {
+        let mut p = patch();
+        let base = modulation_range(&p, &cutoff()).unwrap().base;
+        // A bipolar LFO via the mod wheel (0..1): the same span as without, reached only with the wheel up.
+        route(&mut p, "lfo1", "filter1.cutoff", 20.0);
+        p.vias.insert(
+            "lfo1 -> filter1.cutoff".parse().unwrap(),
+            "modwheel".parse().unwrap(),
+        );
+        let r = modulation_range(&p, &cutoff()).unwrap();
+        assert!(close(r.lo, base - 0.2) && close(r.hi, base + 0.2), "{r:?}");
+        // An envelope (0..1) via timbre (-1..1): the product runs -1..1.
+        route(&mut p, "env1", "filter1.cutoff", 10.0);
+        p.vias.insert(
+            "env1 -> filter1.cutoff".parse().unwrap(),
+            "timbre".parse().unwrap(),
+        );
+        let r = modulation_range(&p, &cutoff()).unwrap();
+        assert!(close(r.lo, base - 0.3) && close(r.hi, base + 0.3), "{r:?}");
+        // A via from a disabled module: the route adds nothing (here env1 is also the other route's source).
+        p.vias.insert(
+            "lfo1 -> filter1.cutoff".parse().unwrap(),
+            "env1".parse().unwrap(),
+        );
+        p.modulators[0].enabled = false;
+        let r = modulation_range(&p, &cutoff()).unwrap();
+        assert!(!r.is_modulated(), "{r:?}");
     }
 
     #[test]
