@@ -1,8 +1,11 @@
 //! The purpose-made card bodies (lane UIB): the harmonic bars of `spectrum` and `pad`, the partial table of
-//! `partials` and `modal`. Snapshots of each body with a starter loaded (layout 1's theme and the dense one), the
-//! edits through the real editor and session (a stroke over the bars is one undo step), the overlays (a locked bar
-//! cannot be painted, a hidden one is not drawn), and the texts fit their places. The starters are read from disk at
-//! test time (`content/starters/`), so a starter's edit changes the picture, not this file.
+//! `partials` and `modal`. Snapshots of each body (layout 1's theme and the dense one), the edits through the real
+//! editor and session (a stroke over the bars is one undo step), the overlays (a locked bar cannot be painted, a
+//! hidden one is not drawn), and the texts fit their places.
+//!
+//! The snapshots and the edits run on patches this file builds ([`fixture`]), so a starter's edit changes nothing
+//! here; the starters are read from disk at test time (`content/starters/`) only to check that every body in them
+//! draws every parameter and that their values fit the cells.
 #![allow(
     clippy::disallowed_methods,
     reason = "a test: it reads the starters and the lesson packs from content/"
@@ -15,7 +18,7 @@ use std::path::Path;
 use egui::{Pos2, Rect, Ui, UiBuilder, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, SnapshotResults};
-use enth_patch::{ModuleId, ParamAddr, Patch};
+use enth_patch::{ModuleId, ModuleInstance, ModuleKind, ParamAddr, Patch};
 use enth_session::Session;
 use enth_ui::Theme;
 use enth_ui::editor::Editor;
@@ -23,15 +26,124 @@ use enth_ui::editor::cards::view::CardView;
 use enth_ui::editor::cards::{Card, Grip, Intent, Intents, bodies, ids};
 use enth_ui::editor::overlay::Emphasis;
 
-/// A starter patch, read from disk.
-fn starter(name: &str) -> Patch {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../content/starters")
-        .join(format!("{name}.patch.json"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    enth_patch::file::load(&text)
-        .unwrap_or_else(|e| panic!("{name}: {e:?}"))
-        .patch
+/// Every starter patch, read from disk, with its name.
+fn starters() -> Vec<(String, Patch)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/starters");
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let Some(name) = name.strip_suffix(".patch.json") else {
+            continue;
+        };
+        let text = std::fs::read_to_string(&path).unwrap();
+        let patch = enth_patch::file::load(&text)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"))
+            .patch;
+        out.push((name.to_owned(), patch));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    assert!(!out.is_empty(), "the starters are in {}", dir.display());
+    out
+}
+
+/// Sets `key` of `m` to `value`.
+fn set(m: &mut ModuleInstance, key: &str, value: f32) {
+    let i = m
+        .kind
+        .spec()
+        .params
+        .iter()
+        .position(|s| s.key == key)
+        .unwrap_or_else(|| panic!("{:?} has no {key}", m.kind));
+    m.values[i] = value;
+}
+
+/// A patch of this file's own with one module of a body kind, its values set to show what the body draws (a
+/// starter's edit changes nothing here). `pad1` and `spectrum1` are generators: A falls 3 dB a harmonic to the
+/// twelfth, B holds the odd harmonics to the 19th, and the macros are set. `partials1` (a generator) has five
+/// partials sounding, and `modal1` (a voice effect after the init patch's `osc1`) six modes; their other rows are off.
+fn fixture(module: &str) -> Patch {
+    const OFF: f32 = -60.0;
+    let mut patch = Patch::init();
+    let (kind, generator) = match module {
+        "pad1" => (ModuleKind::Pad, true),
+        "spectrum1" => (ModuleKind::Spectrum, true),
+        "partials1" => (ModuleKind::Partials, true),
+        "modal1" => (ModuleKind::Modal, false),
+        _ => panic!("no fixture for {module}"),
+    };
+    let mut m = ModuleInstance::new(id(module), kind);
+    match kind {
+        ModuleKind::Pad | ModuleKind::Spectrum => {
+            for k in 1..=24 {
+                let a = if k <= 12 { -3.0 * (k - 1) as f32 } else { OFF };
+                let b = if k % 2 == 1 && k <= 19 {
+                    -2.0 * (k - 1) as f32
+                } else {
+                    OFF
+                };
+                set(&mut m, &format!("a{k}"), a);
+                set(&mut m, &format!("b{k}"), b);
+            }
+            for (key, value) in [
+                ("morph", 35.0),
+                ("tilt", -1.5),
+                ("odd_even", 20.0),
+                ("formant", 4.0),
+                ("formant_gain", 6.0),
+            ] {
+                set(&mut m, key, value);
+            }
+            if kind == ModuleKind::Pad {
+                set(&mut m, "width", 40.0);
+                set(&mut m, "spread", 70.0);
+            }
+        }
+        _ => {
+            let rows: &[(f32, f32, f32)] = if kind == ModuleKind::Partials {
+                &[
+                    (1.0, 0.0, 6000.0),
+                    (2.76, -4.0, 3500.0),
+                    (5.4, -8.5, 2000.0),
+                    (8.93, -12.0, 1200.0),
+                    (13.34, -18.0, 700.0),
+                ]
+            } else {
+                &[
+                    (1.0, 0.0, 3000.0),
+                    (2.0, -3.0, 2200.0),
+                    (3.0, -6.0, 1500.0),
+                    (4.0, -10.0, 900.0),
+                    (5.0, -14.0, 600.0),
+                    (6.0, -20.0, 400.0),
+                ]
+            };
+            for k in 1..=16 {
+                let (r, l, d) = rows
+                    .get(k - 1)
+                    .copied()
+                    .unwrap_or((k as f32, OFF, 60_000.0));
+                set(&mut m, &format!("r{k}"), r);
+                set(&mut m, &format!("l{k}"), l);
+                if kind == ModuleKind::Partials || k <= rows.len() {
+                    set(&mut m, &format!("d{k}"), d);
+                }
+            }
+            if kind == ModuleKind::Modal {
+                set(&mut m, "structure", 30.0);
+                set(&mut m, "position", 25.0);
+            } else {
+                set(&mut m, "stretch", 12.0);
+            }
+        }
+    }
+    if generator {
+        patch.generators = vec![m];
+    } else {
+        patch.voice_fx = vec![m];
+    }
+    patch
 }
 
 fn id(s: &str) -> ModuleId {
@@ -97,30 +209,19 @@ fn card_snapshot(results: &mut SnapshotResults, name: &str, view: CardView, shap
     results.extend_harness(&mut h);
 }
 
-/// Each body with a starter loaded, as layout 1 and the dense layout draw it (`mallet` holds a `comb`, so the plugin
-/// draws it dense; the other three open in layout 1): its strip or lane card, and once with "More" open.
+/// Each body on its [`fixture`], as layout 1 and the dense layout draw it: its strip or lane card, and once with
+/// "More" open.
 #[test]
 fn body_snapshots() {
     let mut results = SnapshotResults::new();
-    let cases: [(&str, &str, &str, Shape); 5] = [
-        ("body_pad_choir", "choir-pad", "pad1", Shape::Strip),
-        (
-            "body_spectrum_morph_lead",
-            "morph-lead",
-            "spectrum1",
-            Shape::Strip,
-        ),
-        (
-            "body_partials_bell",
-            "bell-glass",
-            "partials1",
-            Shape::Strip,
-        ),
-        ("body_modal_bell", "bell-glass", "modal1", Shape::Lane),
-        ("body_modal_mallet", "mallet", "modal1", Shape::Lane),
+    let cases: [(&str, &str, Shape); 4] = [
+        ("body_pad", "pad1", Shape::Strip),
+        ("body_spectrum", "spectrum1", Shape::Strip),
+        ("body_partials", "partials1", Shape::Strip),
+        ("body_modal", "modal1", Shape::Lane),
     ];
-    for (name, patch, module, shape) in cases {
-        let patch = starter(patch);
+    for (name, module, shape) in cases {
+        let patch = fixture(module);
         let view = module_view(&patch, module);
         card_snapshot(&mut results, name, view.clone(), shape);
         let mut dense = view.clone();
@@ -134,7 +235,7 @@ fn body_snapshots() {
         );
     }
     // A generator in a band of lane cards (a layout that stacks them, e.g. lane PLG's band arrangement).
-    let patch = starter("choir-pad");
+    let patch = fixture("pad1");
     card_snapshot(
         &mut results,
         "body_pad_lane",
@@ -224,7 +325,7 @@ fn on_bar(bar: Rect, fraction: f32) -> Pos2 {
 
 #[test]
 fn a_stroke_over_the_bars_paints_every_bar_it_crosses_and_one_undo_restores_them_all() {
-    let patch = starter("choir-pad");
+    let patch = fixture("pad1");
     let mut h = editor(patch.clone());
     h.run_steps(3);
     let from = rect_of(&h, "A harmonic 3");
@@ -278,7 +379,7 @@ fn a_stroke_over_the_bars_paints_every_bar_it_crosses_and_one_undo_restores_them
 
 #[test]
 fn a_click_on_a_bar_sets_it_and_a_right_click_types_a_value() {
-    let patch = starter("morph-lead");
+    let patch = fixture("spectrum1");
     let mut h = editor(patch);
     h.run_steps(3);
     let bar = rect_of(&h, "B harmonic 5");
@@ -350,7 +451,7 @@ fn param_mut<'v>(view: &'v mut CardView, key: &str) -> &'v mut enth_ui::editor::
 
 #[test]
 fn a_locked_bar_is_not_painted_a_hidden_one_is_not_drawn_and_a_dimmed_one_stays_editable() {
-    let patch = starter("choir-pad");
+    let patch = fixture("pad1");
     let mut h = bench(patch.clone(), "pad1", |view| {
         param_mut(view, "a5").locked = true;
         param_mut(view, "a6").emphasis = Emphasis::Hidden;
@@ -410,13 +511,26 @@ fn a_locked_bar_is_not_painted_a_hidden_one_is_not_drawn_and_a_dimmed_one_stays_
     );
 }
 
+/// Every parameter of a body's card with "More" open is drawn once, as its own control: on the fixtures, and on every
+/// module with a body in every starter (read from disk, whatever its values).
 #[test]
 fn every_level_is_its_own_control_and_every_parameter_is_drawn_once() {
-    for (patch, module) in [("choir-pad", "pad1"), ("morph-lead", "spectrum1")] {
-        let patch = starter(patch);
-        let view = module_view(&patch, module).with_more(true);
+    let mut cards: Vec<(String, Patch, ModuleId)> = ["pad1", "spectrum1", "partials1", "modal1"]
+        .into_iter()
+        .map(|module| (format!("fixture {module}"), fixture(module), id(module)))
+        .collect();
+    for (name, patch) in starters() {
+        for (_, m) in patch.modules() {
+            if bodies::of(enth_ui::editor::cards::view::CardKind::Module(m.kind)).is_some() {
+                cards.push((name.clone(), patch.clone(), m.id.clone()));
+            }
+        }
+    }
+    for (name, patch, module) in cards {
+        let (_, m) = patch.find(&module).unwrap();
+        let view = CardView::module(&patch, m).with_more(true);
         assert!(bodies::of(view.kind).is_some(), "{module} has a body");
-        let mut h = bench(patch, module, |view| view.more_open = true);
+        let mut h = bench(patch.clone(), module.as_str(), |view| view.more_open = true);
         h.run_steps(2);
         let mut missing = Vec::new();
         for p in &view.params {
@@ -424,9 +538,14 @@ fn every_level_is_its_own_control_and_every_parameter_is_drawn_once() {
                 missing.push(p.addr.to_string());
             }
         }
-        assert!(missing.is_empty(), "{module}: not drawn: {missing:?}");
-        // "More" holds the phase settings and the seed; the bars and the knobs show without it.
-        let closed = module_view(&starter_of(module), module);
+        assert!(
+            missing.is_empty(),
+            "{name}: {module}: not drawn: {missing:?}"
+        );
+    }
+    // "More" holds a harmonic body's phase settings and seed; its bars and knobs show without it.
+    for module in ["pad1", "spectrum1"] {
+        let closed = module_view(&fixture(module), module);
         let behind: Vec<&str> = closed.hidden().map(|p| p.spec.key).collect();
         assert!(
             behind.contains(&"seed") && behind.contains(&"phase_mode"),
@@ -440,17 +559,10 @@ fn every_level_is_its_own_control_and_every_parameter_is_drawn_once() {
     }
 }
 
-fn starter_of(module: &str) -> Patch {
-    starter(match module {
-        "pad1" => "choir-pad",
-        _ => "morph-lead",
-    })
-}
-
 /// The status line over a bar reads its path and its level ("off" at the bottom).
 #[test]
 fn a_hovered_bar_reads_its_level_on_the_status_line() {
-    let patch = starter("choir-pad");
+    let patch = fixture("pad1");
     let t = Theme::dark();
     let theme = t.clone();
     let mut h = Harness::builder()
@@ -476,7 +588,7 @@ fn a_hovered_bar_reads_its_level_on_the_status_line() {
     let bar = rect_of(&h, "A harmonic 2");
     h.hover_at(bar.center());
     h.run_steps(2);
-    assert_eq!(h.state().1.clone().unwrap().value, "\u{2212}4 dB");
+    assert_eq!(h.state().1.clone().unwrap().value, "\u{2212}3 dB");
 }
 
 /// Where the control of `a` is drawn (by its id: two cards of a patch may have controls of the same name).
@@ -489,7 +601,7 @@ fn control_at<S>(h: &Harness<'_, S>, a: &str) -> Rect {
 
 #[test]
 fn a_drag_on_a_cell_edits_its_row_and_one_undo_restores_it() {
-    let patch = starter("bell-glass");
+    let patch = fixture("partials1");
     let mut h = editor(patch.clone());
     h.run_steps(3);
     let at = control_at(&h, "partials1.r2").center();
@@ -515,7 +627,7 @@ fn a_drag_on_a_cell_edits_its_row_and_one_undo_restores_it() {
 
 #[test]
 fn a_double_click_on_a_cell_types_a_value_with_its_unit() {
-    let mut h = editor(starter("bell-glass"));
+    let mut h = editor(fixture("partials1"));
     h.run_steps(3);
     let at = control_at(&h, "partials1.d3").center();
     h.hover_at(at);
@@ -549,7 +661,7 @@ fn a_double_click_on_a_cell_types_a_value_with_its_unit() {
 
 #[test]
 fn the_table_shows_the_rows_in_use_and_one_more_and_more_shows_all() {
-    let patch = starter("bell-glass");
+    let patch = fixture("partials1");
     let view = module_view(&patch, "partials1");
     let shown: Vec<&str> = view.shown().map(|p| p.spec.key).collect();
     // Five partials sound: rows 1 to 6 before "More".
@@ -583,7 +695,7 @@ fn the_table_shows_the_rows_in_use_and_one_more_and_more_shows_all() {
 
 #[test]
 fn a_locked_cell_takes_no_drag_and_a_hidden_one_is_not_drawn() {
-    let patch = starter("bell-glass");
+    let patch = fixture("partials1");
     let mut h = bench(patch.clone(), "partials1", |view| {
         param_mut(view, "r2").locked = true;
         param_mut(view, "r3").emphasis = Emphasis::Hidden;
@@ -604,10 +716,13 @@ fn a_locked_cell_takes_no_drag_and_a_hidden_one_is_not_drawn() {
 }
 
 /// The texts of a cell fit its column, in layout 1's theme and the dense one: every value at the ends and the default
-/// of its range, and every value of the starters.
+/// of its range, and every value of the fixtures and of the starters (read from disk).
 #[test]
 fn every_cell_and_caption_fits_its_place_in_both_densities() {
-    let patches = ["bell-glass", "mallet", "choir-pad", "morph-lead"].map(starter);
+    let mut patches: Vec<Patch> = ["pad1", "spectrum1", "partials1", "modal1"]
+        .map(fixture)
+        .into();
+    patches.extend(starters().into_iter().map(|(_, p)| p));
     let ctx = egui::Context::default();
     let mut cut = Vec::new();
     for dense in [false, true] {
@@ -675,11 +790,8 @@ fn every_cell_and_caption_fits_its_place_in_both_densities() {
 /// meanwhile; a `spectrum`'s plan builds in a few ms, so its stroke reaches the session as it goes.
 #[test]
 fn a_pads_stroke_waits_for_the_release_and_shows_on_its_bars_meanwhile() {
-    for (name, module, held) in [
-        ("choir-pad", "pad1", true),
-        ("morph-lead", "spectrum1", false),
-    ] {
-        let patch = starter(name);
+    for (module, held) in [("pad1", true), ("spectrum1", false)] {
+        let patch = fixture(module);
         let mut h = editor(patch.clone());
         h.run_steps(3);
         let a4 = format!("{module}.a4");
@@ -722,7 +834,7 @@ fn a_pads_stroke_waits_for_the_release_and_shows_on_its_bars_meanwhile() {
 fn no_body_kind_is_in_a_generated_patch_a_lesson_or_an_add_menu() {
     use enth_challenge::random;
     use enth_challenge::spec::{LATEST_GENERATOR, LATEST_TEMPLATE};
-    use enth_patch::{ModuleKind, Section};
+    use enth_patch::Section;
     let kinds: Vec<ModuleKind> = bodies::BODIES
         .iter()
         .flat_map(|b| b.kinds.iter().copied())
@@ -818,7 +930,6 @@ fn no_body_kind_is_in_a_generated_patch_a_lesson_or_an_add_menu() {
 /// how to store one (lane UIB).
 #[test]
 fn an_asset_kind_without_a_sound_says_so_on_its_card() {
-    use enth_patch::{ModuleInstance, ModuleKind};
     use enth_ui::editor::cards::view::Note;
     let mut patch = Patch::init();
     patch

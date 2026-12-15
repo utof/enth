@@ -177,8 +177,16 @@ fn idle(rig: &mut Rig, n: usize) -> Vec<Duration> {
 
 #[test]
 fn painting_the_bars_of_a_pad_and_a_spectrum() {
-    for (name, module) in [("choir-pad", "pad1"), ("morph-lead", "spectrum1")] {
+    // The starters are read from disk (another lane may change them): the first module of the kind in each.
+    for (name, kind) in [
+        ("choir-pad", enth_patch::ModuleKind::Pad),
+        ("morph-lead", enth_patch::ModuleKind::Spectrum),
+    ] {
         let patch = starter(name);
+        let Some((_, m)) = patch.modules().find(|(_, m)| m.kind == kind) else {
+            panic!("{name} holds no {kind:?}: pick another starter for this measure");
+        };
+        let module = &m.id.as_str().to_owned();
         let mut rig = Rig::new(patch.clone());
         for _ in 0..6 {
             rig.audio();
@@ -191,10 +199,18 @@ fn painting_the_bars_of_a_pad_and_a_spectrum() {
         println!("{module}: plans sent by the stroke: {}", after - before);
         // The stroke is one undo step, whatever the plans: a SetParam per bar it changed (a bar already at the
         // painted level is left alone).
+        let changed = (1..=24)
+            .filter(|k| {
+                let a: ParamAddr = format!("{module}.a{k}").parse().unwrap();
+                patch.value(&a) != rig.session.patch().value(&a)
+            })
+            .count();
         let step = rig.session.history().next_undo().expect("the stroke");
-        assert!(
-            (20..=24).contains(&step.forward.len()),
-            "{module}: a SetParam per bar: {step:?}"
+        assert!(changed > 0, "{module}: the stroke painted");
+        assert_eq!(
+            step.forward.len(),
+            changed,
+            "{module}: a SetParam per bar it changed: {step:?}"
         );
         assert!(rig.session.undo().unwrap());
         assert!(enth_patch::canon::identical(&patch, rig.session.patch()));
