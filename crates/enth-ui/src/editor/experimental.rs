@@ -107,7 +107,9 @@ pub fn line(kind: ModuleKind) -> Option<&'static str> {
 pub fn item_hint(kind: ModuleKind) -> String {
     let line = line(kind).unwrap_or_default();
     if kind.takes_asset() {
-        format!("{line} Added from here it has no sound stored and plays silence: its card says how to store one.")
+        format!(
+            "{line} Added from here it has no sound stored and plays silence: its card says how to store one."
+        )
     } else {
         line.to_owned()
     }
