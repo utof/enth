@@ -13,7 +13,8 @@
 //! never calls `GuiContext::set_state`. A load sets the parameters first, then `enth`, then `patch`; the patch wins
 //! (the session neither folds the restored host values during the load nor lets the engine keep remembered host
 //! slot values), and [`crate::Shared::rebaseline`] makes `process()` adopt the restored host values without sending
-//! them. A save folds the host's values into the patch first (only values that changed since the session last saw
+//! them. Then the shell shows the loaded patch's macro and slot values on the parameters and asks the host to re-read
+//! them (lane PLG, `ShellRequest::ShowPatch`), so the host shows what plays. A save folds the host's values into the patch first (only values that changed since the session last saw
 //! them, and only on a true difference), so the saved parameters and the saved patch agree.
 
 use std::sync::Arc;
@@ -63,22 +64,18 @@ impl PersistentField<'_, Box<RawValue>> for PatchField {
     fn set(&self, new_value: Box<RawValue>) {
         // nice-plug has set the parameters already: these are the restored values.
         let restored = self.shared.host_values();
-        // Before the plan goes out: a `process()` that already saw the restored values sends them to the old plan,
-        // whose remembered slot values the new plan forgets; the next one takes exactly these values as sent, so
-        // only a value the host changes after this point (an automation lane's first value) reaches the engine.
-        if let Some(restored) = &restored {
-            self.shared.restored.store(restored);
-        }
-        self.shared.rebaseline.store(true, Ordering::Release);
-        // Record them as the session's baseline now (the load's first fold only records), so a host change after the
-        // load and before the next fold (a save, an editor frame) is folded rather than taken as the baseline and
-        // lost.
         let (_report, host) = self.shared.with_session(|s| {
-            let report = s.load_patch(new_value.get());
+            // Before the plan goes out (and under the session lock, which every writer of `restored` holds): a
+            // `process()` that already saw the restored values sends them to the old plan, whose remembered slot
+            // values the new plan forgets; the next one takes exactly these values as sent.
             if let Some(restored) = &restored {
-                s.fold_host(restored);
+                self.shared.restored.store(restored);
             }
-            report
+            self.shared.rebaseline.store(true, Ordering::Release);
+            // The load asks the shell to show the patch's values on the parameters (lane PLG): `with_session` sets
+            // them, takes them as sent and records them as the session's baseline before unlocking, so only a value
+            // the host changes after that (an automation lane's first value) reaches the engine or the patch.
+            s.load_patch(new_value.get())
         });
         debug_assert_eq!(host.len(), 0, "a load makes no host writes");
     }

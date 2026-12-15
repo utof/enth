@@ -417,6 +417,14 @@ pub enum ShellRequest {
     /// The patch changed through the editor (edits, undo, redo), which the host cannot see. Coalesce per frame; the
     /// shell marks the host project dirty through the fork's `HostRequests::mark_dirty()` (patch 6).
     PatchEdited,
+    /// A whole patch replaced the old one (a host state load, an editor preset load and its undo and redo, a Recreate
+    /// round's or a lesson's seat: every caller of the host baseline's reset; once per drain), so the host's 72
+    /// parameters still show the old values (lane PLG). Under the session lock the shell sets all 72 to
+    /// [`Session::host_values`] the way a state restore sets parameters (no gesture, no output event: nothing the
+    /// host records as automation), makes `process()` take them as sent and records them as the fold's baseline
+    /// ([`Session::fold_host`]), so the sound and the patch do not change; a later move of a host parameter then
+    /// continues from the patch's value.
+    ShowPatch,
 }
 
 /// The editor's read model: what `enth-ui` reads every frame. [`Session`] implements it; a kittest fake may too.

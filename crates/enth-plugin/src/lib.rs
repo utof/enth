@@ -236,6 +236,12 @@ impl Shared {
             {
                 self.set_names(session.patch());
             }
+            if requests
+                .iter()
+                .any(|r| matches!(r, ShellRequest::ShowPatch))
+            {
+                self.show_patch(&mut session);
+            }
             (
                 result,
                 (requests, game, learn, create, duel, ear),
@@ -271,6 +277,25 @@ impl Shared {
             let name = enth_session::bridge::host_param_name(patch, p);
             param.set_display_name((name != param.name()).then_some(name));
         }
+    }
+
+    /// Show the session's patch on the host's parameters ([`ShellRequest::ShowPatch`], lane PLG), under the session
+    /// lock: after a load all 72 take [`enth_session::Session::host_values`] (the 8 macros' values, each slot its
+    /// target's value, an empty slot 0.5), set the way nice-plug's state restore sets parameters
+    /// ([`EnthParams::show`]: no gesture, no output event, so the host records no automation). `process()` takes them
+    /// as already sent ([`Shared::rebaseline`], [`process::Restored`]) and the session records them as the fold's
+    /// baseline, so neither sends the change to the engine nor folds it into the patch: the sound is the patch's,
+    /// exactly as before. A later move of a host parameter then starts from the patch's value, where it used to start
+    /// from the old patch's (or the default) and jump.
+    fn show_patch(&self, session: &mut Session) {
+        let Some(params) = self.params.get().and_then(Weak::upgrade) else {
+            return;
+        };
+        let shown = session.host_values();
+        params.show(&shown);
+        self.restored.store(&shown);
+        self.rebaseline.store(true, Ordering::Release);
+        let _baseline = session.fold_host(&shown);
     }
 
     /// After unlocking: store the monitor bypass, ask the host to re-read renamed parameters, mark the host project
@@ -327,6 +352,12 @@ impl Shared {
                 }
                 ShellRequest::Host(_) => host.push(request),
                 ShellRequest::PatchEdited => dirty = true,
+                // `ShowPatch` was shown under the lock (`show_patch`); nothing to ask the host. After a CLAP host
+                // state load nice-plug asks for `rescan(VALUES)` itself (`Task::StateChanged`), and a VST3 host
+                // re-reads the values after `setState`. After an editor load (a preset, its undo and redo, a Recreate
+                // or lesson seat) no host is told: REAPER 7.82 reads each value from the plugin when it needs it (lane
+                // PLG's `host-values` and `preset-load` scenarios, CLAP and VST3), but a host that caches values would
+                // need a value rescan request, which nice-plug's `HostRequests` does not offer (a fork patch).
                 _ => {}
             }
         }

@@ -59,7 +59,8 @@ safe(function()
     expect("before-undo", "B", 0.6),
     act(function() undoable("enth: macro 1", noop) end),
     act(function() reaper.Undo_DoUndo2(0) end),
-    expect("undo-macro", "B", 0.0),
+    -- The state of the "load B" point: B's own macro 1 (0.25), which the host has shown since the load (lane PLG).
+    expect("undo-macro", "B", 0.25),
     act(function() reaper.Undo_DoUndo2(0) end),
     expect("undo-load-b", "A"),
     act(function() reaper.Undo_DoUndo2(0) end),

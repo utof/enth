@@ -143,7 +143,11 @@ fn a_load_clears_the_history_and_counts_as_saved() {
     let history = session.history();
     assert!(!history.can_undo() && !history.can_redo() && !history.is_dirty());
     let requests: Vec<_> = session.drain_requests().collect();
-    assert_eq!(requests, vec![ShellRequest::RenameParams]);
+    assert_eq!(
+        requests,
+        vec![ShellRequest::ShowPatch, ShellRequest::RenameParams],
+        "the host is shown the loaded patch's values (lane PLG) and its names"
+    );
 }
 
 #[test]
@@ -890,7 +894,7 @@ fn the_bend_range_is_saved_only_when_it_is_not_the_default() {
         r#"{"schema":"enth.plugin-state/1","monitor":{"fx_bypass":false},"ui":{"layout":"lanes","scale_percent":100,"advanced":false},"midi":{"bend_range":48}}"#
     );
     let mut other = Session::default();
-    other.load_instance(&text);
+    let _ = other.load_instance(&text);
     assert_eq!(other.instance().bend_range(), 48);
     let requests: Vec<_> = other.drain_requests().collect();
     assert_eq!(
