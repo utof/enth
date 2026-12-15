@@ -216,6 +216,12 @@ pub struct RppApplyOut {
     pub forced: bool,
     /// The patch differs from the one the instance had.
     pub changed: bool,
+    /// The module kinds the candidate uses that the instance's patch did not, sorted (`["chorus", "wt"]`): the plugin
+    /// in the project must be a build that knows them, or it plays its init patch while this apply still reads back as
+    /// verified (F2 of the second review). Left out when there are none (lane FXB, 2026-12-15, additive within
+    /// version 2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_kinds: Vec<String>,
     /// The lines of the file replaced (`first` from 1, how many before and after); every other line is the project's.
     pub lines: RppLinesOut,
     /// The written file was read back: the instance holds the new patch and every other line is unchanged.

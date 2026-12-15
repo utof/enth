@@ -685,3 +685,56 @@ fn a_container_before_an_instance_is_one_plugin_of_its_chain() {
     let l = json(&run(&["rpp", "list", &s.write("before.rpp", &doc)]));
     assert_eq!(l["instances"][0].get("container"), None, "{l}");
 }
+
+/// F2, the CLI half (review 2, 2026-12-15): a candidate with a module kind the plugin in the project does not know
+/// loads in the CLI and falls back to the init patch in the plugin. `apply` lists the kinds the candidate uses that
+/// the instance's patch does not (`new_kinds`, absent when none) and says the plugin must be a build that knows them.
+#[test]
+fn apply_names_the_kinds_the_instance_does_not_use_yet() {
+    let s = Scratch::new("rpp_new_kinds");
+    let p = project(&s, "roundtrip-clap.rpp");
+    let fp = rpp::instances(&std::fs::read_to_string(&p).unwrap()).unwrap()[0].fingerprint();
+    // The same kinds as the instance's patch (init's osc, svf and adsr): no note, no field.
+    let same = candidate(&s);
+    let o = run(&["rpp", "apply", &p, &same, "--fingerprint", &fp]);
+    let v = json(&o);
+    assert_eq!(o.code, 0, "{v}");
+    assert_eq!(v.get("new_kinds"), None, "{v}");
+    assert!(
+        !v["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n.as_str().unwrap().contains("knows")),
+        "{v}"
+    );
+    // A wavetable oscillator and a chorus: the instance's patch has neither.
+    let more = s.new_patch("init", "more.patch.json");
+    let o = run(&[
+        "apply",
+        &more,
+        "--ops",
+        r#"[{"add":"wt","id":"wt1"},{"add":"chorus","id":"chorus1"}]"#,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let o = run(&[
+        "rpp",
+        "apply",
+        &p,
+        &more,
+        "--fingerprint",
+        &fp,
+        "--out",
+        &s.path("more.rpp"),
+    ]);
+    let v = json(&o);
+    assert_eq!(o.code, 0, "{v}");
+    assert_eq!(v["new_kinds"], serde_json::json!(["chorus", "wt"]), "{v}");
+    assert!(
+        v["notes"].as_array().unwrap().iter().any(|n| {
+            let n = n.as_str().unwrap();
+            n.contains("chorus, wt") && n.contains("build that knows them")
+        }),
+        "{v}"
+    );
+}

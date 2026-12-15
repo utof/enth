@@ -33,6 +33,7 @@
 //! `bad_rpp`, `no_instance`, `in_container`, `stale_fingerprint`, a candidate patch's own codes; exit 4 `write_failed`,
 //! `verify_failed`; exit 5 `file_not_found`.
 
+use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -462,6 +463,18 @@ pub(super) fn write_backup(project: &Path, bytes: &[u8]) -> Result<PathBuf, CliE
     ))
 }
 
+/// The module kinds a patch's JSON names in its four sections (F2 of the second review). Read from the text, not
+/// through the CLI's catalogue, so a kind this build does not know is still counted.
+fn module_kinds(patch: &str) -> BTreeSet<String> {
+    let v: serde_json::Value = serde_json::from_str(patch).unwrap_or_default();
+    enth_patch::Section::ALL
+        .iter()
+        .filter_map(|s| v[s.key()].as_array())
+        .flatten()
+        .filter_map(|m| m["kind"].as_str().map(str::to_owned))
+        .collect()
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(x), Ok(y)) => x == y,
@@ -604,6 +617,18 @@ fn apply(a: &Apply<'_>) -> Res {
             if new.offline { "offline" } else { "bypassed" }
         ));
     }
+    // F2: a plugin build that does not know a kind keeps the text it cannot load and plays its init patch, and the
+    // read-back above cannot tell (it reads the text). Say which kinds the plugin must know.
+    let new_kinds: Vec<String> = module_kinds(&text)
+        .difference(&module_kinds(&inst.patch))
+        .cloned()
+        .collect();
+    if !new_kinds.is_empty() {
+        notes.push(format!(
+            "the candidate uses module kinds the instance's patch does not: {}; the plugin in the project must be a build that knows them (an older one keeps the patch text but plays its init patch, and this read-back cannot tell): open the project in REAPER and check the instance sounds",
+            new_kinds.join(", ")
+        ));
+    }
     if forced {
         notes.push(if a.fingerprint.is_some() {
             format!("--force wrote over a patch whose fingerprint was {before}, not the one given")
@@ -630,6 +655,7 @@ fn apply(a: &Apply<'_>) -> Res {
         instance: instance_out(k, new),
         fingerprint_before: before,
         changed: inst.patch != text,
+        new_kinds,
         fingerprint,
         forced,
         lines: RppLinesOut {

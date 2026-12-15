@@ -183,6 +183,13 @@ expression: v
       "$ref": "#/$defs/RppLinesOut",
       "description": "The lines of the file replaced (`first` from 1, how many before and after); every other line is the project's."
     },
+    "new_kinds": {
+      "description": "The module kinds the candidate uses that the instance's patch did not, sorted (`[\"chorus\", \"wt\"]`): the plugin\nin the project must be a build that knows them, or it plays its init patch while this apply still reads back as\nverified (F2 of the second review). Left out when there are none (lane FXB, 2026-12-15, additive within\nversion 2).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "notes": {
       "description": "What the owner should know.",
       "items": {
