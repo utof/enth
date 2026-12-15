@@ -260,6 +260,8 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     ("limiter", ModuleAlias::Kind(ModuleKind::Safety)),
     // Lane GLO's hidden kind: its key only.
     ("glottis", ModuleAlias::Kind(ModuleKind::Glottis)),
+    // Lane SNP's hidden kind: its key only, as `spectrum`'s.
+    ("partials", ModuleAlias::Kind(ModuleKind::Partials)),
 ];
 
 /// The keys among `keys` that the guessed parameter name `param` may mean.

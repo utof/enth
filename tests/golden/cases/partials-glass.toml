@@ -1,0 +1,19 @@
+description = "SNP: the hidden partials module as a struck wine glass (the Csound manual's modal ratios 1, 2.32, 4.25, 6.63, 9.38; levels 0, -4, -9, -14, -20 dB; decays 6, 3.5, 2, 1.2 and 0.8 s, the other eleven partials off) at C5 (key 72) and, overlapping, A3 (key 57), level 50 %, reset phases, under a gate envelope (attack 0, decay 0, sustain 100 %, release 0). Pins the rotator kernel, the bank's normalisation and the per-partial decays."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 72, velocity = 1.0, on_s = 0.0, off_s = 0.9 },
+    { key = 57, velocity = 1.0, on_s = 0.3, off_s = 0.9 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [
+    { id = "partials1", kind = "partials", params = { phase_mode = "reset", level = 50, r1 = 1, r2 = 2.32, r3 = 4.25, r4 = 6.63, r5 = 9.38, l1 = 0, l2 = -4, l3 = -9, l4 = -14, l5 = -20, l6 = -60, l7 = -60, l8 = -60, l9 = -60, l10 = -60, l11 = -60, l12 = -60, l13 = -60, l14 = -60, l15 = -60, l16 = -60, d1 = 6000, d2 = 3500, d3 = 2000, d4 = 1200, d5 = 800 } },
+]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]

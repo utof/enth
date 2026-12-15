@@ -187,6 +187,8 @@ mod delay_send;
 mod glottis;
 mod reverb_send;
 mod width;
+// Lane SNP (2026-12-15): the hidden partial bank.
+mod partials;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
 pub use builtin::{
@@ -211,6 +213,10 @@ pub use mseg::{
 pub use noise::{NOISE_COLORS, NOISE_PARAMS, NoiseColor, NoiseParam};
 pub use osc::{OSC_PARAMS, OscParam, WAVES, WAVETABLES, Wave, Wavetable};
 pub use ott::{OTT_PARAMS, OttParam};
+pub use partials::{
+    PARTIALS, PARTIALS_BASE, PARTIALS_HOLD_MS, PARTIALS_OFF_DB, PARTIALS_PARAMS,
+    PARTIALS_RATIO_RANGE, PartialField, PartialsParam, partial_param,
+};
 pub use phaser::{PHASER_PARAMS, PhaserParam};
 pub use reverb::{REVERB_PARAMS, ReverbParam};
 pub use safety::{SAFETY_PARAMS, SafetyParam};
@@ -419,6 +425,8 @@ pub enum ModuleKind {
     /// A voiced source for the `vocal` filter: an LF glottal pulse from pressed to breathy, with pulsed breath and
     /// cycle irregularity (lane GLO, 2026-12-15; hidden).
     Glottis = 24,
+    /// A bank of 16 sine partials, each with its own ratio, level and decay (lane SNP, 2026-12-15; hidden).
+    Partials = 25,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -805,6 +813,20 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         },
         hidden: true,
     },
+    ModuleSpec {
+        kind: ModuleKind::Partials,
+        key: "partials",
+        name: "Partial bank",
+        id_prefix: "partials",
+        section: Section::Generators,
+        time_based: false,
+        params: &PARTIALS_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A pitched tone built from 16 sine partials, each at its own ratio to the note, level and decay: glass, bells, bars and other tones whose partials are not harmonics.",
+        },
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -835,6 +857,7 @@ impl ModuleKind {
         ModuleKind::Spectrum,
         ModuleKind::Safety,
         ModuleKind::Glottis,
+        ModuleKind::Partials,
     ];
 
     /// Lane WID's hidden kinds (2026-12-14), in discriminant order (19–21).
@@ -933,7 +956,8 @@ impl ModuleKind {
             | ModuleKind::Ladder
             | ModuleKind::Vocal
             | ModuleKind::Spectrum
-            | ModuleKind::Glottis => Rate::Voice,
+            | ModuleKind::Glottis
+            | ModuleKind::Partials => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
             | ModuleKind::Ott
@@ -1200,8 +1224,8 @@ mod tests {
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
         // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22), lane SAF
-        // `safety` (23) and lane GLO `glottis` (24), each hidden until a listing lane lists it.
-        assert_eq!(ModuleKind::ALL.len(), 25);
+        // `safety` (23), lane GLO `glottis` (24) and lane SNP `partials` (25), each hidden until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 26);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
@@ -1217,6 +1241,11 @@ mod tests {
         assert_eq!(ModuleKind::ALL[24], ModuleKind::Glottis);
         assert_eq!(ModuleKind::Glottis.section(), Section::Generators);
         assert!(ModuleKind::Glottis.is_hidden());
+        assert_eq!(ModuleKind::from_key("partials"), Some(ModuleKind::Partials));
+        assert_eq!(ModuleKind::Partials as u8, 25);
+        assert_eq!(ModuleKind::ALL[25], ModuleKind::Partials);
+        assert_eq!(ModuleKind::Partials.section(), Section::Generators);
+        assert!(ModuleKind::Partials.is_hidden());
     }
 
     /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
@@ -1308,6 +1337,13 @@ mod tests {
         let k = ModuleKind::Glottis;
         assert_eq!(k.rate(&k.defaults()), Rate::Voice);
         assert_eq!(k.params().len(), 13);
+    }
+
+    #[test]
+    fn partials_run_per_voice() {
+        let k = ModuleKind::Partials;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 57);
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub mod handoff;
 pub mod lesson;
 pub mod phrase;
 pub mod rpp_audition;
+pub mod spectrum;
 pub mod types;
 
 use schemars::JsonSchema;
@@ -31,6 +32,7 @@ pub use handoff::*;
 pub use lesson::*;
 pub use phrase::*;
 pub use rpp_audition::*;
+pub use spectrum::*;
 pub use types::*;
 
 /// The schema id of every object, `enth.<name>/<version>`. A shape change or a change of meaning bumps the
@@ -130,6 +132,8 @@ pub mod ids {
     pub const RPP_AUDITION: &str = "enth.rpp-audition/2";
     /// `enth rpp check` (lane EXC): whether an audition's clips still stand for the project.
     pub const RPP_CHECK: &str = "enth.rpp-check/1";
+    /// `enth spectrum` (lane SNP).
+    pub const SPECTRUM: &str = "enth.spectrum/1";
     /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).
     pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
     /// `enth phrase judge` (lane PHR).
@@ -464,6 +468,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::RPP_CHECK,
         describes: "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
         generate: gen_schema::<RppCheckOut>,
+    },
+    Entry {
+        name: "spectrum",
+        id: ids::SPECTRUM,
+        describes: "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
+        generate: gen_schema::<SpectrumSnapshotOut>,
     },
     Entry {
         name: "phrase-spec",

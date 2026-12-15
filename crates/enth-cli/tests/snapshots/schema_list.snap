@@ -254,6 +254,11 @@ exit: 0
       "name": "rpp-check"
     },
     {
+      "describes": "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
+      "id": "enth.spectrum/1",
+      "name": "spectrum"
+    },
+    {
       "describes": "what enth phrase reads (a target that may be a full mix, the performance, the current patch, and windows with a role and a focus)",
       "id": "enth.phrase-spec/1",
       "name": "phrase-spec"

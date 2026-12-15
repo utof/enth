@@ -152,6 +152,16 @@ Appended after lane SAF's `safety` (23) and **hidden** the same way as `spectrum
 
 A voiced source for `vocal`: everything is modulatable but the phase controls, and nothing is structural (one table per process, shared, built in about 0.1 s by the first `glottis` prepared). It is a new kind rather than an `osc` wave because a glottal pulse needs its own controls (`rd`, the pulsed breath, the per-cycle irregularity) and `osc.wave` is pinned (rule 1).
 
+## Lane SNP's hidden kind (2026-12-15)
+
+Appended after lane GLO's `glottis` (24) and **hidden** the same way as `spectrum`, until a listing lane gives it an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `partials` | 25 | generators | 57 (16 ratios, levels and decays; `stretch`, `decay_tilt`, `detune`; `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`) | 16 held partials at a saw's ratios and levels | [partials.md](partials.md) (lane SNP, 2026-12-15) |
+
+A bank of 16 sine partials per voice (complex rotators, renormalised per segment), each with a free ratio, a level and a decay: inharmonic tones (a glass, a bell) that a single-cycle table cannot hold. Nothing is structural; `semi`, `fine` and `level` are modulatable. Its ratios, levels and decays are set and read as lists in the CLI (`partials1.ratios`, `.levels`, `.decays`), and `enth spectrum FILE@START --partials` reads them from a sound ([agent-cli.md](../agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)).
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.

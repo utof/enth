@@ -61,6 +61,7 @@ exit: 3
     "rpp-apply",
     "rpp-audition",
     "rpp-check",
+    "spectrum",
     "phrase-spec",
     "phrase-judge",
     "phrase-rank",

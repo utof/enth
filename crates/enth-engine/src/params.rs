@@ -102,6 +102,11 @@ use enth_patch::catalogue::GlottisParam;
 
 param_index!(GlottisParam);
 
+// Lane SNP (the hidden `partials` kind).
+use enth_patch::catalogue::PartialsParam;
+
+param_index!(PartialsParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {
