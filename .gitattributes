@@ -16,6 +16,12 @@ tests/golden/draw/** text eol=lf
 # Text pins read with `include_str!` and compared or hashed as text: the model contract's layout, generator v1's
 # catalogue and the reverb fixtures (golden.yml's Windows job failed `the_v1_layout_is_pinned` on 5082fec).
 crates/enth-solver/src/propose/layout-v1.txt text eol=lf
+# Layout 2's pins (lane LAY, 2026-12-05): its canonical text and manifest block, and the pad samples, are compared as
+# text too; without these lines golden.yml's Windows job failed `the_v2_layout_is_pinned`,
+# `layout_2_starts_with_layout_1s_entries` and `the_pad_samples_file_is_pinned` from cb437ea0 on (lane VAL).
+crates/enth-solver/src/propose/layout-v2.txt text eol=lf
+crates/enth-solver/src/propose/layout-v2.json text eol=lf
+crates/enth-solver/tests/fixtures/layout-v2-pad-samples.json text eol=lf
 crates/enth-challenge/src/random/catalogue-v1.txt text eol=lf
 crates/enth-dsp/tests/fixtures/*.txt text eol=lf
 

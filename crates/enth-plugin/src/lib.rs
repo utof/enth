@@ -92,7 +92,7 @@ use enth_session::create::CreateRequest;
 use enth_session::duel::DuelRequest;
 use enth_session::game::GameRequest;
 use enth_session::learn::LearnRequest;
-use enth_session::{Activation, HostParam, HostValues, Session, ShellRequest};
+use enth_session::{Activation, EmptySlots, HostParam, HostValues, Session, ShellRequest};
 use nice_plug::editor::dpi::LogicalSize;
 use nice_plug::prelude::*;
 use nice_plug_egui::{EguiEditor, EguiEditorState, RepaintNotifier};
@@ -216,6 +216,25 @@ impl Shared {
     /// calling out, so this never calls the host under the session lock. The rescan request comes after unlocking
     /// ([`Shared::settle`]).
     pub fn with_session<R>(&self, f: impl FnOnce(&mut Session) -> R) -> (R, Vec<ShellRequest>) {
+        self.locked(EmptySlots::Default, f)
+    }
+
+    /// [`Shared::with_session`] for a **host state load** (the `patch` field's `set`): its `ShowPatch` leaves an empty
+    /// slot on the value the host has just restored with the state, so a saved project reloads with every host value as
+    /// saved ([`EmptySlots::Keep`], lane VAL); every other load shows an empty slot's default.
+    pub(crate) fn with_state_load<R>(
+        &self,
+        f: impl FnOnce(&mut Session) -> R,
+    ) -> (R, Vec<ShellRequest>) {
+        self.locked(EmptySlots::Keep, f)
+    }
+
+    /// The body of [`Shared::with_session`]; `empty` is what a `ShowPatch` does with an empty slot.
+    fn locked<R>(
+        &self,
+        empty: EmptySlots,
+        f: impl FnOnce(&mut Session) -> R,
+    ) -> (R, Vec<ShellRequest>) {
         let (result, requests, pending) = {
             let mut session = self.session.lock();
             let result = f(&mut session);
@@ -240,7 +259,7 @@ impl Shared {
                 .iter()
                 .any(|r| matches!(r, ShellRequest::ShowPatch))
             {
-                self.show_patch(&mut session);
+                self.show_patch(&mut session, empty);
             }
             (
                 result,
@@ -280,18 +299,21 @@ impl Shared {
     }
 
     /// Show the session's patch on the host's parameters ([`ShellRequest::ShowPatch`], lane PLG), under the session
-    /// lock: after a load all 72 take [`enth_session::Session::host_values`] (the 8 macros' values, each slot its
-    /// target's value, an empty slot 0.5), set the way nice-plug's state restore sets parameters
+    /// lock: after a load all 72 take [`enth_session::Session::shown_values`]: a value that already means the patch's
+    /// value stays as it is (lane VAL: a state the save wrote reloads exactly, as clap-validator's state-reproducibility
+    /// tests require), every other takes the patch's (the macro's value, the slot target's normalised value), and an
+    /// empty slot keeps its value after a host state load and shows 0.5 after any other load (`empty`). They are set
+    /// the way nice-plug's state restore sets parameters
     /// ([`EnthParams::show`]: no gesture, no output event, so the host records no automation). `process()` takes them
     /// as already sent ([`Shared::rebaseline`], [`process::Restored`]) and the session records them as the fold's
     /// baseline, so neither sends the change to the engine nor folds it into the patch: the sound is the patch's,
     /// exactly as before. A later move of a host parameter then starts from the patch's value, where it used to start
     /// from the old patch's (or the default) and jump.
-    fn show_patch(&self, session: &mut Session) {
+    fn show_patch(&self, session: &mut Session, empty: EmptySlots) {
         let Some(params) = self.params.get().and_then(Weak::upgrade) else {
             return;
         };
-        let shown = session.host_values();
+        let shown = session.shown_values(&params.host_values(), empty);
         params.show(&shown);
         self.restored.store(&shown);
         self.rebaseline.store(true, Ordering::Release);
@@ -409,6 +431,12 @@ impl Default for Enth {
         let params = Arc::new(EnthParams::new(&shared));
         // Set once, here: nothing else can have set it.
         let _ = shared.params.set(Arc::downgrade(&params));
+        // The fold's baseline is the parameters as built (lane VAL): their defaults, which show Init exactly (its
+        // macros are 0 and it assigns no slot). A host change before the first fold (clap-validator sets values through
+        // `flush` and saves at once; a move in the host's own controls before the editor first draws) is then folded
+        // by the next save like any later change. As the first fold's baseline it stayed out of the saved patch, and
+        // the next load's `ShowPatch` showed the patch's value in its place.
+        let _baseline = shared.session.lock().fold_host(&params.host_values());
         let size = enth_ui::Theme::dark().size.window.default;
         let player = game::Player::new(shared.game.mailbox());
         #[cfg(feature = "create")]

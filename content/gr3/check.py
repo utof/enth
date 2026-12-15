@@ -179,7 +179,9 @@ def check_synth(synth: dict, excl: dict[str, set[str]]) -> list[dict]:
             print(f"note: {cand_path[t['stem']].relative_to(REPO)} changed since the freeze; GR3 uses its frozen copy")
     for t in hand_dev:
         if sha256_file(REPO / t["file"]) != t["sha256"]:
-            print(f"note: dev preset {t['file']} changed since the freeze; dev runs use the frozen bytes (git show)")
+            copy = HERE / "dev-presets" / Path(t["file"]).name
+            check(copy.is_file() and sha256_file(copy) == t["sha256"], f"{t['id']}: {t['file']} moved since the freeze and dev-presets/ has no copy with its SHA-256")
+            print(f"note: dev preset {t['file']} changed since the freeze; dev runs use its frozen copy in dev-presets/")
     for a, b in zip(targets[0::1], targets[1::1]):
         if a["kind"] in ("preset", "owner-g1") and a["id"].endswith("-a") and b["id"] == a["id"][:-2] + "-b":
             pa, pb = a["perf"], b["perf"]

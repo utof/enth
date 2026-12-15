@@ -427,10 +427,10 @@ pub enum ShellRequest {
     /// A whole patch replaced the old one (a host state load, an editor preset load and its undo and redo, a Recreate
     /// round's or a lesson's seat: every caller of the host baseline's reset; once per drain), so the host's 72
     /// parameters still show the old values (lane PLG). Under the session lock the shell sets all 72 to
-    /// [`Session::host_values`] the way a state restore sets parameters (no gesture, no output event: nothing the
-    /// host records as automation), makes `process()` take them as sent and records them as the fold's baseline
-    /// ([`Session::fold_host`]), so the sound and the patch do not change; a later move of a host parameter then
-    /// continues from the patch's value.
+    /// [`Session::shown_values`] (a value that already means the patch's stays, lane VAL) the way a state restore sets
+    /// parameters (no gesture, no output event: nothing the host records as automation), makes `process()` take them
+    /// as sent and records them as the fold's baseline ([`Session::fold_host`]), so the sound and the patch do not
+    /// change; a later move of a host parameter then continues from the patch's value.
     ShowPatch,
     /// An instance setting changed through the editor (the MIDI menu's bend range or MPE mode, lane PLG), which the
     /// host cannot see: the shell marks the host project dirty, as for [`ShellRequest::PatchEdited`]. Never pushed by

@@ -26,6 +26,7 @@ use enth_render::{
 use enth_session::HostParam;
 use nice_plug::context::process::SendEventError;
 use nice_plug::midi::{Channel, Key, NoteEvent, VoiceID};
+use nice_plug::params::InternalParamMut;
 use nice_plug::prelude::*;
 
 use crate::{Enth, Task};
@@ -875,6 +876,114 @@ fn a_preset_load_and_its_undo_show_the_patchs_macros_and_a_move_continues_from_t
         own[0] + 0.02,
         "the move continues from the patch's value"
     );
+}
+
+/// A state as nice-plug saves it: every parameter's unmodulated value by id (plain = normalised: the 72 are linear
+/// 0–1), read before the fields, then the fields.
+type SavedState = (BTreeMap<String, f32>, BTreeMap<String, String>);
+
+fn save_state(plugin: &Enth) -> SavedState {
+    let params = plugin.host_params();
+    let values = HostParam::all()
+        .map(|p| (p.id().to_owned(), params.param(p).unmodulated_plain_value()))
+        .collect();
+    (values, params.serialize_fields())
+}
+
+/// nice-plug's state load (`wrapper::state::deserialize_object`): the parameters, then the fields.
+fn load_full_state(plugin: &Enth, (values, fields): &SavedState) {
+    let params = plugin.host_params();
+    for (id, value) in values {
+        let p = HostParam::from_id(id).unwrap();
+        // SAFETY: as nice-plug's state restore: a `FloatParam`'s atomics, on this (the "main") thread.
+        unsafe { params.param(p)._internal_set_plain_value(*value) };
+    }
+    params.deserialize_fields(fields);
+}
+
+/// clap-validator's `state-reproducibility-basic`, `-buffered` and `-binary` (lane VAL; CI failed all three from
+/// 7d652618 on, when every load began to show the patch's values): a fresh instance whose 72 host values a host sets
+/// before activation (the validator's `flush`) is saved; a new instance loads that state as nice-plug does and must
+/// show every saved value bit for bit, and save the same state again. From Init (no slot), from the plugin golden
+/// (slots on continuous targets) and from a patch that adds a slot on an enumeration (a value the patch rounds) and one
+/// on a periodic parameter, and from a patch with audio assets (lane TEX). Before the fix every macro read the patch's
+/// own value (the first save had not folded the host's) and every empty slot 0.5.
+#[test]
+fn a_saved_state_reloads_with_every_host_value_and_saves_the_same_state() {
+    let mut quantised = enth_patch::file::load(GOLDEN).unwrap().patch;
+    for (slot, addr) in [(3, "osc1.wave"), (4, "osc1.phase")] {
+        enth_patch::apply(
+            &mut quantised,
+            enth_patch::Op::SetSlot {
+                slot: SlotIndex::from_one_based(slot).unwrap(),
+                addr: Some(addr.parse::<ParamAddr>().unwrap()),
+            },
+        )
+        .unwrap();
+    }
+    // Lane TEX's audio assets travel inside the patch text: one with its data, one reference without.
+    let mut assets = golden();
+    let pcm =
+        |len: usize| -> Vec<i16> { (0..len).map(|i| ((i * 37) % 2000) as i16 - 1000).collect() };
+    for asset in [
+        enth_patch::asset::Asset::from_pcm(48_000, pcm(4_800)).unwrap(),
+        enth_patch::asset::Asset::from_pcm(44_100, pcm(900))
+            .unwrap()
+            .stripped(),
+    ] {
+        enth_patch::apply(
+            &mut assets,
+            enth_patch::Op::SetAsset {
+                id: asset.id(),
+                asset: Some(Arc::new(asset)),
+            },
+        )
+        .unwrap();
+    }
+    let starts = [
+        ("init", None),
+        ("golden", Some(GOLDEN.to_owned())),
+        ("quantised", Some(quantised.to_json())),
+        ("assets", Some(assets.to_json())),
+    ];
+    for (seed, (name, start)) in (1u64..).zip(starts) {
+        let first = Enth::default();
+        if let Some(text) = &start {
+            let mut fields = BTreeMap::new();
+            fields.insert("patch".to_owned(), text.clone());
+            first.host_params().deserialize_fields(&fields);
+        }
+        // A spread of values in 0..1 from a fixed LCG (the validator draws its own; any spread will do).
+        let mut x = seed;
+        for p in HostParam::all() {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let value = (x >> 40) as f32 / (1u64 << 24) as f32;
+            // SAFETY: as above; nice-plug's `flush` sets a parameter the same way outside `process()`.
+            unsafe {
+                first
+                    .host_params()
+                    .param(p)
+                    ._internal_set_plain_value(value)
+            };
+        }
+        let saved = save_state(&first);
+        let second = Enth::default();
+        load_full_state(&second, &saved);
+        let shown = second.host_params().host_values();
+        let differ: Vec<String> = HostParam::all()
+            .filter(|p| shown.get(*p).to_bits() != saved.0[p.id()].to_bits())
+            .map(|p| format!("{} {} (saved {})", p.id(), shown.get(p), saved.0[p.id()]))
+            .collect();
+        assert!(
+            differ.is_empty(),
+            "{name}: {} of 72 differ after the load: {}",
+            differ.len(),
+            differ.join(", ")
+        );
+        assert_eq!(save_state(&second), saved, "{name}: a second save");
+    }
 }
 
 #[test]
