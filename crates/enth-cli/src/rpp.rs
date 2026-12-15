@@ -290,7 +290,8 @@ fn host_value_span(b: &[u8], p: usize) -> Option<(usize, usize)> {
         let Some((ss, _)) = Scan::new(b, 0).member(&[section]).ok().flatten() else {
             continue;
         };
-        for k in 0.. {
+        // An array holds fewer elements than bytes: the search ends whatever the text is (F14).
+        for k in 0..b.len() {
             let Some((es, _)) = Scan::new(b, ss).element(k).ok().flatten() else {
                 break;
             };
@@ -865,6 +866,11 @@ impl<'a> Scan<'a> {
                 _ => {}
             }
             let span = self.value()?;
+            // A stray `}` (a damaged patch) gives an empty value: an error, never an element (F14: the module
+            // search took one at every `k` and never ended).
+            if span.0 == span.1 {
+                return Err("bad JSON: a value expected".to_owned());
+            }
             if n == k {
                 return Ok(Some(span));
             }
@@ -1255,6 +1261,35 @@ mod tests {
         assert_eq!(insts[0].driven, [0]);
         assert!(insts[1..].iter().all(|i| i.driven.is_empty()));
         assert_eq!(insts[0].fingerprint(), fingerprint(&insts[0].patch, &[0]));
+    }
+
+    /// F14 (review 2, 2026-12-15): a damaged patch whose module section holds a stray `}` made the module search
+    /// loop for ever (`rpp list`, `export`, `apply` hung). Each call runs on a thread and fails after 5 s, so a
+    /// regression fails here instead of hanging the suite.
+    #[test]
+    fn a_damaged_module_section_never_hangs() {
+        let cases: [(&str, &[usize]); 4] = [
+            (r#"{"slots":{"1":"osc1.level"},"generators":[}"#, &[8]),
+            (
+                r#"{"slots":{"1":"osc1.level"},"generators":[{"id":"x"},}"#,
+                &[8],
+            ),
+            (r#"{"slots":{"1":"osc1.level"},"fx":[ } ]"#, &[8, 0]),
+            (r#"{"macros":[}"#, &[3]),
+        ];
+        for (patch, driven) in cases {
+            let handle = std::thread::spawn(move || host_normalised(patch, driven));
+            let began = std::time::Instant::now();
+            while !handle.is_finished() {
+                assert!(
+                    began.elapsed() < std::time::Duration::from_secs(5),
+                    "host_normalised({patch}) did not return in 5 s"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            // Nothing found to leave out: the text as it is.
+            assert_eq!(handle.join().unwrap(), patch);
+        }
     }
 
     #[test]
