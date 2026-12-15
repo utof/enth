@@ -136,6 +136,7 @@ The `modal` case of lane SAF's table ([cost.md](cost.md), `benches/cost.rs`) rea
 ## What it does not do
 
 - **Its levels follow the exciter.** The lists give each mode's level after a *click*; any other strike multiplies them by the strike's spectrum at that mode. A noise burst does so randomly per mode (in the CLI test, a 2 ms burst moves the glass's modes by up to 16 dB; in the kit, the 8 ms burst by up to 8 dB against the same lists read off a `partials` render): ratios and decays ring as listed, levels only roughly. For the levels exactly, play the same lists on `partials`; for a struck sound with the lists' balance, a spectrally flat exciter (a click) is the missing piece (a decision for the coordinator).
+- **Not a plucked string.** Lane RES's brief had an extended Karplus-Strong string as a second part; it is designed, not built: [string.md](string.md).
 - No sympathetic strings, no bowing (a held noise through an open strike is a crude one), no modal reverb (out of scope), no attack layer or sample exciter, no odd/even stereo; 16 modes, all running whatever their levels.
 
 ## Tests and goldens
