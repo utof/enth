@@ -269,7 +269,9 @@ fn source_handle(
 /// kind that draws no picture yet ([`has_picture`], lane EDS).
 fn display_height(t: &Theme, view: &CardView) -> f32 {
     match view.kind {
-        CardKind::Module(kind) if has_picture(kind) => t.size.card.lane_display_height,
+        CardKind::Module(kind) if has_picture(kind) || view.note.is_some() => {
+            t.size.card.lane_display_height
+        }
         CardKind::Module(_) | CardKind::Voice | CardKind::Master => 0.0,
     }
 }
@@ -310,6 +312,10 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
     let CardKind::Module(kind) = view.kind else {
         return;
     };
+    if let Some(note) = view.note {
+        note_display(ui, t, view, note, rect, out);
+        return;
+    }
     let value = |key: &str| view.param(key).map_or(0.0, |p| p.value);
     let norm = |key: &str| view.param(key).map_or(0.0, ParamView::norm);
     let size = rect.size();
@@ -398,6 +404,42 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
         | ModuleKind::String
         | ModuleKind::Attack
         | ModuleKind::Grain => {}
+    }
+}
+
+/// A card's one-line note in its display's place (lane UIB): an `attack` or a `grain` with no sound stored says so,
+/// and the status line over it says how to store one.
+fn note_display(
+    ui: &mut Ui,
+    t: &Theme,
+    view: &CardView,
+    note: super::view::Note,
+    rect: Rect,
+    out: &mut Intents,
+) {
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, t.radius.small, t.color.surface.recessed);
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        note.text(),
+        t.text.label.clone(),
+        t.color.text.label,
+    );
+    let CardKey::Module(module) = &view.key else {
+        return;
+    };
+    let response = ui.interact(
+        rect,
+        ids::card(&view.key).with("note"),
+        egui::Sense::hover(),
+    );
+    if response.hovered() {
+        out.hovered = Some(Hovered {
+            path: view.title.clone(),
+            value: note.text().to_owned(),
+            modulation: note.help(module),
+        });
     }
 }
 

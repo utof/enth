@@ -715,3 +715,166 @@ fn a_pads_stroke_waits_for_the_release_and_shows_on_its_bars_meanwhile() {
         );
     }
 }
+
+/// The kinds with a body are hidden, so no list shows them: no Recreate target the generator draws, no lesson, no
+/// Add menu holds one. A starter or a preset that holds one is drawn with its body (above).
+#[test]
+fn no_body_kind_is_in_a_generated_patch_a_lesson_or_an_add_menu() {
+    use enth_challenge::random;
+    use enth_challenge::spec::{LATEST_GENERATOR, LATEST_TEMPLATE};
+    use enth_patch::{ModuleKind, Section};
+    let kinds: Vec<ModuleKind> = bodies::BODIES
+        .iter()
+        .flat_map(|b| b.kinds.iter().copied())
+        .collect();
+    assert_eq!(kinds.len(), 4, "{kinds:?}");
+    for kind in &kinds {
+        assert!(kind.is_hidden(), "{kind:?} is listed");
+    }
+    // The Add menus.
+    for section in Section::ALL {
+        for kind in enth_ui::editor::add_module::kinds(section) {
+            assert!(
+                !kinds.contains(&kind),
+                "{kind:?} is in the {section:?} Add menu"
+            );
+        }
+    }
+    // Recreate's generator, every version and template, at every level and a spread of seeds.
+    let mut drawn = 0;
+    for generator in 1..=LATEST_GENERATOR {
+        for template in 0..=LATEST_TEMPLATE {
+            for difficulty in [0, 25, 50, 75, 100] {
+                for seed in 0..40 {
+                    let spec = enth_challenge::RandomSpec {
+                        generator,
+                        seed,
+                        difficulty,
+                        amounts: [None; enth_challenge::Category::COUNT],
+                        musical: 50,
+                        template,
+                    };
+                    let target =
+                        random::target(&spec).unwrap_or_else(|e| panic!("{spec:?}: {e:?}"));
+                    for (_, m) in target.patch.modules() {
+                        assert!(!kinds.contains(&m.kind), "{spec:?} drew {:?}", m.kind);
+                    }
+                    drawn += 1;
+                }
+            }
+        }
+    }
+    assert!(drawn >= 200);
+    // Every lesson pack's patches and lessons.
+    let lessons = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/lessons");
+    let mut files = Vec::new();
+    let mut stack = vec![lessons];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    let mut patches = 0;
+    for path in &files {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        if path.to_string_lossy().ends_with(".patch.json") {
+            let patch = enth_patch::file::load(&text)
+                .unwrap_or_else(|e| panic!("{}: {e:?}", path.display()))
+                .patch;
+            for (_, m) in patch.modules() {
+                assert!(
+                    !kinds.contains(&m.kind),
+                    "{} holds {:?}",
+                    path.display(),
+                    m.kind
+                );
+            }
+            patches += 1;
+        }
+        // A lesson names a module by its kind's key or by an id of that kind (`pad1`).
+        for kind in &kinds {
+            let key = kind.spec().key;
+            for named in [
+                format!("\"kind\":\"{key}\""),
+                format!("\"kind\": \"{key}\""),
+                format!("kind = \"{key}\""),
+                format!("{key}1"),
+            ] {
+                assert!(!text.contains(&named), "{} names {named}", path.display());
+            }
+        }
+    }
+    assert!(patches > 0, "the lesson packs hold patches");
+}
+
+/// An `attack` or a `grain` with no sound stored says so where its display would be, and the status line over it says
+/// how to store one (lane UIB).
+#[test]
+fn an_asset_kind_without_a_sound_says_so_on_its_card() {
+    use enth_patch::{ModuleInstance, ModuleKind};
+    use enth_ui::editor::cards::view::Note;
+    let mut patch = Patch::init();
+    patch
+        .generators
+        .push(ModuleInstance::new(id("attack1"), ModuleKind::Attack));
+    patch
+        .generators
+        .push(ModuleInstance::new(id("grain1"), ModuleKind::Grain));
+    for module in ["attack1", "grain1"] {
+        assert_eq!(
+            module_view(&patch, module).note,
+            Some(Note::NoSound),
+            "{module}"
+        );
+    }
+    // Every other kind has no note.
+    for (_, m) in patch.modules() {
+        if !m.kind.takes_asset() {
+            assert_eq!(CardView::module(&patch, m).note, None, "{:?}", m.kind);
+        }
+    }
+    let t = Theme::dark();
+    let theme_ = t.clone();
+    let at = egui::pos2(
+        t.space.gap + t.size.card.display_width / 2.0,
+        t.space.gap + t.size.card.collapsed_height + t.size.card.lane_display_height / 2.0,
+    );
+    let mut h = Harness::builder()
+        .with_size(vec2(STRIP_WIDTH + 2.0 * t.space.gap, 200.0))
+        .with_pixels_per_point(1.0)
+        .with_context_setup(move |ctx| theme_.apply(ctx))
+        .renderer(common::cpu_renderer())
+        .build_ui_state(
+            move |ui, state: &mut (CardView, Option<enth_ui::editor::cards::Hovered>)| {
+                egui::Frame::new()
+                    .fill(t.color.surface.background)
+                    .inner_margin(t.space.gap)
+                    .show(ui, |ui| {
+                        let mut out = Intents::default();
+                        Card::new(&t, &state.0).strip().show(ui, &mut out);
+                        state.1 = out.hovered;
+                    });
+            },
+            (module_view(&patch, "attack1"), None),
+        );
+    h.run();
+    h.fit_contents();
+    h.snapshot("card_attack_no_sound");
+    // The display slot is left of the knob cells, under the title row.
+    h.hover_at(at);
+    h.run_steps(2);
+    let hovered = h.state().1.clone().expect("a reading over the note");
+    assert_eq!(hovered.value, "No sound stored");
+    assert!(
+        hovered.modulation.contains("enth asset add"),
+        "{}",
+        hovered.modulation
+    );
+}

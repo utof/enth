@@ -28,6 +28,7 @@
 | `editor/create/` | the Create view (lane PUI, feature `create`): the header's entry (`header.rs`), the editor's Create state, intents and the browser's seam (`state.rs`), the panel's column (`panel.rs`), the drop zone and the intake's findings (`drop_zone.rs`), the folder browser (`browser.rs`), the progress and Cancel (`progress.rs`), the K tiles (`tiles.rs`), the compare area with the A/B against the upload (`audition.rs`); tokens in `theme/sizes/create.rs` ([below](#the-create-view-lane-pui)) |
 | `editor/duel/` | the duel card (lanes SKD, then DUI; feature `duel`): its entry points and rows (`card.rs`), the editor's duel state, intents and the seam to the shell (`state.rs`), the share line and the copy buttons (`share.rs`), the paste box, **Paste** and Read (`paste.rs`), verification and the two results side by side (`verify.rs`), the sealed answer's buttons (`answer.rs`), the history list (`history.rs`); tokens in `theme/sizes/duel.rs` ([below](#the-duel-card-lane-dui)) |
 | `editor/ear/` | the Ear view (lane EUI, after lane SKE's skeleton; feature `ear`): the header's entry (`header.rs`), the editor's Ear state, intents, records and the drill player's loop (`state.rs`), the column (`panel.rs`), the round types (`rounds.rs`), the replay with the answer (`replay.rs`), thresholds and the practised-days calendar (`progress.rs`); [below](#the-ear-view-lane-eui) |
+| `editor/cards/bodies.rs`, `editor/cards/bodies/` | (lane UIB) the card-body registry and the purpose-made bodies: the harmonic bars of `spectrum` and `pad` (`harmonics.rs`), the partial table of `partials` and `modal` (`table.rs`); their pictures are in `cards/shapes.rs`, their tokens in `theme/sizes/bodies.rs` ([below](#card-bodies-lane-uib)) |
 | `editor/midi.rs` | (lane PLG) the header's MIDI menu: the instance's pitch-bend range and MPE mode, `MidiView`, `Intent::BendRange` and `Intent::Mpe` ([below](#the-midi-menu-lane-plg)) |
 
 ## The frame
@@ -339,6 +340,56 @@ A loaded patch with a `wt` and an audio route draws, edits and saves like any ot
 - **Creating a route by drag is lane EDS's** ([above](#audio-route-drag-lane-eds)): SKS edits loaded routes only.
 
 Tests: `tests/wt.rs` (11 tests, a real `Session`, by label): the basic controls and "More" with the other 13, the minimum window's overflow report, `wt` absent from the Add menu, one undo step and one value event per parameter edit, the audio route in the overview and its texts, the missing depth handle and the refused drop, the depth set as depth events, removal by double-click and by menu with undo, the route list's hover and menu on the P1 default with a `wt`, and four new snapshots: `card_wt.png`, `card_wt_more.png`, `editor_wt_fm.png` (an operator into a `wt`) and `editor_wt_p1.png` (the P1 default with a `wt`). No existing snapshot changed. (Lane EDS then added the ⊕ handle to the oscillator cards of a patch with a `wt`: 26 and 52 pixels changed in `editor_wt_fm.png` and `editor_wt_p1.png`, the handles and nothing else; every other snapshot is unchanged.)
+
+## Card bodies (lane UIB)
+
+A card is the generic one (display, then a knob cell per parameter) unless its kind is in the **body registry**, `editor/cards/bodies.rs`: a kind there draws a purpose-made body in place of the display and the knob cells, and keeps everything else a card has (title row, enable switch, "More"/"Less", the "…" menu, the ⊕ source handle, and the card-wide overlays). Layouts are untouched: a body is drawn wherever the layout puts its card, as a strip (`size.card.collapsed_height` + the body's own height) or a lane card (as tall as the body), in layout 1, the dense layout and `beside` alike.
+
+| Kinds | Body | Module |
+| --- | --- | --- |
+| `spectrum`, `pad` | harmonic bars | `bodies/harmonics.rs` |
+| `partials`, `modal` | partial table | `bodies/table.rs` |
+
+All four kinds are hidden (`ModuleSpec::hidden`): no list shows them, so no Recreate round, lesson or generated patch holds one (`tests/bodies.rs` checks it against the generators, the lessons and the Add menu); a loaded starter or preset draws them.
+
+**What every body keeps.** Each value it draws is its parameter's own control under `ids::param` (a bar, a table cell, a knob), so the reach test, the status line, hover and egui's per-widget memory find it and its id survives a re-layout. Every edit is an `Intent` the editor sends through the session: a drag or a paint stroke is one gesture (one undo step; one host gesture per automated address in it), a typed value or a reset one edit. The overlay applies to each control: hidden is not drawn, dimmed is drawn in the dimmed ink and stays editable, locked carries the lock glyph and takes no edit (the session would refuse it), and highlights, hints and Recreate scores outline it. A refused drop target (a ⊕ dragged over a control that cannot be modulated) is drawn dimmed. Values are written with `format::value_text`, and with the list syntax's two words: a level at −60 dB is "off", a `partials` decay at 60 s "hold". Knobs are the generic card's own `control` (rings, depth handles, menus, drop targets).
+
+### The harmonic bars (`spectrum`, `pad`)
+
+1. **Three graphs** side by side (stacked in a lane card, or two and one when a strip is narrower than three `size.bodies.bars_min_width`): **A**, **B** and **Result at <morph>**. A bar per harmonic, 1 to 24; its height is the level over its range, off (−60 dB) at the bottom and 0 dB at the top. The other profile's level is a thin tick across each bar, so A and B read against each other.
+2. **Paint.** A press on a bar sets it to the pointer's height; a drag paints across bars, and every bar the pointer crossed since the last frame gets the line between the two points, so a fast stroke leaves no gaps. Levels land on a tenth of a dB; the bottom `size.bodies.off_band` points mean off. A stroke stays on the profile it started on, skips locked and hidden bars, and is one gesture (`Grip::Body(module)`): one undo step however many bars it painted. The caption reads the bar under the pointer ("3: −12 dB"), and so does the status line.
+3. **Right-click** a bar for the control menu ("Type value…" with units, "Reset to default"; "Automate" is disabled: the levels are structural).
+4. **Result** is the morphed result at the morph's set value: each profile after the macros (tilt, odd/even, formant, formant gain) and scaled to equal power, then the equal-power mix per harmonic, in dB below the loudest harmonic (`shapes::morph_result`, after docs/dsp/spectrum.md). A picture from the parameters, not a measurement; hover reads a harmonic on the status line.
+5. **Knobs**: morph, then for `pad` width, width scale and spread, then tilt, odd/even, formant, formant gain, semitones, fine and level. "More" shows the phase settings and the seed (`spectrum`: phases, phase mode, start phase, seed; `pad`: start mode, start, seed).
+
+**Painting and the plan.** The levels and the macros are structural: an edit rebuilds the module's tables, on the editor's thread, inside `Session::edit`. A `spectrum` rebuilds in a few ms, so its stroke reaches the session frame by frame. A `pad` rebuilds a PADsynth table, 30 to 90 ms (lane PAD), so a stroke sent frame by frame took 78 ms a frame (13 frames a second; table below). The editor now **holds** a drag's structural edits of a kind in `bodies::HELD` (`pad`): it shows them on the controls at once and hands the session all of them at the drag's release (or its `End`, an Undo, the window closing), in the drag's gesture: one plan, one undo step. That holds a `pad` knob's drag (width, tilt, formant…) too. Nothing about the levels is automatable, so no host automation is written while painting, held or not.
+
+| Painting the 24 bars of A, one bar a frame, with a block of audio between frames (debug build; the engine and the DSP are optimised in every profile) | Idle frame | Stroke frames, median / max | Plans sent |
+| --- | --- | --- | --- |
+| `pad` (choir-pad), every edit sent as it is made | 11.7 ms | 78.0 / 106.5 ms | 23 |
+| `pad`, held until the release | 11.7 ms | 14.2 / 130.5 ms (the release frame builds the one table) | 1 |
+| `spectrum` (morph-lead), live | 11.7 ms | 22.3 / 25.6 ms | 24 |
+
+### The partial table (`partials`, `modal`)
+
+1. **Rows**: a row per partial (or mode) with its **Ratio**, **Level** and **Decay**. Before "More" the table shows the rows that sound (up to the last one whose level is not off) and one more to start the next; "More" shows all 16. A strip puts the rows in as many blocks of columns as fit beside the plot; a lane card puts them under it.
+2. **Edit a cell**: drag it up or down as a knob (the same travel, `size.knob.drag_travel` for the whole range; Shift for fine), one gesture and one undo step; **double-click** it (or right-click, "Type value…") to type a value with its unit ("1.5 s", "−9", "800 ms"). A locked cell takes neither.
+3. **The plot**: a line per sounding row at its ratio, on a log axis from 0.25 to 32 with the octaves as grid lines, as tall as its level. For `partials` the ratios are moved by `stretch` (`r · 2^(stretch · log2 r / 1200)`); for `modal` by Rings' stretch for `structure`, and the heights include the strike weights for `position` (`shapes::partial_lines`, `shapes::modal_lines`, after docs/dsp/partials.md and modal.md). A line beyond 32× is past the plot's edge and not drawn. The row under the pointer is drawn brighter.
+4. **Knobs**: `partials`: stretch, decay tilt, detune, semitones, fine, level ("More": the phase settings and the seed). `modal`: structure, brightness, damping, position, semitones, key tracking, strike, mix, gain ("More" adds the rest of the rows).
+
+The rows are plain parameters (value events, no plan), automatable: a cell's drag on an automated address is a host gesture, as a knob's.
+
+### `attack` and `grain` without a sound
+
+The generic card of an asset kind with no sound stored for it says "No sound stored" where its display would be ("Sound data missing" for a stored reference whose data is not in the patch), and the status line over it says how to store one (`enth asset add PATCH SOUND --to <id>`). `CardView::note`, `view::Note`.
+
+### Adding a body
+
+1. Write `editor/cards/bodies/<name>.rs` with a `pub(super) const BODY: Body` of four functions: `shown` (which parameters show before "More": `CardView::shown` asks it), `height` (the body's height in a strip of a given width, a pure function of the theme and the view), `show` (draw into the `Ui` and push intents), and the `kinds` it serves.
+2. Add `BODY` to `BODIES` and `mod <name>;` in `bodies.rs`. A kind appears in one body at most (a unit test checks it).
+3. Draw each parameter as its own control under `ids::param(addr)` with `ui.interact`, give it `WidgetInfo` (label = the spec's name, value = the text shown), and keep the overlays as above (`bodies::controls` lays out knob cells with the generic `control`). Pictures are pure functions in `shapes.rs`; sizes are tokens in `theme/sizes/bodies.rs` (a dense card reads the `dense_*` ones; `CardView::dense`).
+4. If an edit of the kind's structural parameters rebuilds something slower than a frame, add the kind to `bodies::HELD`.
+5. Snapshots of the body with a starter loaded (layout 1's theme and the dense one), and its edits through the editor in `tests/bodies.rs`.
 
 ## The preset browser (lane PBU)
 
@@ -747,7 +798,7 @@ Glyphs (existing): `CLOSE` ×, `PLAY` ▶, `STOP` ■, `BAD` ✗.
 
 The instance's MIDI settings, which lanes PB and MPE saved in the `enth` field's `midi` object with no control: a **MIDI** button at the left end of the header's right-hand row (drawn last, so no other button moves and the REAPER click points hold), shown only when the shell calls `Editor::set_midi_settings(true)` (the plugin's `Glue::new` does; kittest and snapshot editors keep their header) and hidden in Recreate mode, where the challenge bar takes the free span. Its menu: **Bend range**, whole semitones 0 to 96 (0 ignores pitch bend; the hover text says that under MPE the members bend ±48 and the master ±2 unless RPN 0 says otherwise); **MPE**, Off, Lower or Upper; **Member channels**, 1 to 15, for the zone that is on (a zone starts with 15 and a switch of zones keeps the count; a state with both zones shows "Both zones: lower N, upper M" and picking one replaces them); Close. A change is `Intent::BendRange(u8)` or `Intent::Mpe(MpeZones)`, applied after the frame through `SessionEdit::set_bend_range` / `set_mpe`, which store it in the instance state and push `ShellRequest::InstanceEdited` so the shell marks the host project dirty. Not an undo step: no instance setting is (the monitor bypass and the editor preferences have no editor control at all).
 
-## Tokens (`theme/sizes/editor.rs`, `modulation.rs`, `output.rs`, `add_module.rs`, `dense.rs`)
+## Tokens (`theme/sizes/editor.rs`, `modulation.rs`, `output.rs`, `add_module.rs`, `dense.rs`, `bodies.rs`)
 
 | Token | Value | For |
 | --- | --- | --- |
@@ -777,6 +828,15 @@ The instance's MIDI settings, which lanes PB and MPE saved in the `enth` field's
 | `size.dense.band_height` | 224 | the dense layout's modulator band |
 | `size.dense.macro_height` | 44 | the dense layout's macro bar (layout 1: 56) |
 | `size.dense.control_height` | 20 | a dense segmented control or button (layout 1: 24) |
+| `size.bodies.bars_height`, `dense_bars_height` | 72, 56 | a harmonic bar graph (A, B, the result); lane UIB |
+| `size.bodies.bars_min_width` | 168 | the narrowest bar graph; narrower, the three wrap |
+| `size.bodies.bar_gap` | 2 | between two bars |
+| `size.bodies.off_band` | 4 | the band at a graph's bottom where a press or a paint means off |
+| `size.bodies.row_height`, `dense_row_height` | 18, 16 | a row of the partial table |
+| `size.bodies.index_width` | 16 | the table's row-number column |
+| `size.bodies.column_width`, `dense_column_width` | 62, 58 | a value column ("−15.6 dB" with a tight gap each side) |
+| `size.bodies.plot_height`, `dense_plot_height` | 56, 40 | the partial plot |
+| `size.bodies.plot_width` | 160 | the plot beside the table in a strip |
 
 The depth arcs and the wire use the existing strokes and the modulation accent (`accent.modulation`, `accent.modulation_wash`); the editor asks for live frames at `motion.scope_hz` (lane AM). The "+ Add" slot is a `stroke.thin` outline in `line.grid` (`text.label` while hovered), no fill; its glyphs are `glyph::ADD` and `glyph::MENU`.
 
@@ -845,9 +905,17 @@ Research 02 measured 4.55 M (idle) and 4.90 M (animating) for a generated editor
 | (SKS) A `wt` and an audio route through a real `Session`, by label ([above](#the-wt-card-and-audio-routes-lane-sks-f2m)): the basic controls and "More", the minimum window's overflow report, `wt` out of the Add menu, one undo step per edit, the route's texts, no depth handle and a refused drop, depth as depth events, removal with undo; four snapshots | `crates/enth-ui/tests/wt.rs` (`card_wt.png`, `card_wt_more.png`, `editor_wt_fm.png`, `editor_wt_p1.png`) |
 | (EUI) The Ear view over a real `Session`, by label, the test playing the worker and the progress file ([above](#the-ear-view-lane-eui)): each round type (label choice, odd one out, clip choice, slider estimate, Match it), the replay opening with the answer, a workout to "Done for today" with its records and **One more**, a game closed half-way, thresholds, levels and the calendar on the Progress page, the warm-up after a break, a threshold in the game's unit, the overflow report at 1200 × 800 and 0 idle frames in every state, the exclusive columns, the REAPER scenario's click points | `crates/enth-ui/tests/ear.rs` |
 | (PLG) The MIDI menu over a real `Session`, by label, at 1200 × 800: off until the shell turns it on; no overlap with any other header control (with Recreate and, under `learn`, Learn showing); the bend range, the zones and the member count reach the instance state, each change with `InstanceEdited`, none an undo step | `crates/enth-ui/tests/midi.rs` |
+| (UIB) The card bodies with the starters read from disk: snapshots of each body in layout 1's theme and the dense one, and with "More" open; a stroke over a `pad`'s bars paints every bar it crosses on a line, through a real `Session`, as one undo step; a click and "Type value…" on a bar; a `pad` stroke held until the release and shown meanwhile, a `spectrum` stroke live; a locked bar is not painted, a hidden one not drawn, a dimmed one editable; every parameter drawn once with its id; the status line over a bar; a cell's drag as one undo step; a double-click and the menu type a value; the rows shown before and after "More", "off" and "hold"; a locked cell takes no drag; every cell value and caption fits in both densities; no hidden kind in a generated patch, a lesson or the Add menu | `crates/enth-ui/tests/bodies.rs` (16 `body_*.png`) |
+| (UIB) Frame time painting a `pad`'s and a `spectrum`'s bars through a real session and engine (printed; the plans sent and the one undo step asserted) | `crates/enth-ui/tests/body_frames.rs` |
 | (PLG) Every module card and every parameter of the seven starters can be scrolled into view with the wheel over its region, in the dense layout the plugin draws for S2a kinds and in layout 1, with each card's More opened by a click | `crates/enth-ui/tests/starters.rs` |
 
 ## For the next lanes
+
+**After UIB (card bodies).**
+
+- `vocal`'s vowel pad, a waveform and drop zone for `attack` and `grain`, "fill from a sound" (a file dropped on a card), and `string`'s pick-position drawing are bodies to add the way above. A drop zone needs the card to take a file drop (egui's `dropped_files` over the card's rect) and an intent that stores an asset (an `Op` for `patch.assets`, as `enth asset add` does); "fill from a sound" needs an analysis call off the editor's thread (`enth-analysis`), its result applied as one list edit (`spectra::set_ops`, `partial_lists::set_ops`).
+- The held edits make a `pad` stroke smooth, but its release still builds the table on the editor's thread (130 ms in the debug run). Compiling plans off the editor's thread (in the session) would remove that last frame and let the stroke sound as it goes.
+- A ratio shows three significant digits ("2.76" for 2.756, 3 cents off), as every value does; "Type value…" pre-fills that text, so Enter on it unchanged moves the ratio. The partial table may want four digits for ratios.
 
 **After EDS (the dense layout and the audio drag).**
 
