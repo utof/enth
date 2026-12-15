@@ -24,6 +24,13 @@
 //! where a second harmonic family's partial lands are **ambiguous**. Only supported and quiet cells are scored.
 //! Without partials, a cell is a third-octave band (merged to at least two bins) in one frame.
 //!
+//! **Partials that are not harmonics (lane JDT).** With a reference patch whose sound is not harmonic (a `modal`
+//! bell's ratio list, a stiff `string`, a `partials` bank, a resonator that does not follow the note fully), a window
+//! whose harmonics would miss its partials puts its bands on the reference's partials instead ([`model`]), with the
+//! same widths, floors and readings; the cells' room (the gaps, the pitch search's span) is then the distance to the
+//! nearest other partial instead of the fundamental, and there are no half-way points. A harmonic reference leaves
+//! every window as it was, bit for bit.
+//!
 //! **The distance** of a window is the mean absolute difference, in dB, between the two sides' scored cells after
 //! each side is scaled so that its scored energy sums to one (so gain alone changes nothing), each cell held above
 //! −60 dB of that total and each difference capped at [`CAP_DB`]: "on average the candidate's partials are 4.2 dB
@@ -41,6 +48,8 @@
 //! Deterministic: `f64` sums in a fixed order, `libm` through `enth_dsp::util::math`, the scalar FFT path, medians by
 //! `total_cmp`; a judgement is a pure function of its inputs, so a pool of any size gives the same numbers.
 
+pub mod facts;
+pub mod model;
 pub mod tuning;
 pub mod zoom;
 
@@ -351,12 +360,17 @@ impl Grid {
     }
 }
 
-/// One harmonic of one voice in one frame.
+/// One harmonic of one voice in one frame (or one partial of a component of the reference's model).
 #[derive(Clone, Debug, PartialEq)]
 struct Cell {
-    /// The voice and the harmonic number.
+    /// The voice and the harmonic number (with a model: the partial's number in its component's set).
     voice: usize,
     k: u32,
+    /// With a model, the component it belongs to, from 1 (0: a harmonic of the note).
+    part: u16,
+    /// With a model, the room around it: the distance to the nearest other partial, at most its component's
+    /// fundamental (what a harmonic's fundamental is without one: its gaps, the pitch search's span).
+    room: Option<f64>,
     /// Its frequency (Hz).
     hz: f64,
     /// Its band (absolute bins, inclusive).
@@ -398,6 +412,10 @@ pub struct Window {
     layout: Layout,
     /// The contour the partials follow.
     voices: Vec<Voice>,
+    /// The reference's partials, when the window follows them instead of the harmonics.
+    model: Option<Arc<model::Model>>,
+    /// The window keeps the harmonic focus though the reference is not harmonic there: why.
+    warning: Option<String>,
 }
 
 impl Window {
@@ -437,6 +455,16 @@ impl Window {
     pub fn samples(&self, s: &Stereo) -> Vec<f32> {
         s.view(self.spec.focus.channel, self.grid.start, self.grid.len)
     }
+
+    /// The reference's partials it follows instead of the harmonics, in words (`modal1 ratios 1, 2.756, 5.404`).
+    pub fn model_words(&self) -> Option<String> {
+        self.model.as_ref().map(|m| m.words())
+    }
+
+    /// Why it follows the harmonics though the reference is not harmonic there.
+    pub fn focus_warning(&self) -> Option<&str> {
+        self.warning.as_deref()
+    }
 }
 
 fn next_pow2(x: f64) -> usize {
@@ -448,10 +476,30 @@ fn next_pow2(x: f64) -> usize {
 }
 
 /// The smallest distance between two distinct partials of the voices sounding at `t` (Hz), within the band.
-fn spacing_at(voices: &[Voice], p: &Partials, focus: &Focus, t: f64) -> Option<f64> {
+fn spacing_at(
+    voices: &[Voice],
+    p: &Partials,
+    m: Option<&model::Model>,
+    focus: &Focus,
+    t: f64,
+) -> Option<f64> {
     let mut f: Vec<f64> = Vec::new();
     let shift = math::exp2(p.transpose_st / 12.0);
     for v in voices.iter().filter(|v| v.sounds_at(t)) {
+        if let Some(m) = m {
+            let note = v.midi_at(t) + p.transpose_st;
+            for c in &m.components {
+                let f0 = c.f0(note);
+                f.extend(
+                    c.ratios(p.max_harmonic.min(24))
+                        .iter()
+                        .map(|(_, r)| f0 * r)
+                        .filter(|hz| *hz <= focus.hi_hz && *hz < MODEL_TOP * RATE_F),
+                );
+                f.push(f0);
+            }
+            continue;
+        }
         let f0 = v.hz_at(t) * shift;
         for k in 1..=p.max_harmonic.min(24) {
             let hz = f0 * f64::from(k);
@@ -471,18 +519,33 @@ fn spacing_at(voices: &[Voice], p: &Partials, focus: &Focus, t: f64) -> Option<f
 }
 
 /// The FFT length for a partial focus: about 8 bins between the closest two partials, 2048 to 16384.
-fn partial_fft_len(spec: &WindowSpec, p: &Partials, voices: &[Voice]) -> usize {
+fn partial_fft_len(
+    spec: &WindowSpec,
+    p: &Partials,
+    m: Option<&model::Model>,
+    voices: &[Voice],
+) -> usize {
     let span = spec.end_s - spec.start_s;
     let spacing = [0.05, 0.25, 0.5, 0.75, 0.95]
         .iter()
-        .filter_map(|q| spacing_at(voices, p, &spec.focus, spec.start_s + q * span))
+        .filter_map(|q| spacing_at(voices, p, m, &spec.focus, spec.start_s + q * span))
         .min_by(f64::total_cmp)
         .unwrap_or(100.0);
     next_pow2(8.0 * RATE_F / spacing).clamp(2048, 16384)
 }
 
-/// The partials of the voices sounding at `t` on `grid`.
-fn frame_layout(voices: &[Voice], p: &Partials, grid: &Grid, t: f64) -> Frame {
+/// A model's partials above this fraction of the rate are silent (`modal`'s and `partials`' alias fade ends there).
+const MODEL_TOP: f64 = 0.45;
+
+/// The partials of the voices sounding at `t` on `grid`: their harmonics, or with a model the partials of its
+/// components.
+fn frame_layout(
+    voices: &[Voice],
+    p: &Partials,
+    m: Option<&model::Model>,
+    grid: &Grid,
+    t: f64,
+) -> Frame {
     let (lo, hi) = (grid.lo_bin, grid.hi_bin);
     let bin = grid.bin_hz;
     let shift = math::exp2(p.transpose_st / 12.0);
@@ -492,7 +555,8 @@ fn frame_layout(voices: &[Voice], p: &Partials, grid: &Grid, t: f64) -> Frame {
     // Where the pitch goes while the frame looks (the middle half of its window, where the Hann holds most of its
     // weight): a bending partial is followed over the whole of its path.
     let reach = 0.25 * grid.n as f64 / RATE_F;
-    let mut wanted: Vec<(usize, u32, f64, f64, f64)> = Vec::new();
+    // (voice, harmonic or partial number, component from 1 or 0, Hz, its fundamental, how far it moves)
+    let mut wanted: Vec<(usize, u32, u16, f64, f64, f64)> = Vec::new();
     for (vi, v) in voices.iter().enumerate() {
         if !v.sounds_at(t) {
             continue;
@@ -501,6 +565,30 @@ fn frame_layout(voices: &[Voice], p: &Partials, grid: &Grid, t: f64) -> Frame {
         let (a, b) = (v.hz_at(t - reach) * shift, v.hz_at(t + reach) * shift);
         let mv = 0.5 * (a.max(b).max(f0) - a.min(b).min(f0));
         f0s.push((vi, f0));
+        if let Some(m) = m {
+            let at = |dt: f64| v.midi_at(t + dt) + p.transpose_st;
+            for (ci, c) in m.components.iter().enumerate() {
+                let fc = c.f0(at(0.0));
+                let (ca, cb) = (c.f0(at(-reach)), c.f0(at(reach)));
+                let mvc = 0.5 * (ca.max(cb).max(fc) - ca.min(cb).min(fc));
+                for (num, r) in c.ratios(p.max_harmonic) {
+                    let hz = fc * r;
+                    if hz > hi as f64 * bin + 0.5 * bin
+                        || hz < lo as f64 * bin - 0.5 * bin
+                        || hz >= MODEL_TOP * RATE_F
+                    {
+                        continue;
+                    }
+                    // The same partial from an earlier component of this voice is one cell.
+                    if wanted.iter().any(|w| w.0 == vi && (w.3 - hz).abs() <= bin) {
+                        continue;
+                    }
+                    let part = u16::try_from(ci + 1).unwrap_or(u16::MAX);
+                    wanted.push((vi, num, part, hz, fc, mvc * r));
+                }
+            }
+            continue;
+        }
         for k in 1..=p.max_harmonic {
             let hz = f0 * f64::from(k);
             if hz > hi as f64 * bin + 0.5 * bin {
@@ -509,14 +597,14 @@ fn frame_layout(voices: &[Voice], p: &Partials, grid: &Grid, t: f64) -> Frame {
             if hz < lo as f64 * bin - 0.5 * bin {
                 continue;
             }
-            wanted.push((vi, k, hz, f0, mv * f64::from(k)));
+            wanted.push((vi, k, 0, hz, f0, mv * f64::from(k)));
         }
     }
     // Every partial of every sounding voice, in frequency order: a band is at most a quarter of the way to the
     // nearest other partial (one within a bin is the same partial), so the notes of a chord leave room between them.
-    let mut all: Vec<f64> = wanted.iter().map(|w| w.2).collect();
+    let mut all: Vec<f64> = wanted.iter().map(|w| w.3).collect();
     all.sort_by(f64::total_cmp);
-    for (vi, k, hz, f0, moves) in wanted {
+    for (vi, k, part, hz, f0, moves) in wanted {
         let i = all.partition_point(|x| *x < hz);
         let below = all[..i]
             .iter()
@@ -541,6 +629,8 @@ fn frame_layout(voices: &[Voice], p: &Partials, grid: &Grid, t: f64) -> Frame {
             cells.push(Cell {
                 voice: vi,
                 k,
+                part,
+                room: m.map(|_| nearest.min(f0)),
                 hz,
                 b0,
                 b1,
@@ -567,16 +657,18 @@ fn frame_layout(voices: &[Voice], p: &Partials, grid: &Grid, t: f64) -> Frame {
         }
     }
     for c in &mut cells {
-        let f0 = f0s
-            .iter()
-            .find(|(vi, _)| *vi == c.voice)
-            .map_or(c.hz, |(_, f)| *f);
+        let f0 = c.room.unwrap_or_else(|| {
+            f0s.iter()
+                .find(|(vi, _)| *vi == c.voice)
+                .map_or(c.hz, |(_, f)| *f)
+        });
         let a = (((c.hz - 0.5 * f0) / bin).round().max(lo as f64)) as usize;
         let z = (((c.hz + 0.5 * f0) / bin).round().min(hi as f64)) as usize;
         c.gaps = (a..=z.max(a)).filter(|b| !guard[b - lo]).collect();
     }
     let mut halves: Vec<usize> = Vec::new();
-    for (_, f0) in &f0s {
+    // A model has no half-way points: the sub-octave check reads harmonics.
+    for (_, f0) in f0s.iter().filter(|_| m.is_none()) {
         for k in 0..p.max_harmonic {
             let hz = (f64::from(k) + 0.5) * f0;
             let b = (hz / bin).round();
@@ -624,14 +716,36 @@ fn band_layout(grid: &Grid) -> Vec<(usize, usize, f64, f64)> {
 }
 
 /// Every window ready to judge, with one FFT plan per length.
+#[cfg(test)]
 pub fn prepare(specs: &[WindowSpec], voices: &[Voice]) -> Vec<Window> {
+    prepare_with(specs, voices, None)
+}
+
+/// Every window ready to judge against a reference whose partials are `reference` (lane JDT): a partial focus
+/// follows them where the harmonics would miss them ([`model::Model::placement`]).
+pub fn prepare_with(
+    specs: &[WindowSpec],
+    voices: &[Voice],
+    reference: Option<&model::Model>,
+) -> Vec<Window> {
     let mut planner = FftPlanner::new(FftPath::Scalar);
+    let shared = reference.map(|m| Arc::new(m.clone()));
     specs
         .iter()
         .map(|spec| {
+            let placement = match (&spec.focus.partials, reference) {
+                (Some(p), Some(m)) => m.placement(p),
+                _ => model::Placement::Harmonic,
+            };
+            let (model, warning) = match placement {
+                model::Placement::Harmonic => (None, None),
+                model::Placement::Model => (shared.clone(), None),
+                model::Placement::HarmonicWarned(w) => (None, Some(w)),
+            };
+            let m = model.as_deref();
             let (n, hop) = match &spec.focus.partials {
                 Some(p) => {
-                    let n = partial_fft_len(spec, p, voices);
+                    let n = partial_fft_len(spec, p, m, voices);
                     (n, n / 4)
                 }
                 None => (2048, 512),
@@ -640,7 +754,7 @@ pub fn prepare(specs: &[WindowSpec], voices: &[Voice]) -> Vec<Window> {
             let layout = match &spec.focus.partials {
                 Some(p) => Layout::Partials(
                     (0..grid.frames)
-                        .map(|f| frame_layout(voices, p, &grid, grid.centre_s(f)))
+                        .map(|f| frame_layout(voices, p, m, &grid, grid.centre_s(f)))
                         .collect(),
                 ),
                 None => Layout::Band(band_layout(&grid)),
@@ -655,6 +769,8 @@ pub fn prepare(specs: &[WindowSpec], voices: &[Voice]) -> Vec<Window> {
                 grid,
                 layout,
                 voices: voices.to_vec(),
+                model,
+                warning,
             }
         })
         .collect()
@@ -777,7 +893,9 @@ fn readings(w: &Window, power: Vec<Vec<f64>>, own: Option<&[Option<f64>]>) -> Me
                     let m = match median(&mut gaps) {
                         Some(m) => m,
                         None if base.is_some() => {
-                            let span = 1.5 * c.hz / f64::from(c.k);
+                            let span = c
+                                .room
+                                .map_or_else(|| 1.5 * c.hz / f64::from(c.k), |r| 1.5 * r);
                             let a = (((c.hz - span) / g.bin_hz).round().max(lo as f64)) as usize;
                             let z =
                                 (((c.hz + span) / g.bin_hz).round().min(g.hi_bin as f64)) as usize;
@@ -1770,7 +1888,7 @@ fn pitch_of(w: &Window, m: &Measured) -> Option<Pitch> {
         let p = &m.power[f];
         let mut found: Vec<(f64, f64)> = Vec::new();
         for c in &fr.cells {
-            let f0 = c.hz / f64::from(c.k);
+            let f0 = c.room.unwrap_or_else(|| c.hz / f64::from(c.k));
             let span = (c.hz * span_ratio).min(0.45 * f0).max(bin);
             let a = ((c.hz - span) / bin).floor().max(lo as f64) as usize;
             let z = ((c.hz + span) / bin).ceil().min(hi as f64) as usize;
@@ -1944,8 +2062,8 @@ fn collisions(
     use std::collections::BTreeMap;
     // key -> (Σ xa, Σ xc, Σ hz, frames, frames supported)
     type Sums = (f64, f64, f64, usize, usize);
-    let mut acc: BTreeMap<(usize, u32), Sums> = BTreeMap::new();
-    let mut names: BTreeMap<(usize, u32), String> = BTreeMap::new();
+    let mut acc: BTreeMap<(usize, u16, u32), Sums> = BTreeMap::new();
+    let mut names: BTreeMap<(usize, u16, u32), String> = BTreeMap::new();
     match &w.layout {
         Layout::Partials(frames) => {
             for (f, fr) in frames.iter().enumerate() {
@@ -1954,34 +2072,41 @@ fn collisions(
                         continue;
                     }
                     let e = acc
-                        .entry((cell.voice, cell.k))
+                        .entry((cell.voice, cell.part, cell.k))
                         .or_insert((0.0, 0.0, 0.0, 0, 0));
                     e.0 += a.m.excess[f][i] / ea;
                     e.1 += c.excess[f][i] / ec;
                     e.2 += cell.hz;
                     e.3 += 1;
                     e.4 += usize::from(a.supported[f][i]);
-                    names.entry((cell.voice, cell.k)).or_insert_with(|| {
-                        format!(
-                            "{} h{}",
-                            w.voices.get(cell.voice).map_or("?", |v| v.label.as_str()),
-                            cell.k
-                        )
-                    });
+                    names
+                        .entry((cell.voice, cell.part, cell.k))
+                        .or_insert_with(|| {
+                            let voice = w.voices.get(cell.voice).map_or("?", |v| v.label.as_str());
+                            let component = w
+                                .model
+                                .as_ref()
+                                .zip(usize::from(cell.part).checked_sub(1))
+                                .and_then(|(m, i)| m.components.get(i));
+                            match component {
+                                Some(c) => format!("{voice} {} p{}", c.id, cell.k),
+                                None => format!("{voice} h{}", cell.k),
+                            }
+                        });
                 }
             }
         }
         Layout::Band(bands) => {
             for f in 0..a.scored.len() {
                 for (i, (_, _, lo, hi)) in bands.iter().enumerate() {
-                    let e = acc.entry((0, i as u32)).or_insert((0.0, 0.0, 0.0, 0, 0));
+                    let e = acc.entry((0, 0, i as u32)).or_insert((0.0, 0.0, 0.0, 0, 0));
                     e.0 += a.m.excess[f][i] / ea;
                     e.1 += c.excess[f][i] / ec;
                     e.2 += math::pow(lo * hi, 0.5);
                     e.3 += 1;
                     e.4 += 1;
                     names
-                        .entry((0, i as u32))
+                        .entry((0, 0, i as u32))
                         .or_insert_with(|| band_name(*lo, *hi));
                 }
             }
@@ -2275,3 +2400,23 @@ pub fn verdict(
 
 #[cfg(test)]
 mod tests;
+
+/// A patch from its file's JSON for the unit tests, with an amp envelope `env1` added when it has no `voice`.
+#[cfg(test)]
+fn test_patch(json: &str) -> enth_patch::Patch {
+    use serde_json::json;
+    let mut v: serde_json::Value =
+        serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}: {json}"));
+    if v.get("voice").is_none() {
+        v["voice"] = json!({"amp_env": "env1"});
+        if v.get("modulators").is_none() {
+            v["modulators"] = json!([]);
+        }
+        if let Some(m) = v["modulators"].as_array_mut() {
+            m.push(json!({"id": "env1", "kind": "adsr"}));
+        }
+    }
+    enth_patch::file::load(&v.to_string())
+        .unwrap_or_else(|e| panic!("{e:?}: {json}"))
+        .patch
+}

@@ -35,6 +35,8 @@ use super::create::decode;
 use super::{Reply, Res, game, matching};
 use crate::error::{self, CliError};
 use crate::eval::Evaluator;
+use crate::judge::facts::{self, How};
+use crate::judge::model::Model;
 use crate::judge::tuning::Tuning;
 use crate::judge::{
     self, Against, Channel, Flag, Focus, Judgement, Knowledge, Notes, Partials, Read, Reading,
@@ -68,8 +70,6 @@ const DEFAULT_BOUND_DB: f64 = 1.5;
 const DEFAULT_LEVEL_BOUND_DB: f64 = 1.0;
 /// A protect window's drowning bound (lane JDG): what the reward windows allow over the target's (3 dB).
 const DEFAULT_DROWN_BOUND_DB: f64 = judge::DROWN_DB;
-/// Parameter keys that move the notes: pinned in a refine unless named.
-const TUNING_KEYS: [&str; 2] = ["semi", "fine"];
 /// A distance counts as worse in a ranking's reasons beyond this (dB).
 const WORSE_DB: f64 = 0.05;
 
@@ -422,6 +422,8 @@ struct Loaded {
     seed: u64,
     reference: Option<(String, Patch)>,
     windows: Vec<Window>,
+    /// Each window's spec and the voices it follows, to lay it out again on another reference's partials.
+    plan: Vec<(WindowSpec, Vec<Voice>)>,
     /// What is known of the target's instrument (the reference's tuning, the target's kind, effects after it).
     knowledge: Knowledge,
     notes: Vec<String>,
@@ -544,26 +546,18 @@ fn load(c: &Common, stdin: &str) -> Result<Loaded, CliError> {
         });
         contours.push(contour);
     }
-    let windows: Vec<Window> = specs
+    let plan: Vec<(WindowSpec, Vec<Voice>)> = specs
         .iter()
         .zip(&contours)
-        .flat_map(|(s, c)| {
+        .map(|(s, c)| {
             let tail = s.focus.partials.map_or(DEFAULT_TAIL_S, |p| p.tail_s);
             let voices = match c {
                 Some(points) => vec![contour_voice(points)],
                 None => perf_voices(&perf, tail),
             };
-            judge::prepare(std::slice::from_ref(s), &voices)
+            (s.clone(), voices)
         })
         .collect();
-    for w in &windows {
-        if w.follows_partials() && !w.has_cells() {
-            notes.push(format!(
-                "window {}: no played note sounds in it, so it has no partials to follow; give it a band focus",
-                w.spec.name
-            ));
-        }
-    }
     let pitch_from = if contours.iter().any(Option::is_some) {
         "contour"
     } else {
@@ -583,6 +577,17 @@ fn load(c: &Common, stdin: &str) -> Result<Loaded, CliError> {
         }
         None => None,
     };
+    // The windows, on the reference's partials where they are not harmonics (lane JDT).
+    let (windows, placed) = place(&plan, reference.as_ref().map(|(_, p)| p));
+    notes.extend(placed);
+    for w in &windows {
+        if w.follows_partials() && !w.has_cells() {
+            notes.push(format!(
+                "window {}: no played note sounds in it, so it has no partials to follow; give it a band focus",
+                w.spec.name
+            ));
+        }
+    }
     // The target.
     let target_path = match (&c.target, &spec.target) {
         (Some(p), _) => p.clone(),
@@ -654,8 +659,123 @@ fn load(c: &Common, stdin: &str) -> Result<Loaded, CliError> {
         seed,
         reference,
         windows,
+        plan,
         knowledge,
         notes,
+    })
+}
+
+/// The windows laid out against `reference`'s partials (lane JDT): a partial focus follows them where the harmonics
+/// would miss them; and a note per window that follows them, or keeps the harmonics though the reference is not
+/// harmonic there.
+fn place(
+    plan: &[(WindowSpec, Vec<Voice>)],
+    reference: Option<&Patch>,
+) -> (Vec<Window>, Vec<String>) {
+    let model = reference.map(|p| Model::of(p, &Tuning::of(p)));
+    let windows: Vec<Window> = plan
+        .iter()
+        .flat_map(|(s, voices)| {
+            judge::prepare_with(std::slice::from_ref(s), voices, model.as_ref())
+        })
+        .collect();
+    let mut notes = Vec::new();
+    for w in &windows {
+        if let Some(m) = w.model_words() {
+            notes.push(format!(
+                "window {}: the reference is not harmonic there, so the partial focus follows its partials: {m}",
+                w.spec.name
+            ));
+        } else if let Some(why) = w.focus_warning() {
+            notes.push(format!(
+                "window {}: the partial focus follows the harmonics while the reference is not harmonic there ({why}): its partials off the harmonics are not scored",
+                w.spec.name
+            ));
+        }
+    }
+    (windows, notes)
+}
+
+/// A note when `patch`'s pitch comes from voice effects alone (noise into a `string`): it is pitched, and the notes
+/// guard reads their tuning.
+fn pitch_source_note(shown: &str, patch: &Patch) -> Option<String> {
+    let t = Tuning::of(patch);
+    let by = t.pitched_by_effects();
+    if by.is_empty() {
+        return None;
+    }
+    let from = if t.unpitched().is_empty() {
+        String::new()
+    } else {
+        format!(" ({} has none of its own)", t.unpitched().join(" and "))
+    };
+    let rows: Vec<String> = by
+        .iter()
+        .map(|id| {
+            let row = patch
+                .modules()
+                .find(|(_, m)| m.id.as_str() == id)
+                .and_then(|(_, m)| facts::of(m.kind).map(|f| (m.kind, f)));
+            match row {
+                Some((kind, f)) => {
+                    format!("{id} (`{}`, a {}: {})", kind.key(), f.role.name(), f.words)
+                }
+                None => id.clone(),
+            }
+        })
+        .collect();
+    Some(format!(
+        "{shown} is pitched by its voice effects: {}{from}; the notes guard reads their semi and keytrack",
+        rows.join("; ")
+    ))
+}
+
+/// With a reference whose partials a window follows (a model), a note when `patch` changes its partial set (a
+/// ratio, a level, `structure`, `stiffness`): the bands stay on the reference's partials, so what it moved reads as
+/// missing and extra there.
+fn moved_partials_note(l: &Loaded, patch: &Patch, shown: &str) -> Option<String> {
+    let (_, r) = l.reference.as_ref()?;
+    if !l.windows.iter().any(|w| w.model_words().is_some()) {
+        return None;
+    }
+    let d = facts::set_differences(patch, r);
+    (!d.is_empty()).then(|| {
+        let more = if d.len() > 6 {
+            format!(" and {} more", d.len() - 6)
+        } else {
+            String::new()
+        };
+        format!(
+            "{shown} moves partials the focus follows on the reference ({}{more}): the bands stay on the reference's, so what moved reads as missing and extra there",
+            d[..d.len().min(6)].join(", ")
+        )
+    })
+}
+
+/// Without a reference, a note when `patch` is not harmonic in a partial-focus window: the focus follows the
+/// harmonics, and a reference would place it on the patch's partials.
+fn unplaced_note(l: &Loaded, patch: &Patch, shown: &str) -> Option<String> {
+    if l.reference.is_some() {
+        return None;
+    }
+    let m = Model::of(patch, &Tuning::of(patch));
+    let off: Vec<&str> = l
+        .windows
+        .iter()
+        .filter(|w| {
+            w.spec
+                .focus
+                .partials
+                .is_some_and(|p| m.placement(&p) != judge::model::Placement::Harmonic)
+        })
+        .map(|w| w.spec.name.as_str())
+        .collect();
+    (!off.is_empty()).then(|| {
+        format!(
+            "{shown} is not harmonic in window {} ({}), and with no reference the partial focus follows the harmonics; give it as --reference to place the bands on its partials",
+            off.join(", "),
+            m.words()
+        )
     })
 }
 
@@ -810,9 +930,10 @@ fn notes_of(s: &Sides, patch: &Patch) -> Notes {
         }
         None if t.plays_the_notes() => Notes::Kept,
         None => Notes::Estimate {
-            differs: vec![
-                "no reference, and its own tuning does not play the notes as written (a layer off a whole octave, a glide or a pitch route)".to_owned(),
-            ],
+            differs: vec![format!(
+                "no reference, and its own tuning does not play the notes as written: {}",
+                t.why_not_as_written().join("; ")
+            )],
         },
     }
 }
@@ -885,6 +1006,7 @@ fn focus_out(w: &Window) -> PhraseFocusOut {
         max_harmonic: f.partials.map(|p| p.max_harmonic),
         transpose_st: f.partials.map(|p| p.transpose_st),
         tail_s: f.partials.map(|p| p.tail_s),
+        model: w.model_words(),
         fft: w.fft_len(),
         metric: w.metric().to_owned(),
     }
@@ -892,7 +1014,7 @@ fn focus_out(w: &Window) -> PhraseFocusOut {
 
 fn focus_line(w: &Window) -> String {
     let f = &w.spec.focus;
-    format!(
+    let mut line = format!(
         "{} {}-{} Hz {}",
         if f.partials.is_some() {
             "partials"
@@ -902,7 +1024,11 @@ fn focus_line(w: &Window) -> String {
         crate::out::round4(f.lo_hz),
         crate::out::round4(f.hi_hz),
         f.channel.name()
-    )
+    );
+    if let Some(m) = w.model_words() {
+        let _ = write!(line, " on the reference's partials ({m})");
+    }
+    line
 }
 
 /// Quote an argument for a POSIX shell when it needs it.
@@ -1088,6 +1214,9 @@ fn judge_cmd(a: &JudgeArgs, stdin: &str) -> Res {
     })??;
     let mut notes = l.notes.clone();
     notes.extend(pnotes);
+    notes.extend(pitch_source_note(&shown, &patch));
+    notes.extend(unplaced_note(&l, &patch, &shown));
+    notes.extend(moved_partials_note(&l, &patch, &shown));
     let ref_score = s
         .reference
         .as_ref()
@@ -1358,7 +1487,11 @@ fn rank_cmd(a: &RankArgs, stdin: &str) -> Res {
     for p in &a.patches {
         let (patch, n) = patchio::load(p)?;
         notes.extend(n);
-        patches.push((patchio::show(p), patch));
+        let shown = patchio::show(p);
+        notes.extend(pitch_source_note(&shown, &patch));
+        notes.extend(unplaced_note(&l, &patch, &shown));
+        notes.extend(moved_partials_note(&l, &patch, &shown));
+        patches.push((shown, patch));
     }
     let ev = Evaluator::new(
         &cut_perf(&l),
@@ -1659,6 +1792,16 @@ impl Objective for PhraseObjective<'_> {
 }
 
 /// The free set: `--free` minus `--protect`, what macros drive and the tuning (unless named by address).
+/// A parameter that moves a pitched component's fundamental by its value or by key tracking (`semi`, `fine`, a
+/// resonator's `keytrack`; the judge's table of pitch facts): pinned in a refine unless named.
+fn is_tuning(p: &Patch, addr: &ParamAddr) -> bool {
+    addr.module_id()
+        .and_then(|id| p.find(id))
+        .and_then(|(_, m)| facts::of(m.kind))
+        .and_then(|f| f.pitch.iter().find(|k| k.key == addr.param()))
+        .is_some_and(|k| matches!(k.how, How::Offset | How::Keytrack))
+}
+
 fn refine_free(
     a: &RefineArgs,
     start: &Patch,
@@ -1785,7 +1928,7 @@ fn refine_free(
             .find(|(d, _)| *d == addr && !bases.contains(d))
         {
             Some(format!("macro ({m} drives it)"))
-        } else if TUNING_KEYS.contains(&addr.param()) && !named.contains(&addr) {
+        } else if is_tuning(start, &addr) && !named.contains(&addr) {
             Some("tuning".to_owned())
         } else {
             None
@@ -1937,13 +2080,18 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
             "leave it out for no cap; without one the result is the same on any machine",
         ));
     }
-    let l = load(&a.common, stdin)?;
+    let mut l = load(&a.common, stdin)?;
     let (start, snotes) = patchio::load(&a.start)?;
     let start_name = patchio::show(&a.start);
     let (free, free_out, pinned, bases) = refine_free(a, &start)?;
-    let (ref_name, ref_patch) = match &l.reference {
-        Some((n, p)) => (n.clone(), p.clone()),
-        None => (start_name.clone(), start.clone()),
+    let (ref_name, ref_patch) = if let Some((n, p)) = &l.reference {
+        (n.clone(), p.clone())
+    } else {
+        // The start is the reference: the windows follow its partials.
+        let (windows, placed) = place(&l.plan, Some(&start));
+        l.windows = windows;
+        l.notes.extend(placed);
+        (start_name.clone(), start.clone())
     };
     let ev = Evaluator::new(
         &cut_perf(&l),
@@ -1977,6 +2125,7 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
         })??;
     let mut notes = l.notes.clone();
     notes.extend(snotes);
+    notes.extend(pitch_source_note(&start_name, &start));
     if found.stop == StopCause::Cancelled {
         notes.push(format!(
             "stopped at the --max-seconds cap after {} renders; the result depends on this machine's speed",
