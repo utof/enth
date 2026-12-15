@@ -84,6 +84,7 @@ params! {
             .intermediate("How far each grain is panned at random, either way: 0 % keeps the cloud in the centre, 100 % scatters grains from hard left to hard right.")
             .moves("stereo.width"),
         Seed = ParamSpec::int("seed", "Seed", Unit::None, 0, 65_535, 0)
+            .not_automatable()
             .advanced("The seed of the grains' random positions, pitches and pans; part of the patch, unlike the render seed, so the cloud is the same in every render."),
     }
 }

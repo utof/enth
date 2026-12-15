@@ -8577,7 +8577,7 @@ expression: reserved
         "default_text": "0",
         "desc": "The seed of the grains' random positions, pitches and pans; part of the patch, unlike the render seed, so the cloud is the same in every render.",
         "flags": {
-          "automatable": true,
+          "automatable": false,
           "modulatable": false,
           "periodic": false,
           "structural": false

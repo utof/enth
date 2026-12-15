@@ -202,6 +202,7 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("grain", "track", "Track"),
     ("grain", "root", "Root"),
     ("grain", "pitch_spread", "Detune"),
+    ("grain", "shape", "Shape"),
     ("grain", "stereo_spread", "Width"),
 ];
 
