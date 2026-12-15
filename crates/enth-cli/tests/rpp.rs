@@ -738,3 +738,91 @@ fn apply_names_the_kinds_the_instance_does_not_use_yet() {
         "{v}"
     );
 }
+
+/// Lane FXA (F3 on the real format): REAPER 7.82's own saves of enth moved into an FX container
+/// (`tests/data/reaper-7.82-container-{clap,vst3}.rpp`, made by the `patch-exchange` scenario's `container` phase: enth's
+/// macro 2 mapped onto the container with an envelope there, then an envelope made on enth's macro 1 inside). The
+/// reader gives the instance its own `FXID` and only its own envelopes, which here are none: REAPER keeps no envelope
+/// inside a container. It maps the inner parameter to a container parameter (`CONTAINER_PARM <id> <child>
+/// <param>:<ident>` in the container's block) and puts the envelope on the container, after the container's `FXID` in
+/// the outer chain, named `<container param>:<id>`. So both envelopes drive enth (its macro 2 and macro 1) while the
+/// file gives it none, and its fingerprint here counts neither as driven (the live scripts do): `apply`, `automate` and
+/// `audition` keep refusing it.
+#[test]
+fn reaper_keeps_the_envelopes_of_an_instance_in_a_container_on_the_container() {
+    for (file, own, container) in [
+        (
+            "reaper-7.82-container-clap.rpp",
+            "{D1045CA4-523B-FD50-91C9-1A665839E98F}",
+            "{71143859-5D04-6897-F10B-4D0CB605CF25}",
+        ),
+        (
+            "reaper-7.82-container-vst3.rpp",
+            "{561AD46F-D88A-8264-BEF2-FF095B55E2CA}",
+            "{7D9ACDE9-4093-B83B-D156-07943AEBA86F}",
+        ),
+    ] {
+        let path = format!("{}/tests/data/{file}", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        let insts = rpp::instances(&text).unwrap();
+        assert_eq!(insts.len(), 1, "{file}");
+        let i = &insts[0];
+        assert_eq!(i.fx_guid.as_deref(), Some(own), "{file}: its own FXID");
+        assert_eq!(
+            i.container,
+            [0],
+            "{file}: inside the container that is FX 0"
+        );
+        assert_eq!(
+            (i.chain, i.track_index, i.fx_index),
+            ("track", 1, 0),
+            "{file}"
+        );
+        assert_eq!(i.envelopes, Vec::<String>::new(), "{file}: none of its own");
+        assert_eq!(i.driven, Vec::<usize>::new(), "{file}");
+        let ls: Vec<&str> = text.split_inclusive('\n').collect();
+        assert!(ls[i.fxid_line().unwrap()].contains(own), "{file}");
+        // What REAPER wrote instead: the mappings inside the container's block (macro 2 = parameter 1, macro 1 =
+        // parameter 0 of its child 0), and both envelopes on the container, after the container's FXID.
+        let at = |needle: &str| {
+            ls.iter()
+                .position(|l| l.contains(needle))
+                .unwrap_or_else(|| panic!("{file}: no {needle}"))
+        };
+        let (fxid, map1, map2) = (
+            i.fxid_line().unwrap(),
+            at("CONTAINER_PARM 1 0 1:825615487"),
+            at("CONTAINER_PARM 2 0 0:825615486"),
+        );
+        let (outer, env_m2, env_m1) = (
+            at(&format!("FXID {container}")),
+            at("<PARMENV 0:1 0 1 0.5 \"enth: Macro 2 / Container\""),
+            at("<PARMENV 1:2 0 1 0.5 \"enth: Macro 1 / Container\""),
+        );
+        assert!(
+            fxid < map1 && map1 < map2 && map2 < outer && outer < env_m2 && env_m2 < env_m1,
+            "{file}"
+        );
+        assert!(
+            ls[map2 + 1].trim() == ">",
+            "{file}: the mappings close the container's block"
+        );
+        // `rpp list` says so too, and writing stays refused.
+        let l = json(&run(&["rpp", "list", &path]));
+        assert_eq!(
+            l["instances"][0]["container"],
+            serde_json::json!([0]),
+            "{file}: {l}"
+        );
+        let s = Scratch::new("rpp_container_real");
+        let p = s.write("container.rpp", &text);
+        let e: RppExportOut = ok(&["rpp", "export", &p]);
+        let cand = candidate(&s);
+        fails(
+            &["rpp", "apply", &p, &cand, "--fingerprint", &e.fingerprint],
+            3,
+            "in_container",
+        );
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), text, "{file}");
+    }
+}
