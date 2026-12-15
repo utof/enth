@@ -19,6 +19,12 @@
 //! ("Removed Filter 1, 2 routes and automation slot 3"; [`note`]). Sizes are tokens in `theme/sizes/add_module.rs`,
 //! the two glyphs in `theme/glyph.rs`.
 //!
+//! Lane UIA: in the Synth editor the header's menu ends with the instance's **"Experimental modules"** switch, and
+//! while it is on every Add menu (the header's, a region's, the "+ Add" slot's) ends with an **"Experimental ▸"**
+//! submenu: the hidden kinds of its sections ([`super::experimental`]), each with a plain line as its tooltip, under
+//! the same section limits. [`Room::experimental`] says which: `None` (Recreate mode, a lesson, or a caller that did
+//! not say) draws the menus exactly as before. A card's "Add after ▸" lists the regular kinds only.
+//!
 //! The same lane gives a fresh plugin instance the Init patch (`content/presets/init.patch.json`, gain-staged; see
 //! `enth-plugin`'s `init` module) and decided the minimum window (docs/editor.md, "Adding and removing modules").
 
@@ -63,6 +69,11 @@ impl Place {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Room {
     pub sections: Vec<(Section, usize)>,
+    /// The "Experimental modules" switch (lane UIA): `None` where it does not apply (Recreate mode, a lesson; the
+    /// default, so a menu drawn by a caller that does not say is the regular one), else whether it is on. While it is
+    /// `Some(true)` the menus offer the hidden kinds of their sections too; the header's menu shows the switch
+    /// whenever it is `Some`.
+    pub experimental: Option<bool>,
 }
 
 impl Room {
@@ -76,7 +87,26 @@ impl Room {
                 .into_iter()
                 .map(|s| (s, patch.section(s).len()))
                 .collect(),
+            experimental: None,
         }
+    }
+
+    /// The same room with the "Experimental modules" switch's state (lane UIA; see [`Room::experimental`]).
+    #[must_use]
+    pub fn with_experimental(mut self, experimental: Option<bool>) -> Room {
+        self.experimental = experimental;
+        self
+    }
+
+    /// The hidden kinds these menus offer now (lane UIA): those of their sections while the switch is on, else none.
+    pub fn experimental_kinds(&self) -> Vec<ModuleKind> {
+        if self.experimental != Some(true) {
+            return Vec::new();
+        }
+        self.sections
+            .iter()
+            .flat_map(|&(section, _)| super::experimental::kinds(section))
+            .collect()
     }
 
     /// Every section of `patch` (the header's menu).
@@ -137,18 +167,20 @@ fn section_noun(section: Section) -> (&'static str, &'static str) {
     }
 }
 
-/// Why a full section's add items are disabled.
+/// Why a full section's add items are disabled. Lane UIA added what to do: the starting patches use all four effect
+/// slots, so an effect added to one waits for one of them to go (lane PST's finding 1).
 fn full(section: Section) -> String {
+    let (one, many) = section_noun(section);
     format!(
-        "A patch holds at most {} {}",
-        section.max_len(),
-        section_noun(section).1
+        "A patch holds at most {} {many}: remove one to add another {one}",
+        section.max_len()
     )
 }
 
 /// The add menu's items: a heading per section (when there are several), then a button per kind ("Oscillator",
-/// "Filter", …) that appends it to its section. A full section's buttons are disabled and say why.
-fn add_items(ui: &mut Ui, t: &Theme, room: &Room, out: &mut Intents) {
+/// "Filter", …) that appends it to its section. A full section's buttons are disabled and say why. Then (lane UIA)
+/// the "Experimental ▸" submenu while the switch is on, and, in the header's menu (`switch`), the switch itself.
+fn add_items(ui: &mut Ui, t: &Theme, room: &Room, switch: bool, out: &mut Intents) {
     ui.set_min_width(t.size.editor.entry_width);
     let headings = room.sections.len() > 1;
     for (n, &(section, len)) in room.sections.iter().enumerate() {
@@ -172,6 +204,73 @@ fn add_items(ui: &mut Ui, t: &Theme, room: &Room, out: &mut Intents) {
             }
         }
     }
+    experimental_items(ui, t, room, switch, out);
+}
+
+/// Lane UIA: the "Experimental ▸" submenu (while the switch is on and the menu's sections have hidden kinds) and, in
+/// the header's menu, the switch. Nothing at all where the switch does not apply ([`Room::experimental`] `None`).
+fn experimental_items(ui: &mut Ui, t: &Theme, room: &Room, switch: bool, out: &mut Intents) {
+    use super::experimental as ex;
+    let Some(on) = room.experimental else {
+        return;
+    };
+    let offered = !room.experimental_kinds().is_empty();
+    if offered || switch {
+        ui.separator();
+    }
+    if offered {
+        ui.menu_button(ex::HEADING, |ui| {
+            ui.set_min_width(t.size.editor.entry_width);
+            let with_kinds: Vec<(Section, usize)> = room
+                .sections
+                .iter()
+                .copied()
+                .filter(|&(s, _)| ex::kinds(s).next().is_some())
+                .collect();
+            let headings = with_kinds.len() > 1;
+            for (n, &(section, len)) in with_kinds.iter().enumerate() {
+                if headings {
+                    if n > 0 {
+                        ui.separator();
+                    }
+                    ui.label(
+                        RichText::new(section_name(section))
+                            .font(t.text.label.clone())
+                            .color(t.color.text.label),
+                    );
+                }
+                let room_left = len < section.max_len();
+                for kind in ex::kinds(section) {
+                    let button = ui
+                        .add_enabled(room_left, Button::new(kind.spec().name))
+                        .on_hover_text(ex::item_hint(kind))
+                        .on_disabled_hover_text(full(section));
+                    if button.clicked() {
+                        out.push(Intent::AddModule { kind, index: len });
+                        ui.close();
+                    }
+                }
+            }
+        })
+        .response
+        .on_hover_text(ex::MENU_HINT);
+    }
+    if switch {
+        let mut checked = on;
+        // A menu draws an idle widget with no outline, which leaves an unticked box all but invisible: outline it in
+        // the label colour.
+        let toggled = ui
+            .scope(|ui| {
+                ui.visuals_mut().widgets.inactive.bg_stroke = t.stroke.thin(t.color.text.label);
+                ui.checkbox(&mut checked, ex::SWITCH)
+                    .on_hover_text(ex::SWITCH_HINT)
+                    .changed()
+            })
+            .inner;
+        if toggled {
+            out.push(Intent::Experimental(checked));
+        }
+    }
 }
 
 /// The header's Add hook point (feature `add-module`, on by default): a "+ Add" menu button just left of Undo, with
@@ -186,7 +285,7 @@ pub(crate) fn header(
 ) {
     let t = theme;
     let text = RichText::new(format!("{} Add", glyph::ADD)).font(t.text.body.clone());
-    row.menu_button(text, |ui| add_items(ui, t, &view.room, out))
+    row.menu_button(text, |ui| add_items(ui, t, &view.room, true, out))
         .response
         .on_hover_text("Add a module");
 }
@@ -328,7 +427,7 @@ pub(crate) fn region_menu(
     Popup::menu(background)
         .open_memory(open)
         .at_pointer_fixed()
-        .show(|ui| add_items(ui, t, room, out));
+        .show(|ui| add_items(ui, t, room, false, out));
 }
 
 /// The dashed "+ Add" slot in `rect`: a flat outline (no fill) with the glyph and "Add" in its middle. A click opens
@@ -364,7 +463,7 @@ pub(crate) fn slot(ui: &mut Ui, t: &Theme, rect: Rect, id: Id, room: &Room, out:
         ink,
     );
     if response.clicked() || is_open(&response) {
-        Popup::menu(&response).show(|ui| add_items(ui, t, room, out));
+        Popup::menu(&response).show(|ui| add_items(ui, t, room, false, out));
     }
 }
 

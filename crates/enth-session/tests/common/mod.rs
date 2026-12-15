@@ -116,6 +116,7 @@ pub fn custom_instance() -> InstanceState {
             layout: "lanes".to_owned(),
             scale_percent: 150,
             advanced: true,
+            experimental: false,
         },
         game: None,
         preset: None,

@@ -130,6 +130,10 @@ pub enum Intent {
     BendRange(u8),
     /// The header's MIDI menu (lane PLG): the instance's MPE mode. An instance setting, like [`Intent::BendRange`].
     Mpe(enth_session::MpeZones),
+    /// The header Add menu's "Experimental modules" switch (lane UIA): whether the Add menus also offer the hidden
+    /// kinds. An instance preference (`UiState::experimental`), like [`Intent::BendRange`]: no op, no undo step; the
+    /// session marks the host project dirty.
+    Experimental(bool),
 }
 
 impl Intent {
@@ -318,7 +322,8 @@ impl Intent {
             | Intent::Undo
             | Intent::Redo
             | Intent::BendRange(_)
-            | Intent::Mpe(_) => Vec::new(),
+            | Intent::Mpe(_)
+            | Intent::Experimental(_) => Vec::new(),
         }
     }
 }
