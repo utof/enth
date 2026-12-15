@@ -223,6 +223,16 @@ A short sound kept inside the patch, played once at each note's start (a click, 
 
 `grain` reads its sound as a cloud of short grains per voice: regular onsets, each grain with its own seeded start (`position` ± `position_spread`), pitch offset (`pitch_spread`) and constant-power pan (`stereo_spread`), a raised-cosine window (`shape`, edges of at least 1 ms), every sounding grain following the voice's pitch. At most 8 sound at once per voice; the cloud is scaled by $1/\sqrt{\text{overlap}}$ so its level holds as `density` and `length` change. Its draws come from its own `seed`, its id and the note's index (never the render seed), and its whole scheduler is module state, so a resumed render continues the same grains. An enabled `grain` turns the stereo voice path on. Nothing is structural; all but `track`, `root` and `seed` are modulatable (a grain takes its settings when it starts).
 
+## Lane LAG's hidden kind (2026-12-15)
+
+Appended after lane TEX's `grain` (30) and **hidden** the same way, until a listener has judged its comparison kit (`content/lag/`) and a listing lane gives it an answer-code row, a lesson and a guide page. The editor's "Experimental modules" switch offers it under Modulators.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `lag` | 31 | modulators | 7: `input`, `rise`, `fall`, `shape`, `start`, `polarity`, `scope` | Nothing until something is routed into `input` (0 %): then a linear slew at 100 ms for a full-range rise or fall, started at its input on each fresh voice, unipolar, per voice | [lag.md](lag.md) (lane LAG, 2026-12-15; [ADR-0010](../adr/0010-lag-modulator.md)) |
+
+A slew (lag) modulator: its output follows its own `input` parameter, which any route may move (a macro, the wheel, pressure, velocity, another modulator, a host lane), upward at `rise` and downward at `fall` (1 ms to 10 s, log, 100 ms at the knob's middle), so a jump reaches its destinations as a movement with its own timing. `linear` is a rate (`rise` is a full-range rise's time); `exponential` a one-pole whose `rise` is the 60 dB time of any step. `start` `zero` makes each fresh voice glide in; a mono or legato retrigger keeps it moving. `scope` is structural, as `lfo.scope`: a global lag follows global sources only and may move effects. `input`, `rise` and `fall` are modulatable; `input` has no smoothing (the lag is the smoother).
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.

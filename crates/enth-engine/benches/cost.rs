@@ -7,7 +7,7 @@
 //!   plus one module of the kind with its catalogue defaults, in its section ([`common::patch_with`]), holding a
 //!   16-note chord for 1 s at 48 kHz in 512-frame blocks. `base_16v` is the base patch alone: a kind's own cost is
 //!   its count minus `base_16v`'s. A modulator is added unrouted (what it costs to run, not what it moves), and an
-//!   `lfo` or `mseg` at its default `scope = voice`.
+//!   `lfo`, `mseg` or `lag` at its default `scope = voice`.
 //! - **Reference patches (16 voices, the same chord):** `init_16v` is the factory Init (`content/presets/
 //!   init.patch.json`, a plain subtractive voice: osc into the filter, two envelopes, two LFOs, its effects off) with
 //!   `polyphony` 16; `g1_16v` the G1 reference (two oscillators and noise into a resonant filter, comp and reverb;
@@ -210,6 +210,7 @@ fn reference(p: common::Prepared) -> f32 {
 #[bench::attack(args = (ModuleKind::Attack,), setup = attack, config = common::budget(143_714_000))]
 #[bench::grain(args = (ModuleKind::Grain,), setup = grain, config = common::budget(276_875_000))]
 #[bench::grain_full(args = (ModuleKind::Grain,), setup = grain_full, config = common::budget(1_109_787_000))]
+#[bench::lag(args = (ModuleKind::Lag,), setup = kind, config = common::budget(43_820_000))]
 fn module_kind(p: common::Prepared) -> f32 {
     common::render(p)
 }

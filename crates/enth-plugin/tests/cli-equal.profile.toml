@@ -9,7 +9,9 @@
 # 1; the engine renders its offline form) is in. Since lane TEX the five `attack-*` and `grain-*` cases are in: their patches
 # carry audio assets, loaded through the state's `patch` field (`attack-retrigger` automates an engine address and is
 # skipped, as `wt-automation` is). Since lane VIA the four `via-*` cases (a route's via: the mod wheel, macros, MPE
-# pressure, a global chorus) are in. Run with --min-compared 60.
+# pressure, a global chorus) are in. Since lane LAG the three `lag-*` cases (the slew modulator: a macro jump through a
+# voice lag, a legato glide-in from zero, a global lag after a sample-and-hold LFO) are in; `lag-global-random`
+# automates an engine address (`lag1.rise`) and is skipped, as `wt-automation` is. Run with --min-compared 60.
 cases = [
     "adsr-long-release",
     "adsr-pad",
@@ -25,6 +27,9 @@ cases = [
     "engine-chord",
     "grain-cloud",
     "grain-scan",
+    "lag-closure",
+    "lag-glide-in",
+    "lag-global-random",
     "lfo-global",
     "lfo-global-comp",
     "lfo-rate-mod",

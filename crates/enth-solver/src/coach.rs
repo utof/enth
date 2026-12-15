@@ -336,9 +336,18 @@ impl Aspect {
                     | ModuleKind::Grain
             ),
             Aspect::Tremolo => matches!(kind, Lfo | Mseg),
+            // Lane LAG's hidden `lag` moves what it is routed to over its rise and fall: a sweep.
             Aspect::Sweep => matches!(
                 kind,
-                Svf | Lfo | Adsr | Mseg | Ladder | Formant | Comb | Phaser | Vocal
+                Svf | Lfo
+                    | Adsr
+                    | Mseg
+                    | Ladder
+                    | Formant
+                    | Comb
+                    | Phaser
+                    | Vocal
+                    | ModuleKind::Lag
             ),
         }
     }
@@ -1520,6 +1529,8 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         // Lane TEX's hidden kind.
         ModuleKind::Attack => "attack layer",
         ModuleKind::Grain => "grain cloud",
+        // Lane LAG's hidden kind.
+        ModuleKind::Lag => "lag",
     }
 }
 

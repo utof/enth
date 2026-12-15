@@ -35,7 +35,7 @@ exit: 0
     "score": "<num>",
     "verdict": "ok"
   },
-  "schema": "enth.phrase-judge/3",
+  "schema": "enth.phrase-judge/4",
   "target": {
     "decoded": "WAV, 32-bit, 48000 Hz, stereo",
     "file": "[TMP]/mix.wav",
