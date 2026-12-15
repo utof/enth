@@ -906,8 +906,8 @@ fn load_full_state(plugin: &Enth, (values, fields): &SavedState) {
 /// before activation (the validator's `flush`) is saved; a new instance loads that state as nice-plug does and must
 /// show every saved value bit for bit, and save the same state again. From Init (no slot), from the plugin golden
 /// (slots on continuous targets) and from a patch that adds a slot on an enumeration (a value the patch rounds) and one
-/// on a periodic parameter. Before the fix every macro read the patch's own value (the first save had not folded the
-/// host's) and every empty slot 0.5.
+/// on a periodic parameter, and from a patch with audio assets (lane TEX). Before the fix every macro read the patch's
+/// own value (the first save had not folded the host's) and every empty slot 0.5.
 #[test]
 fn a_saved_state_reloads_with_every_host_value_and_saves_the_same_state() {
     let mut quantised = enth_patch::file::load(GOLDEN).unwrap().patch;
@@ -921,10 +921,30 @@ fn a_saved_state_reloads_with_every_host_value_and_saves_the_same_state() {
         )
         .unwrap();
     }
+    // Lane TEX's audio assets travel inside the patch text: one with its data, one reference without.
+    let mut assets = golden();
+    let pcm =
+        |len: usize| -> Vec<i16> { (0..len).map(|i| ((i * 37) % 2000) as i16 - 1000).collect() };
+    for asset in [
+        enth_patch::asset::Asset::from_pcm(48_000, pcm(4_800)).unwrap(),
+        enth_patch::asset::Asset::from_pcm(44_100, pcm(900))
+            .unwrap()
+            .stripped(),
+    ] {
+        enth_patch::apply(
+            &mut assets,
+            enth_patch::Op::SetAsset {
+                id: asset.id(),
+                asset: Some(Arc::new(asset)),
+            },
+        )
+        .unwrap();
+    }
     let starts = [
         ("init", None),
         ("golden", Some(GOLDEN.to_owned())),
         ("quantised", Some(quantised.to_json())),
+        ("assets", Some(assets.to_json())),
     ];
     for (seed, (name, start)) in (1u64..).zip(starts) {
         let first = Enth::default();

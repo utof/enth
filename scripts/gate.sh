@@ -150,8 +150,9 @@ if [ "$mode" = lane ]; then
     fi
     # Lane VAL (2026-12-15): when `enth-plugin` is affected (a change to it, to `enth-session` or to anything they
     # build on), the pinned clap-validator on the debug bundle, as CI's `validate` job runs it. Lane PLG's change passed
-    # this gate and failed the validator's three state-reproducibility tests in CI. The bundle reuses the `test` step's
-    # dependencies; the step adds about a minute (the first run in a fresh target also downloads the validator, 1.5 MB).
+    # this gate and failed the validator's three state-reproducibility tests in CI. The bundle reuses what the `test`
+    # step built: measured on isaac after a change to `enth-session`, the step took 3 s (2.2 s for the bundle); the first
+    # run in a fresh target also downloads the pinned validator (1.5 MB).
     case " ${names[*]} " in
       *" enth-plugin "*) step validate cargo xtask validate ;;
     esac
