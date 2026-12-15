@@ -186,7 +186,7 @@ fn level(x: &[f32], rate: u32) -> Level {
 
 /// The frames of `seconds` at `rate`, rounded.
 pub fn frames(seconds: f64, rate: u32) -> usize {
-    (seconds * f64::from(rate)).round().max(0.0) as usize
+    enth_import::asset::frames(seconds, rate)
 }
 
 /// The view of a source over its window at its own rate: `frames` samples, zeros past its end.

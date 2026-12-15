@@ -22,7 +22,7 @@
 | `src/learn.rs` | with the `learn` cargo feature (on by default since lane LFU): [Learn](#learn-lane-skl-r2): the bundled packs, the Packs folder, the progress file, the Learn jobs the game worker runs, the session's Learn requests acted on | SKL (R2) |
 | `src/tests_learn.rs` | with `learn`: a lesson through the real plugin and worker, saved and resumed mid-lesson | SKL |
 | `src/create.rs` | with the `create` cargo feature: [Create from sound](#create-lane-sk3-r3): the `enth-create` thread, the per-job pool, cancel and the time cap, the bank's lookup, auditions, the `create-harness` measurement harness | SK3 (R3) |
-| `src/create/decode.rs` | with `create`: the decoders (WAV, FLAC, Ogg Vorbis, MP3), the 2:1 decimation at 192 kHz and above, the codec hint; `enth create` includes the same file by path | SK3 |
+| `enth_import::decode` | the decoders (WAV, FLAC, Ogg Vorbis, MP3), the 2:1 decimation at 192 kHz and above, the codec hint; the file was `src/create/decode.rs`, which `enth create` included by path, until lane UIC moved it into `enth-import` (L6), which the CLI, the `create` feature and the editor's sound drops share | SK3, UIC |
 | `src/tests_create.rs`, `tests/fixtures/create/` | with `create`: decoders, a job through the thread, cancel, the cap, auditions, the bank lookup, unload with a job running; the decoder fixtures (our own renders) | SK3 |
 | `src/duel/mod.rs` (was `src/duel.rs`) | with the `duel` cargo feature: [Duels](#duels-lane-skd-r5a): the duel jobs on the game worker (the codes, verify, an audition), the salt from OS randomness, the session's duel requests acted on after unlocking, the duel log test seam; lane DUI's wiring of the history (kept on Share before Copy, on a Read, a check and a name; a duel resumed or reopened from it) | SKD (R5a), DUI (the history) |
 | `src/duel/history.rs` | with `duel`: the duel history file (`<Documents>/enth/Duels/duels.json`, `ENTH_DUELS_DIR`; [duels.md](duels.md#the-duel-history)) | DUI (R5a) |
@@ -322,7 +322,7 @@ So the first hint of a round is 1.7× faster on four workers (up to 2.0× at lev
 
 ## Create (lane SK3, R3)
 
-**With the `create` cargo feature the plugin creates patches from a sound file end to end: the shell decodes the file, `enth-analysis`'s intake conditions it, `enth-solver`'s `create` builds the portfolio and refines K branches, the session's `create` module keeps the read model and turns "Use this" into one undo step** (freeze point F2s, [phase-3.md](phase-3.md); the session's side is [session.md](session.md#create-lane-sk3-r3); the design is [r3.md](r3.md)). Everything is in `src/create.rs` and `src/create/decode.rs`, wired additively behind the feature in `lib.rs`, `process.rs` and `editor.rs`, and the editor's Create view is in `enth-ui`'s `editor/create/` (lane SK3's minimal panel, then lane PUI's view: [editor.md](editor.md#the-create-view-lane-pui)). **`create` is off by default at F2s**; without it the session's create requests are drained and dropped, and nothing is saved either way.
+**With the `create` cargo feature the plugin creates patches from a sound file end to end: the shell decodes the file, `enth-analysis`'s intake conditions it, `enth-solver`'s `create` builds the portfolio and refines K branches, the session's `create` module keeps the read model and turns "Use this" into one undo step** (freeze point F2s, [phase-3.md](phase-3.md); the session's side is [session.md](session.md#create-lane-sk3-r3); the design is [r3.md](r3.md)). Everything is in `src/create.rs` and the decoder `enth_import::decode` (until lane UIC, `src/create/decode.rs`), wired additively behind the feature in `lib.rs`, `process.rs` and `editor.rs`, and the editor's Create view is in `enth-ui`'s `editor/create/` (lane SK3's minimal panel, then lane PUI's view: [editor.md](editor.md#the-create-view-lane-pui)). **`create` is off by default at F2s**; without it the session's create requests are drained and dropped, and nothing is saved either way.
 
 | Part | Thread | What it does |
 | --- | --- | --- |
@@ -392,7 +392,7 @@ The model's early gain shows (MS's dev measurement found the same), and so does 
 
 ### Decoders
 
-`src/create/decode.rs`, shared with `enth create` (the CLI includes the file by path), so both shells decode a file to the same bits:
+`enth_import::decode` (lane UIC moved the file `src/create/decode.rs` there; the CLI included it by path before), shared with `enth create`, so both shells decode a file to the same bits:
 
 | Format | Crate | Exact? |
 | --- | --- | --- |

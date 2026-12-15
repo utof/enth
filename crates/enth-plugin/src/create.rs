@@ -58,7 +58,8 @@
 //! the session's `create` always compiles.
 
 pub mod browse;
-pub mod decode;
+/// The decoders (lane UIC moved the file into `enth-import`, which the CLI and the editor's sound drops share).
+pub use enth_import::decode;
 pub mod model;
 
 use std::collections::VecDeque;

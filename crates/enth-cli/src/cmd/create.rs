@@ -12,8 +12,8 @@
 //! "Create from sound" for agents and GR3 (docs/r3.md, "`enth create`"):
 //!
 //! 1. **Decode** the file: WAV (`hound`), AIFF and AIFF-C (our own reader), FLAC (`claxon`), Ogg Vorbis (`lewton`),
-//!    MP3 (`nanomp3`), through the same decoder file as the plugin (`enth-plugin/src/create/decode.rs`, included by
-//!    path), so both shells get the same bits; 192 kHz and above are decimated exactly 2:1. `symphonia` (MPL-2.0)
+//!    MP3 (`nanomp3`), through the same decoder as the plugin (`enth_import::decode`, lane UIC; until then the
+//!    plugin's file, included by path), so both shells get the same bits; 192 kHz and above are decimated exactly 2:1. `symphonia` (MPL-2.0)
 //!    waits for the owner's OK.
 //! 2. **The intake** (`enth_analysis::intake::Intake`, with the decoder's codec hint), then
 //!    `Target::from_intake_scored` (the first `--score-seconds` of the clip, 3 s by default: `create::SCORE_S`);
@@ -55,12 +55,8 @@
 //! `sample_rate`, `no_audio`, `intake`, `not_a_bank` and the bank's other codes; exit 4 `time_cap`, `no_candidate`,
 //! `write_failed`; exit 5 `file_not_found` (the sound, the bank or the model).
 
-#[path = "../../../enth-plugin/src/create/decode.rs"]
-#[allow(
-    dead_code,
-    reason = "the plugin's decoder file, shared by path: the CLI uses part of its API"
-)]
-pub(crate) mod decode;
+/// The decoders, shared with the plugin (lane UIC moved them into `enth-import`).
+pub(crate) use enth_import::decode;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;

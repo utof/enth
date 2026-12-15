@@ -1,6 +1,7 @@
-//! **Owner: lane SK3.** The audio decoders of "create from sound" (docs/r3.md, "File input"), shared by the plugin's
-//! `create` feature and `enth create`: the CLI includes this file by path (`#[path]`), so both shells decode a file to
-//! the same bits. L8 only: core crates do no I/O.
+//! **Owner: lane SK3.** The audio decoders of "create from sound" (docs/r3.md, "File input"), shared by the plugin
+//! (its `create` feature and the editor's sound drops) and the CLI (`enth create`, `audition`, `asset add`,
+//! `spectrum`, …), so every shell decodes a file to the same bits. Lane UIC (2026-12-15) moved the file here from
+//! `enth-plugin/src/create/decode.rs`, which the CLI included by path; not a core crate: core crates do no I/O.
 //!
 //! | Format | Crate | Exact? |
 //! | --- | --- | --- |
