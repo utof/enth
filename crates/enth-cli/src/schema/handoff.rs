@@ -121,8 +121,15 @@ pub struct RppInstanceOut {
     pub track_index: usize,
     /// Its track's name (empty when the track has none).
     pub track: String,
-    /// Its place in its chain, from 0 (REAPER's FX index on a track).
+    /// Its place in its chain, from 0 (REAPER's FX index on a track); inside an FX container, its place in the
+    /// container.
     pub fx_index: usize,
+    /// When it is inside a REAPER 7 FX container: the FX index of each container around it in its chain, outermost
+    /// first (`[1]`: inside the container that is FX 1 of the track's chain). Left out when it is in none (lane FXB,
+    /// 2026-12-15, additive within version 2). `rpp apply`, `automate` and `audition` refuse such an instance
+    /// (`in_container`) until the format is checked against REAPER.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub container: Vec<usize>,
     /// Its own name, when the owner renamed it in REAPER.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub fx_name: String,

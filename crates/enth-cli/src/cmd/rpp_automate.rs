@@ -23,7 +23,7 @@
 //!
 //! **Errors:** exit 2 `which_fx`, `unknown_fx`, `other_instance`, `not_on_a_track`, `bad_at`, `bad_range`,
 //! `envelope_exists`, `not_a_macro`, `no_moves`, `out_exists`, `same_file`, `no_guid`, `usage`; exit 3 `bad_rpp`, `no_instance`,
-//! `bad_performance`, `curved_join`, `automation_items`, `no_fxid`, a performance's own codes; exit 4 `write_failed`,
+//! `in_container`, `bad_performance`, `curved_join`, `automation_items`, `no_fxid`, a performance's own codes; exit 4 `write_failed`,
 //! `verify_failed`; exit 5 `file_not_found`.
 
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use enth_patch::{MacroIndex, ModSource, Patch};
 use enth_render::Controller;
 
-use super::rpp::{instance_out, pick, read, write_backup};
+use super::rpp::{instance_out, pick, read, refuse_in_container, write_backup};
 use super::{Reply, Res};
 use crate::error::{self, CliError};
 use crate::patchio;
@@ -397,6 +397,7 @@ pub fn run(a: &Args) -> Res {
         a.fx.as_deref()
             .or(receipt.as_ref().map(|r| r.instance.fx_guid.as_str())),
     )?;
+    refuse_in_container(&p, k)?;
     let inst = &p.instances[k];
     // F7: the points are project times, which only a track's and the master's chain play them in.
     if !matches!(inst.chain, "track" | "master") {

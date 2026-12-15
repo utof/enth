@@ -31,14 +31,14 @@
 //! **Errors:** exit 2 `no_reaper`, `bad_template`, `bad_path_map`, `unmapped_path`, `bad_span`, `bad_sources`,
 //! `bad_labels`, `too_many_candidates`, `not_on_a_track`, `out_exists`, `bad_timeout`, `bad_rate`, `which_fx`,
 //! `unknown_fx`, `other_instance`; exit 3 `bad_performance`; exit 3 `bad_rpp`,
-//! `no_instance`, a candidate's own codes; exit 4 `render_failed`, `render_timeout`, `write_failed`, `verify_failed`;
+//! `no_instance`, `in_container`, a candidate's own codes; exit 4 `render_failed`, `render_timeout`, `write_failed`, `verify_failed`;
 //! exit 5 `file_not_found`; `enth audition`'s own.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::rpp::{Project, instance_out, pick, read};
+use super::rpp::{Project, instance_out, pick, read, refuse_in_container};
 use super::{Reply, Res, audition, common};
 use crate::error::{self, CliError};
 use crate::patchio;
@@ -736,6 +736,7 @@ pub fn run(a: &Args) -> Res {
     let original = patchio::read_bytes(&a.project)?;
     let p: Project = read(&a.project)?;
     let k = pick(&p, a.fx.as_deref().or(receipt_guid.as_deref()))?;
+    refuse_in_container(&p, k)?;
     let inst: &Instance = &p.instances[k];
     if inst.chain != "track" && asked.iter().any(|s| *s != Source::Mix) {
         return Err(error::usage(

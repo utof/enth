@@ -24,9 +24,13 @@
 //! be the project's (else `stale_fingerprint`: the owner changed the sound in REAPER since), unless `--force`. The
 //! copy is read back before the command answers (`verified`).
 //!
+//! An instance inside a REAPER 7 FX container is read (`list`, `export`) but never written: `apply`, `automate` and
+//! `audition` refuse it with `in_container` ([`refuse_in_container`], F3 of the second review) until the format is
+//! checked against a project REAPER saved.
+//!
 //! **Errors:** exit 2 `which_fx`, `unknown_fx`, `fingerprint_required`, `fingerprint_scheme`, `out_exists`,
 //! `same_file`, `usage`; exit 3
-//! `bad_rpp`, `no_instance`, `stale_fingerprint`, a candidate patch's own codes; exit 4 `write_failed`,
+//! `bad_rpp`, `no_instance`, `in_container`, `stale_fingerprint`, a candidate patch's own codes; exit 4 `write_failed`,
 //! `verify_failed`; exit 5 `file_not_found`.
 
 use std::io::Write as _;
@@ -195,6 +199,7 @@ pub(super) fn instance_out(index: usize, i: &Instance) -> RppInstanceOut {
         track_index: i.track_index,
         track: i.track.clone(),
         fx_index: i.fx_index,
+        container: i.container.clone(),
         fx_name: i.fx_name.clone(),
         fx_guid: i.fx_guid.clone(),
         bypassed: i.bypassed,
@@ -267,6 +272,32 @@ pub(super) fn pick(p: &Project, fx: Option<&str>) -> Result<usize, CliError> {
         )
         .known(known())
     })
+}
+
+/// Refuses instance `k` when it sits inside an FX container (F3 of the second review, 2026-12-15): its envelopes and
+/// `FXID` are read from a layout no project REAPER saved has confirmed, so nothing is written into one.
+pub(super) fn refuse_in_container(p: &Project, k: usize) -> Result<(), CliError> {
+    let inst = &p.instances[k];
+    if inst.container.is_empty() {
+        return Ok(());
+    }
+    let at = inst
+        .container
+        .iter()
+        .map(|i| format!("FX {i}"))
+        .collect::<Vec<_>>()
+        .join(" > ");
+    Err(error::invalid(
+        "in_container",
+        format!(
+            "instance {} of {} is inside an FX container ({at} of its {} chain): enth does not write into a container yet",
+            k + 1,
+            p.name,
+            inst.chain
+        ),
+        "move enth out of the container in REAPER (drag it into the track's FX chain) and save; list and export read it as it is; nothing was written",
+    )
+    .in_file(p.name.clone()))
 }
 
 fn list(path: &Path) -> Res {
@@ -445,6 +476,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 fn apply(a: &Apply<'_>) -> Res {
     let p = read(a.project)?;
     let k = pick(&p, a.fx)?;
+    refuse_in_container(&p, k)?;
     let inst = &p.instances[k];
     let before = inst.fingerprint();
     // The fingerprint first: a stale one costs nothing else.

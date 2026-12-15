@@ -12,6 +12,12 @@
 //!   characters), so every line decodes on its own.
 //! - After an instance's block, in its chain: `<PARMENV …` blocks (automation envelopes on its parameters), `FXID
 //!   {GUID}`, `WAK`. A `BYPASS bypassed offline …` line comes before it.
+//! - A REAPER 7 FX container (`<CONTAINER …`) is one plugin of its chain and a chain of its own (F3 of the second
+//!   review, 2026-12-15): the plugins inside it, with their `BYPASS`, `FXID` and `<PARMENV` lines, belong to it, and
+//!   the lines after its closing `>` (its own `FXID` and envelopes) belong to the container, never to an instance. An
+//!   instance inside one has [`Instance::container`]. This layout was not measured: no project REAPER saved with enth
+//!   in a container is in the repository (`tests/data/hand-built-container-clap.md` says what is assumed), so the
+//!   commands that write refuse such an instance.
 //! - nice-plug's JSON is `{"version":…,"params":{…},"fields":{"enth":"…","patch":"…"}}`; `patch` is exactly
 //!   `Patch::to_json()`, and the patch wins when the plugin loads (docs/session.md), so the host values in `params`
 //!   can stay as they are.
@@ -74,8 +80,12 @@ pub struct Instance {
     pub track_index: usize,
     /// Its track's name (empty when the track has none).
     pub track: String,
-    /// Its place in its chain, from 0 (REAPER's FX index for a track chain).
+    /// Its place in its chain, from 0 (REAPER's FX index for a track chain); inside an FX container, its place in the
+    /// innermost container.
     pub fx_index: usize,
+    /// When it is inside REAPER 7 FX containers: the FX index of each container around it, outermost first (`[1]`:
+    /// inside the container that is FX 1 of its chain). Empty when it is in none.
+    pub container: Vec<usize>,
     /// Its own name, when the owner renamed it in REAPER (else empty).
     pub fx_name: String,
     /// Its `FXID` (`{…}`), when the file has one.
@@ -381,7 +391,10 @@ pub(crate) fn content(line: &str) -> &str {
 
 /// A chain of FX: which kind, and the instances and plugins in it so far.
 struct Chain {
+    /// The kind of the chain that holds it all: an FX container's chain takes its outer chain's.
     kind: &'static str,
+    /// For an FX container's chain: the FX index of each container, outermost first (empty for a top-level chain).
+    container: Vec<usize>,
     /// Plugins opened in it so far (any kind).
     plugins: usize,
     /// A `BYPASS` line waiting for the next plugin.
@@ -422,6 +435,7 @@ struct Pending {
     track_index: usize,
     track: String,
     fx_index: usize,
+    container: Vec<usize>,
     fx_name: String,
     bypass: (bool, bool),
     /// For a CLAP instance: its `<STATE` lines.
@@ -455,6 +469,7 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
     let chain_file = !text.trim_start().starts_with('<');
     let mut file_chain = Chain {
         kind: "chain",
+        container: Vec::new(),
         plugins: 0,
         bypass: (false, false),
         last: None,
@@ -479,6 +494,7 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
             } else if let Some(kind) = chain_kind {
                 Block::Chain(Chain {
                     kind,
+                    container: Vec::new(),
                     plugins: 0,
                     bypass: (false, false),
                     last: None,
@@ -511,6 +527,23 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                     _ => None,
                 };
                 match chain {
+                    // F3: a container is one plugin of its chain (its index, its `BYPASS`; its own `FXID` and
+                    // envelopes after its `>` are nobody's, as `last` is none) and a chain of its own.
+                    Some(chain) if head == "CONTAINER" => {
+                        let fx_index = chain.plugins;
+                        chain.plugins += 1;
+                        chain.bypass = (false, false);
+                        chain.last = None;
+                        let mut container = chain.container.clone();
+                        container.push(fx_index);
+                        Block::Chain(Chain {
+                            kind: chain.kind,
+                            container,
+                            plugins: 0,
+                            bypass: (false, false),
+                            last: None,
+                        })
+                    }
                     Some(chain) => {
                         let fx_index = chain.plugins;
                         chain.plugins += 1;
@@ -530,6 +563,7 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                                         String::new()
                                     },
                                     fx_index,
+                                    container: chain.container.clone(),
                                     fx_name: words
                                         .get(if format == Format::Clap { 3 } else { 4 })
                                         .cloned()
@@ -769,6 +803,7 @@ fn read_instance(
         track_index: p.track_index,
         track: p.track.clone(),
         fx_index: p.fx_index,
+        container: p.container.clone(),
         fx_name: p.fx_name.clone(),
         fx_guid: None,
         bypassed: p.bypass.0,
