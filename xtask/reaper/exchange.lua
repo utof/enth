@@ -16,7 +16,8 @@
 --           positions (exchange-<tag>-cursor0.rpp, -cursor3.rpp); a hand move of the automated macro 1 is not
 --           counted; an export record with a scheme-1 fingerprint is refused.
 --           Lane FXA, after the shipped actions: F1 (a musician's move after an apply refuses the next apply; an
---           export and a candidate rebuilt from it go in).
+--           export and a candidate rebuilt from it go in) and F2 (a candidate with a module kind the plugin does not
+--           know is reported as not loaded, the state and the record say so, one undo restores A).
 --   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
 --           wrote (exchange-<tag>-cli.rpp), with its MIDI.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
@@ -247,6 +248,40 @@ local function f1_phase(track, fx, dir, a_text, b_text, done_fn)
   end)
 end
 
+-- Lane FXA (review F2): a candidate this plugin build cannot load (A with osc1's kind unknown to it, as a kind added in
+-- a newer enth looks to an older plugin). The apply action must not say it applied: the plugin plays its init patch.
+-- Its saved state says so; one Edit > Undo brings A back.
+local function f2_phase(track, fx, dir, a_text, done_fn)
+  local bad = a_text:gsub('"kind":"osc"', '"kind":"nope"', 1)
+  X.export_to(dir, track, fx)
+  local file = dir .. "/" .. X.id(track, fx) .. ".patch.json"
+  assert(io.open(file, "wb")):write(bad):close()
+  local said = run_entry("enth_apply_patch.lua")
+  local function words() return (table.concat(said):gsub("\n", " | ")) end
+  wait_until(function()
+    local t = words()
+    return t:find("enth: applied", 1, true) ~= nil or t:find("not applied", 1, true) ~= nil
+      or t:find("did not take", 1, true) ~= nil
+  end, 6, 0.1, function()
+    local st = X.read(track, fx)
+    data("f2-said", words())
+    data("f2-enth-field", st.enth)
+    check("f2-unloadable-not-reported-applied", words():find("enth: applied", 1, true) == nil
+      and words():find("could not load", 1, true) ~= nil and words():find("Edit > Undo", 1, true) ~= nil, words())
+    check("f2-state-says-not-loaded", st.enth:find('"patch_unloaded"', 1, true) ~= nil
+      and st.enth:find("unknown_kind", 1, true) ~= nil, st.enth)
+    local rec = slurp(dir .. "/" .. X.id(track, fx) .. ".exchange.json")
+    check("f2-record-says-not-loaded", rec:find('"event":"not_loaded"', 1, true) ~= nil
+      and rec:find('"not_loaded":{', 1, true) ~= nil, (rec:gsub("\n", "")))
+    reaper.Undo_DoUndo2(0)
+    wait_until(function() return X.read(track, fx).patch == a_text end, 4, 0.1, function(back)
+      local now = X.read(track, fx)
+      check("f2-undo-restores", back and now.enth:find("patch_unloaded", 1, true) == nil, now.fingerprint .. " " .. now.enth)
+      done_fn()
+    end)
+  end)
+end
+
 local function build()
   pure_checks()
   local track, fx = new_project_with_fx()
@@ -335,7 +370,7 @@ local function build()
                 check("action-apply", applied and reaper.Undo_CanUndo2(0) == X.UNDO_NAME,
                   (table.concat(said2):gsub("\n", " ")) .. " / undo " .. tostring(reaper.Undo_CanUndo2(0)))
                 f1_phase(track, fx, dir, a_text, b_text, function()
-                  cursor_phase(track, fx, dir, a_text, finish)
+                  f2_phase(track, fx, dir, a_text, function() cursor_phase(track, fx, dir, a_text, finish) end)
                 end)
               end)
             end)

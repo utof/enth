@@ -211,7 +211,9 @@ pub struct RppApplyOut {
     pub changed: bool,
     /// The lines of the file replaced (`first` from 1, how many before and after); every other line is the project's.
     pub lines: RppLinesOut,
-    /// The written file was read back: the instance holds the new patch and every other line is unchanged.
+    /// The written file was read back: the instance's state holds the new patch text and every other line is
+    /// unchanged. Checked by this `enth`'s own patch reader, not by the plugin: a plugin build older than this `enth`
+    /// may not load the patch (it then plays its init patch and its saved state says `patch_unloaded`).
     pub verified: bool,
     /// What the owner should know.
     pub notes: Vec<String>,

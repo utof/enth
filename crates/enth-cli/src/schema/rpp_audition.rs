@@ -252,8 +252,9 @@ pub struct CheckPatchNowOut {
     pub file: String,
     /// The instance's patch fingerprint (`fp2:`), or null when the project no longer holds the instance.
     pub fingerprint: Option<String>,
-    /// For `exchange`: `export`, `apply`, `undone` (the apply was undone in REAPER) or `changed` (the instance's patch
-    /// changed in REAPER since the apply), and when (UTC) the live actions wrote the record.
+    /// For `exchange`: `export`, `apply`, `undone` (the apply was undone in REAPER), `changed` (the instance's patch
+    /// changed in REAPER since the apply) or `not_loaded` (lane FXA: the plugin could not load the patch it holds and
+    /// plays its init patch, so every clip is `patch_changed`), and when (UTC) the live actions wrote the record.
     pub event: Option<String>,
     pub at: Option<String>,
     /// For `exchange` after an apply: the label of the audition's patch that the instance holds now, when it is one of

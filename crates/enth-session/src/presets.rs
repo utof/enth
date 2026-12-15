@@ -1380,6 +1380,10 @@ impl Session {
         request: &SaveRequest,
     ) -> Result<PresetKey, PresetError> {
         self.end_gesture();
+        // Lane FXA: while the stored patch did not load, the patch here is only its stand-in (the init patch).
+        if self.unloaded_patch.is_some() {
+            return Err(PresetError::Session(SessionError::PatchUnloaded));
+        }
         let plan = plan_save(&self.patch.meta, request)?;
         let mut saved = self.patch.clone();
         saved.meta.clone_from(&plan.meta);

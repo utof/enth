@@ -75,7 +75,7 @@ expression: v
           ]
         },
         "event": {
-          "description": "For `exchange`: `export`, `apply`, `undone` (the apply was undone in REAPER) or `changed` (the instance's patch\nchanged in REAPER since the apply), and when (UTC) the live actions wrote the record.",
+          "description": "For `exchange`: `export`, `apply`, `undone` (the apply was undone in REAPER), `changed` (the instance's patch\nchanged in REAPER since the apply) or `not_loaded` (lane FXA: the plugin could not load the patch it holds and\nplays its init patch, so every clip is `patch_changed`), and when (UTC) the live actions wrote the record.",
           "type": [
             "string",
             "null"

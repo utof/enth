@@ -381,14 +381,42 @@ function M.format_of(track, fx)
   return nil
 end
 
--- The instance's state, read: its format, the chunk's parts, the patch text and its fingerprint. nil and why if not.
-function M.read(track, fx)
-  local format = M.format_of(track, fx)
+-- The instance's state as REAPER hands it out: its format, the config key and the base64 text. nil and why if not.
+-- `format` (from an earlier read) saves asking for it again.
+function M.chunk(track, fx, format)
+  format = format or M.format_of(track, fx)
   if not format then return nil, "not an enth instance" end
   local key = format == "CLAP" and "clap_chunk" or "vst_chunk"
   local ok, b64 = reaper.TrackFX_GetNamedConfigParm(track, fx, key)
   if not ok or b64 == "" then return nil, "REAPER gave no " .. key .. " (REAPER 6.71 or later is needed)" end
-  local bytes = M.b64_decode(b64)
+  return format, key, b64
+end
+
+-- The `patch_unloaded` object of the instance's `enth` field (lane FXA, review F2): the plugin could not load the
+-- patch it holds and plays its init patch. A table {code, error, hint, engine, kinds, json} or nil.
+local function unloaded_of(enth)
+  if enth == "" then return nil end
+  local ok, vs, ve = pcall(member, enth, 1, "patch_unloaded")
+  if not ok or not vs or enth:byte(vs) ~= 123 then return nil end
+  local obj = enth:sub(vs, ve - 1)
+  local function text(key)
+    local a, b = member(obj, 1, key)
+    return a and obj:byte(a) == 34 and M.json_unescape(obj:sub(a + 1, b - 2)) or nil
+  end
+  local ok2, u = pcall(function()
+    local ka, kb = member(obj, 1, "kinds")
+    return { code = text("code") or "?", error = text("error") or "?", hint = text("hint") or "",
+      engine = text("engine") or "?", kinds = ka and tonumber(obj:sub(ka, kb - 1)) or nil, json = obj }
+  end)
+  return ok2 and u or { code = "?", error = "?", hint = "", engine = "?", json = obj }
+end
+
+-- The state REAPER handed out (`M.chunk`), decoded: the chunk's parts, the patch text and its fingerprint over
+-- `driven` (`M.driven`). nil and why if it is not a state this script knows. `pause` as for `M.b64_decode`.
+function M.decode(format, key, b64, driven, pause)
+  pause = pause or function() end
+  local bytes = M.b64_decode(b64, pause)
+  pause()
   local len
   if format == "CLAP" then len = string.unpack("<i8", bytes, 1) else len = string.unpack("<I4", bytes, 1) end
   local json = bytes:sub(9, 8 + len)
@@ -401,10 +429,10 @@ function M.read(track, fx)
   -- The `enth` field (the instance's own settings: its bend range is in its `midi` object), for the capture.
   local es, ee = member(json, fs, "enth")
   local enth = (es and json:byte(es) == 34) and M.json_unescape(json:sub(es + 1, ee - 2)) or ""
-  local driven = M.driven(track, fx)
   return {
     format = format,
     key = key,
+    b64 = b64,
     prefix = bytes:sub(1, 8),
     json = json,
     rest = bytes:sub(9 + len),
@@ -412,9 +440,18 @@ function M.read(track, fx)
     pe = pe,
     patch = patch,
     enth = enth,
+    unloaded = unloaded_of(enth),
     driven = driven,
-    fingerprint = M.fingerprint(patch, driven),
+    fingerprint = M.fingerprint(patch, driven, pause),
   }
+end
+
+-- The instance's state, read: its format, the chunk's parts, the patch text and its fingerprint, and whether its
+-- plugin could not load that patch (`unloaded`). nil and why if not.
+function M.read(track, fx)
+  local format, key, b64 = M.chunk(track, fx)
+  if not format then return nil, key end
+  return M.decode(format, key, b64, M.driven(track, fx))
 end
 
 -- The state with `patch` in place of the instance's, as base64 for `clap_chunk` / `vst_chunk`.

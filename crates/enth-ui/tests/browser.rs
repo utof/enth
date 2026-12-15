@@ -267,6 +267,48 @@ fn a_click_loads_one_undo_step_with_no_host_writes_and_marks_the_project_dirty()
     );
 }
 
+/// Lane FXA (review F2): a stored patch that did not load (a kind this build does not know) is named where the preset
+/// name goes, in the decode error's words, instead of the init patch that plays in its stead; a knob does nothing
+/// meanwhile, and loading a preset ends it.
+#[test]
+fn a_patch_that_did_not_load_is_named_where_the_preset_name_goes() {
+    let mut h = harness();
+    let mut v: serde_json::Value = serde_json::from_str(&Patch::init().to_json()).unwrap();
+    v["generators"][0]["kind"] = "nope".into();
+    let unloadable = v.to_string();
+    assert!(h.state_mut().session.load_patch(&unloadable).fell_back);
+    h.run_steps(2);
+    let header = h.state().editor.presets().header(&h.state().session);
+    let why = header
+        .unloaded
+        .clone()
+        .expect("the header says the patch did not load");
+    assert!(why.contains("nope"), "{why}");
+    assert!(
+        h.query_by_label(&format!("Not loaded: {why}")).is_some(),
+        "the line where the preset name goes"
+    );
+    let err = h
+        .state_mut()
+        .session
+        .edit(
+            vec![Op::SetParam {
+                addr: level(),
+                value: 10.0,
+            }],
+            None,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "patch_unloaded");
+    assert_eq!(h.state_mut().session.save_patch(None), unloadable);
+
+    browse(&mut h);
+    click(&mut h, "Glass Pad");
+    let header = h.state().editor.presets().header(&h.state().session);
+    assert_eq!(header.unloaded, None);
+    assert!(h.query_by_label("Preset Glass Pad").is_some());
+}
+
 #[test]
 fn a_double_click_loads_and_closes() {
     let mut h = harness();
