@@ -2,7 +2,7 @@
 
 - Kind `attack`, discriminant 29 (appended after lane STR's `string`, 28), section `generators`, id prefix `attack` (attack1, attack2…), rate voice, 9 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page.
 - The first kind that plays an **audio asset** of the patch (lane TEX, 2026-12-15; [ADR-0008](../adr/0008-patch-assets.md), [assets.md](../assets.md)): a short sound kept inside the patch, played once at each note's start. The reader is `enth-dsp/src/sample.rs` (shared with lane TEX's `grain`), the module `enth-engine/src/modules/attack.rs`, the parameters `enth-patch/src/catalogue/attack.rs`.
-- **Nobody has listened to it yet.** Everything below is measured, not heard; the comparison kit is [`content/tex/`](../../content/tex/README.md).
+- **One listener has heard it**, in the comparison kit [`content/tex/`](../../content/tex/README.md) (the December 15, 2026 listening review, [agent-feedback-backlog.md](../agent-feedback-backlog.md)): "The attack layer on a pluck made a much more obvious click. I'd keep the latter low in a sparse mix." Everything else below is measured, not heard; see [Level in a mix](#level-in-a-mix).
 
 ## From the CLI
 
@@ -103,7 +103,24 @@ The `attack` case of `benches/cost.rs`: `attack2` at its defaults (track off) pl
 
 ## The comparison kit
 
-[`content/tex/`](../../content/tex/README.md): a synthesised pluck BEFORE, and AFTER with an attack layer of a synthesised noise-and-click; the same patch with its asset stripped and the recovery command; audition commands and the measured attack spectrum. **Nobody has listened.**
+[`content/tex/`](../../content/tex/README.md): a synthesised pluck BEFORE, and AFTER with an attack layer of a synthesised noise-and-click (at 40 %, and at 10 % in `pluck-attack-low`); the same patch with its asset stripped and the recovery command; audition commands and the measured attack spectrum. The 40 % version was heard on December 15, 2026 (above); nobody has listened to the 10 % one.
+
+## Level in a mix
+
+`level` is linear, so halving it lowers the layer by 6 dB. On the kit's soft pluck (a triangle under a 400 ms decay, no filter; `velocity` 50 %, `pluck.perf.json`), the share of the first 10 ms above 4 kHz, measured with the kit's method (`content/tex/measure.py`: the mid signal, a 10 ms Hann window, a 2048-point FFT) on copies of `pluck-attack` at each level (lane SNG, 2026-12-15):
+
+| `attack1.level` | C3, velocity 100 | E3, 70 | G3, 40 | C4, 100 | G2, 100 | C major chord, 90 |
+| --- | --- | --- | --- | --- | --- | --- |
+| no layer | −52.9 dB | −49.9 | −47.5 | −44.4 | −57.1 | −47.4 |
+| 40 % (the kit's `pluck-attack`, heard) | −17.9 | −19.1 | −20.6 | −17.9 | −17.6 | −11.8 |
+| 20 % | −23.8 | −25.1 | −26.6 | −23.9 | −23.6 | −17.6 |
+| 10 % (`pluck-attack-low`) | −29.8 | −31.1 | −32.5 | −29.7 | −29.6 | −23.6 |
+| 5 % | −35.8 | −36.9 | −38.1 | −35.3 | −35.6 | −29.6 |
+| 2.5 % | −41.6 | −42.3 | −42.9 | −39.9 | −41.5 | −35.4 |
+
+The onset's level (the first 10 ms) stays within 0.1 dB of the pluck alone at 20 % and below (+0.1 to +0.5 dB at 40 %), and the body 100 to 300 ms after the onset is the same to 0.01 dB at every level.
+
+**A starting point for a sparse mix: about 10 %** (−12 dB from the kit's 40 %), with `velocity` at 50 % or more so soft notes carry less of it; raise it from there only while the click still reads as the note's start. The recommendation follows the listener's sentence above and the table; nobody has listened to 10 %. The level that sounds right depends on the asset (a 30 ms noise-and-click here), on what follows the layer in the voice (a low-pass after it takes the top off) and on the mix around it. The module's own default, 100 %, plays the asset as recorded, for a layer that is the whole attack rather than an edge on a body.
 
 ## What it does not do
 

@@ -22,6 +22,8 @@ I used the December 15 build from 18b337a in a separate test bottle, then instal
 | mallet | Hollow bright drops. I would try more wood and less high ping. |
 | plucked-string | A convincing finger-like attack and a warm, hollow, long lower note. A good starting point for the answering figure. |
 
+**Changed, waiting for a listener (lane SNG, 2026-12-15):** `morph-lead` glides in 15 ms (was 45) with its Chorus saved at 0.1 (was 0.3); `bell-glass` has a second low-pass that follows the key down an octave per octave (its demo's C6 at velocity 127 loses 8.0 dB of its 4-8 kHz share and 14.0 dB of its 8-16 kHz share in the first 100 ms); `mallet`'s upper modes are quieter and shorter and its strike softer (a C4 at velocity 100: the first 100 ms above 2 kHz from 32.1 to 54.2 dB under the whole). The sung lead's changes are in the closing item below. Numbers and reasons: [the starters' README](../content/starters/README.md#the-macros-measured). For the attack layer (TEX), [docs/dsp/attack.md](dsp/attack.md#level-in-a-mix) now suggests about 10 % in a sparse mix, and `content/tex/` has the pluck at that level (`pluck-attack-low`). Nobody has listened to these changes.
+
 ### Kit impressions and limits
 
 - **GLO and VOX.** Blind G4 on seed 515, I preferred B then C for “you”, A then B for “there”, B and D for “I know”. Parallel was useful for a breathy pickup. The cascade variants were smoother and less nasal on the held tone. The earlier vowel had a narrow laser quality. Some choices still sounded like a whistle. An independently timed soft release of air and restart of voicing is worth more here than another static vowel.

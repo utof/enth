@@ -382,11 +382,13 @@ def morph_lead():
         "Morph Lead", "A lead between two measured spectra (harmonic 3 handing over to harmonic 4) on a macro and the "
         "mod wheel.",
         ["lead"],
-        {"mode": "legato", "polyphony": 1, "glide": 45, "glide_mode": "legato", "amp_env": "env1"},
+        # Lane SNG (2026-12-15), after the first listening review ("A bright horn quality and very audible
+        # portamento. Too playful here."): glide 15 ms (was 45) and the Chorus macro saved at 0.1 (was 0.3).
+        {"mode": "legato", "polyphony": 1, "glide": 15, "glide_mode": "legato", "amp_env": "env1"},
         [{"id": "spectrum1", "kind": "spectrum", "params": sp}],
         [{"id": "filter1", "kind": "svf", "params": {"mode": "lp", "cutoff": 400, "resonance": 12, "keytrack": 50}}],
         mods, routes,
-        [("Morph", 0.0), ("Tone", 0.5), ("Edge", 0.2), ("Attack", 0.0), ("Chorus", 0.3)],
+        [("Morph", 0.0), ("Tone", 0.5), ("Edge", 0.2), ("Attack", 0.0), ("Chorus", 0.1)],
         [{"id": "chorus1", "kind": "chorus", "params": {"mode": "chorus", "rate": 0.8, "depth": 40, "delay": 9,
                                                          "mix": 0}},
          *ending(width={"stereoize": 25, "high_width": 110})],
@@ -468,6 +470,11 @@ def bell_glass():
         route("macro2", "env1.decay", -40),
         route("macro3", "modal1.structure", -60),
         route("macro4", "modal1.semi", depth("modal1.semi", 0, -12)),
+        # Lane SNG (2026-12-15), after the first listening review ("Pretty glassy metallic decay, sharp top on the
+        # high hits."): a second low-pass that follows the key down, an octave per octave played (14 kHz at C4, 7 kHz
+        # at C5, 3.5 kHz at C6), so the glass's top partials of the high notes are taken down; at C5 and below it
+        # changes little.
+        route("key", "filter2.cutoff", -100),
     ]
     return patch(
         "Bell Glass", "A struck bell (modal modes) under a glass of free partials, each partial dying at its own rate.",
@@ -476,6 +483,7 @@ def bell_glass():
         [{"id": "partials1", "kind": "partials", "params": pa},
          {"id": "noise1", "kind": "noise", "params": {"color": "white", "level": 0}}],
         [{"id": "filter1", "kind": "svf", "params": {"mode": "lp", "cutoff": 1200, "resonance": 0}},
+         {"id": "filter2", "kind": "svf", "params": {"mode": "lp", "cutoff": 14000, "resonance": 0}},
          {"id": "modal1", "kind": "modal", "params": mo}],
         mods, routes,
         [("Hardness", 0.5), ("Damping", 0.1), ("Inharmonic", 0.0), ("Size", 0.0)],
@@ -487,18 +495,22 @@ def bell_glass():
 # ---------------------------------------------------------------------------------------------------------------
 # 6. Mallet: a free-free bar struck by a short noise burst (`modal`); `string` is not built yet.
 # ---------------------------------------------------------------------------------------------------------------
-BAR = ("1 2.756 5.404 8.933 13.344", "0 -3 -6 -9 -12", "2.2s 1.1s 600ms 320ms 200ms")
+# Lane SNG (2026-12-15), after the first listening review ("Hollow bright drops. I would try more wood and less high
+# ping."): the upper modes quieter (-5 to -23 dB, were -3 to -12) and shorter (700 to 90 ms, were 1.1 s to 200 ms), the
+# fundamental 1.8 s (was 2.2), a higher mode dying sooner (brightness 70, was 100) and a softer strike (the strike's
+# low-pass 3 kHz, opening to 8 kHz at full velocity; it was 4 to 12 kHz).
+BAR = ("1 2.756 5.404 8.933 13.344", "0 -5 -11 -17 -23", "1.8s 700ms 300ms 150ms 90ms")
 
 
 def mallet():
-    mo = {"strike": 1, "gain": -18, "mix": 100, "structure": 0, "brightness": 100, "damping": 0, "position": 0,
+    mo = {"strike": 1, "gain": -18, "mix": 100, "structure": 0, "brightness": 70, "damping": 0, "position": 0,
           "keytrack": 100}
     mo.update(lists("r", "l", "d", *BAR))
     mods = [adsr("env1", 0, 0, 100, 600, 60),
             adsr("env2", 0, 4, 0, 4)]
     routes = [
         route("env2", "noise1.level", 100),
-        route("velocity", "filter1.cutoff", depth("filter1.cutoff", 4000, 12000)),
+        route("velocity", "filter1.cutoff", depth("filter1.cutoff", 3000, 8000)),
         route("macro1", "modal1.position", 70),
         route("macro2", "modal1.damping", 45),
         route("macro3", "modal1.structure", 45),
@@ -510,7 +522,7 @@ def mallet():
         ["pluck", "keys"],
         {"mode": "poly", "polyphony": 12, "amp_env": "env1"},
         [{"id": "noise1", "kind": "noise", "params": {"color": "white", "level": 0}}],
-        [{"id": "filter1", "kind": "svf", "params": {"mode": "lp", "cutoff": 4000, "resonance": 0}},
+        [{"id": "filter1", "kind": "svf", "params": {"mode": "lp", "cutoff": 3000, "resonance": 0}},
          {"id": "modal1", "kind": "modal", "params": mo},
          {"id": "comb1", "kind": "comb", "params": {"feedback": 0, "damping": 3000, "mix": 50, "keytrack": 100}}],
         mods, routes,
@@ -561,7 +573,7 @@ PATCHES = {"sung-lead": sung_lead, "choir-pad": choir_pad, "morph-lead": morph_l
 
 
 # master.level (dB) per patch: each patch's reference phrase (measure/ref.py) at -23 LUFS (measure/level_match.py).
-LEVELS = {"sung-lead": -8.2, "choir-pad": -13.1, "morph-lead": -8.4, "bent-bass": -8.4, "bell-glass": -11.2, "mallet": 0.4, "plucked-string": 0.0}
+LEVELS = {"sung-lead": -8.2, "choir-pad": -13.1, "morph-lead": -8.9, "bent-bass": -8.4, "bell-glass": -11.0, "mallet": 0.7, "plucked-string": 0.0}
 
 
 def main():
