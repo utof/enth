@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Drops files on the vendored egui-baseview through XDND under Xvfb, never on the real display (fork patch 11).
+# Drops files on the vendored egui-baseview through XDND under Xvfb, never on the real display (fork patches 11 and 14).
 #
 #   vendor/tests/drop-probe/run.sh                     the fork, then the negative control
 #   vendor/tests/drop-probe/run.sh --control-at REV    the control is vendor/egui-baseview at git revision REV instead
 #
 # The fork runs in both layouts (editor created inside the host window, and created without a parent and reparented,
-# the CLAP way) and must pass every check (drop-probe exit 0). The negative control is the same probe built against
-# upstream egui-baseview 0.9.0, unpacked from its .crate in cargo's registry cache with the sha256 vendor/README.md
-# records (as vendor/check-pristine.sh does), or against REV's tree with --control-at (the commit before patch 11 gives
-# the fork without it). It must fail its [egui] checks and pass its [x11] ones (exit 1): baseview takes the drop either
-# way, and only the patch hands it to egui.
+# the CLAP way), each at scale 1 and 2 (Xft.dpi 96 and 192), and must pass every check (drop-probe exit 0). The
+# negative control is the same probe built against upstream egui-baseview 0.9.0, unpacked from its .crate in cargo's
+# registry cache with the sha256 vendor/README.md records (as vendor/check-pristine.sh does), or against REV's tree with
+# --control-at (the commit before patch 11 gives the fork without it; the commit before patch 14 gives the fork with
+# the files but without the drag's position). It must fail [egui] checks and pass its [x11] ones (exit 1): baseview
+# takes the drop and its position either way, and only the patches hand them to egui.
 #
 # Builds under the shared build lock with at most 3 jobs, into $CARGO_TARGET_DIR/drop-probe if that is set, else
 # target/ here; needs xvfb-run. Exit status 0 when the fork passed and the control failed as expected.
@@ -76,11 +77,13 @@ run() {
 ok=true
 run fork 0
 run fork 0 --reparent
+run fork 0 --scale 2
+run fork 0 --reparent --scale 2
 echo "== negative control: $control_name"
 run control 1
 run control 1 --reparent
 if $ok; then
-  echo "drop-probe: the fork passed every check, and the control lost the drops in egui only"
+  echo "drop-probe: the fork passed every check, and the control failed in egui only"
   exit 0
 fi
 echo "drop-probe: FAILED"
