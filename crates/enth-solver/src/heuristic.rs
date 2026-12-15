@@ -186,7 +186,7 @@ fn first_enabled(patch: &Patch, kind: ModuleKind) -> Option<&ModuleInstance> {
 /// Whether generator `m` adds to the voice: its level is above 0, or a route of non-zero depth moves its level (the
 /// complement of the mask's silent generator). A generator at level 0 that only feeds an audio route is a
 /// modulator: it is heard through its carrier, not in the voice.
-fn in_the_voice(patch: &Patch, m: &ModuleInstance) -> bool {
+pub(crate) fn in_the_voice(patch: &Patch, m: &ModuleInstance) -> bool {
     let level = OscParam::Level.key();
     m.get(level).is_none_or(|v| v > 0.0)
         || patch
@@ -203,6 +203,12 @@ fn voices(patch: &Patch) -> Vec<&ModuleInstance> {
         .map(|(_, m)| m)
         .filter(|m| m.enabled && m.kind == ModuleKind::Osc && in_the_voice(patch, m))
         .collect()
+}
+
+/// The oscillator the pitch suggestion tunes: the first `osc` heard in the voice (lane RCH reads it to give that
+/// oscillator's interval axis only the octaves to probe).
+pub(crate) fn pitch_oscillator(patch: &Patch) -> Option<enth_patch::ModuleId> {
+    voices(patch).first().map(|m| m.id.clone())
 }
 
 fn addr_of(m: &ModuleInstance, key: &str) -> Option<ParamAddr> {
