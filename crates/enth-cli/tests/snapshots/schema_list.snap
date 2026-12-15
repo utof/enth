@@ -252,6 +252,16 @@ exit: 0
       "describes": "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
       "id": "enth.rpp-check/1",
       "name": "rpp-check"
+    },
+    {
+      "describes": "what enth phrase reads (a target that may be a full mix, the performance, the current patch, and windows with a role and a focus)",
+      "id": "enth.phrase-spec/1",
+      "name": "phrase-spec"
+    },
+    {
+      "describes": "the output of enth phrase judge (a patch over windows of a phrase: focused distances, evidence, other sources, collisions and guards)",
+      "id": "enth.phrase-judge/1",
+      "name": "phrase-judge"
     }
   ]
 }

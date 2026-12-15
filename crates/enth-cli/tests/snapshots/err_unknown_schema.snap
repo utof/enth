@@ -60,7 +60,9 @@ exit: 3
     "rpp-export",
     "rpp-apply",
     "rpp-audition",
-    "rpp-check"
+    "rpp-check",
+    "phrase-spec",
+    "phrase-judge"
   ],
   "message": "no schema named 'chek'",
   "schema": "enth.error/1"

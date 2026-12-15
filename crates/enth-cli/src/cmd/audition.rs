@@ -284,7 +284,7 @@ fn wav_meta(path: &Path) -> Option<WavMeta> {
     wav::meta_of(&head[..n])
 }
 
-fn from_decode(path: &Path, e: &decode::DecodeError) -> CliError {
+pub(crate) fn from_decode(path: &Path, e: &decode::DecodeError) -> CliError {
     let shown = patchio::show(path);
     match e.code {
         "io" => CliError::new(

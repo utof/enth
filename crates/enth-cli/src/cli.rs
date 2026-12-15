@@ -263,4 +263,8 @@ pub enum Cmd {
     /// patch to it in a copy of the project (a stale fingerprint is refused), `audition` a passage REAPER renders
     /// from copies with the patch and candidates, as synth, track or mix clips.
     Rpp(crate::cmd::rpp::Args),
+    // Lane PHR (2026-12-15), in its own file under `cmd/`; the judge is `judge/`.
+    /// A patch judged over windows of a played phrase against a target that may be a full mix, listening only where
+    /// the instrument lives: `judge` one patch, `rank` several, `refine` one with the judge as the objective.
+    Phrase(crate::cmd::phrase::Args),
 }

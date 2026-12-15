@@ -1,0 +1,80 @@
+---
+source: crates/enth-cli/tests/phrase.rs
+expression: "record(&s, &o2, true)"
+---
+exit: 0
+--- stdout
+{
+  "hint": "lower distances are closer in the focus; compare patches with `enth phrase rank`, or let `enth phrase refine` search; `--full` adds the numbers (evidence, families, collisions, guards) and the audition command per window; `--listen DIR` writes clips of each window's focus to hear",
+  "notes": [],
+  "overall": {
+    "flags": [],
+    "penalty": "<num>",
+    "reward": "<num>",
+    "score": "<num>",
+    "verdict": "ok"
+  },
+  "patch": "[TMP]/saw.patch.json",
+  "perf": {
+    "dur_s": 5,
+    "notes": "<num>",
+    "pitch_from": "performance",
+    "source": "[TMP]/bass.perf.json"
+  },
+  "reference": "[TMP]/start.patch.json",
+  "reference_score": {
+    "flags": [],
+    "penalty": "<num>",
+    "reward": "<num>",
+    "score": "<num>",
+    "verdict": "ok"
+  },
+  "schema": "enth.phrase-judge/1",
+  "target": {
+    "decoded": "WAV, 32-bit, 48000 Hz, stereo",
+    "file": "[TMP]/mix.wav",
+    "offset_s": "<num>",
+    "signal": "mix"
+  },
+  "windows": [
+    {
+      "another_source": false,
+      "distance": "<num>",
+      "end_s": "<num>",
+      "evidence": "strong evidence: <num> % of the band's energy lies on the played partials (their bands cover <num> % of it), and <num> % of the partials stand <num> dB over the energy between them",
+      "flags": [],
+      "level_db": "<num>",
+      "name": "scoop",
+      "other_source": "a second source is present: a harmonic family near <num> Hz (an estimate, found in <num> % of the frames) holds <num> % of the band's energy; the played partials still hold more (<num> %)",
+      "reference_distance": "<num>",
+      "role": "reward",
+      "start_s": "<num>"
+    },
+    {
+      "another_source": true,
+      "distance": "<num>",
+      "end_s": "<num>",
+      "evidence": "strong evidence: <num> % of the band's energy lies on the played partials (their bands cover <num> % of it), and <num> % of the partials stand <num> dB over the energy between them",
+      "flags": [],
+      "level_db": "<num>",
+      "name": "singer",
+      "other_source": "another source may dominate here: <num> % of the band's energy lies between the played partials, <num> % on them; a harmonic family near <num> Hz (an estimate, found in <num> % of the frames) holds <num> % of the band's energy; <num> partials it shares with the played notes are left out of the distance (either source may have made them)",
+      "reference_distance": "<num>",
+      "role": "reward",
+      "start_s": "<num>"
+    },
+    {
+      "another_source": false,
+      "distance": "<num>",
+      "end_s": "<num>",
+      "evidence": "strong evidence: <num> % of the band's energy lies on the played partials (their bands cover <num> % of it), and <num> % of the partials stand <num> dB over the energy between them",
+      "flags": [],
+      "level_db": "<num>",
+      "name": "fall",
+      "reference_distance": "<num>",
+      "role": "reward",
+      "start_s": "<num>"
+    }
+  ]
+}
+--- stderr

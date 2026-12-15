@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/phrase.rs
+expression: "err(&s, &[\"phrase\", \"judge\", &p, \"--spec\", &no_perf], 2, \"perf_required\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "perf_required",
+  "exit": 2,
+  "hint": "give \"perf\" in the spec (a path or an enth.perf/1 object) or --perf; `enth perf from-midi` and `enth perf from-reaper` make one",
+  "message": "a phrase needs its performance: every patch is played with it",
+  "schema": "enth.error/1"
+}
+--- stderr

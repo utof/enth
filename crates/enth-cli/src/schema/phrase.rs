@@ -1,0 +1,418 @@
+//! **Owner: lane PHR** (2026-12-15). The spec `enth phrase` reads (`enth.phrase-spec/1`) and the objects its three
+//! subcommands print: `enth.phrase-judge/1` (one patch over the windows), `enth.phrase-rank/1` (several, in order,
+//! with why each loses) and `enth.phrase-refine/1` (a search with the judge as its objective). The judge itself is
+//! `crate::judge` (its docs give the readings and their thresholds). Numbers are rounded to 4 significant digits as
+//! everywhere except `ops`, which replays exactly.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::types::PerfFile;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The spec (input)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `enth.phrase-spec/1`: what `enth phrase judge|rank|refine` listens to. Paths are relative to the spec file's
+/// folder (to the working folder for an inline spec); the command's flags win over the file's fields.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseSpecFile {
+    /// `enth.phrase-spec/1`; optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
+    /// The sound to compare with: a full mix, a track or the synth alone (WAV, AIFF, FLAC, Ogg Vorbis or MP3, any
+    /// rate; read at 48 kHz). `--target` wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Where performance time 0 sits in the target, in seconds (default 0): a window `start_s..end_s` is read from
+    /// the target at `target_offset_s + start_s`. `--offset` wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_offset_s: Option<f64>,
+    /// What the target is, as `enth audition --signals` names it: `mix` (the default), `track`, `synth` or
+    /// `reference`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_signal: Option<String>,
+    /// The performance every patch is played with (the phrase): a path to an `enth.perf/1` file, or the object.
+    /// `--perf` wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perf: Option<PerfRefFile>,
+    /// The current patch (a path): protect windows keep its sound, and the guards compare with it. `--reference`
+    /// wins; `refine` uses its start patch when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// The focus of every window, field by field where a window gives none of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<FocusFile>,
+    /// The windows, 1 to 16.
+    pub windows: Vec<WindowFile>,
+}
+
+/// A performance: a path, or the `enth.perf/1` object itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum PerfRefFile {
+    /// A path to an `enth.perf/1` file.
+    Path(String),
+    /// The performance itself.
+    Inline(Box<PerfFile>),
+}
+
+/// What a window listens to. Every field is optional: a window's own fields win over the spec's `focus`, and the
+/// defaults fill the rest.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FocusFile {
+    /// `partials` (narrow bands that follow every harmonic of the played pitch; the default when the performance has
+    /// notes or a contour is given) or `band` (the whole band).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The band `[lo, hi]` in Hz (default `[30, 16000]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<[f64; 2]>,
+    /// `mid` (the default, `(L + R) / 2`) or `side` (`(L - R) / 2`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    /// Partials: each partial's band in cents, full width (default 60, 5 to 600); never wider than half the way to
+    /// the nearest other partial of any sounding note, never narrower than 4 FFT bins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_cents: Option<f64>,
+    /// Partials: the highest harmonic followed (default 40, 1 to 128).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_harmonic: Option<u32>,
+    /// Partials: semitones added to the played pitch (default 0; -12 for an instrument that sounds an octave under
+    /// its notes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transpose_st: Option<f64>,
+    /// Partials: how long a released note's partials are still followed, in seconds (default 0.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail_s: Option<f64>,
+    /// Partials: an explicit pitch contour instead of the performance's notes and bends: points in performance
+    /// seconds, linear in pitch between them, held before the first and after the last; it sounds from the first
+    /// point's time to the last one's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contour: Option<Vec<ContourPointFile>>,
+}
+
+/// A point of an explicit pitch contour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContourPointFile {
+    /// Performance seconds.
+    pub time_s: f64,
+    /// The fundamental (Hz).
+    pub hz: f64,
+}
+
+/// One window: a span of the performance with a role and a focus.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WindowFile {
+    /// Its name (default `w1`, `w2`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Start, performance seconds.
+    pub start_s: f64,
+    /// End, performance seconds (after the start, at most 120 s).
+    pub end_s: f64,
+    /// `reward` (the default: closer to the target is better) or `protect` (stay close to the reference here).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// Its weight among the reward windows (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f64>,
+    /// Protect: the largest focused distance to the reference, dB (default 1.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_db: Option<f64>,
+    /// Protect: the largest level difference to the reference, dB (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level_bound_db: Option<f64>,
+    /// Its own focus, field by field over the spec's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<FocusFile>,
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shared pieces of the outputs
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The target as read.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseTargetOut {
+    /// The path given.
+    pub file: String,
+    /// Where performance time 0 sits in it (s).
+    pub offset_s: f64,
+    /// What it is: `mix`, `track`, `synth` or `reference`.
+    pub signal: String,
+    /// How it was read: `FLAC, 16-bit, 44100 Hz, stereo`.
+    pub decoded: String,
+}
+
+/// The performance as played.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhrasePerfOut {
+    /// The path, or `inline` (the spec holds it).
+    pub source: String,
+    /// Notes in it.
+    pub notes: usize,
+    /// Its length (s).
+    pub dur_s: f64,
+    /// What the partials follow: `performance` (its notes, cents, curves and bend) or `contour` (the spec's).
+    pub pitch_from: String,
+}
+
+/// A window's focus as used.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseFocusOut {
+    /// `partials` or `band`.
+    pub kind: String,
+    /// `[lo, hi]` in Hz.
+    pub band: [f64; 2],
+    /// `mid` or `side`.
+    pub channel: String,
+    /// Partials: each partial's band in cents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_cents: Option<f64>,
+    /// Partials: the highest harmonic followed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_harmonic: Option<u32>,
+    /// Partials: semitones added to the played pitch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transpose_st: Option<f64>,
+    /// Partials: how long released notes are followed (s).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail_s: Option<f64>,
+    /// The FFT length the window is read with (48 kHz samples; the hop is a quarter of it).
+    pub fft: usize,
+    /// The distance's id: `phrase-partials-db/1` or `phrase-band-db/1`.
+    pub metric: String,
+}
+
+/// A protect window's bounds and whether the patch stays inside them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProtectOut {
+    /// The largest focused distance to the reference (dB).
+    pub bound_db: f64,
+    /// The largest level difference to the reference (dB).
+    pub level_bound_db: f64,
+    /// Inside both; null when the reference has nothing in the focus (nothing to protect).
+    pub ok: Option<bool>,
+    /// What the window adds to the score: 4 per dB beyond a bound.
+    pub penalty: f64,
+}
+
+/// The target's evidence for the played partials, in numbers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EvidenceOut {
+    /// `strong`, `fair` or `weak`.
+    pub grade: String,
+    /// The band's energy on the partials' bands, as a share.
+    pub on_share: f64,
+    /// The share of the band those bands cover (what noise would put on them).
+    pub coverage: f64,
+    /// The share of partials (per frame) standing 6 dB over the energy between the harmonics.
+    pub supported: f64,
+    /// Their median standing over it (dB per bin).
+    pub contrast_db: f64,
+    /// Where the target's partials sit against the performance's (cents); null when nothing is pitched.
+    pub offset_cents: Option<f64>,
+}
+
+/// A second harmonic family (an estimate).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FamilyOut {
+    /// Its fundamental, the median over the frames it was found in (Hz): an estimate.
+    pub f0_hz: f64,
+    /// Its share of the band's energy over the window.
+    pub share: f64,
+    /// The share of frames it was found in.
+    pub frames: f64,
+    /// Played partials left out of the distance because one of its partials lands on them.
+    pub shared_partials: usize,
+}
+
+/// What else is in the window, in numbers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OtherOut {
+    /// The warning holds.
+    pub dominates: bool,
+    /// The band's energy off the partials' bands, as a share (0 with a band focus).
+    pub off_share: f64,
+    /// A second harmonic family, when one is found.
+    pub family: Option<FamilyOut>,
+}
+
+/// A partial (or band) one side has and the other lacks, each side level-matched (dB of its own scored total).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollisionOut {
+    /// `D#2+5ct h3` (a voice's harmonic) or `1.6k-2k Hz` (a band).
+    pub what: String,
+    /// Its mean frequency over the window (Hz).
+    pub hz: f64,
+    /// The target's (protect: the reference's) level there.
+    pub target_db: f64,
+    /// The patch's level there.
+    pub patch_db: f64,
+}
+
+/// The guards' readings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuardsOut {
+    /// The patch's scored energy over the target's (protect: the reference's), dB.
+    pub level_db: Option<f64>,
+    /// The reference's own (reward windows, with a reference).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_level_db: Option<f64>,
+    /// With its partials at the target's level, the patch's energy between the partials against the target's there,
+    /// summed over the frames where something else plays (dB; 0 or more drowns it); null with a band focus.
+    pub drown_db: Option<f64>,
+    /// The patch's partials against the performance's (cents); null when it is not pitched or the focus is a band.
+    pub pitch_offset_cents: Option<f64>,
+    /// The patch has energy half-way between the harmonics: it sounds an octave under the notes too.
+    pub sub_octave: Option<bool>,
+    /// The reference's pitch offset (cents).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_pitch_offset_cents: Option<f64>,
+}
+
+/// Clips that let a listener hear the focus (`--listen DIR`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WindowListenOut {
+    /// The window's folder: its clips and their `audition.json` (`enth.audition/2`).
+    pub dir: String,
+    /// The clips in order: the target (or reference) as it is, then through the focus, then the patch through the
+    /// focus; mono 16-bit at 24 kHz, level-matched.
+    pub files: Vec<String>,
+}
+
+/// A window's numbers behind the summary (`--full`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WindowDetailOut {
+    /// The focus as used.
+    pub focus: PhraseFocusOut,
+    /// Frames read (FFT frames, a quarter of the FFT length apart).
+    pub frames: usize,
+    /// Cells (a harmonic of a voice, or a band, in one frame) in all.
+    pub cells: usize,
+    /// Cells scored (the target's partial stands out, or nothing at all is there).
+    pub scored: usize,
+    /// Cells left out because another family's partial lands on them.
+    pub ambiguous: usize,
+    /// The target's evidence (reward windows with partials).
+    pub evidence: Option<EvidenceOut>,
+    /// What else is in the window (reward windows).
+    pub other: Option<OtherOut>,
+    /// The guards' readings.
+    pub guards: GuardsOut,
+    /// Partials (or bands) the target has and the patch lacks, at most five.
+    pub missing: Vec<CollisionOut>,
+    /// Partials the patch has and the target lacks, at most five.
+    pub extra: Vec<CollisionOut>,
+    /// The `enth audition` command for this window's target and patch side by side (the band and channel of the
+    /// focus; a partial focus has no audition flag: `--listen` makes those clips).
+    pub audition: String,
+}
+
+/// One window's judgement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseWindowOut {
+    /// Its name.
+    pub name: String,
+    /// `reward` or `protect`.
+    pub role: String,
+    /// Start, performance seconds.
+    pub start_s: f64,
+    /// End, performance seconds.
+    pub end_s: f64,
+    /// The focused distance (dB; 0 is identical): to the target (reward) or to the reference (protect); null when
+    /// nothing in the window can be scored.
+    pub distance: Option<f64>,
+    /// The reference's own distance (reward windows, with a reference): what the patch should beat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_distance: Option<f64>,
+    /// The patch's level against the target's partials (protect: the reference's), dB.
+    pub level_db: Option<f64>,
+    /// The target's evidence in words (reward windows with partials).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    /// Another source may dominate the window (reward windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub another_source: Option<bool>,
+    /// What else is there, in words, when there is something to say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_source: Option<String>,
+    /// What the guards say here: `louder`, `gain_only`, `notes_changed`, `drowns`, `protect_broken`, `silent`.
+    pub flags: Vec<String>,
+    /// A protect window's bounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect: Option<ProtectOut>,
+    /// The clips (`--listen DIR`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen: Option<WindowListenOut>,
+    /// The numbers (`--full`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<WindowDetailOut>,
+}
+
+/// A patch's overall judgement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseScoreOut {
+    /// `reward + penalty` (dB): lower is better.
+    pub score: f64,
+    /// The weighted mean of the reward windows' distances; null when none could be scored.
+    pub reward: Option<f64>,
+    /// The protect windows' penalty.
+    pub penalty: f64,
+    /// `ok`, `flagged` (louder, gain only) or `rejected` (notes changed, drowning, a protect bound, silence).
+    pub verdict: String,
+    /// Every flag, once.
+    pub flags: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The three objects
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `enth.phrase-judge/1`: one patch over the windows of a phrase.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseJudgeOut {
+    /// `enth.phrase-judge/1`.
+    pub schema: String,
+    /// The patch judged.
+    pub patch: String,
+    /// The target.
+    pub target: PhraseTargetOut,
+    /// The performance.
+    pub perf: PhrasePerfOut,
+    /// The reference patch, when there is one.
+    pub reference: Option<String>,
+    /// Per window, in the spec's order.
+    pub windows: Vec<PhraseWindowOut>,
+    /// Over every window.
+    pub overall: PhraseScoreOut,
+    /// The reference's own overall judgement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_score: Option<PhraseScoreOut>,
+    /// The clips' folder (`--listen DIR`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen: Option<String>,
+    /// What to know.
+    pub notes: Vec<String>,
+    /// The next step.
+    pub hint: String,
+}

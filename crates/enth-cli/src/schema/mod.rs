@@ -13,6 +13,7 @@ pub mod ear;
 pub mod game;
 pub mod handoff;
 pub mod lesson;
+pub mod phrase;
 pub mod rpp_audition;
 pub mod types;
 
@@ -28,6 +29,7 @@ pub use ear::*;
 pub use game::*;
 pub use handoff::*;
 pub use lesson::*;
+pub use phrase::*;
 pub use rpp_audition::*;
 pub use types::*;
 
@@ -128,6 +130,10 @@ pub mod ids {
     pub const RPP_AUDITION: &str = "enth.rpp-audition/2";
     /// `enth rpp check` (lane EXC): whether an audition's clips still stand for the project.
     pub const RPP_CHECK: &str = "enth.rpp-check/1";
+    /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).
+    pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
+    /// `enth phrase judge` (lane PHR).
+    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -454,6 +460,18 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::RPP_CHECK,
         describes: "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
         generate: gen_schema::<RppCheckOut>,
+    },
+    Entry {
+        name: "phrase-spec",
+        id: ids::PHRASE_SPEC,
+        describes: "what enth phrase reads (a target that may be a full mix, the performance, the current patch, and windows with a role and a focus)",
+        generate: gen_schema::<PhraseSpecFile>,
+    },
+    Entry {
+        name: "phrase-judge",
+        id: ids::PHRASE_JUDGE,
+        describes: "the output of enth phrase judge (a patch over windows of a phrase: focused distances, evidence, other sources, collisions and guards)",
+        generate: gen_schema::<PhraseJudgeOut>,
     },
 ];
 
