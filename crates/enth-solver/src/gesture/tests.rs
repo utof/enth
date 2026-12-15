@@ -46,6 +46,8 @@ fn cfg() -> GestureCfg {
         moment_budget: 24,
         frame_budget: 8,
         seed: 1,
+        fit: FitMode::Held,
+        sweeps: 2,
     }
 }
 
@@ -425,4 +427,205 @@ fn resuming_kept_renders_changes_no_fit() {
         counting.2,
         counting.1
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The causal fit (lane GFT)
+// ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn steps_jump_at_zero_then_ramp_on_the_segment_grid() {
+    let sr = 48_000;
+    let grid = |v: f64| v as f32;
+    // One point: a jump at 0 and nothing else (its ramp from 0 to itself is flat).
+    assert_eq!(
+        causal::steps(&[(0.3, 0.5)], 1.0, sr, &grid),
+        vec![(0.0, 0.5)]
+    );
+    // Two points: the ramp steps at every 32-frame boundary after the first point's frame, then lands on the second.
+    let s = causal::steps(&[(0.1, 0.0), (0.2, 1.0)], 1.0, sr, &grid);
+    assert_eq!(s[0], (0.0, 0.0));
+    let first = (0.1f64 * 48_000.0).round() as u64;
+    let b = (first / 32 + 1) * 32;
+    assert!((s[1].0 - b as f64 / 48_000.0).abs() < 1e-12, "{s:?}");
+    assert!(
+        s[1..]
+            .windows(2)
+            .all(|w| w[1].0 > w[0].0 && w[1].1 > w[0].1)
+    );
+    assert_eq!(*s.last().unwrap(), (0.2, 1.0));
+    // Nothing at or after the cut.
+    let cut = causal::steps(&[(0.1, 0.0), (0.2, 1.0)], 0.15, sr, &grid);
+    assert!(cut.iter().all(|(t, _)| *t < 0.15) && cut.len() < s.len());
+    // A flat stretch adds no step.
+    let flat = causal::steps(&[(0.1, 0.4), (0.2, 0.4), (0.3, 0.4)], 1.0, sr, &grid);
+    assert_eq!(flat, vec![(0.0, 0.4)]);
+}
+
+/// `FrameWorker` without its continued form: every causal candidate renders from frame 0.
+struct ZeroCausal(FrameWorker);
+
+impl FrameObjective for ZeroCausal {
+    fn distances(&mut self, frame: &FrameTarget, candidates: &[Patch]) -> Vec<f64> {
+        self.0.distances(frame, candidates)
+    }
+}
+
+#[test]
+fn the_causal_fit_recovers_a_sweep_and_continuing_changes_nothing() {
+    // The swept macro of the held fit's test, a second control and a pin: the causal fit follows the drawn ramp, the
+    // pin holds, and continuing the paused render gives exactly the fit that renders every candidate from frame 0.
+    let mut patch = swept();
+    let ops = wire::resolve_str(
+        &patch,
+        r#"[{"route": "macro2 -> osc1.level", "depth": "-50%"}]"#,
+    )
+    .unwrap();
+    apply_all(&mut patch, &ops).unwrap();
+    let mut target_perf = note(0.9);
+    ramp(&mut target_perf, 0.15, 0.85, 0.15, 0.65);
+    let spec = RenderSpec::default();
+    let target = render(&patch, &target_perf, &spec).unwrap().mid();
+    let perf = note(0.9);
+    let controls = [
+        Control::Macro(MacroIndex::new(0).unwrap()),
+        Control::Macro(MacroIndex::new(1).unwrap()),
+    ];
+    let moments = [Moment {
+        time_s: 0.4,
+        label: None,
+    }];
+    let pins = [Pin {
+        control: 1,
+        time_s: 0.5,
+        value: 0.0,
+    }];
+    let cfg = GestureCfg {
+        hop_s: 0.05,
+        fit: FitMode::Causal,
+        ..cfg()
+    };
+    let job = Job {
+        patch: &patch,
+        perf: &perf,
+        spec,
+        target: &target,
+        controls: &controls,
+        moments: &moments,
+        pins: &pins,
+        span: (0.1, 0.75),
+        cfg: &cfg,
+    };
+    let mut w = FrameWorker::new(48_000);
+    let a = fit(&job, &mut w).unwrap();
+    let truth = |t: f64| 0.15 + 0.7 * ((t - 0.15) / 0.5).clamp(0.0, 1.0);
+    let mut errs: Vec<f64> = a
+        .fits
+        .iter()
+        .map(|f| (f.values[0] - truth(f.time_s)).abs())
+        .collect();
+    errs.sort_by(f64::total_cmp);
+    assert!(errs[errs.len() / 2] < 0.04, "median error {errs:?}");
+    assert!(
+        a.fits
+            .iter()
+            .filter(|f| !f.pins.is_empty())
+            .all(|f| f.values[1] == 0.0)
+    );
+    assert_eq!(a.renders, a.fits.iter().map(|f| f.renders).sum::<usize>());
+    // The candidates rendered a hop and half a window each, the carried render one pass over the span per sweep.
+    let last = a.fits.last().unwrap().time_s;
+    assert_eq!(cfg.sweeps, 2);
+    assert!(a.path_frames > 0 && a.path_frames <= 2 * ((last * 48_000.0) as u64 + 2));
+    assert!(
+        w.rendered_frames() < (a.renders as u64) * 48_000 / 4,
+        "{}",
+        w.rendered_frames()
+    );
+    // Every candidate from frame 0: the same fit, bit for bit.
+    let b = fit(&job, &mut ZeroCausal(FrameWorker::new(48_000))).unwrap();
+    assert_eq!(a.fits, b.fits);
+    assert_eq!(a.renders, b.renders);
+    // And again: deterministic.
+    let c = fit(&job, &mut FrameWorker::new(48_000)).unwrap();
+    assert_eq!(a.fits, c.fits);
+    // One sweep: fewer renders, and its frames hold after their time (another fit).
+    let one = GestureCfg { sweeps: 1, ..cfg };
+    let d = fit(&Job { cfg: &one, ..job }, &mut FrameWorker::new(48_000)).unwrap();
+    assert!(d.renders < a.renders && d.fits != a.fits);
+    assert!(d.path_frames <= (last * 48_000.0) as u64 + 2);
+}
+
+#[test]
+fn the_held_fit_is_the_same_bits_as_before_the_causal_one() {
+    // Lane GFT moved the frame search behind an evaluator and added the causal fit. The held fit of the resuming
+    // test's job (two controls, a pin, two anchors, a 50 ms grid) must be the same bits as before: the digest of its
+    // times, values, distances and renders was taken on main 11c2d095 before the change.
+    let mut patch = swept();
+    let ops = wire::resolve_str(
+        &patch,
+        r#"[{"route": "macro2 -> osc1.level", "depth": "-50%"}]"#,
+    )
+    .unwrap();
+    apply_all(&mut patch, &ops).unwrap();
+    let mut target_perf = note(0.9);
+    ramp(&mut target_perf, 0.2, 0.8, 0.1, 0.8);
+    let spec = RenderSpec::default();
+    let target = render(&patch, &target_perf, &spec).unwrap().mid();
+    let perf = note(0.9);
+    let controls = [
+        Control::Macro(MacroIndex::new(0).unwrap()),
+        Control::Macro(MacroIndex::new(1).unwrap()),
+    ];
+    let moments = [
+        Moment {
+            time_s: 0.3,
+            label: None,
+        },
+        Moment {
+            time_s: 0.7,
+            label: None,
+        },
+    ];
+    let pins = [Pin {
+        control: 1,
+        time_s: 0.5,
+        value: 0.2,
+    }];
+    let cfg = GestureCfg {
+        hop_s: 0.05,
+        ..cfg()
+    };
+    let job = Job {
+        patch: &patch,
+        perf: &perf,
+        spec,
+        target: &target,
+        controls: &controls,
+        moments: &moments,
+        pins: &pins,
+        span: (0.05, 0.85),
+        cfg: &cfg,
+    };
+    let f = fit(&job, &mut FrameWorker::new(48_000)).unwrap();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |w: u64| {
+        for b in w.to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for ff in &f.fits {
+        eat(ff.time_s.to_bits());
+        for v in &ff.values {
+            eat(v.to_bits());
+        }
+        eat(ff.distance.to_bits());
+        eat(ff.start_distance.to_bits());
+        eat(ff.renders as u64);
+    }
+    eat(f.renders as u64);
+    assert_eq!((f.fits.len(), f.renders), (17, 244));
+    assert_eq!(format!("{h:016x}"), "6538f21e1da03f3c");
+    assert_eq!(f.path_frames, 0);
 }

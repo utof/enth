@@ -2223,6 +2223,141 @@ pub struct WindowVerdict {
     pub protect_ok: Option<bool>,
     /// A protect window's penalty (0 inside its bounds).
     pub penalty: f64,
+    /// The rejecting guards that apply to this window, each a value against its limit (lane GFT): the window is
+    /// rejected exactly when one of them is broken ([`Bound::broken`]).
+    pub bounds: Vec<Bound>,
+}
+
+/// One of the judge's rejecting guards on one window as a bound (lane GFT): `value` must stay at or under `limit`.
+/// The verdict rejects a candidate exactly when one of its bounds is broken, so a search can keep them as
+/// constraints ([`constraint_components`]) instead of adding the guards' penalty.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bound {
+    /// Which guard.
+    pub kind: BoundKind,
+    /// What the candidate reads, in the kind's unit.
+    pub value: f64,
+    /// The most it may read.
+    pub limit: f64,
+}
+
+impl Bound {
+    /// Whether the candidate breaks it (a value that is not a number breaks it too).
+    #[must_use]
+    pub fn broken(&self) -> bool {
+        !matches!(
+            self.value.partial_cmp(&self.limit),
+            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+        )
+    }
+}
+
+/// The judge's rejecting guards, one per bound of a window (lane GFT).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BoundKind {
+    /// A reward window with something to score and no level: 1 when silent, at most 0 (`silent`).
+    Silent,
+    /// A protect window's distance from the reference, dB, at most its `bound_db` (`protect_broken`).
+    ProtectDistance,
+    /// A protect window's level difference from the reference, dB, at most its `level_bound_db` (`protect_broken`).
+    ProtectLevel,
+    /// How far the notes moved from the reference's, cents, at most [`NOTES_CENTS`] (`notes_changed`).
+    NotesCents,
+    /// 1 when the sub-octave differs from the reference's, at most 0 (`notes_changed`).
+    NotesOctave,
+    /// How far the focus drowns past its allowance, dB, below 0 (`drowns`: 0 or more rejects).
+    Drowns,
+}
+
+impl BoundKind {
+    /// Every kind, in the order [`constraint_components`] lays them out per window.
+    pub const ALL: [BoundKind; 6] = [
+        BoundKind::Silent,
+        BoundKind::ProtectDistance,
+        BoundKind::ProtectLevel,
+        BoundKind::NotesCents,
+        BoundKind::NotesOctave,
+        BoundKind::Drowns,
+    ];
+
+    /// Its name in the output.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            BoundKind::Silent => "silent",
+            BoundKind::ProtectDistance => "protect_distance",
+            BoundKind::ProtectLevel => "protect_level",
+            BoundKind::NotesCents => "notes_cents",
+            BoundKind::NotesOctave => "notes_octave",
+            BoundKind::Drowns => "drowns",
+        }
+    }
+
+    /// Its unit in the output.
+    #[must_use]
+    pub const fn unit(self) -> &'static str {
+        match self {
+            BoundKind::Silent | BoundKind::NotesOctave => "flag",
+            BoundKind::ProtectDistance | BoundKind::ProtectLevel | BoundKind::Drowns => "dB",
+            BoundKind::NotesCents => "cents",
+        }
+    }
+
+    /// The weight of a unit past the bound when infeasible candidates are ranked by how far they break their
+    /// bounds: the guards' own slopes ([`PROTECT_SLOPE`] per dB, 0.5 per cent, 10 for an octave, 2 per dB of
+    /// drowning, [`CAP_DB`] for silence), so the constrained search's way back to feasibility follows what the
+    /// penalty charges. A power of two or applied to a 0/1 flag, so weighting changes no bound's verdict.
+    #[must_use]
+    pub const fn weight(self) -> f64 {
+        match self {
+            BoundKind::Silent => CAP_DB,
+            BoundKind::ProtectDistance | BoundKind::ProtectLevel => PROTECT_SLOPE,
+            BoundKind::NotesCents => 0.5,
+            BoundKind::NotesOctave => 10.0,
+            BoundKind::Drowns => 2.0,
+        }
+    }
+
+    /// The limit of this kind on a window (fixed per spec): what [`constraint_components`] fills in where the
+    /// guard does not apply.
+    fn limit(self, w: &Window) -> f64 {
+        match self {
+            BoundKind::Silent | BoundKind::NotesOctave => 0.0,
+            BoundKind::ProtectDistance => w.spec.bound_db,
+            BoundKind::ProtectLevel => w.spec.level_bound_db,
+            BoundKind::NotesCents => NOTES_CENTS,
+            // Drowning rejects at 0 and over: the largest value below 0 is the limit.
+            BoundKind::Drowns => -f64::from_bits(1),
+        }
+    }
+}
+
+/// The judge's rejecting guards as a search's constraint components (lane GFT): per window, per [`BoundKind::ALL`],
+/// the bound's value times the kind's weight, or its limit times the weight where the guard does not apply to that
+/// window or this candidate. Feasible ([`constraint_limits`] all kept) exactly when the verdict is not rejected.
+#[must_use]
+pub fn constraint_components(windows: &[Window], j: &Judgement) -> Vec<f64> {
+    let mut out = Vec::with_capacity(windows.len() * BoundKind::ALL.len());
+    for (w, v) in windows.iter().zip(&j.windows) {
+        for k in BoundKind::ALL {
+            let value = v
+                .bounds
+                .iter()
+                .find(|b| b.kind == k)
+                .map_or_else(|| k.limit(w), |b| b.value);
+            out.push(k.weight() * value);
+        }
+    }
+    out
+}
+
+/// The upper limits that go with [`constraint_components`], in its layout.
+#[must_use]
+pub fn constraint_limits(windows: &[Window]) -> Vec<f64> {
+    windows
+        .iter()
+        .flat_map(|w| BoundKind::ALL.map(|k| k.weight() * k.limit(w)))
+        .collect()
 }
 
 /// A candidate's judgement over every window.
@@ -2272,6 +2407,7 @@ pub fn verdict(
     for (i, (w, r)) in windows.iter().zip(readings).enumerate() {
         let rf = reference.and_then(|v| v.get(i));
         let mut flags = Vec::new();
+        let mut bounds = Vec::new();
         let mut protect_ok = None;
         let mut pen = 0.0;
         match w.spec.role {
@@ -2279,6 +2415,11 @@ pub fn verdict(
                 if let Some(d) = r.distance {
                     wsum += w.spec.weight;
                     dsum += w.spec.weight * d;
+                    bounds.push(Bound {
+                        kind: BoundKind::Silent,
+                        value: if r.level_db.is_none() { 1.0 } else { 0.0 },
+                        limit: 0.0,
+                    });
                     if r.level_db.is_none() {
                         flags.push(Flag::Silent);
                         guard += CAP_DB;
@@ -2300,6 +2441,16 @@ pub fn verdict(
                     pen = PROTECT_SLOPE
                         * ((d - w.spec.bound_db).max(0.0) + (l - w.spec.level_bound_db).max(0.0));
                     let ok = d <= w.spec.bound_db && l <= w.spec.level_bound_db;
+                    bounds.push(Bound {
+                        kind: BoundKind::ProtectDistance,
+                        value: d,
+                        limit: w.spec.bound_db,
+                    });
+                    bounds.push(Bound {
+                        kind: BoundKind::ProtectLevel,
+                        value: l,
+                        limit: w.spec.level_bound_db,
+                    });
                     if !ok {
                         flags.push(Flag::ProtectBroken);
                         guard += PROTECT_STEP;
@@ -2316,6 +2467,16 @@ pub fn verdict(
                 .and_then(|x| x.pitch)
                 .map_or((0.0, false), |x| (x.offset_cents, x.sub_octave));
             let moved = (p.offset_cents - ro).abs();
+            bounds.push(Bound {
+                kind: BoundKind::NotesCents,
+                value: moved,
+                limit: NOTES_CENTS,
+            });
+            bounds.push(Bound {
+                kind: BoundKind::NotesOctave,
+                value: if p.sub_octave == rs { 0.0 } else { 1.0 },
+                limit: 0.0,
+            });
             if moved > NOTES_CENTS || p.sub_octave != rs {
                 flags.push(Flag::NotesChanged);
             }
@@ -2332,6 +2493,11 @@ pub fn verdict(
                     .map_or(dr - DROWN_DB, |rd| (dr - DROWN_DB).min(dr - rd - DROWN_DB)),
                 Role::Protect => dr - w.spec.drown_bound_db,
             };
+            bounds.push(Bound {
+                kind: BoundKind::Drowns,
+                value: over,
+                limit: BoundKind::Drowns.limit(w),
+            });
             if over >= 0.0 {
                 flags.push(Flag::Drowns);
                 guard += 2.0 * over + 2.0;
@@ -2342,6 +2508,7 @@ pub fn verdict(
             flags,
             protect_ok,
             penalty: pen,
+            bounds,
         });
     }
     let reward = (wsum > 0.0).then(|| dsum / wsum);

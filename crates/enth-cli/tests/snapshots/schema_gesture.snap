@@ -624,6 +624,10 @@ expression: v
           "minimum": 0,
           "type": "integer"
         },
+        "fit": {
+          "description": "How a candidate played the time before its window (`--fit`, lane GFT): `held` (its setting from time 0) or\n`causal` (the curve fitted so far, then a ramp to it).",
+          "type": "string"
+        },
         "frame_budget": {
           "description": "Renders per grid frame.",
           "format": "uint",
@@ -666,6 +670,15 @@ expression: v
           "description": "How curves are simplified.",
           "type": "string"
         },
+        "sweeps": {
+          "description": "The causal fit's passes over the phrase (`--sweeps`); null for the held fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "tolerance_pct": {
           "description": "The simplification's bound: no dense point further than this from the simplified curve, in % of the\ncontrol's range (a macro's knob, a parameter's normalised range).",
           "format": "double",
@@ -685,7 +698,8 @@ expression: v
         "tolerance_pct",
         "budget",
         "frame_budget",
-        "seed"
+        "seed",
+        "fit"
       ],
       "type": "object"
     },
@@ -1034,10 +1048,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.gesture/1",
+  "$id": "enth.gesture/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.gesture/1`: the gesture fitted to a target, simplified, and offered as performance moves or an MSEG.",
+  "description": "`enth.gesture/2`: the gesture fitted to a target, simplified, and offered as performance moves or an MSEG.",
   "properties": {
     "audition": {
       "description": "The `enth audition` command that plays the target window, the dense fit and the simplified result side by\nside, when `--out` wrote them; null otherwise.",
@@ -1105,6 +1119,11 @@ expression: v
       "$ref": "#/$defs/PerfOut",
       "description": "The performance every render plays: its notes, timing and tuning are never changed."
     },
+    "rendered_s": {
+      "description": "Seconds of audio rendered in all (lane GFT): what the fit's candidates rendered (from frame 0, from a kept\nrender's pause, or from the fitted curve's pause in the causal fit, which also carries that curve forward once),\nand each whole play of the phrase.",
+      "format": "double",
+      "type": "number"
+    },
     "renders": {
       "description": "Renders in all (the fit, the played versions, the refinement).",
       "format": "uint",
@@ -1116,8 +1135,8 @@ expression: v
       "type": "string"
     },
     "schema": {
-      "const": "enth.gesture/1",
-      "description": "`enth.gesture/1`.",
+      "const": "enth.gesture/2",
+      "description": "`enth.gesture/2`.",
       "type": "string"
     },
     "settings": {
@@ -1150,6 +1169,7 @@ expression: v
     "forms",
     "kept",
     "renders",
+    "rendered_s",
     "rerun",
     "wrote",
     "hint"

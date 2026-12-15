@@ -1,6 +1,7 @@
-//! **Owner: lane MOM** (2026-12-15). `enth gesture` (`enth.gesture/1`): a few moments of a target sound turned into
-//! editable automation. The controls fitted at the moments and along a grid, the curves simplified to a few points,
-//! what the simplification costs, and the two editable forms (performance moves, an MSEG proposal).
+//! **Owner: lane MOM** (2026-12-15). `enth gesture` (`enth.gesture/2` since lane GFT added `settings.fit` and
+//! `rendered_s`): a few moments of a target sound turned into editable automation. The controls fitted at the
+//! moments and along a grid, the curves simplified to a few points, what the simplification costs, and the two
+//! editable forms (performance moves, an MSEG proposal).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -8,11 +9,11 @@ use serde_json::Value;
 
 use super::types::{PerfFile, PerfOut};
 
-/// `enth.gesture/1`: the gesture fitted to a target, simplified, and offered as performance moves or an MSEG.
+/// `enth.gesture/2`: the gesture fitted to a target, simplified, and offered as performance moves or an MSEG.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GestureOut {
-    /// `enth.gesture/1`.
+    /// `enth.gesture/2`.
     pub schema: String,
     /// The patch, as given. Never written: the forms below are what to apply.
     pub patch: String,
@@ -38,6 +39,10 @@ pub struct GestureOut {
     pub kept: Vec<GestureKeptOut>,
     /// Renders in all (the fit, the played versions, the refinement).
     pub renders: usize,
+    /// Seconds of audio rendered in all (lane GFT): what the fit's candidates rendered (from frame 0, from a kept
+    /// render's pause, or from the fitted curve's pause in the causal fit, which also carries that curve forward once),
+    /// and each whole play of the phrase.
+    pub rendered_s: f64,
     /// The `--at` (and `--pin`) that repeat this fit: edit a time and run again to shift a moment.
     pub rerun: String,
     /// The `enth audition` command that plays the target window, the dense fit and the simplified result side by
@@ -94,6 +99,11 @@ pub struct GestureSettingsOut {
     pub frame_budget: usize,
     /// The search seed.
     pub seed: u64,
+    /// How a candidate played the time before its window (`--fit`, lane GFT): `held` (its setting from time 0) or
+    /// `causal` (the curve fitted so far, then a ramp to it).
+    pub fit: String,
+    /// The causal fit's passes over the phrase (`--sweeps`); null for the held fit.
+    pub sweeps: Option<usize>,
 }
 
 /// A moment.

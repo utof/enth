@@ -79,8 +79,9 @@ pub mod ids {
     pub const SUGGEST: &str = "enth.suggest/1";
     /// `enth match` (lane CL).
     pub const MATCH: &str = "enth.match/1";
-    /// `enth gesture` (lane MOM): a target's moments as simplified control curves.
-    pub const GESTURE: &str = "enth.gesture/1";
+    /// `enth gesture` (lane MOM): a target's moments as simplified control curves (`/2`, lane GFT: `settings.fit`,
+    /// `rendered_s`).
+    pub const GESTURE: &str = "enth.gesture/2";
     /// `enth explain` (lane CL).
     pub const EXPLAIN: &str = "enth.explain/1";
     /// `enth bench`.
@@ -169,8 +170,9 @@ pub mod ids {
     pub const PHRASE_JUDGE: &str = "enth.phrase-judge/2";
     /// `enth phrase rank` (lane PHR; `/2` lane JDG, as the judge's).
     pub const PHRASE_RANK: &str = "enth.phrase-rank/2";
-    /// `enth phrase refine` (lane PHR; `/2` lane JDG: `free.macro_base`, the drowning bound).
-    pub const PHRASE_REFINE: &str = "enth.phrase-refine/2";
+    /// `enth phrase refine` (lane PHR; `/2` lane JDG: `free.macro_base`, the drowning bound; `/3` lane GFT:
+    /// `settings.bounds`, `settings.macros`, `feasible`, `broken`, `macros`).
+    pub const PHRASE_REFINE: &str = "enth.phrase-refine/3";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).

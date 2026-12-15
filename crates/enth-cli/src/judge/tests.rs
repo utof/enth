@@ -347,3 +347,110 @@ fn a_protect_window_catches_drowning() {
     assert!(j.flags.contains(&Flag::Drowns), "{:?}", j.flags);
     assert_eq!(j.verdict, Verdict::Rejected);
 }
+
+/// The rejecting guards as bounds (lane GFT): over readings on both sides of every threshold, with and without a
+/// reference, a candidate keeps every bound exactly when its verdict is not rejected, and the weighted constraint
+/// components keep their limits exactly then too.
+#[test]
+fn the_bounds_reject_exactly_what_the_verdict_rejects() {
+    let windows = vec![window(Role::Reward, true), window(Role::Protect, true)];
+    let reading = |distance: Option<f64>,
+                   level: Option<f64>,
+                   drown: Option<f64>,
+                   pitch: Option<Pitch>| Reading {
+        distance,
+        level_db: level,
+        drown_db: drown,
+        pitch,
+        missing: Vec::new(),
+        extra: Vec::new(),
+        scored: 0,
+        cells: 0,
+    };
+    let distances = [None, Some(0.0), Some(1.5), Some(1.5 + 1e-12), Some(4.0)];
+    let levels = [None, Some(-1.0), Some(1.0), Some(1.0 + 1e-12), Some(-3.0)];
+    let drowns = [
+        None,
+        Some(-5.0),
+        Some(2.0),
+        Some(3.0),
+        Some(-0.0),
+        Some(4.0),
+        Some(6.0),
+    ];
+    let pitches = [
+        None,
+        Some(Pitch {
+            offset_cents: 5.0,
+            sub_octave: false,
+        }),
+        Some(Pitch {
+            offset_cents: 20.0,
+            sub_octave: false,
+        }),
+        Some(Pitch {
+            offset_cents: -20.5,
+            sub_octave: false,
+        }),
+        Some(Pitch {
+            offset_cents: 0.0,
+            sub_octave: true,
+        }),
+    ];
+    let refs = [
+        None,
+        Some(vec![
+            reading(
+                Some(0.5),
+                Some(0.0),
+                Some(1.0),
+                Some(Pitch {
+                    offset_cents: 3.0,
+                    sub_octave: false,
+                }),
+            ),
+            reading(Some(0.0), Some(0.0), Some(-2.0), None),
+        ]),
+    ];
+    let limits = constraint_limits(&windows);
+    let mut seen = [0usize; 2];
+    let mut i = 0usize;
+    for rf in &refs {
+        for d in distances {
+            for l in levels {
+                for dr in drowns {
+                    for p in &pitches {
+                        i += 1;
+                        // Spread the readings over the two windows so every pairing turns up.
+                        let other = (
+                            distances[i % distances.len()],
+                            levels[(i / 3) % levels.len()],
+                            drowns[(i / 7) % drowns.len()],
+                        );
+                        let rs = vec![
+                            reading(d, l, dr, *p),
+                            reading(other.0, other.1, other.2, pitches[(i / 5) % pitches.len()]),
+                        ];
+                        for notes in [Notes::Kept, estimate()] {
+                            let j = verdict(&windows, rs.clone(), rf.as_deref(), notes);
+                            let rejected = j.verdict == Verdict::Rejected;
+                            let broken =
+                                j.windows.iter().flat_map(|v| &v.bounds).any(Bound::broken);
+                            assert_eq!(
+                                rejected, broken,
+                                "{rs:?} {rf:?}: {:?} {:?}",
+                                j.flags, j.windows
+                            );
+                            let c = constraint_components(&windows, &j);
+                            assert_eq!(c.len(), limits.len());
+                            let kept = c.iter().zip(&limits).all(|(v, u)| v <= u);
+                            assert_eq!(kept, !rejected, "{rs:?}: {c:?} {limits:?}");
+                            seen[usize::from(rejected)] += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen[0] > 50 && seen[1] > 50, "{seen:?}");
+}
