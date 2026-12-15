@@ -2508,3 +2508,51 @@ fn f8_a_round_over_a_patch_with_a_hidden_kind_deals_its_own_start_and_restores_i
     s.game_end(EndChoice::Restore).unwrap();
     assert_eq!(s.patch().to_json(), own.to_json(), "restored byte for byte");
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lane FXC (review 2, F9): the patch generation
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The generation moved on since `seen`: `seen` takes the new one.
+fn moved_on(s: &Session, seen: &mut u64, what: &str) {
+    use enth_session::SessionView;
+    let now = s.patch_generation();
+    assert_ne!(now, *seen, "{what} moves it on");
+    *seen = now;
+}
+
+/// Every replacement of the whole patch moves the generation on, and nothing else does: an edit, an undo of an edit
+/// and a refused host load leave it (the editor drops what it held for the old patch when it moves).
+#[test]
+fn f9_the_patch_generation_moves_on_with_every_whole_patch_replacement() {
+    use enth_session::SessionView;
+    let mut s = Session::new(custom_patch());
+    let mut seen = s.patch_generation();
+    s.edit(vec![set(CUTOFF, 950.0)], None).unwrap();
+    s.undo().unwrap();
+    assert_eq!(
+        s.patch_generation(),
+        seen,
+        "an edit and its undo replace nothing"
+    );
+    s.load_patch(&init_patch().to_json());
+    moved_on(&s, &mut seen, "a host state load");
+    s.load_preset(&custom_patch(), None).unwrap();
+    moved_on(&s, &mut seen, "a preset load");
+    s.undo().unwrap();
+    moved_on(&s, &mut seen, "the undo of a preset load");
+    s.redo().unwrap();
+    moved_on(&s, &mut seen, "its redo");
+    play(&mut s, 1_000);
+    moved_on(&s, &mut seen, "a round's start");
+    s.load_patch(&with_pad(custom_patch()).to_json());
+    assert_eq!(
+        s.patch_generation(),
+        seen,
+        "a refused host load replaces nothing"
+    );
+    s.game_reveal().unwrap();
+    moved_on(&s, &mut seen, "the reveal");
+    s.game_end(EndChoice::Restore).unwrap();
+    moved_on(&s, &mut seen, "the restore");
+}

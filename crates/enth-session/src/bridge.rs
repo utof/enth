@@ -579,8 +579,11 @@ impl Session {
     /// load, which also replaces the plan (nothing is left to remember about the old one). Asks the shell to show the
     /// new patch's values on the host's parameters
     /// ([`ShellRequest::ShowPatch`](crate::model::ShellRequest::ShowPatch), once per drain; lane PLG), so a
-    /// later move of a host parameter continues from the patch's value instead of jumping from the old one.
+    /// later move of a host parameter continues from the patch's value instead of jumping from the old one. Every
+    /// caller replaces the whole patch, so this also counts a new patch generation
+    /// ([`SessionView::patch_generation`](crate::SessionView::patch_generation), lane FXC).
     pub(crate) fn reset_host_baseline(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
         self.host.seen = None;
         self.host.memos.clear();
         if !self

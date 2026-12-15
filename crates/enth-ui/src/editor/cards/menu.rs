@@ -83,6 +83,12 @@ pub(super) fn open_entry(ctx: &egui::Context, p: &ParamView) {
     ctx.data_mut(|d| d.insert_temp(ids::entry(), entry));
 }
 
+/// Closes the "Type value…" field, if one is open, with nothing applied: the patch it was opened on was replaced
+/// (lane FXC, review 2 F9).
+pub(crate) fn close_entry(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<Entry>(ids::entry()));
+}
+
 /// One "Remove … modulation" item per route into the parameter, newest last (lane ED2); "Remove … audio route" for an
 /// audio input (lane SKS).
 fn unroute(ui: &mut Ui, p: &ParamView, out: &mut Intents) {

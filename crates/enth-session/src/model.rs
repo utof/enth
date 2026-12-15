@@ -141,6 +141,9 @@ pub struct Session {
     /// The duel's state (lane SE, R5a; never saved): the open duel, the friend's scorecard and sealed answer, the
     /// verify job and the outbox. See [`crate::duel`].
     pub(crate) duel: crate::duel::DuelLive,
+    /// How many times the whole patch was replaced ([`SessionView::patch_generation`]; lane FXC). Counted where every
+    /// such load resets the host baseline ([`Session::reset_host_baseline`]).
+    pub(crate) generation: u64,
 }
 
 impl std::fmt::Debug for Session {
@@ -190,6 +193,7 @@ impl Session {
             create: crate::create::CreateLive::default(),
             ear: crate::ear::EarLive::default(),
             duel: crate::duel::DuelLive::default(),
+            generation: 0,
         }
     }
 
@@ -455,6 +459,15 @@ pub trait SessionView {
     fn telemetry_map(&self, epoch: u64) -> Option<&TelemetryMap>;
     /// The telemetry tap's reader side, while active.
     fn telemetry_source(&self) -> Option<Arc<dyn TelemetrySource>>;
+    /// How many times the whole patch has been replaced: a host state load, an editor preset load and its undo and
+    /// redo, a Recreate round's or a lesson's seat (lane FXC, review 2 F9). What the editor holds for one patch (a
+    /// drag and its held edits, a value or a name being typed, a source being dragged, a file being read) belongs to
+    /// the generation it was taken in and is dropped when this changes, never written into the new patch. A refused
+    /// load ([`crate::frozen`]) replaces nothing and leaves it. It wraps: compare for equality only. A fake that never
+    /// replaces its patch keeps this default, 0.
+    fn patch_generation(&self) -> u64 {
+        0
+    }
 }
 
 /// The editor's edit trait: widgets emit intents, and the editor turns them into these calls **at the end of the
@@ -553,6 +566,10 @@ impl SessionView for Session {
 
     fn telemetry_source(&self) -> Option<Arc<dyn TelemetrySource>> {
         Session::telemetry_source(self)
+    }
+
+    fn patch_generation(&self) -> u64 {
+        self.generation
     }
 }
 
