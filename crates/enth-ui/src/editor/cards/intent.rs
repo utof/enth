@@ -133,6 +133,10 @@ pub enum Intent {
     /// A sound file dropped on a card, or a card's "Remove sound" (lane UIC): the editor hands a drop to the shell's
     /// reader and applies its result in a later frame ([`sounds`](crate::editor::sounds)); never ops of its own here.
     Sound(crate::editor::sounds::SoundIntent),
+    /// The header Add menu's "Experimental modules" switch (lane UIA): whether the Add menus also offer the hidden
+    /// kinds. An instance preference (`UiState::experimental`), like [`Intent::BendRange`]: no op, no undo step; the
+    /// session marks the host project dirty.
+    Experimental(bool),
 }
 
 impl Intent {
@@ -327,7 +331,8 @@ impl Intent {
             | Intent::Undo
             | Intent::Redo
             | Intent::BendRange(_)
-            | Intent::Mpe(_) => Vec::new(),
+            | Intent::Mpe(_)
+            | Intent::Experimental(_) => Vec::new(),
         }
     }
 }

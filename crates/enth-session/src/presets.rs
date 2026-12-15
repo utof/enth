@@ -17,7 +17,12 @@
 //! | Source | Where | Writable |
 //! | --- | --- | --- |
 //! | [`Source::Factory`] | `content/presets/**` of the repository, embedded in the build by `build.rs` ([`factory_files`]) | no |
+//! | [`Source::Starter`] | `content/starters/*.patch.json`, the starting patches (lane PST), embedded beside the factory presets but never among them ([`starter_files`]; lane UIA) | no |
 //! | [`Source::User`] | the user folder (`enth-plugin`: `ENTH_PRESETS_DIR`, else `Documents/enth/Presets`) | yes |
+//!
+//! The starters are a source of their own because most of their module kinds are hidden: nothing that reads the
+//! factory presets ([`factory_files`], `content/presets`: the Init patch, the lessons' studies, the tools) ever sees
+//! them, and the editor keeps them out of Recreate mode and lessons.
 //!
 //! Factory presets use a small tag vocabulary ([`tags`]): one *type* plus up to four *character* words; user tags
 //! are free. **Embedded, not loaded at run time**, because a plugin is one file the host copies around: no install
@@ -28,7 +33,7 @@
 //!
 //! [`Library::build`] parses the files once (name, author, description, tags; a file that does not load is listed in
 //! [`Library::problems`], never fatal) and [`Library::search`] answers a [`Query`]: the words of the text must each
-//! begin a word of the name, tags, folder, author or description, in any order, ranked name first; `#tag` filters by
+//! begin a word of the name, tags, macro names, folder, author or description, in any order, ranked name first; `#tag` filters by
 //! tag and `by:name` by author. [`Favorites`] are a list of keys, saved by the store in the user folder.
 //!
 //! # Loading and saving in the session
@@ -158,32 +163,37 @@ pub mod tags {
 // Keys
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Where a preset comes from.
+/// Where a preset comes from. The order is the browsing order: factory, then the starters, then the user's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Source {
     /// Shipped with the plugin; read-only.
     Factory,
+    /// The starting patches shipped with the plugin (`content/starters`, lane PST; a source since lane UIA): complete
+    /// instruments with four named macros, built mostly from hidden module kinds. Read-only. Key text `starter:<name>`.
+    Starter,
     /// In the user's folder; writable.
     User,
 }
 
 impl Source {
-    /// "Factory" or "User", for the browser's tabs.
+    /// "Factory", "Starters" or "User", for the browser's tabs and its "Where" column.
     pub const fn label(self) -> &'static str {
         match self {
             Source::Factory => "Factory",
+            Source::Starter => "Starters",
             Source::User => "User",
         }
     }
 
     /// Whether the browser may not save here.
     pub const fn read_only(self) -> bool {
-        matches!(self, Source::Factory)
+        matches!(self, Source::Factory | Source::Starter)
     }
 
     const fn tag(self) -> &'static str {
         match self {
             Source::Factory => "factory",
+            Source::Starter => "starter",
             Source::User => "user",
         }
     }
@@ -214,6 +224,11 @@ impl PresetKey {
         PresetKey::new(Source::Factory, path)
     }
 
+    /// A starting patch's key (lane UIA): its file name in `content/starters` without the suffix.
+    pub fn starter(path: impl Into<String>) -> Self {
+        PresetKey::new(Source::Starter, path)
+    }
+
     /// A user key.
     pub fn user(path: impl Into<String>) -> Self {
         PresetKey::new(Source::User, path)
@@ -234,8 +249,9 @@ impl PresetKey {
         format!("{}{FILE_SUFFIX}", self.path)
     }
 
-    /// The text form, `factory:bass/Sub One` or `user:Mine/Wobble`, as the favorites file and the saved bookmark
-    /// ([`PresetState::last`]) hold it.
+    /// The text form, `factory:bass/Sub One`, `starter:sung-lead` or `user:Mine/Wobble`, as the favorites file and
+    /// the saved bookmark ([`PresetState::last`]) hold it. An older build reads a `starter:` key as none (its bookmark
+    /// falls back to the patch's name; its favorites skip it).
     pub fn to_text(&self) -> String {
         format!("{}:{}", self.source.tag(), self.path)
     }
@@ -245,6 +261,7 @@ impl PresetKey {
         let (source, path) = text.split_once(':')?;
         let source = match source {
             "factory" => Source::Factory,
+            "starter" => Source::Starter,
             "user" => Source::User,
             _ => return None,
         };
@@ -288,6 +305,9 @@ pub struct PresetEntry {
     pub key: PresetKey,
     /// Name, author, description, tags.
     pub meta: PatchMeta,
+    /// The names of its named macros, in macro order (lane UIA: the starters' four, shown by the browser and found by
+    /// its search). Empty when no macro has a name.
+    pub macros: Vec<String>,
 }
 
 impl PresetEntry {
@@ -324,6 +344,33 @@ pub fn factory_files() -> Vec<RawPreset> {
         .collect()
 }
 
+/// The embedded starting patches (lane UIA; `content/starters/*.patch.json`), as files, in name order. Never part of
+/// [`factory_files`].
+pub fn starter_files() -> Vec<RawPreset> {
+    embedded::STARTER_FILES
+        .iter()
+        .filter_map(|(name, text)| {
+            let path = name.strip_suffix(FILE_SUFFIX)?;
+            Some(RawPreset {
+                key: PresetKey::starter(path),
+                text: (*text).to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// The text of one embedded starting patch (lane UIA).
+pub fn starter_text(key: &PresetKey) -> Option<&'static str> {
+    if key.source != Source::Starter {
+        return None;
+    }
+    let file = key.file_name();
+    embedded::STARTER_FILES
+        .iter()
+        .find(|(name, _)| *name == file)
+        .map(|(_, text)| *text)
+}
+
 /// The text of one embedded factory preset.
 pub fn factory_text(key: &PresetKey) -> Option<&'static str> {
     if key.source != Source::Factory {
@@ -347,8 +394,8 @@ pub fn parse_preset(key: &PresetKey, text: &str) -> Result<Patch, PresetError> {
         })
 }
 
-/// The index of every preset: factory and user, sorted (factory first, then by folder, then by name, ignoring
-/// case), with the favorites. Build it from the files a store found ([`Library::build`]); scanning is lazy, done when
+/// The index of every preset: factory, starters and user, sorted (by source in that order, then by folder, then by
+/// name, ignoring case), with the favorites. Build it from the files a store found ([`Library::build`]); scanning is lazy, done when
 /// the browser opens.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Library {
@@ -366,6 +413,13 @@ impl Library {
             match parse_preset(&file.key, &file.text) {
                 Ok(patch) => entries.push(PresetEntry {
                     key: file.key,
+                    macros: patch
+                        .macros
+                        .iter()
+                        .filter_map(|m| m.name.as_deref().map(str::trim))
+                        .filter(|n| !n.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
                     meta: patch.meta,
                 }),
                 Err(PresetError::Invalid { key, message }) => {
@@ -520,8 +574,8 @@ pub fn step<'a>(
 /// What the browser asks the library.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Query {
-    /// Words typed in the search field: each must begin a word of the name, the tags, the folder, the author or the
-    /// description, in any order. `#tag` also requires that tag; `by:jane` requires an author word beginning
+    /// Words typed in the search field: each must begin a word of the name, the tags, the macros' names, the folder,
+    /// the author or the description, in any order. `#tag` also requires that tag; `by:jane` requires an author word beginning
     /// "jane".
     pub text: String,
     /// Tags the entry must all have (the tag chips), compared without regard to case.
@@ -580,11 +634,18 @@ impl ParsedText {
         let folder = words_of(&entry.key.folder().to_lowercase());
         let description = words_of(&entry.meta.description.to_lowercase());
         let tag_words: Vec<String> = tags.iter().flat_map(|t| words_of(t)).collect();
+        // The macros' names (lane UIA): a starter is found by "vowel" or "edge".
+        let macro_words: Vec<String> = entry
+            .macros
+            .iter()
+            .flat_map(|m| words_of(&m.to_lowercase()))
+            .collect();
         let mut total = 0;
         for word in &self.words {
             let best = [
                 (&name, 100, 80),
                 (&tag_words, 60, 40),
+                (&macro_words, 55, 35),
                 (&folder, 50, 30),
                 (&author, 20, 15),
                 (&description, 10, 5),
@@ -957,7 +1018,8 @@ impl PresetError {
                 "the file was moved or deleted: open the browser again".to_owned()
             }
             PresetError::ReadOnly { .. } => {
-                "factory presets cannot be changed: save a copy under your own name".to_owned()
+                "factory presets and starters cannot be changed: save a copy under your own name"
+                    .to_owned()
             }
             PresetError::Invalid { .. } => {
                 "the file is damaged or from a newer enth: open it with `enth describe`".to_owned()
@@ -1015,7 +1077,7 @@ pub trait PresetStore {
     fn read_text(&self, key: &PresetKey) -> Result<String, PresetError>;
 
     /// Write one user preset: create its folders, and refuse with [`PresetError::Exists`] if it is already there and
-    /// `overwrite` is false. [`PresetError::ReadOnly`] for a factory key. The write is all or nothing: a crash
+    /// `overwrite` is false. [`PresetError::ReadOnly`] for a factory or starter key. The write is all or nothing: a crash
     /// mid-write leaves the old file or none.
     fn write_text(
         &mut self,
@@ -1031,11 +1093,14 @@ pub trait PresetStore {
     fn user_location(&self) -> Option<String>;
 }
 
-/// A store in memory: the embedded factory presets (or ones given), a map of user files and the favorites. For
-/// tests, the dev window and kittest; it can also be told to fail writes.
+/// A store in memory: the embedded factory presets and starting patches (or ones given), a map of user files and the
+/// favorites. For tests, the dev window and kittest; it can also be told to fail writes.
 #[derive(Clone, Debug)]
 pub struct MemStore {
     factory: Vec<RawPreset>,
+    /// The starting patches (lane UIA): the embedded ones by default, none for a store [`MemStore::with_factory`]
+    /// made until [`MemStore::with_starters`] gives some.
+    starters: Vec<RawPreset>,
     user: BTreeMap<String, String>,
     favorites: Favorites,
     /// Writes fail with `PresetError::Io` while this is set.
@@ -1043,21 +1108,29 @@ pub struct MemStore {
 }
 
 impl Default for MemStore {
-    /// The embedded factory presets and no user files.
+    /// The embedded factory presets and starting patches, and no user files.
     fn default() -> Self {
-        MemStore::with_factory(factory_files())
+        MemStore::with_factory(factory_files()).with_starters(starter_files())
     }
 }
 
 impl MemStore {
-    /// A store serving `factory` instead of the embedded presets.
+    /// A store serving `factory` instead of the embedded presets, and no starting patches.
     pub fn with_factory(factory: Vec<RawPreset>) -> Self {
         MemStore {
             factory,
+            starters: Vec::new(),
             user: BTreeMap::new(),
             favorites: Favorites::default(),
             fail_writes: false,
         }
+    }
+
+    /// The same store serving `starters` as its starting patches (keys of [`Source::Starter`]; lane UIA).
+    #[must_use]
+    pub fn with_starters(mut self, starters: Vec<RawPreset>) -> Self {
+        self.starters = starters;
+        self
     }
 
     /// Put a user file there directly (a path like `Mine/Wobble`).
@@ -1076,6 +1149,7 @@ impl PresetStore for MemStore {
         let files = self
             .factory
             .iter()
+            .chain(&self.starters)
             .cloned()
             .chain(self.user.iter().map(|(path, text)| RawPreset {
                 key: PresetKey::user(path.as_str()),
@@ -1088,6 +1162,11 @@ impl PresetStore for MemStore {
         let found = match key.source {
             Source::Factory => self
                 .factory
+                .iter()
+                .find(|f| f.key == *key)
+                .map(|f| f.text.clone()),
+            Source::Starter => self
+                .starters
                 .iter()
                 .find(|f| f.key == *key)
                 .map(|f| f.text.clone()),

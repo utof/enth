@@ -10,9 +10,10 @@ A preset is a patch in a file. There is no second format: a preset file is exact
 | --- | --- |
 | File | `<name>.patch.json` (`FILE_SUFFIX`). Folders are directories. The name shown is the patch's own `meta.name`; the file name is only the fallback and the identity. |
 | Factory presets | `content/presets/**/*.patch.json`. **Embedded**, read-only: `crates/enth-session/build.rs` turns every file under that directory into an `include_str!` at build time, so the plugin needs no folder next to it and a new preset needs no Rust edit, only the file (rebuild picks up adds, edits and removals). Chosen over loading from disk because a plugin has no reliable install location, a friend's bundle is one file, and the cost is about 3 KB a preset. |
+| Starters | `content/starters/*.patch.json` (lane PST's starting patches; the top level only). **Embedded** beside the factory presets by the same `build.rs` (`STARTER_FILES`, `starter_files()`, `starter_text()`), read-only, but **a source of their own** (`Source::Starter`, lane UIA), never among the factory presets: everything that reads the factory list (the Init patch, the lessons' studies, the tools, the benches) sees exactly `content/presets`, and most of the starters' module kinds are hidden. The browser shows them in a Starters tab, and never in Recreate mode or a lesson ([editor.md](editor.md#starters-and-experimental-modules-lane-uia)). |
 | User presets | The user folder (below), any depth up to 8, at most 5000 files, each at most 1 MiB. Dot files, dot folders and links to folders are skipped. A file that is damaged, from a newer schema, too big or not UTF-8 is listed as a **problem** with its key, not hidden. |
 | Favorites | `favorites.json` in the user folder (`{"schema":"enth.favorites/1","favorites":["factory:bass/Sub One","user:Mine/Wobble"]}`, sorted). Keys of factory presets can be starred too. A damaged file reads as none. |
-| Key | `PresetKey { source, path }`, text form `factory:bass/Sub One` or `user:Mine/Wobble` (`/` separators on every platform, no `..`, no empty parts, no backslash). The key is what the bookmark and the favorites store. |
+| Key | `PresetKey { source, path }`, text form `factory:bass/Sub One`, `starter:sung-lead` (the file name without the suffix) or `user:Mine/Wobble` (`/` separators on every platform, no `..`, no empty parts, no backslash). The key is what the bookmark and the favorites store. A build before lane UIA reads a `starter:` key as none: its header falls back to the patch's name, and its favorites drop the key when they are next saved. |
 
 A factory preset's path is its folder and file name under `content/presets/` without the suffix. Keep the factory folders few and by type (`bass`, `lead`, `pad`, `pluck`, ...).
 
@@ -61,8 +62,8 @@ The bookmark is `PresetState { last }` in the `enth` field's `preset` member (`e
 
 - The undo step's label is `Entry::load` (`Some(name)`); `enth_ui::describe::entry` does not know it yet and should say "Load <name>".
 - `PresetStore` (`scan`, `read_text`, `write_text`, `set_favorite`, `user_location`) is the only I/O seam. `MemStore` serves tests and the dev window; `FsStore::from_env()` is the plugin's. `scan()` is meant for when the browser opens (about 1.4 ms a file).
-- `Library::search(&Query)` does the rest: `Query { text, tags, source, folder, favorites_only }`. Free text is words in any order, each matching the **beginning of a word** in the name, tags, folder, author or description (that order of weight; an exact word beats a longer one; ties keep browsing order). Inside the text, `#tag` requires a tag and `by:name` an author, so a one-line search box needs no extra widgets. `tags` are chips (whole tags, all required). With no words the result is the browsing order: factory first, then by folder, then by name, ignoring case.
-- Errors are `PresetError` with a stable `code()` and a one-line `hint()`: `no_user_folder`, `bad_preset_name`, `bad_preset_folder`, `preset_exists`, `preset_not_found`, `preset_read_only`, `preset_invalid`, `preset_io`, plus the session's own.
+- `Library::search(&Query)` does the rest: `Query { text, tags, source, folder, favorites_only }`. Free text is words in any order, each matching the **beginning of a word** in the name, tags, macro names (`PresetEntry::macros`, lane UIA: a starter is found by "vowel"), folder, author or description (that order of weight; an exact word beats a longer one; ties keep browsing order). Inside the text, `#tag` requires a tag and `by:name` an author, so a one-line search box needs no extra widgets. `tags` are chips (whole tags, all required). With no words the result is the browsing order: factory first, then the starters, then the user's, each by folder, then by name, ignoring case.
+- Errors are `PresetError` with a stable `code()` and a one-line `hint()`: `no_user_folder`, `bad_preset_name`, `bad_preset_folder`, `preset_exists`, `preset_not_found`, `preset_read_only` (a factory preset or a starter), `preset_invalid`, `preset_io`, plus the session's own.
 
 ## Saving
 
@@ -95,7 +96,7 @@ Code: `crates/enth-ui/src/editor/browser.rs` and `browser/{header,panel,save,cra
 
 **The browse panel**, over the body in any layout (the regions under it are not drawn, so the frame gets cheaper):
 
-- Tabs: All (factory first, then the user's), Factory, User, Favorites. A search field takes words in any order, `#tag` and `by:author` (`Library::search`); it is never focused by itself, because inside a host the keyboard reaches the plugin only while a field is typed in (fork patch 4), so the host's shortcuts keep working while browsing.
+- Tabs: All (factory first, then the starters, then the user's), Factory, User, Starters (lane UIA: only when the store has some, and not in Recreate mode or a lesson; after User so the other tabs keep their places), Favorites. A search field takes words in any order, `#tag` and `by:author` (`Library::search`); it is never focused by itself, because inside a host the keyboard reaches the plugin only while a field is typed in (fork patch 4), so the host's shortcuts keep working while browsing.
 - A row is ☆ (★ when starred), ▶, the name, where it lives ("Factory › bass" in All and Favorites, the folder otherwise), the tags and the author; the description is its tooltip, and the loaded preset's row is highlighted. A click loads it; a double-click loads it and closes the panel; Escape and × close it. The footer shows the last message (an error with its hint, in red) and "N files could not be read", with the files and the reasons as a tooltip.
 - **The scan** (`PresetStore::scan`) runs every time the panel opens, and on the first ◀ ▶ when nothing was scanned yet, on the GUI thread inside the session lock (the plugin draws under it). A big user folder makes that one frame slow; it is not measured, and moving the scan before the lock is a follow-up.
 - **Favorites:** ☆ calls `PresetStore::set_favorite` (saved at once; a refusal is the footer's message); the browser keeps its own copy, since `Library` keeps the favorites it was built with.
@@ -110,7 +111,7 @@ Code: `crates/enth-ui/src/editor/browser.rs` and `browser/{header,panel,save,cra
 
 **The undo step's name** is "Load <name>" (`describe::entry` on `Entry::load`; "Load preset" for an unnamed one), so the header's Undo tooltip reads "Undo Load Glass Pad".
 
-**Stores.** The plugin hands the editor `FsStore::from_env()` when the host creates the editor; the editor's default is `MemStore::default()` (the embedded factory presets, no user files), which the dev window and the tests use.
+**Stores.** The plugin hands the editor `FsStore::from_env()` when the host creates the editor; the editor's default is `MemStore::default()` (the embedded factory presets and starters, no user files), which the dev window and the tests use. `MemStore::with_factory(files)` has no starters until `.with_starters(files)` gives some, so a test's own library is what it says.
 
 ### The crash offer
 
@@ -121,7 +122,8 @@ At every open of the window the plugin lists the crash folder's pending files (`
 | What | Where |
 | --- | --- |
 | `ops_between`: random pairs, hand-built hazards (scope change under a kept route, full `modulators`), a load step undoes and redoes in one step | `crates/enth-patch/tests/diff.rs` |
-| Format fixtures (`tests/fixtures/presets/**`, exactly `to_json()`, regenerated by `cargo test -p enth-session --test presets -- --ignored regenerate`), loading through state byte for byte, index, search, tags, favorites, naming, `MemStore`, the bookmark | `crates/enth-session/tests/presets.rs` |
+| Format fixtures (`tests/fixtures/presets/**`, exactly `to_json()`, regenerated by `cargo test -p enth-session --test presets -- --ignored regenerate`), loading through state byte for byte, index, search, tags, favorites, naming, `MemStore`, the bookmark; (lane UIA) the starters embedded as the files on disk and never as factory presets, no hidden kind in any factory preset, their keys, search by name and by macro name | `crates/enth-session/tests/presets.rs` |
+| (UIA) Every starter loads through a store like a factory preset: one undo step, no host write, `ShowPatch`, the bookmark | `crates/enth-session/src/tests/presets.rs` |
 | One undo step; no host writes and `PatchEdited` on load, undo and redo; one plan each; the engine plays the values; stale host values; identical preset; drags; invalid presets; dirty flag; host state load after a preset load | `crates/enth-session/src/tests/presets.rs` |
 | Every user-folder branch with fake environments; `FsStore` on temporary folders; a preset load, undo and redo through `Shared::with_session` mark the project dirty once each and write nothing to the host | `crates/enth-plugin/src/presets.rs` |
 | The panic hook, in a test binary of its own | `crates/enth-plugin/tests/crash.rs`, `src/crash.rs` |

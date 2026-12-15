@@ -24,6 +24,7 @@
 //! | `ear/` | the Ear view behind `ear`: the header's Ear hook (inert until EUI), the editor's Ear state and the seam, the Ear column, every round type, the replay, thresholds and the practised-days calendar | EUI (R4; pre-declared by S0e) |
 //! | `sounds.rs` | sound files dropped on cards: the shell's reader seam, the jobs, a sound stored, a list measured, "Remove sound" | UIC |
 //! | `duel/` | the duel card behind `duel`: its seam (inert until SKD), the share line, the paste box, verification, the sealed answer, the duel history | SKD, DUI (R5; pre-declared by S0e) |
+//! | `experimental.rs` | the hidden module kinds behind the instance's "Experimental modules" switch (Synth editor only), their plain lines; `browser/starters.rs`, the starters' lines from their README | UIA |
 //!
 //! Lane S0r (R1/S1) declared the last three, and three header hook points: `regions/header.rs` calls one no-op
 //! function in each of them, behind its feature, so AM, PBU and RUI fill their header controls in their own files.
@@ -47,6 +48,7 @@ mod describe;
 pub mod duel;
 #[cfg(feature = "ear")]
 pub mod ear;
+pub mod experimental;
 mod frame;
 pub mod layout;
 #[cfg(feature = "learn")]

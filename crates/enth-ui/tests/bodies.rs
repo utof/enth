@@ -828,13 +828,16 @@ fn a_pads_stroke_waits_for_the_release_and_shows_on_its_bars_meanwhile() {
     }
 }
 
-/// The kinds with a body are hidden, so no list shows them: no Recreate target the generator draws, no lesson, no
-/// Add menu holds one. A starter or a preset that holds one is drawn with its body (above).
+/// The kinds with a body are hidden (lane UIB), so no generator and no lesson holds one, and the Add menus offer one
+/// only in their "Experimental" section while the instance's "Experimental modules" switch is on (lane UIA): with the
+/// switch off, and always in Recreate mode and in a lesson (`tests/recreate.rs`, `tests/learn_panel.rs`), the menus
+/// list the regular kinds only. A starter or a preset that holds one is drawn with its body (above).
 #[test]
-fn no_body_kind_is_in_a_generated_patch_a_lesson_or_an_add_menu() {
+fn a_body_kind_is_offered_only_in_the_experimental_section_and_never_generated_or_in_a_lesson() {
     use enth_challenge::random;
     use enth_challenge::spec::{LATEST_GENERATOR, LATEST_TEMPLATE};
     use enth_patch::Section;
+    use enth_ui::editor::experimental;
     let kinds: Vec<ModuleKind> = bodies::BODIES
         .iter()
         .flat_map(|b| b.kinds.iter().copied())
@@ -843,13 +846,59 @@ fn no_body_kind_is_in_a_generated_patch_a_lesson_or_an_add_menu() {
     for kind in &kinds {
         assert!(kind.is_hidden(), "{kind:?} is listed");
     }
-    // The Add menus.
+    // The regular list of every Add menu (all a menu offers with the switch off, in Recreate mode and in a lesson)
+    // holds none; the experimental list holds each in its own section only.
     for section in Section::ALL {
         for kind in enth_ui::editor::add_module::kinds(section) {
             assert!(
                 !kinds.contains(&kind),
-                "{kind:?} is in the {section:?} Add menu"
+                "{kind:?} is in the {section:?} Add menu's regular list"
             );
+        }
+        for kind in &kinds {
+            assert_eq!(
+                experimental::kinds(section).any(|k| k == *kind),
+                kind.section() == section,
+                "{kind:?} in the {section:?} Add menu's experimental list"
+            );
+        }
+    }
+    // Through the editor: the header's Add menu with the switch off offers none; with it on, none until its
+    // "Experimental" submenu opens, then each.
+    let names: Vec<&str> = kinds.iter().map(|k| k.spec().name).collect();
+    let offered = |h: &Harness<'_, App>| -> Vec<String> {
+        h.query_all_by(|n| n.role() == egui::accesskit::Role::Button)
+            .filter_map(|n| n.accesskit_node().label())
+            .filter(|l| names.contains(&l.as_str()))
+            .collect()
+    };
+    for on in [false, true] {
+        let mut h = editor(Patch::init());
+        h.state_mut().session.set_ui(enth_session::UiState {
+            experimental: on,
+            ..enth_session::UiState::default()
+        });
+        h.run_steps(2);
+        // The header's "+ Add" (the last button of that name, as in tests/experimental.rs).
+        h.query_all_by_label("+ Add")
+            .rfind(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
+            .expect("the header's + Add")
+            .click();
+        h.run_steps(8);
+        assert_eq!(offered(&h), Vec::<String>::new(), "switch {on}: the menu");
+        assert_eq!(
+            h.query_by_label(experimental::HEADING).is_some(),
+            on,
+            "switch {on}: the Experimental submenu"
+        );
+        if on {
+            h.get_by_label(experimental::HEADING).click();
+            h.run_steps(8);
+            let mut shown = offered(&h);
+            shown.sort();
+            let mut all: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            all.sort();
+            assert_eq!(shown, all, "the Experimental submenu offers each body kind");
         }
     }
     // Recreate's generator, every version and template, at every level and a spread of seeds.
