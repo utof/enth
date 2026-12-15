@@ -1019,6 +1019,8 @@ fn score_out(j: &Judgement) -> PhraseScoreOut {
         score: j.score,
         reward: j.reward,
         penalty: j.penalty,
+        guard_penalty: j.guard_penalty,
+        objective: objective_of(j),
         verdict: j.verdict.name().to_owned(),
         flags: flag_names(&j.flags),
         notes: notes.to_owned(),
@@ -1351,13 +1353,22 @@ fn judge_table(o: &PhraseJudgeOut) -> String {
     }
     let _ = writeln!(
         s,
-        "  score {} ({}{})",
+        "  score {} ({}{}){}",
         crate::out::round4(o.overall.score),
         o.overall.verdict,
         if o.overall.flags.is_empty() {
             String::new()
         } else {
             format!(": {}", o.overall.flags.join(", "))
+        },
+        if o.overall.guard_penalty > 0.0 {
+            format!(
+                "; refine's objective {} (the guards add {})",
+                crate::out::round4(o.overall.objective),
+                crate::out::round4(o.overall.guard_penalty)
+            )
+        } else {
+            String::new()
         }
     );
     let _ = writeln!(s, "{}", o.hint);

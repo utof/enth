@@ -9,7 +9,9 @@ exit: 0
   "notes": [],
   "overall": {
     "flags": [],
+    "guard_penalty": "<num>",
     "notes": "kept",
+    "objective": "<num>",
     "penalty": "<num>",
     "reward": "<num>",
     "score": "<num>",
@@ -25,13 +27,15 @@ exit: 0
   "reference": "[TMP]/start.patch.json",
   "reference_score": {
     "flags": [],
+    "guard_penalty": "<num>",
     "notes": "kept",
+    "objective": "<num>",
     "penalty": "<num>",
     "reward": "<num>",
     "score": "<num>",
     "verdict": "ok"
   },
-  "schema": "enth.phrase-judge/2",
+  "schema": "enth.phrase-judge/3",
   "target": {
     "decoded": "WAV, 32-bit, 48000 Hz, stereo",
     "file": "[TMP]/mix.wav",

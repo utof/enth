@@ -166,13 +166,14 @@ pub mod ids {
     /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).
     pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
     /// `enth phrase judge` (lane PHR; `/2` lane JDG: the notes guard's knowledge, shared and processing per window,
-    /// the drowning bound of a protect window).
-    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/2";
-    /// `enth phrase rank` (lane PHR; `/2` lane JDG, as the judge's).
-    pub const PHRASE_RANK: &str = "enth.phrase-rank/2";
+    /// the drowning bound of a protect window; `/3` lane GFD: `guard_penalty` and `objective` in every score).
+    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/3";
+    /// `enth phrase rank` (lane PHR; `/2` lane JDG, `/3` lane GFD, as the judge's).
+    pub const PHRASE_RANK: &str = "enth.phrase-rank/3";
     /// `enth phrase refine` (lane PHR; `/2` lane JDG: `free.macro_base`, the drowning bound; `/3` lane GFT:
-    /// `settings.bounds`, `settings.macros`, `feasible`, `broken`, `macros`).
-    pub const PHRASE_REFINE: &str = "enth.phrase-refine/3";
+    /// `settings.bounds`, `settings.macros`, `feasible`, `broken`, `macros`; `/4` lane GFD: `guard_penalty` and
+    /// `objective` in `start_score` and `score`).
+    pub const PHRASE_REFINE: &str = "enth.phrase-refine/4";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).

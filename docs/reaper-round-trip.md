@@ -84,6 +84,13 @@ follows the notes out of the floors and scores more of each window. Adding `--ma
 refine moved the cutoff's base 300 Hz -> 339.2 Hz (Edge then sweeps 339.2 Hz to 5.376 kHz, was 300 Hz to 4.755 kHz)
 and reached 1.687, no better on the same budget of 200 renders.
 
+The edge candidate keeps its own spec's protect window: its low end is 0.83 dB above the dry bass's (the bound is
+1 dB; distance 0.60), because the 2 dB of drive before the low-pass takes level off the low end and the 2 dB more
+master gives it back. Lane GFD measured it and the scenario now checks it (every protect window kept, its level and
+bound in the check's line). The 3.56 dB under the bound reported against "the walk's edge" came from lane JDG's
+synthetic stand-in for it (4 dB of drive with the master trimmed to -7 dB, the wrong way), not from this walk; the
+stand-in now makes up the level (-3.5 dB, 0.06 dB under the dry bass) and a test pins both.
+
 **6. A macro curve fitted to the bass as REAPER plays it** (its track render), merged into the performance:
 
 ```sh
@@ -178,24 +185,24 @@ This laptop, release CLI, CLAP (VST3 within 1.7 s of each). REAPER's renders dom
 | `rpp audition`, lead: 1 candidate, track and mix (4 renders) | 8.2 s |
 | `rpp audition`, baseline: synth, track, mix | 4.5 s |
 | `rpp audition` of the automated copy (synth, track, mix) | 4.4 s |
+| `gesture`, one macro on a 5.5 s passage (the causal fit) | 2.9 s |
 | `phrase refine`, 200 renders | 1.9 s |
 | `render` of the lead's capture | 0.32 s |
 | `phrase judge` / `rank` (2 patches) | 0.15 / 0.19 s |
 | `render` of the bass's capture | 0.06 s |
 | `rpp list`, `export`, `apply`, `automate`, `check`, `enth apply` | under 0.01 s each |
 
+The `gesture` row is lane GFD's run (December 15, 2026), with the causal fit, `enth gesture`'s default since then;
+the held fit took 12.2 s in the run the other rows come from. Run alone on the same files, held took 5.1 s and causal
+3.3 s.
+
 ## Where the pieces do not fit yet
-| `gesture`, one macro on a 5.5 s passage (the causal fit) | 2.9 s |
 
 - **The exchange record follows an undo only while the project stays open after the apply.** The apply action
   watches REAPER's project state count; once REAPER or the project is closed, nothing follows the instance until the
   next export or apply. The check notes when the saved project is newer than the record and holds another patch.
 - **`rpp check` reads what plays from the saved project.** An edit not yet saved is not in `played`; with `--exchange`
   it is not compared at all (the patch then comes from the running REAPER).
-The `gesture` row is lane GFD's run (December 15, 2026), with the causal fit, `enth gesture`'s default since then;
-the held fit took 12.2 s in the run the other rows come from. Run alone on the same files, held took 5.1 s and causal
-3.3 s.
-
 - **The track render was a poor phrase target for this bass** (lane DOG): against REAPER's track render (after the
   saturator), most cells were `ambiguous` (844 of 880 in G2-A2), the saturator's products read as another harmonic
   family; and with the focus narrowed to 160-4000 Hz, a drive of 4 dB or more was rejected as `notes_changed`

@@ -360,12 +360,22 @@ expression: v
           },
           "type": "array"
         },
+        "guard_penalty": {
+          "description": "What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine\n`/4`): half a point per cent the notes move past 20, 10 for a sub-octave, 2 per dB of drowning plus 2, 40 for\nsilence, 10 for a broken protect window (beside its share of `penalty`). 0 exactly when the verdict is not\n`rejected`.",
+          "format": "double",
+          "type": "number"
+        },
         "notes": {
           "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).",
           "type": "string"
         },
+        "objective": {
+          "description": "`score + guard_penalty` (lane GFD, with `guard_penalty`): refine's objective, the value it minimises with\n`--bounds penalty` (its `objective` and `start_objective` are this field of `score` and `start_score`).",
+          "format": "double",
+          "type": "number"
+        },
         "penalty": {
-          "description": "The protect windows' penalty.",
+          "description": "The protect windows' penalty, part of `score`: 4 per dB a protect window passes its distance or level bound.\nThe other guards are not in it: they reject (`verdict`) and are counted in `guard_penalty`.",
           "format": "double",
           "type": "number"
         },
@@ -378,7 +388,7 @@ expression: v
           ]
         },
         "score": {
-          "description": "`reward + penalty` (dB): lower is better.",
+          "description": "`reward + penalty` (dB): lower is better. What `rank` orders by (after the verdict).",
           "format": "double",
           "type": "number"
         },
@@ -397,6 +407,8 @@ expression: v
       "required": [
         "score",
         "penalty",
+        "guard_penalty",
+        "objective",
         "verdict",
         "flags",
         "notes"
@@ -643,10 +655,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.phrase-refine/3",
+  "$id": "enth.phrase-refine/4",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.phrase-refine/3`: a patch refined with the phrase judge as the objective.",
+  "description": "`enth.phrase-refine/4`: a patch refined with the phrase judge as the objective.",
   "properties": {
     "broken": {
       "description": "The rejecting guards the best patch breaks, each with its value and limit (lane GFT).",
@@ -689,7 +701,7 @@ expression: v
       "type": "array"
     },
     "objective": {
-      "description": "The objective: `score` plus the guards' penalty (notes moved, drowning, silence); what the search minimised\nwith `--bounds penalty`. With `--bounds constraints` the search ranked by the reward distance\n(`score.reward`) with the bounds kept; this is still the penalised value, to compare the two.",
+      "description": "The objective: `score.score` plus the guards' penalty (`score.guard_penalty`: notes moved, drowning, silence,\na broken protect window), so the same number as `score.objective`; what the search minimised with `--bounds\npenalty`. With `--bounds constraints` the search ranked by the reward distance (`score.reward`) with the bounds\nkept; this is still the penalised value, to compare the two.",
       "format": "double",
       "type": "number"
     },
@@ -719,8 +731,8 @@ expression: v
       "type": "integer"
     },
     "schema": {
-      "const": "enth.phrase-refine/3",
-      "description": "`enth.phrase-refine/3` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,\n`macros`).",
+      "const": "enth.phrase-refine/4",
+      "description": "`enth.phrase-refine/4` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,\n`macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`).",
       "type": "string"
     },
     "score": {
@@ -736,7 +748,7 @@ expression: v
       "type": "string"
     },
     "start_objective": {
-      "description": "The start's objective.",
+      "description": "The start's objective (`start_score.objective`, the same number as `enth phrase judge`'s `overall.objective`\nfor the start).",
       "format": "double",
       "type": "number"
     },
