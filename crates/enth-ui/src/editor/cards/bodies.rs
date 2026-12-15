@@ -22,6 +22,7 @@
 //! [`Intent`]: super::Intent
 
 mod harmonics;
+mod table;
 
 use egui::Ui;
 use enth_patch::ModuleKind;
@@ -49,7 +50,7 @@ pub struct Body {
 }
 
 /// The registry: every purpose-made body. A kind appears in one body at most.
-pub static BODIES: &[Body] = &[harmonics::BODY];
+pub static BODIES: &[Body] = &[harmonics::BODY, table::BODY];
 
 /// The kinds whose structural edits inside a drag wait for the drag's release: their plan takes longer than a frame to
 /// build, on the editor's thread (a `pad` rebuilds its table: lane PAD measured 30 to 90 ms, and a stroke over its bars

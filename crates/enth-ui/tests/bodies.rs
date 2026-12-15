@@ -102,7 +102,7 @@ fn card_snapshot(results: &mut SnapshotResults, name: &str, view: CardView, shap
 #[test]
 fn body_snapshots() {
     let mut results = SnapshotResults::new();
-    let cases: [(&str, &str, &str, Shape); 2] = [
+    let cases: [(&str, &str, &str, Shape); 5] = [
         ("body_pad_choir", "choir-pad", "pad1", Shape::Strip),
         (
             "body_spectrum_morph_lead",
@@ -110,6 +110,14 @@ fn body_snapshots() {
             "spectrum1",
             Shape::Strip,
         ),
+        (
+            "body_partials_bell",
+            "bell-glass",
+            "partials1",
+            Shape::Strip,
+        ),
+        ("body_modal_bell", "bell-glass", "modal1", Shape::Lane),
+        ("body_modal_mallet", "mallet", "modal1", Shape::Lane),
     ];
     for (name, patch, module, shape) in cases {
         let patch = starter(patch);
@@ -469,6 +477,198 @@ fn a_hovered_bar_reads_its_level_on_the_status_line() {
     h.hover_at(bar.center());
     h.run_steps(2);
     assert_eq!(h.state().1.clone().unwrap().value, "\u{2212}4 dB");
+}
+
+/// Where the control of `a` is drawn (by its id: two cards of a patch may have controls of the same name).
+fn control_at<S>(h: &Harness<'_, S>, a: &str) -> Rect {
+    h.ctx
+        .read_response(ids::param(&addr(a)))
+        .unwrap_or_else(|| panic!("{a} is drawn"))
+        .interact_rect
+}
+
+#[test]
+fn a_drag_on_a_cell_edits_its_row_and_one_undo_restores_it() {
+    let patch = starter("bell-glass");
+    let mut h = editor(patch.clone());
+    h.run_steps(3);
+    let at = control_at(&h, "partials1.r2").center();
+    // Up raises it, as a knob: 40 points of the knob's 200 for the whole (log) range.
+    h.hover_at(at);
+    h.step();
+    h.drag_at(at);
+    h.step();
+    for i in 1..=8 {
+        h.hover_at(at - vec2(0.0, 5.0 * i as f32));
+        h.step();
+    }
+    h.drop_at(at - vec2(0.0, 40.0));
+    h.run_steps(3);
+    let app = h.state_mut();
+    let moved = value(app.session.patch(), "partials1.r2");
+    assert!(moved > value(&patch, "partials1.r2") * 1.5, "{moved}");
+    let step = app.session.history().next_undo().expect("one step");
+    assert_eq!(step.forward.len(), 1, "one merged SetParam: {step:?}");
+    assert!(app.session.undo().unwrap());
+    assert!(enth_patch::canon::identical(&patch, app.session.patch()));
+}
+
+#[test]
+fn a_double_click_on_a_cell_types_a_value_with_its_unit() {
+    let mut h = editor(starter("bell-glass"));
+    h.run_steps(3);
+    let at = control_at(&h, "partials1.d3").center();
+    h.hover_at(at);
+    h.step();
+    for _ in 0..2 {
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.step();
+    }
+    h.run_steps(3);
+    h.get_by_label("Decay 3 value").type_text("1.5 s");
+    h.step();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(value(h.state().session.patch(), "partials1.d3"), 1500.0);
+    // And the menu's "Type value…", as on every control.
+    let at = control_at(&h, "partials1.l2").center();
+    menu(&mut h, at, "Type value…");
+    h.get_by_label("Level 2 value").type_text("-9");
+    h.step();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(value(h.state().session.patch(), "partials1.l2"), -9.0);
+}
+
+#[test]
+fn the_table_shows_the_rows_in_use_and_one_more_and_more_shows_all() {
+    let patch = starter("bell-glass");
+    let view = module_view(&patch, "partials1");
+    let shown: Vec<&str> = view.shown().map(|p| p.spec.key).collect();
+    // Five partials sound: rows 1 to 6 before "More".
+    for k in 1..=6 {
+        assert!(
+            shown.contains(&format!("l{k}").as_str()),
+            "row {k}: {shown:?}"
+        );
+    }
+    assert!(!shown.contains(&"r7"), "{shown:?}");
+    let mut h = bench(patch.clone(), "partials1", |_| {});
+    h.run_steps(2);
+    assert!(h.query_by_label("Ratio 6").is_some());
+    assert!(h.query_by_label("Ratio 7").is_none());
+    let mut h = bench(patch, "partials1", |view| view.more_open = true);
+    h.run_steps(2);
+    for k in 1..=16 {
+        for name in ["Ratio", "Level", "Decay"] {
+            assert!(
+                h.query_by_label(&format!("{name} {k}")).is_some(),
+                "{name} {k}"
+            );
+        }
+    }
+    // The cells read as the list syntax writes them: off, hold.
+    let level = h.get_by_label("Level 7");
+    assert_eq!(level.accesskit_node().value().as_deref(), Some("off"));
+    let decay = h.get_by_label("Decay 7");
+    assert_eq!(decay.accesskit_node().value().as_deref(), Some("hold"));
+}
+
+#[test]
+fn a_locked_cell_takes_no_drag_and_a_hidden_one_is_not_drawn() {
+    let patch = starter("bell-glass");
+    let mut h = bench(patch.clone(), "partials1", |view| {
+        param_mut(view, "r2").locked = true;
+        param_mut(view, "r3").emphasis = Emphasis::Hidden;
+    });
+    h.run_steps(2);
+    assert!(h.query_by_label("Ratio 3").is_none());
+    let at = rect_of(&h, "Ratio 2").center();
+    stroke(&mut h, at, at - vec2(0.0, 40.0), 4);
+    assert_eq!(
+        value(&h.state().patch, "partials1.r2"),
+        value(&patch, "partials1.r2")
+    );
+    assert!(h.state().log.is_empty(), "no intent: {:?}", h.state().log);
+    // The cell beside it moves.
+    let at = rect_of(&h, "Level 2").center();
+    stroke(&mut h, at, at - vec2(0.0, 20.0), 4);
+    assert!(value(&h.state().patch, "partials1.l2") > value(&patch, "partials1.l2"));
+}
+
+/// The texts of a cell fit its column, in layout 1's theme and the dense one: every value at the ends and the default
+/// of its range, and every value of the starters.
+#[test]
+fn every_cell_and_caption_fits_its_place_in_both_densities() {
+    let patches = ["bell-glass", "mallet", "choir-pad", "morph-lead"].map(starter);
+    let ctx = egui::Context::default();
+    let mut cut = Vec::new();
+    for dense in [false, true] {
+        let t = theme(dense);
+        t.apply(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+        output.textures_delta.clear();
+        let width = |text: &str, font: &egui::FontId| {
+            let job = egui::text::LayoutJob::simple_singleline(
+                text.to_owned(),
+                font.clone(),
+                egui::Color32::WHITE,
+            );
+            ctx.fonts_mut(|f| f.layout_job(job).size().x)
+        };
+        let b = &t.size.bodies;
+        let column = if dense {
+            b.dense_column_width
+        } else {
+            b.column_width
+        };
+        for patch in &patches {
+            for card in enth_ui::editor::cards::view::all(patch) {
+                if bodies::of(card.kind).is_none() {
+                    continue;
+                }
+                for p in &card.params {
+                    let key = p.spec.key;
+                    let is_cell = key.len() > 1
+                        && matches!(key.as_bytes()[0], b'r' | b'l' | b'd')
+                        && key[1..].parse::<usize>().is_ok();
+                    if !is_cell {
+                        continue;
+                    }
+                    let mut values = vec![p.spec.min(), p.spec.default, p.spec.max(), p.value];
+                    values.dedup();
+                    for v in values {
+                        let text = enth_ui::editor::cards::format::value_text(p.spec, v);
+                        let w = width(&text, &t.text.value);
+                        if w > column - 2.0 * t.space.tight {
+                            cut.push(format!(
+                                "{} {text:?} {w:.1} > {column} (dense {dense})",
+                                p.addr
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        // A bar graph's caption: its name and the widest reading ("24: −59.9 dB") in the narrowest graph.
+        let reading = format!("24: {}59.9 dB", '\u{2212}');
+        let caption =
+            width("Result at 100 %", &t.text.label) + t.space.gap + width(&reading, &t.text.value);
+        if caption > b.bars_min_width {
+            cut.push(format!(
+                "caption {caption:.1} > {} (dense {dense})",
+                b.bars_min_width
+            ));
+        }
+    }
+    assert!(cut.is_empty(), "cut off:\n{}", cut.join("\n"));
 }
 
 /// A `pad`'s levels rebuild its table (30 to 90 ms): a stroke holds them until the release, and the bars show them

@@ -381,6 +381,94 @@ fn shaped(levels: &[f32; SPECTRUM_HARMONICS], m: SpectrumMacros) -> [f32; SPECTR
     amp
 }
 
+/// The lowest and highest ratio the partial plot spans (the ratio parameters' range): seven octaves.
+pub const PLOT_RATIOS: (f32, f32) = (0.25, 32.0);
+
+/// Where a ratio sits across the partial plot (0 at its left edge, 1 at its right), on a log axis over
+/// [`PLOT_RATIOS`]; `None` outside it.
+pub fn ratio_x(ratio: f32) -> Option<f32> {
+    let (lo, hi) = PLOT_RATIOS;
+    let x = (ratio / lo).log2() / (hi / lo).log2();
+    (0.0..=1.0).contains(&x).then_some(x)
+}
+
+/// The octave lines of the partial plot: the ratios ½, 1, 2, 4, 8 and 16.
+pub const PLOT_OCTAVES: [f32; 6] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
+
+/// A `partials` bank's lines (the partial's index from 0, x across the plot, height 0..1) from its ratios and levels:
+/// each partial at its ratio after `stretch` (cents per octave: `r · 2^(stretch · log2 r / 1200)`,
+/// docs/dsp/partials.md), as tall as its level over the level's range. An off partial, and one outside the plot, draws
+/// no line.
+pub fn partial_lines(ratios: &[f32], levels: &[f32], stretch: f32) -> Vec<(usize, f32, f32)> {
+    ratios
+        .iter()
+        .zip(levels)
+        .enumerate()
+        .filter(|(_, (_, l))| **l > SPECTRUM_OFF_DB)
+        .filter_map(|(k, (&r, &l))| {
+            let moved = r * (stretch * r.log2() / 1200.0).exp2();
+            ratio_x(moved).map(|x| (k, x, level_fraction(l)))
+        })
+        .collect()
+}
+
+/// A `modal` bank's lines (the mode's index from 0, x across the plot, height 0..1): each mode at its ratio times
+/// Rings' stretch for `structure` (−100 … 100 %), as tall as its level plus its strike weight for `position`
+/// (0 … 50 %), after docs/dsp/modal.md ("Structure → stiffness", "Stretch", "Position → strike weights"). Brightness
+/// and damping change the decays, not the plot. An off mode, a silent one and one outside the plot draw no line.
+pub fn modal_lines(
+    ratios: &[f32],
+    levels: &[f32],
+    structure: f32,
+    position: f32,
+) -> Vec<(usize, f32, f32)> {
+    let stiffness = modal_stiffness(structure);
+    let x = (position.clamp(0.0, 50.0)) / 100.0;
+    let mut stretch = 1.0_f32;
+    let mut step = stiffness;
+    let mut lines = Vec::new();
+    for (k, (&r, &l)) in ratios.iter().zip(levels).enumerate() {
+        let factor = stretch;
+        stretch += step;
+        step *= if step < 0.0 { 0.93 } else { 0.98 };
+        if l <= SPECTRUM_OFF_DB {
+            continue;
+        }
+        let weight = f32::midpoint(1.0, (TAU * x * k as f32).cos());
+        let db = l + 20.0 * weight.max(0.0).log10();
+        if db <= SPECTRUM_OFF_DB {
+            continue;
+        }
+        if let Some(at) = ratio_x(r * factor) {
+            lines.push((k, at, level_fraction(db)));
+        }
+    }
+    lines
+}
+
+/// Rings' stiffness for `structure` (−100 … 100 %): `enth_dsp::modal::stiffness`'s formula (docs/dsp/modal.md).
+fn modal_stiffness(structure: f32) -> f32 {
+    if structure == 0.0 {
+        return 0.0;
+    }
+    let s = (structure / 100.0).clamp(-1.0, 1.0);
+    let g = if s < 0.0 {
+        0.25 * (1.0 + s)
+    } else {
+        0.3 + 0.7 * s
+    };
+    if g < 0.25 {
+        -(0.25 - g) * 0.25
+    } else if g < 0.3 {
+        0.0
+    } else if g < 0.9 {
+        0.01 * 10.0_f32.powf((g - 0.3) / 0.6 * 2.005) - 0.01
+    } else {
+        let t = (g - 0.9) / 0.1;
+        1.5 - (t * t * PI).cos() / 2.0
+    }
+}
+
 fn cycle(f: impl Fn(f32) -> f32) -> Vec<f32> {
     (0..WAVE_SAMPLES)
         .map(|i| f(i as f32 / WAVE_SAMPLES as f32))
@@ -478,6 +566,11 @@ mod tests {
         formant_gain_db: 0.0,
     };
 
+    fn ratio_at(x: f32) -> f32 {
+        let (lo, hi) = PLOT_RATIOS;
+        lo * (hi / lo).powf(x)
+    }
+
     #[test]
     fn a_painted_level_reads_back_on_its_bar_and_the_bottom_band_is_off() {
         for db in [0.0, -0.1, -12.0, -23.4, -59.9] {
@@ -532,6 +625,42 @@ mod tests {
         let r = morph_result(&flat, &flat, odd, 0.0);
         assert_eq!(r[1].to_bits(), SPECTRUM_OFF_DB.to_bits());
         assert!(r[2] > SPECTRUM_OFF_DB);
+    }
+
+    #[test]
+    fn partial_lines_sit_at_their_stretched_ratios() {
+        let lines = partial_lines(&[1.0, 2.0, 4.0], &[0.0, -30.0, SPECTRUM_OFF_DB], 0.0);
+        assert_eq!(lines.len(), 2, "the off partial draws no line");
+        assert!((ratio_at(lines[0].1) - 1.0).abs() < 1e-4);
+        assert_eq!(lines[1].0, 1);
+        assert!((lines[1].2 - 0.5).abs() < 1e-6);
+        // 100 cents per octave moves ratio 2 up a semitone.
+        let lines = partial_lines(&[2.0], &[0.0], 100.0);
+        assert!((ratio_at(lines[0].1) - 2.0 * 2.0_f32.powf(1.0 / 12.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn modal_lines_follow_the_modules_own_stretch_and_strike_weights() {
+        // docs/dsp/modal.md's measured cases: the mallet bank at structure 30 % and −60 %.
+        let bank = [1.0, 2.756, 5.404, 8.933];
+        let levels = [0.0; 4];
+        for (structure, want) in [
+            (30.0, [1.0, 2.867, 5.835, 9.992]),
+            (-60.0, [1.0, 2.653, 5.013, 7.997]),
+        ] {
+            let lines = modal_lines(&bank, &levels, structure, 0.0);
+            for (line, want) in lines.iter().zip(want) {
+                let got = ratio_at(line.1);
+                assert!(
+                    (got / want - 1.0).abs() < 1e-3,
+                    "{structure}: {got} vs {want}"
+                );
+            }
+        }
+        // Struck in the middle, the even-numbered modes are silent: no line.
+        let lines = modal_lines(&[1.0, 2.0, 3.0, 4.0], &levels, 0.0, 50.0);
+        let modes: Vec<usize> = lines.iter().map(|l| l.0).collect();
+        assert_eq!(modes, [0, 2]);
     }
 
     #[test]
