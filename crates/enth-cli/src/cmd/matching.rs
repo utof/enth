@@ -149,8 +149,8 @@ pub fn run(args: &Args, stdin: &str) -> Res {
     .map_err(|e| game::from_search(&e))?;
     if found.stop == StopCause::Cancelled {
         notes.push(format!(
-            "stopped at the --max-seconds cap after {} renders; the result depends on this machine's speed",
-            found.renders
+            "stopped at the --max-seconds cap after {} renders; the result depends on this machine's speed: --budget {} in place of --max-seconds repeats it on any machine",
+            found.renders, found.renders
         ));
     }
 
@@ -646,12 +646,24 @@ pub(crate) fn trace_out(trace: &[TraceStep], full: bool) -> TraceOut {
 }
 
 fn next_step(args: &Args, found: &SearchResult, passed: Option<bool>) -> String {
-    let apply = if args.out.is_some() {
-        "the best patch is written to --out"
-    } else if args.start.is_some() {
-        "`enth apply <start> --ops '<ops>'` writes the best patch, or rerun with --out"
+    // A run the clock stopped repeats with the renders it made as the budget (lane FIX): the cap is checked after
+    // each batch, and a run capped by its budget asks exactly the first candidates of a longer one.
+    let same = if found.stop == StopCause::Cancelled {
+        format!(
+            " (with --budget {} in place of --max-seconds, to get this same patch)",
+            found.renders
+        )
     } else {
-        "rerun with --out <patch> to write the best patch"
+        String::new()
+    };
+    let apply = if args.out.is_some() {
+        "the best patch is written to --out".to_owned()
+    } else if args.start.is_some() {
+        format!(
+            "`enth apply <start> --ops '<ops>'` writes the best patch, or rerun with --out{same}"
+        )
+    } else {
+        format!("rerun with --out <patch>{same} to write the best patch")
     };
     match (passed, found.stop) {
         (Some(true), _) => format!("it passes the challenge: {apply}"),
@@ -664,7 +676,7 @@ fn next_step(args: &Args, found: &SearchResult, passed: Option<bool>) -> String 
         (None, StopCause::Budget) => format!(
             "the budget ran out: raise --budget, free more parameters, or start from a patch with the right modules; {apply}"
         ),
-        (None, _) => apply.to_owned(),
+        (None, _) => apply,
     }
 }
 

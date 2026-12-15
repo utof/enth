@@ -342,15 +342,29 @@ fn the_fit_is_the_same_for_any_worker_count() {
     assert_eq!(c["settings"]["sweeps"], 3);
     // The held fit (`--fit held`), the default before lane GFD: the same for any worker count, and the same bytes
     // as before the default changed. The digest is FNV-1a 64 of the whole output with the scratch folder as
-    // `[TMP]`, taken on main 09fe2316 (where held was the default) with `--fit held`.
+    // `[TMP]`, taken on main 09fe2316 (where held was the default) with `--fit held`. Lane FIX (2026-12-15) added the
+    // settings that differ from their defaults to `rerun` (they were missing, so a held fit's rerun ran the causal
+    // fit): the output is pinned again, and with `rerun` as it was printed before, it is still the old digest, so that
+    // one line is all that moved.
     let one = run_with("1", Some("held"));
     assert_eq!(one, run_with("3", Some("held")));
     let dir = s.dir.to_string_lossy().replace('\\', "/");
-    assert_eq!(
-        enth_cli::rpp::fnv1a64(&s.clean(&one).replace(&dir, "[TMP]")),
-        "fnv1a64:7c66b2abf9d6b01b"
-    );
+    let digest = |text: &str| enth_cli::rpp::fnv1a64(&s.clean(text).replace(&dir, "[TMP]"));
+    assert_eq!(digest(&one), "fnv1a64:7a30b984e1180283");
     let h: Value = serde_json::from_str(&one).unwrap();
+    let rerun = h["rerun"].as_str().unwrap();
+    let settings = " --hop 100 --budget 24 --frame-budget 8 --fit held";
+    assert!(
+        rerun.starts_with("--at ") && rerun.ends_with(settings),
+        "{rerun}"
+    );
+    let before = one.replacen(
+        &format!("\"rerun\":\"{rerun}\""),
+        &format!("\"rerun\":\"{}\"", rerun.strip_suffix(settings).unwrap()),
+        1,
+    );
+    assert_ne!(before, one);
+    assert_eq!(digest(&before), "fnv1a64:7c66b2abf9d6b01b");
     assert_eq!(h["settings"]["fit"], "held");
     assert!(h["settings"]["sweeps"].is_null());
     assert_ne!(c["frames"], h["frames"]);
@@ -363,6 +377,123 @@ fn the_fit_is_the_same_for_any_worker_count() {
             .iter()
             .all(|m| m["picked"] == "auto" && m["why"].is_string())
     );
+}
+
+/// The words of a printed command line, as `sh` splits them (single quotes, a backslash outside them).
+fn sh_words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let (mut quoted, mut escaped, mut any) = (false, false, false);
+    for c in line.chars() {
+        if escaped {
+            word.push(c);
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\'' => {
+                quoted = !quoted;
+                any = true;
+            }
+            '\\' if !quoted => escaped = true,
+            ' ' if !quoted => {
+                if any || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            c => word.push(c),
+        }
+    }
+    if any || !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// Lane FIX (2026-12-15, lane GFD's decision 1): `rerun` repeats the run it came from. Run with settings other than
+/// the defaults (the held fit among them), then run again with the same inputs and only the `rerun` flags: the same
+/// output byte for byte, `rerun` included. Picked moments (`--auto`) come back as `--at` with the same fit.
+#[test]
+fn rerun_repeats_the_run_it_came_from() {
+    let s = Scratch::new("gesture_rerun");
+    let p = patch(&s);
+    let (main, tperf) = perfs(&s, 48, 1.2, 1.4, MORPH, BREATH);
+    let wav = target(&s, &p, &tperf, "target.wav");
+    let inputs = [p.as_str(), "--target", &wav, "--perf", &main];
+    let again = |o: &Output| -> Output {
+        let v = json(o);
+        let rerun = v["rerun"].as_str().unwrap().to_owned();
+        let mut args: Vec<String> = inputs.iter().map(|x| (*x).to_owned()).collect();
+        args.extend(sh_words(&rerun));
+        let a: Vec<&str> = args.iter().map(String::as_str).collect();
+        let r = gesture(&a);
+        assert_eq!(r.code, 0, "{rerun}: {}", r.stdout);
+        r
+    };
+    for settings in [
+        &[
+            "--fit",
+            "held",
+            "--max-points",
+            "4",
+            "--seed",
+            "7",
+            "--tolerance",
+            "2.5",
+        ][..],
+        &[
+            "--sweeps",
+            "2",
+            "--window",
+            "100",
+            "--max-loss",
+            "0.5",
+            "--controls",
+            "Vowel,macro2",
+        ][..],
+    ] {
+        let mut args = inputs.to_vec();
+        args.extend_from_slice(&[
+            "--at",
+            "0.35=open vowel,0.85=it's closing",
+            "--pin",
+            "macro2@0.6=0.4",
+        ]);
+        args.extend_from_slice(FAST);
+        args.extend_from_slice(settings);
+        let o = gesture(&args);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        let r = again(&o);
+        assert_eq!(r.stdout, o.stdout, "{settings:?}: {}", json(&o)["rerun"]);
+    }
+    // Picked moments: the rerun gives them as --at; the fit is the same.
+    let mut args = inputs.to_vec();
+    args.extend_from_slice(&["--auto", "2", "--fit", "held"]);
+    args.extend_from_slice(FAST);
+    let o = gesture(&args);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r = again(&o);
+    let (a, b) = (json(&o), json(&r));
+    for key in [
+        "settings",
+        "controls",
+        "distances",
+        "lanes",
+        "forms",
+        "rerun",
+    ] {
+        assert_eq!(a[key], b[key], "{key}");
+    }
+    let times = |v: &Value| -> Vec<Value> {
+        v["moments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["time_s"].clone())
+            .collect()
+    };
+    assert_eq!(times(&a), times(&b));
 }
 
 #[test]

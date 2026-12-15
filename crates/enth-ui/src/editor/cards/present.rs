@@ -174,6 +174,8 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("partials", "semi", "Semi"),
     ("partials", "decay_tilt", "Tilt"),
     ("partials", "phase_mode", "Start"),
+    // Lane UIB: its card's "More" shows it as a knob cell, dense too ("Start phase" is 59 px).
+    ("partials", "phase", "Phase"),
     // Lane RES's hidden `modal` (no card of its own yet; the same).
     ("modal", "semi", "Semi"),
     ("modal", "keytrack", "Track"),

@@ -48,7 +48,7 @@ exit: 0
         }
       }
     ],
-    "schema": "enth.journal-entry/1",
+    "schema": "enth.journal-entry/2",
     "source": null,
     "tags": [
       "edge",
@@ -59,6 +59,6 @@ exit: 0
   "hint": "recorded j-<id>; `enth journal list` shows it, `enth journal find --patch fp2:<fp>` finds it later",
   "journal": "[TMP]/enth-journal.jsonl",
   "notes": [],
-  "schema": "enth.journal-add/1"
+  "schema": "enth.journal-add/2"
 }
 --- stderr

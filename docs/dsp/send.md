@@ -118,7 +118,7 @@ The first nonzero wet sample moves by exactly the set samples: 1 ms → 48, 12.5
 
 ## Comparison kit
 
-The patches and the performance are in `content/kits/wid/`. **Nobody has listened to them yet.** From the repository root:
+The patches and the performance are in [`content/kits/wid/`](../../content/kits/wid/README.md), with its README, a `make_kit.py` that writes them and a `measure.py` that prints the numbers below (lane FIX, 2026-12-15; re-measured then: the same numbers). **Nobody has listened to them yet.** From the repository root:
 
 ```sh
 enth audition content/kits/wid/reverb-before.patch.json content/kits/wid/reverb-after.patch.json \

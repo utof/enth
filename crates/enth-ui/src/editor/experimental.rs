@@ -12,13 +12,14 @@
 //!   saved state while off. Toggling it is not an undo step; it marks the project dirty, as the MIDI menu does.
 //! - **One plain line per kind** ([`line`]): what the module does, never how it sounds (this lane did not listen to
 //!   them). The catalogue's own sentences describe sounds, so they are not used here.
-//! - **The asset kinds** (`attack`, `grain`) play a sound kept in the patch. One added from the menu has none and is
-//!   silent: its card says so on its title row ([`SoundState::label`]) and its tooltip names the command that adds
-//!   one ([`sound_hint`]).
+//! - **The asset kinds** (`attack`, `grain`) play a sound kept in the patch. One added from the menu has none and plays
+//!   silence: its menu item's tooltip says so before it is added ([`item_hint`]), and its card is lane UIB's
+//!   ([`CardView::note`](super::cards::view::CardView::note)): "No sound stored" where its display would be, the
+//!   `enth asset add` command on the status line over it.
 //!
 //! [`ModuleSpec::hidden`]: enth_patch::catalogue::ModuleSpec::hidden
 
-use enth_patch::{ModuleId, ModuleInstance, ModuleKind, Patch, Section};
+use enth_patch::{ModuleKind, Section};
 
 /// The heading of the Add menus' experimental part, and the name of its submenu.
 pub const HEADING: &str = "Experimental";
@@ -101,59 +102,14 @@ pub fn line(kind: ModuleKind) -> Option<&'static str> {
     }
 }
 
-/// The tooltip of an experimental kind's menu item: its [`line`], and for an asset kind that it starts with no sound.
+/// The tooltip of an experimental kind's menu item: its [`line`], and for an asset kind that it starts with no sound
+/// stored.
 pub fn item_hint(kind: ModuleKind) -> String {
     let line = line(kind).unwrap_or_default();
     if kind.takes_asset() {
-        format!("{line} Added from here it has no sound yet: its card says how to add one.")
+        format!("{line} Added from here it has no sound stored and plays silence: its card says how to store one.")
     } else {
         line.to_owned()
-    }
-}
-
-/// Whether a module of an asset kind has a sound to play.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SoundState {
-    /// It names no sound of the patch (an `attack` or `grain` added from a menu): silent.
-    None,
-    /// It names a sound whose data is not in the patch (shared without it): silent until the same sound is added back.
-    Missing,
-}
-
-impl SoundState {
-    /// The words on the card's title row, after its name.
-    pub fn label(self) -> &'static str {
-        match self {
-            SoundState::None => "No sound",
-            SoundState::Missing => "Sound missing",
-        }
-    }
-}
-
-/// The sound state of `module` in `patch`: `None` for a kind that plays no sound and for one whose sound is there.
-pub fn sound_state(patch: &Patch, module: &ModuleInstance) -> Option<SoundState> {
-    if !module.kind.takes_asset() {
-        return None;
-    }
-    match patch.assets.of(&module.id) {
-        None => Some(SoundState::None),
-        Some(asset) if asset.pcm().is_none() => Some(SoundState::Missing),
-        Some(_) => None,
-    }
-}
-
-/// The card's tooltip for a module with no sound: why it is silent and the command that adds one (`enth asset add`,
-/// docs/assets.md) on the patch saved as a preset, which the browser then loads again.
-pub fn sound_hint(state: SoundState, module: &ModuleId) -> String {
-    match state {
-        SoundState::None => format!(
-            "{module} plays a sound kept in the patch and has none yet, so it is silent. Save the patch as a \
-             preset, run `enth asset add <preset file> <sound file> --to {module}`, then load the preset again."
-        ),
-        SoundState::Missing => format!(
-            "The sound {module} plays is not in the patch (it was shared without it), so it is silent. Save the \
-             patch as a preset, run `enth asset add <preset file> <the same sound file>`, then load the preset again."
-        ),
     }
 }
 
@@ -187,19 +143,12 @@ mod tests {
     }
 
     #[test]
-    fn an_asset_kind_without_its_sound_says_so() {
-        let mut patch = Patch::init();
-        let id = patch.free_id(ModuleKind::Attack);
-        let attack = ModuleInstance::new(id.clone(), ModuleKind::Attack);
-        patch.generators.push(attack.clone());
-        assert_eq!(sound_state(&patch, &attack), Some(SoundState::None));
-        assert_eq!(sound_state(&patch, &patch.generators[0].clone()), None);
-        let hint = sound_hint(SoundState::None, &id);
-        assert!(
-            hint.contains("enth asset add <preset file> <sound file> --to attack1"),
-            "{hint}"
-        );
-        assert!(item_hint(ModuleKind::Grain).contains("no sound yet"));
-        assert!(!item_hint(ModuleKind::Pad).contains("sound yet"));
+    fn an_asset_kinds_menu_item_says_it_starts_with_no_sound_stored() {
+        for kind in [ModuleKind::Attack, ModuleKind::Grain] {
+            let hint = item_hint(kind);
+            assert!(hint.starts_with(line(kind).unwrap()), "{hint}");
+            assert!(hint.contains("no sound stored"), "{hint}");
+        }
+        assert_eq!(item_hint(ModuleKind::Pad), line(ModuleKind::Pad).unwrap());
     }
 }

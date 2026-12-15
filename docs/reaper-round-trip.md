@@ -166,8 +166,9 @@ enth rpp check clips --performance enth-exchange/{guid}.receipt.json        # af
 ```
 
 The audition recorded what the saved project plays the instance over the window (`played`), and the check reads it
-again from the project. Without `--performance` it also prints "no --performance given now: whether the playing
-changed is not checked", which the next note and the clips contradict (reported as a bug on 2026-12-15). Reference:
+again from the project, so it needs no new capture. Without `--performance` it also notes that the playing was
+checked from the saved project alone (until lane FIX, 2026-12-15, that note said the playing was not checked, which
+the next note and the clips contradicted). Reference:
 [are the clips still current?](agent-cli.md#are-the-clips-still-current-enth-rpp-check)
 
 ## 10. Kept
@@ -209,9 +210,10 @@ enth journal find --patch fp2:2ec6916bcce711d5 --project song.rpp
 ```
 
 The journal is `enth-journal.jsonl` beside the project the clips name, so a read gives `--project` (or `--journal
-FILE`). Looking up by the patch file instead (`--patch edge.patch.json`) found nothing here: the file's fingerprint
-differs from the one the audition recorded for an instance with automated macros (reported as a bug on 2026-12-15).
-Reference:
+FILE`). Looking up by the patch file instead (`--patch edge.patch.json`) finds the same entry since lane FIX
+(2026-12-15): the entry keeps which of the instance's parameters its automation drives (`host_params`, here macros 1
+and 2), and the lookup takes the file's fingerprint with them left out, as the audition did. Before, it took the
+file's own fingerprint and found nothing. Reference:
 [a record of listening decisions](agent-cli.md#a-record-of-listening-decisions-enth-journal).
 
 ## The lead, the short way (REAPER)

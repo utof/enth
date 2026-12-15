@@ -3,9 +3,10 @@
 //! session (its patch, history, instance state and requests), never on pixels. Recreate mode and lessons, which
 //! ignore the switch, are tested where their harnesses are (`tests/recreate.rs`, `tests/learn_panel.rs`).
 //!
-//! The snapshots (rendered on lavapipe, tests/common) show the header's Add menu with the switch off and on, the
-//! "Experimental" submenu, and a silent `attack` card. Update them after a deliberate change, then look at every
-//! changed PNG: `UPDATE_SNAPSHOTS=1 cargo test -p enth-ui --test experimental`.
+//! The snapshots (rendered on lavapipe, tests/common) show the header's Add menu with the switch off and on and the
+//! "Experimental" submenu (a silent `attack` card is lane UIB's `card_attack_no_sound`, `tests/bodies.rs`). Update
+//! them after a deliberate change, then look at every changed PNG:
+//! `UPDATE_SNAPSHOTS=1 cargo test -p enth-ui --test experimental`.
 
 mod common;
 
@@ -19,7 +20,8 @@ use enth_session::{Session, ShellRequest, UiState};
 use enth_ui::Theme;
 use enth_ui::editor::Editor;
 use enth_ui::editor::cards::CardView;
-use enth_ui::editor::experimental::{self, SoundState};
+use enth_ui::editor::cards::view::Note;
+use enth_ui::editor::experimental;
 
 /// The editor, its session and every request the session made.
 struct App {
@@ -449,25 +451,35 @@ fn an_asset_kind_added_from_the_menu_says_it_has_no_sound_and_how_to_add_one() {
         let mut h = harness(Patch::init(), true);
         let new = h.state().session.patch().free_id(kind);
         open_experimental(&mut h);
+        // Its menu item says it starts with no sound stored.
+        item(&h, kind.spec().name).unwrap().hover();
+        h.run_steps(8);
+        assert!(
+            shows(&h, &experimental::item_hint(kind)),
+            "{kind}: the item's tooltip: {:?}",
+            painted(&h)
+        );
         click(&mut h, kind.spec().name);
+        h.run_steps(3);
         let patch = h.state().session.patch().clone();
         let (_, module) = patch.find(&new).unwrap();
         assert!(
             patch.assets.of(&new).is_none(),
             "{kind}: no sound in the patch"
         );
+        // Its card is lane UIB's: "No sound stored" where its display would be, and the command over it.
         let view = CardView::module(&patch, module);
-        assert_eq!(view.sound, Some(SoundState::None));
-        assert_eq!(view.kind_text(), Some("No sound"));
-        // The card's title row: hovering it shows the command.
-        let mover = format!("Move {}", view.title);
-        h.get_by_label(&mover).hover();
-        h.run_steps(8);
-        let command = format!("enth asset add <preset file> <sound file> --to {new}");
+        assert_eq!(view.note, Some(Note::NoSound), "{kind}");
         assert!(
-            shows(&h, &command),
-            "{kind}: the tooltip names `{command}`: {:?}",
+            shows(&h, Note::NoSound.text()),
+            "{kind}: the card's note: {:?}",
             painted(&h)
+        );
+        let command = format!("enth asset add PATCH SOUND --to {new}");
+        assert!(
+            Note::NoSound.help(&new).contains(&command),
+            "{}",
+            Note::NoSound.help(&new)
         );
     }
 }
@@ -487,14 +499,6 @@ fn experimental_snapshots() {
     item(&h, ModuleKind::Glottis.spec().name).unwrap().hover();
     h.run_steps(8);
     h.snapshot("experimental_menu_on");
-    results.extend_harness(&mut h);
-    // An `attack` added from the menu: its card says it has no sound, and its tooltip how to add one.
-    let mut h = harness_with(Patch::init(), true, true);
-    open_experimental(&mut h);
-    click(&mut h, ModuleKind::Attack.spec().name);
-    h.get_by_label("Move Attack 1").hover();
-    h.run_steps(8);
-    h.snapshot("experimental_no_sound");
     results.extend_harness(&mut h);
     results.unwrap();
 }

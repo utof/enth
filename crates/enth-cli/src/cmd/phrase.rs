@@ -2289,8 +2289,8 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
     notes.extend(pitch_source_note(&start_name, &start));
     if found.stop == StopCause::Cancelled {
         notes.push(format!(
-            "stopped at the --max-seconds cap after {} renders; the result depends on this machine's speed",
-            found.renders
+            "stopped at the --max-seconds cap after {} renders; the result depends on this machine's speed: --budget {} in place of --max-seconds repeats it on any machine",
+            found.renders, found.renders
         ));
     }
     let mut ops: Vec<Op> = free
@@ -2380,6 +2380,12 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
     let hint = if a.out.is_some() {
         "the best patch is written to --out; `enth phrase judge` it with --listen to hear the focus"
             .to_owned()
+    } else if found.stop == StopCause::Cancelled {
+        // Lane FIX: a run the clock stopped repeats with the renders it made as the budget.
+        format!(
+            "rerun with --out <patch> and --budget {} in place of --max-seconds (the same patch on any machine), or `enth apply <start> --ops '<ops>'`, to write the best patch",
+            found.renders
+        )
     } else {
         "rerun with --out <patch>, or `enth apply <start> --ops '<ops>'`, to write the best patch"
             .to_owned()

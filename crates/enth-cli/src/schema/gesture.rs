@@ -43,7 +43,10 @@ pub struct GestureOut {
     /// render's pause, or from the fitted curve's pause in the causal fit, which also carries that curve forward once),
     /// and each whole play of the phrase.
     pub rendered_s: f64,
-    /// The `--at` (and `--pin`) that repeat this fit: edit a time and run again to shift a moment.
+    /// The flags that repeat this run after the same inputs (`PATCH`, `--target`, `--target-perf` and the performance
+    /// flags), quoted for `sh`: the moments as `--at` (picked ones too) and every setting given other than its default
+    /// (`--controls`, `--pin`, `--fit held`, `--sweeps`, `--max-points`, …; lane FIX, 2026-12-15: before, only `--at` and
+    /// `--pin`). Edit a time and run again to shift a moment.
     pub rerun: String,
     /// The `enth audition` command that plays the target window, the dense fit and the simplified result side by
     /// side, when `--out` wrote them; null otherwise.
