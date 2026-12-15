@@ -2116,3 +2116,20 @@ fn a_capped_refine_says_how_to_repeat_it() {
     );
     assert_eq!(b.objective, a.objective);
 }
+
+/// The review of lane UIC's decoder fix: `--offset` has no upper bound and raises the decode cap with it; a huge one
+/// reads the whole target (the cap saturates, nothing is reserved from it) and fails cleanly: past the target's end.
+#[test]
+fn a_huge_offset_fails_with_past_the_end_not_a_crash() {
+    let s = Scratch::new("phrase_huge_offset");
+    let k = kit(&s);
+    let spec = s.write("bass.phrase.json", &bass_spec(&k));
+    for offset in ["1e300", "1e18"] {
+        let o = run(&[
+            "phrase", "judge", &k.saw, "--spec", &spec, "--offset", offset,
+        ]);
+        assert_eq!(o.code, 3, "{offset}: {}", o.stdout);
+        let e: ErrorOut = round_trip(&o);
+        assert_eq!(e.error, "past_the_end", "{offset}");
+    }
+}

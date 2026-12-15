@@ -37,9 +37,9 @@ enth-dsp.workspace = true
 enth-engine.workspace = true
 # Pre-declared by lane S0s (R3): `enth create` decodes FLAC, Ogg Vorbis and MP3 beside WAV (`hound`, below) and hands the
 # search to the rayon-backed evaluator (lanes SK3 and CLC). `symphonia` (MPL-2.0) is not here: it waits for the owner's OK.
-claxon.workspace = true
-lewton.workspace = true
-nanomp3.workspace = true
+# Lane UIC (2026-12-15): the decoders and what `asset add` and `spectrum` make of a file live in `enth-import` (L6), which
+# the plugin's editor runs too; the CLI no longer names claxon, lewton or nanomp3 itself.
+enth-import.workspace = true
 clap.workspace = true
 schemars.workspace = true
 strsim.workspace = true

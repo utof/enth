@@ -107,6 +107,19 @@ id and the note's index, never the render seed, and the whole scheduler (its cou
 grain's read and window) is in the module's state: an engine snapshot resumes the same grains. A grain that reaches
 the sound's end fades out over 1 ms there. Its page is [dsp/grain.md](dsp/grain.md).
 
+## In the editor (lane UIC)
+
+A sound file dragged onto an `attack`'s or a `grain`'s card in the plugin's editor is stored exactly as `enth asset add
+PATCH FILE --to <id>` stores it (the same decoder, mono mix, 16-bit quantisation, id and ops, from the shared
+`enth-import` crate; enth-cli's `tests/asset.rs` compares the patch bytes), in one undo step, with the file's name as
+the entry's `name` and no `source` or `licence` (the CLI's warning applies: set them with the CLI before sharing the
+patch). A second drop replaces the module's sound and takes the old entry out of the patch when no other module plays
+it (`asset add --to` keeps it until `enth asset strip`/`rm`: the editor does not leave entries behind a human cannot
+see); the card menu's **Remove sound** unbinds it the same way. The card draws the sound as its waveform, with the
+parameters that pick what plays as markers on it; a reference whose data is missing says "Sound data missing"
+([editor.md](editor.md#the-waveform-attack-grain-lane-uic)). The file is read on the editor's `enth-sounds` thread,
+never on the audio thread; the state the host saves carries the entry like any other.
+
 ## Imported cycles (part 2): no asset
 
 A single-cycle wave is one period, so everything it is fits in 24 harmonic levels as long as it is band-limited and

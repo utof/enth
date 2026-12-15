@@ -14,6 +14,9 @@
 //! - **Knobs.** Morph and the macros (tilt, odd/even, formant, formant gain), and for `pad` its width, width scale
 //!   and spread, then pitch and level, are the generic card's knobs; "More" shows the phase settings and the seed.
 //!
+//! - **Sound files** (lane UIC): a file dropped on profile A's or B's graph sets its 24 levels as `enth spectrum FILE
+//!   --into ID.a` (or `.b`) does, from the same window at the file's start: one undo step, one table build.
+//!
 //! A bar the overlay hides is not drawn; a dimmed one is drawn dimmed and stays editable; a locked one carries the
 //! lock glyph and a stroke skips it (the session would refuse its edit). The levels are structural (the table is
 //! rebuilt) and not automatable, so painting writes no host automation.
@@ -32,6 +35,7 @@ use crate::editor::cards::view::{CardKey, CardView, ParamView};
 use crate::editor::cards::{ids, menu};
 use crate::editor::modulate;
 use crate::editor::overlay::{self, Emphasis};
+use crate::editor::sounds::{self, Target};
 use crate::widgets::CardShape;
 
 /// The harmonic bar editor.
@@ -286,6 +290,28 @@ fn show(ui: &mut Ui, t: &Theme, view: &CardView, shape: CardShape, out: &mut Int
             profile(ui, t, view, module, b, graph, &mut paint, out);
         }
         result(ui, t, view, module, g.rects(t, area.min, 2), out);
+        // A sound file over a profile's graph fills its 24 levels (lane UIC): the drop areas, and over the graphs
+        // what is being read for one of them or the error of the last.
+        for b in [false, true] {
+            let graph = g.rects(t, area.min, usize::from(b));
+            sounds::target(
+                ui,
+                t,
+                view,
+                graph.caption.union(graph.bars),
+                Target::Profile(b),
+                out,
+            );
+            sounds::file_line(
+                ui,
+                t,
+                view,
+                area,
+                Target::Profile(b),
+                Align2::CENTER_CENTER,
+                out,
+            );
+        }
         // The release ends the stroke (wherever the pointer went): one gesture, one undo step.
         if paint.is_some() && !down {
             out.push(Intent::End(Grip::Body(module.clone())));

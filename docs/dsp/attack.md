@@ -3,6 +3,7 @@
 - Kind `attack`, discriminant 29 (appended after lane STR's `string`, 28), section `generators`, id prefix `attack` (attack1, attack2…), rate voice, 9 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page.
 - The first kind that plays an **audio asset** of the patch (lane TEX, 2026-12-15; [ADR-0008](../adr/0008-patch-assets.md), [assets.md](../assets.md)): a short sound kept inside the patch, played once at each note's start. The reader is `enth-dsp/src/sample.rs` (shared with lane TEX's `grain`), the module `enth-engine/src/modules/attack.rs`, the parameters `enth-patch/src/catalogue/attack.rs`.
 - **Nobody has listened to it yet.** Everything below is measured, not heard; the comparison kit is [`content/tex/`](../../content/tex/README.md).
+- **In the editor** (lane UIC): drop a sound file on the card to store it (as `enth asset add … --to attack1`); the card draws the sound with `start`, the end of `length` and the end of `fade` as markers to drag ([editor.md](../editor.md#the-waveform-attack-grain-lane-uic)).
 
 ## From the CLI
 

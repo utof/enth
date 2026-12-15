@@ -6,6 +6,7 @@
 - An oscillator that plays one of two editable harmonic spectra, A and B (24 harmonics each, levels in dB), or any point between them, chosen by one smooth, modulatable `morph`. The morph keeps the loudness: every harmonic fades along an equal-power law, so a harmonic handing over to another does not dip the level.
 - The table is built by the spectral compiler ([spectral.md](spectral.md)) when the plan compiles; the voice that plays it is `wt`'s ([wt.md](wt.md)): mip level by pitch, 4-point Hermite read, linear cross-fade between neighbouring frames.
 - Sources: none ported. The equal-power law is the usual constant-power cross-fade applied per harmonic; the soft phases are Newman's low-crest phases (M. R. Schroeder, "Synthesis of low-peak-factor signals and binary sequences with low autocorrelation", IEEE Trans. Inf. Theory 16(1), 1970, discusses Newman's `π (k − 1)² / N`). The research behind the work is `_local/research/2026-12-14-18-additive-spectral-and-wavetable.md` (local, not in the repo).
+- **In the editor** (lane UIC): a sound file dropped on profile A's or B's bars sets its 24 levels as `enth spectrum FILE --into spectrum1.a` (or `.b`) does, one undo step ([editor.md](../editor.md#sound-files-lane-uic)).
 
 ## From the CLI
 
