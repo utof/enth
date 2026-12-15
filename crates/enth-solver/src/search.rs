@@ -70,7 +70,7 @@ use crate::cmaes::{Cmaes, CmaesError, WORST_FITNESS, default_lambda};
 use crate::heuristic::{Heuristic, PRECISE, Suggestion};
 use crate::mixed::{self, CatVar, ContVar, IntVar, Mixed, Space};
 
-pub use free::{Axis, AxisKind, FreeSet, IntervalPlan, MAX_CATEGORIES, Point};
+pub use free::{Axis, AxisKind, FreeSet, IntervalPlan, MAX_CATEGORIES, MacroAxis, Point};
 pub use objective::{FAILED, MetricTarget, MetricWorker, Objective};
 
 /// The most categorical choices probed at once: every combination of the categorical values up to this many, else the
@@ -490,7 +490,7 @@ impl Search {
                 addr: bad.addr.to_string(),
             });
         }
-        let n_cont = free.continuous().len();
+        let n_cont = free.n_continuous();
         let start_point = free.point_of(start);
         let heuristic = heuristic.filter(|_| cfg.use_heuristic).cloned();
         Ok(Search {
@@ -594,11 +594,16 @@ impl Search {
         let mut space = Space::default();
         let (mut cont, mut int, mut cat) = (Vec::new(), Vec::new(), Vec::new());
         for &k in axes {
-            let axis = &self.free.axes()[self.free.continuous()[k]];
-            match axis.spec.kind {
-                Kind::Int { min, max } if axis.addr.param() != "seed" && max > min => {
+            // A macro axis (lane HOK) is continuous, as a `Float` parameter is.
+            let Some((spec, addr)) = self.free.continuous_axis(k) else {
+                continue;
+            };
+            match spec.kind {
+                Kind::Int { min, max }
+                    if addr.is_some_and(|a| a.param() != "seed") && max > min =>
+                {
                     let values: Vec<f64> = (min..=max).map(f64::from).collect();
-                    let now = libm::round(f64::from(axis.spec.from_norm(mean_u[k] as f32)));
+                    let now = libm::round(f64::from(spec.from_norm(mean_u[k] as f32)));
                     let start = values
                         .iter()
                         .position(|v| *v >= now)
@@ -608,11 +613,7 @@ impl Search {
                         values: values.clone(),
                         start,
                     });
-                    int.push(IntSlot::Cont {
-                        k,
-                        spec: axis.spec,
-                        values,
-                    });
+                    int.push(IntSlot::Cont { k, spec, values });
                 }
                 _ => {
                     let upper = 1.0 / scale[k];
@@ -1481,6 +1482,134 @@ mod tests {
         let (a, b, c) = (run(5), run(5), run(6));
         assert_eq!(a, b, "same seed, same everything");
         assert_ne!(a.trace, c.trace, "another seed walks another path");
+    }
+
+    /// The oscillator axes and two macro axes (lane HOK).
+    fn with_macros(start: &Patch) -> FreeSet {
+        let a: Vec<ParamAddr> = SMALL.iter().map(|s| addr(s)).collect();
+        let m = |i| enth_patch::MacroIndex::new(i).unwrap();
+        FreeSet::new_with_macros(start, &a, &[m(1), m(4)]).unwrap()
+    }
+
+    /// [`hidden_target`] with macros 2 and 5 moved.
+    fn macro_target() -> Patch {
+        let mut t = hidden_target(false);
+        t.macros[1].value = 0.8;
+        t.macros[4].value = 0.3;
+        t
+    }
+
+    /// The landscape, recording every candidate's point.
+    struct Recording(Landscape, Vec<Point>);
+
+    impl Objective for Recording {
+        fn distances(&mut self, candidates: &[Patch]) -> Vec<f64> {
+            self.1
+                .extend(candidates.iter().map(|p| self.0.free.point_of(p)));
+            self.0.distances(candidates)
+        }
+    }
+
+    /// The landscape evaluated the way a pool of `n` workers does: candidates taken in another order (worker `w`
+    /// takes `w, w + n, …`, the last worker first) and written back by index.
+    struct Workers(Landscape, usize);
+
+    impl Objective for Workers {
+        fn distances(&mut self, candidates: &[Patch]) -> Vec<f64> {
+            let mut out = vec![f64::NAN; candidates.len()];
+            for w in (0..self.1).rev() {
+                for i in (w..candidates.len()).step_by(self.1) {
+                    out[i] = self.0.distances(std::slice::from_ref(&candidates[i]))[0];
+                }
+            }
+            out
+        }
+    }
+
+    #[test]
+    fn a_search_moves_macros_like_parameters() {
+        let start = Patch::init();
+        let free = with_macros(&start);
+        for mixed in [false, true] {
+            let mut land = Landscape::new(&free, &macro_target());
+            let cfg = SearchCfg {
+                budget: 2_000,
+                stop_at: Some(0.03),
+                mixed,
+                ..SearchCfg::default()
+            };
+            let found = search(&start, &free, None, &mut land, &cfg).unwrap();
+            assert_eq!(found.stop, StopCause::Goal, "mixed {mixed}: {found:?}");
+            assert!(
+                (found.best.macros[1].value - 0.8).abs() < 0.03,
+                "mixed {mixed}"
+            );
+            assert!(
+                (found.best.macros[4].value - 0.3).abs() < 0.03,
+                "mixed {mixed}"
+            );
+            assert_eq!(found.best.value(&addr("osc1.wave")), Some(3.0));
+            assert_eq!(found.renders, land.calls);
+            // Only the free macros moved.
+            for i in [0, 2, 3, 5, 6, 7] {
+                assert_eq!(found.best.macros[i], start.macros[i], "mixed {mixed}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_search_with_macros_is_the_same_for_any_worker_count_and_its_capped_runs_are_prefixes() {
+        let start = Patch::init();
+        let free = with_macros(&start);
+        for mixed in [false, true] {
+            let cfg = SearchCfg {
+                budget: 400,
+                seed: 3,
+                mixed,
+                ..SearchCfg::default()
+            };
+            let run = |budget: usize| {
+                let mut rec = Recording(Landscape::new(&free, &macro_target()), Vec::new());
+                let cfg = SearchCfg {
+                    budget,
+                    ..cfg.clone()
+                };
+                let found = search(&start, &free, None, &mut rec, &cfg).unwrap();
+                (found, rec.1)
+            };
+            let (full, asked) = run(400);
+            assert_eq!(asked.len(), 400, "mixed {mixed}");
+            assert!(
+                asked.iter().any(|p| p.cont[3] != asked[0].cont[3]),
+                "the macros move"
+            );
+            for workers in [1, 2, 3, 8] {
+                let mut pool = Workers(Landscape::new(&free, &macro_target()), workers);
+                let pooled = search(&start, &free, None, &mut pool, &cfg).unwrap();
+                assert_eq!(pooled, full, "mixed {mixed}, {workers} workers");
+            }
+            // A run capped by its budget asked exactly the first candidates of the longer one.
+            for budget in [1, 7, 50, 133, 399] {
+                let (capped, a) = run(budget);
+                assert_eq!(a[..], asked[..budget], "mixed {mixed}, budget {budget}");
+                assert_eq!(capped.renders, budget);
+            }
+            // One stopped by the callback after `n` batches is the first `n` steps.
+            for n in [1, 3, 9] {
+                let mut land = Landscape::new(&free, &macro_target());
+                let mut seen = 0;
+                let stopped = search_with(&start, &free, None, &mut land, &cfg, &mut |_| {
+                    seen += 1;
+                    seen < n
+                })
+                .unwrap();
+                assert_eq!(
+                    stopped.trace[..],
+                    full.trace[..n],
+                    "mixed {mixed}, {n} batches"
+                );
+            }
+        }
     }
 
     #[test]

@@ -11,8 +11,13 @@
 //! through `FrameWorker`, which resumes. The two fits must be identical (the run stops if not); the table gives wall
 //! time, renders and frames, and the audio seconds each rendered.
 //!
+//! With `--anchors`, the question of lane HOK's part 2 instead: the 3 s phrase at C3 and G4, and each marked moment
+//! fitted again by the match search (`search_with` over two macro axes, `FreeSet::new_with_macros`, the moment's
+//! window metric as its objective, the same 48 renders, from the patch's own macro positions) beside the fit's own
+//! anchor search: the window distance each reached and how far each landed from the drawn curves.
+//!
 //! ```text
-//! cargo run --release -p enth-solver --example gesture_cost -- [3 6 12]
+//! cargo run --release -p enth-solver --example gesture_cost -- [3 6 12] [--anchors]
 //! ```
 //!
 //! Run it under `flock -x /tmp/enth-quiet.lock` when timing matters. Plays no audio and writes no files.
@@ -28,6 +33,7 @@ use enth_patch::{MacroIndex, Patch, apply_all, wire};
 use enth_render::{Control, Controller, Note, Performance, RenderSpec, render};
 use enth_solver::gesture::window::{FrameObjective, FrameTarget, FrameWorker, Paused};
 use enth_solver::gesture::{Control as Knob, Fit, GestureCfg, Job, Moment, fit};
+use enth_solver::search::{FreeSet, SearchCfg, search_with};
 
 const MORPH: &[(f64, f64)] = &[
     (0.0, 0.05),
@@ -171,7 +177,98 @@ impl FrameObjective for Counting {
     }
 }
 
+/// Lane HOK's part 2 question: each moment of the 3 s phrase fitted by the fit's own anchor search and by
+/// `search_with` over macro axes, with the same renders.
+fn anchors() {
+    let p = patch();
+    let spec = RenderSpec::default();
+    let cfg = GestureCfg::default();
+    let m = |i| MacroIndex::new(i).unwrap();
+    let controls = [Knob::Macro(m(0)), Knob::Macro(m(1))];
+    let free = FreeSet::new_with_macros(&p, &[], &[m(0), m(1)]).expect("macro axes");
+    println!(
+        "| key | moment (s) | own: distance | search_with: distance | own: morph, breath off the curve | search_with: morph, breath off the curve |"
+    );
+    println!("| --- | --- | --- | --- | --- | --- |");
+    let (mut own_sum, mut sw_sum, mut n) = (0.0, 0.0, 0.0);
+    for key in [48u8, 67] {
+        let perf = phrase_at(1.0, key);
+        let mut target = render(&p, &target_perf_at(1.0, key), &spec)
+            .expect("target")
+            .mid();
+        target.resize(144_000, 0.0);
+        let moments: Vec<Moment> = MOMENTS
+            .iter()
+            .map(|t| Moment {
+                time_s: *t,
+                label: None,
+            })
+            .collect();
+        let job = Job {
+            patch: &p,
+            perf: &perf,
+            spec,
+            target: &target,
+            controls: &controls,
+            moments: &moments,
+            pins: &[],
+            span: (0.0, perf.duration_s),
+            cfg: &cfg,
+        };
+        let own = fit(&job, &mut FrameWorker::new(48_000)).expect("fit");
+        for (frame, ff) in own.frames.iter().zip(&own.fits) {
+            if frame.moment.is_none() {
+                continue;
+            }
+            let t = frame.time_s;
+            let mut worker = FrameWorker::new(48_000);
+            let target = &frame.target;
+            let mut objective = |c: &Patch| worker.distance(target, c);
+            let found = search_with(
+                &p,
+                &free,
+                None,
+                &mut objective,
+                &SearchCfg {
+                    budget: cfg.moment_budget,
+                    seed: cfg.seed,
+                    ..SearchCfg::default()
+                },
+                &mut |_| true,
+            )
+            .expect("search");
+            let sw = [
+                f64::from(found.best.macros[0].value),
+                f64::from(found.best.macros[1].value),
+            ];
+            let (dm, db) = (at(MORPH, t), at(BREATH, t));
+            println!(
+                "| {} | {t:.2} | {:.4} | {:.4} | {:.1} %, {:.1} % | {:.1} %, {:.1} % |",
+                if key == 48 { "C3" } else { "G4" },
+                ff.distance,
+                found.distance,
+                100.0 * (ff.values[0] - dm).abs(),
+                100.0 * (ff.values[1] - db).abs(),
+                100.0 * (sw[0] - dm).abs(),
+                100.0 * (sw[1] - db).abs(),
+            );
+            own_sum += ff.distance;
+            sw_sum += found.distance;
+            n += 1.0;
+        }
+    }
+    println!(
+        "mean distance over the moments: own {:.4}, search_with {:.4}",
+        own_sum / n,
+        sw_sum / n
+    );
+}
+
 fn main() {
+    if std::env::args().any(|a| a == "--anchors") {
+        anchors();
+        return;
+    }
     let lengths: Vec<f64> = std::env::args()
         .skip(1)
         .map(|a| a.parse().expect("phrase lengths in seconds"))
