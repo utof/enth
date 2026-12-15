@@ -31,6 +31,9 @@ enth-music.workspace = true
 # Lane AUD (2026-12-14): `enth audition`'s clips run the band through `enth-dsp`'s biquad and take `sin`/`cos`/`pow`
 # from its `libm` door (`util::math`), so a clip is the same bits on every platform.
 enth-dsp.workspace = true
+# Lane JDT: the phrase judge's partial model reads `modal`'s and `partials`' ratio lists from the engine's own
+# functions (`enth_engine::modules::{Modal, Partials}::ratios`). Lane CLQ's route-range tests use it too.
+enth-engine.workspace = true
 # Pre-declared by lane S0s (R3): `enth create` decodes FLAC, Ogg Vorbis and MP3 beside WAV (`hound`, below) and hands the
 # search to the rayon-backed evaluator (lanes SK3 and CLC). `symphonia` (MPL-2.0) is not here: it waits for the owner's OK.
 claxon.workspace = true
@@ -45,8 +48,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-# Lane CLQ: the route-range tests play a patch on the engine and read what it gave the destination.
-enth-engine.workspace = true
 insta.workspace = true
 insta-cmd.workspace = true
 # Lane PRF: `perf_controls.rs` reads the golden case `mod-controls` (the plugin plays it in `cli-equal`).

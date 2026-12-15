@@ -206,6 +206,12 @@ pub struct PhraseFocusOut {
     /// Partials: how long released notes are followed (s).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tail_s: Option<f64>,
+    /// Partials (lane JDT, additive within `/2`): the reference's partials the bands follow instead of the
+    /// harmonics, when the reference is not harmonic in this window (`modal1 ratios 1, 2.756, 5.404, 8.933`;
+    /// `string1 stiff string, B 0.002048, partials 1 to 8 by the law`). Absent when the window follows the
+    /// harmonics, so a harmonic reference's output is as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// The FFT length the window is read with (48 kHz samples; the hop is a quarter of it).
     pub fft: usize,
     /// The distance's id: `phrase-partials-db/1` or `phrase-band-db/1`.
