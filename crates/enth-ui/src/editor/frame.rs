@@ -1224,8 +1224,8 @@ impl Editor {
     }
 
     /// A sound drop or a card's "Remove sound" (lane UIC, [`super::sounds`]). A drop is refused, with a line on the
-    /// card, on a module or a list a lesson step locks or hides and while a Recreate round is live; else the shell's
-    /// reader starts on it. "Remove sound" is one edit.
+    /// card, where the editor is [`restricted`](Self::restricted) (Recreate mode, a round, a duel, a live lesson) and on
+    /// a module or a list an overlay locks or hides; else the shell's reader starts on it. "Remove sound" is one edit.
     fn sound(&mut self, session: &mut dyn SessionEdit, intent: &super::sounds::SoundIntent) {
         use super::sounds::{SoundIntent, refusal, remove_ops};
         match intent {
@@ -1234,12 +1234,9 @@ impl Editor {
                 target,
                 path,
             } => {
-                #[cfg(feature = "recreate")]
-                let round = self.recreate.round().is_some();
-                #[cfg(not(feature = "recreate"))]
-                let round = false;
+                let restricted = self.restricted(&*session);
                 let refused =
-                    self.with_overlay(|o| refusal(session.patch(), o, round, module, *target));
+                    self.with_overlay(|o| refusal(session.patch(), o, restricted, module, *target));
                 match refused {
                     Some((line, hint)) => self.sounds.refuse(module, line, hint),
                     None => self.sounds.start(module, *target, path.clone()),

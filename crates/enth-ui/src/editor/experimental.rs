@@ -14,8 +14,9 @@
 //!   them). The catalogue's own sentences describe sounds, so they are not used here.
 //! - **The asset kinds** (`attack`, `grain`) play a sound kept in the patch. One added from the menu has none and plays
 //!   silence: its menu item's tooltip says so before it is added ([`item_hint`]), and its card is lane UIB's
-//!   ([`CardView::note`](super::cards::view::CardView::note)): "No sound stored" where its display would be, the
-//!   `enth asset add` command on the status line over it.
+//!   ([`CardView::note`](super::cards::view::CardView::note)): "No sound stored" where its sound would be (lane UIC's
+//!   waveform), and on the status line over it the two ways to store one: drop a sound file there, or the
+//!   `enth asset add` command.
 //!
 //! [`ModuleSpec::hidden`]: enth_patch::catalogue::ModuleSpec::hidden
 
@@ -108,7 +109,7 @@ pub fn item_hint(kind: ModuleKind) -> String {
     let line = line(kind).unwrap_or_default();
     if kind.takes_asset() {
         format!(
-            "{line} Added from here it has no sound stored and plays silence: its card says how to store one."
+            "{line} Added from here it has no sound stored and plays silence: drop a sound file on its card, or store one with enth asset add PATCH SOUND --to MODULE."
         )
     } else {
         line.to_owned()
@@ -150,6 +151,12 @@ mod tests {
             let hint = item_hint(kind);
             assert!(hint.starts_with(line(kind).unwrap()), "{hint}");
             assert!(hint.contains("no sound stored"), "{hint}");
+            // The drop first, the command second (lane UIC).
+            let drop = hint.find("drop a sound file").expect("the drop");
+            assert!(
+                hint.find("enth asset add").is_some_and(|c| c > drop),
+                "{hint}"
+            );
         }
         assert_eq!(item_hint(ModuleKind::Pad), line(ModuleKind::Pad).unwrap());
     }

@@ -17,8 +17,9 @@
 //!
 //! **Where it lands.** The bodies call [`target`] with their drop areas: while files hover the window, each area that
 //! takes them is outlined, the one under the pointer washed; a drop there pushes [`SoundIntent::Drop`]. A drop
-//! elsewhere does nothing (the Create view, where it is on, takes it as before). The editor refuses a drop on a
-//! module or a list a lesson step locks or hides, and while a Recreate round is live, with one line on the card.
+//! elsewhere does nothing (the Create view, where it is on, takes it as before). The editor refuses a drop, with one
+//! line on the card, wherever it is restricted (Recreate mode, a round, a duel, a live lesson: the flag lane UIA's Add
+//! menus use) and on a module or a list the overlay locks or hides.
 //!
 //! **The drop's position.** egui-baseview's patch 11 forwards the files but not the drag's position, so a drop can
 //! come with no pointer position (on X11 the drag's source holds the pointer until the drop). Such a drop waits up
@@ -532,20 +533,21 @@ pub fn sound_of(patch: &Patch, module: &ModuleId) -> Option<Arc<enth_patch::asse
     patch.assets.of(module).filter(|a| a.is_present()).cloned()
 }
 
-/// A drop refused before reading: the module or a list the drop sets is locked or hidden by a lesson step, or a
-/// Recreate round is live. The line and hint the card shows.
+/// A drop refused before reading: the editor is `restricted` (Recreate mode, a round, a duel or a live lesson: the
+/// editor's own flag, lane UIA), or the module or a list the drop sets is locked or hidden by the overlay. The line and
+/// hint the card shows.
 pub(crate) fn refusal(
     patch: &Patch,
     overlay: &dyn super::overlay::Overlay,
-    round: bool,
+    restricted: bool,
     module: &ModuleId,
     target: Target,
 ) -> Option<(String, String)> {
     use super::overlay::Emphasis;
-    if round {
+    if restricted {
         return Some((
-            "No sounds are dropped during a Recreate round".to_owned(),
-            "the round compares your patch with its target: drop it after the round".to_owned(),
+            "No sounds are dropped in Recreate or a lesson".to_owned(),
+            "a round compares your patch with its target and a lesson step keeps what it teaches: drop the file in the Synth editor".to_owned(),
         ));
     }
     let (_, m) = patch.find(module)?;
