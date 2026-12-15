@@ -410,7 +410,9 @@ pub static ROWS: &[Facts] = &[
         partials: Partials::StiffString,
         words: "rings at the note by keytrack (from middle C) plus semi; stiffness sharpens the upper partials by the stiff-string law, damping slightly at low notes",
     },
-    // Lane TEX: the asset's own pitch, if it has one (a click or a breath has none); read as a layer on the note.
+    // Lane TEX: the asset's own pitch, if it has one (a click or a breath has none). Lane FXJ (rv3 F6): its own pitch is
+    // not known, so it is a layer that follows the note only with track on (from root), and never taken to play the
+    // notes as written without a reference.
     generator(
         ModuleKind::Attack,
         &[
@@ -421,7 +423,7 @@ pub static ROWS: &[Facts] = &[
         ],
         &["start"],
         Partials::Harmonic,
-        "plays its asset once per note at the asset's own pitch plus semi and fine, from the note's distance to root with track on (off: one pitch on every note); a click or breath has none, and the judge counts it as a layer on the note",
+        "plays its asset once per note at the asset's own pitch plus semi and fine, from the note's distance to root with track on (off: one pitch on every note); a click or breath has none. The judge does not know the asset's pitch: against a reference playing the same asset, semi, fine and root (with track on) move it by their size; otherwise the estimate decides",
     ),
     // Lane TEX: the same pitch rule, each grain scattered around it by pitch_spread.
     generator(
@@ -435,7 +437,7 @@ pub static ROWS: &[Facts] = &[
         ],
         &["position", "position_spread", "length", "density"],
         Partials::Harmonic,
-        "reads its asset as a cloud of grains at the asset's own pitch plus semi and fine, from the note's distance to root with track on (off: one pitch on every note); pitch_spread scatters each grain's pitch around it, and short dense grains add sidebands at the density",
+        "reads its asset as a cloud of grains at the asset's own pitch plus semi and fine, from the note's distance to root with track on (off: one pitch on every note); pitch_spread scatters each grain's pitch around it, and short dense grains add sidebands at the density. As attack's, the asset's own pitch is not known",
     ),
 ];
 
