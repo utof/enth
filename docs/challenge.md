@@ -607,7 +607,7 @@ The solver searches values only (modules and routes stay as the start has them),
 | An ear challenge (19 symbols) | `code_too_new` | "update enth" |
 | Any code over 64 symbols: a scorecard with custom settings, most answers from level 2 up, a level-1 answer that touched extra knobs | `bad_length` | "a code has 14 symbols, or 35 to 44 for custom settings, hyphens not counted: part of it is missing or extra" |
 
-Checked by RC's tests on every kind: the scorecard and ear-result property tests, every answer of the answer round-trip property test, the size tests and the frozen fixtures (`tests/fixtures/result/v1/codes.json`, SHA-256 pinned in `tests/result_codes.rs`) all go through `ChallengeCode::decode`. INT5's friend sheet says "update enth" for both readings.
+Checked by RC's tests on every kind: the scorecard and ear-result property tests, every answer of the answer round-trip property test, the size tests and the frozen fixtures (`tests/fixtures/result/v1/codes.json`, SHA-256 pinned in `tests/result_codes.rs`; a missing file fails those tests since lane TST, where before a test wrote it again from the build) all go through `ChallengeCode::decode`. INT5's friend sheet says "update enth" for both readings.
 
 <a id="the-daily-challenge-formula-r5-planned"></a>
 

@@ -2,7 +2,10 @@
 //! scorecards, answer codes and an ear result, written once to `tests/fixtures/result/v1/codes.json` and pinned by
 //! its SHA-256 ([`CODES_SHA256`]), like code v1's fixture. A code is a promise to every friend who has one: each
 //! fixture must decode to its case on every later build, and this build must write the same symbols for it. The
-//! regenerate step writes the file only when it is missing; a new layout adds `result/v2/` beside it.
+//! regenerate step writes the file only when it is missing, and only when run on purpose (it is `#[ignore]`d); a
+//! missing file fails every test that reads it (lane TST, F6 of the 2026-12-15 test review: the step was an ordinary
+//! test and `read()` called it, so a moved or deleted file was rewritten from the current build and the freeze
+//! compared the build with itself). A new layout adds `result/v2/` beside it.
 //!
 //! The pinned hash was set at F1e by lane F1E, after the judge's layout changes (should-fix S1: an added module's id
 //! number in the answer code; S5: the ear rules in the ear result; the F1e review's M3: taps stored from the first
@@ -318,8 +321,10 @@ fn render(f: &Fixture) -> String {
     s
 }
 
-/// Writes the fixture when it is missing (never over an existing one).
+/// Writes the fixture when it is missing (never over an existing one). Run on purpose only, for a new layout's file:
+/// the frozen codes are a promise to every friend who holds one, and a file written from today's build promises nothing.
 #[test]
+#[ignore = "writes the frozen fixture when it is missing: run on purpose for a new layout and review the new file"]
 fn regenerate_writes_the_fixture_only_when_missing() {
     let path = path();
     if !path.exists() {
@@ -328,11 +333,16 @@ fn regenerate_writes_the_fixture_only_when_missing() {
     }
 }
 
+/// The frozen file. Missing is a failure, never a reason to write it (lane TST).
 fn read() -> String {
     let path = path();
-    if !path.exists() {
-        regenerate_writes_the_fixture_only_when_missing();
-    }
+    assert!(
+        path.exists(),
+        "{} is missing: the frozen version-15 codes are a promise to every friend who holds one. Restore it from git \
+         (`git checkout -- crates/enth-challenge/tests/fixtures/result/v1/codes.json`); never regenerate it from this \
+         build, which would only compare the build with itself",
+        path.display()
+    );
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 

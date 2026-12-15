@@ -173,6 +173,8 @@ fn equal_options(cases: &Path, expected: Option<&Path>) -> cli_equal::Options {
         min_compared: 1,
         write_expected: None,
         inject: EqualInject::None,
+        every_case: false,
+        engine_samples: None,
     }
 }
 
@@ -254,6 +256,125 @@ fn cli_equal_skips_what_a_plugin_cannot_play_and_does_not_pass_when_nothing_was_
     assert_eq!(report.cases[0].status, Status::Skipped);
     assert_eq!(report.compared(), 0);
     assert!(!report.ok(), "all skipped is not a pass");
+}
+
+/// Lane TST: a profile lists what it leaves out, with reasons, and nothing is dropped without a word. An excluded case
+/// is reported and not rendered; with `--every-case` a case the host skips by its own rule fails the run unless it is
+/// excluded; a case under `[differs]` that still differs is reported and does not fail, and one that is equal again
+/// fails until it is removed; a name that is no case is an error; the floor is every case not excluded.
+#[test]
+fn cli_equal_reports_every_case_and_fails_on_one_neither_compared_nor_excluded() {
+    let (entry, id) = entry();
+    let (cases, expected, _) = golden_dir("every", false);
+    let text = std::fs::read_to_string(cases.join("ramp.toml")).unwrap();
+    std::fs::write(
+        cases.join("seeded.toml"),
+        text.replace("[source]\n", "[source]\nseed = 7\n"),
+    )
+    .unwrap();
+    std::fs::copy(expected.join("ramp.toml"), expected.join("seeded.toml")).unwrap();
+    let profile = |text: &str| cli_equal::parse_profile(text).unwrap();
+    let status = |report: &cli_equal::Report, name: &str| {
+        report
+            .cases
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| c.status.clone())
+    };
+
+    // Without --every-case the seeded case is a reported skip, as before.
+    let mut options = equal_options(&cases, Some(&expected));
+    let report = cli_equal::run(&entry, &id, &options).unwrap();
+    assert_eq!(status(&report, "seeded"), Some(Status::Skipped));
+    assert!(report.ok());
+
+    // With it, a skip that the profile does not list fails the run, and the floor is both cases.
+    options.every_case = true;
+    let report = cli_equal::run(&entry, &id, &options).unwrap();
+    assert_eq!(status(&report, "seeded"), Some(Status::Error));
+    assert_eq!(report.min_compared, 2);
+    assert!(!report.ok());
+
+    // Excluded with its reason: reported as excluded, not rendered, and the run passes with a floor of one.
+    options.profile = profile("[exclude]\nseeded = \"render seed 7\"\n");
+    let report = cli_equal::run(&entry, &id, &options).unwrap();
+    let seeded = report.cases.iter().find(|c| c.name == "seeded").unwrap();
+    assert_eq!(seeded.status, Status::Excluded);
+    assert!(seeded.reason.as_deref().unwrap().contains("render seed 7"));
+    assert!(seeded.renders.is_empty());
+    assert_eq!((report.min_compared, report.compared()), (1, 1));
+    assert!(report.ok());
+
+    // The old allow-list: a case not on it is reported as skipped, never dropped.
+    options.every_case = false;
+    options.profile = profile("cases = [\"ramp\"]\n");
+    let report = cli_equal::run(&entry, &id, &options).unwrap();
+    assert_eq!(report.cases.len(), 2);
+    assert_eq!(status(&report, "seeded"), Some(Status::Skipped));
+
+    // A name that is no case.
+    options.profile = profile("[exclude]\ngone = \"render seed 7\"\n");
+    let stale = cli_equal::run(&entry, &id, &options).err();
+    assert!(stale.is_some_and(|e| e.contains("gone")));
+
+    // A case known to differ, still differing: reported, and the run passes; equal again: the run fails.
+    let (cases, wrong, _) = golden_dir("known", true);
+    let mut options = equal_options(&cases, Some(&wrong));
+    options.every_case = true;
+    options.profile = profile("[differs]\nramp = \"1 sample; under investigation\"\n");
+    let report = cli_equal::run(&entry, &id, &options).unwrap();
+    assert_eq!(status(&report, "ramp"), Some(Status::KnownDiffers));
+    assert!(report.ok());
+    let (_, right, _) = golden_dir("known-right", false);
+    options.expected_dir = Some(right);
+    let report = cli_equal::run(&entry, &id, &options).unwrap();
+    assert_eq!(status(&report, "ramp"), Some(Status::Error));
+    assert!(!report.ok());
+
+    // The two shapes do not mix, a reason says something, and a case is not in both tables.
+    assert!(cli_equal::parse_profile("cases = [\"a\"]\n[exclude]\nb = \"x\"\n").is_err());
+    assert!(cli_equal::parse_profile("[exclude]\nb = \"\"\n").is_err());
+    assert!(cli_equal::parse_profile("[exclude]\nb = \"x\"\n[differs]\nb = \"y\"\n").is_err());
+}
+
+/// Lane TST: with the engine's samples at hand, a differing case says how it differs.
+#[test]
+fn cli_equal_measures_how_a_differing_case_differs() {
+    let (entry, id) = entry();
+    let (cases, wrong, frames) = golden_dir("measured", true);
+    // The engine's samples: the ramp with one sample moved, as in the wrong hash.
+    let dump = scratch("measured-dump");
+    let mut samples = Vec::with_capacity(frames * 2);
+    for i in 0..frames {
+        let v = 0.5 * ((i as u64 % 1000) as f32 / 1000.0);
+        samples.extend([v, v]);
+    }
+    samples[1] += 1.0e-6;
+    let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    std::fs::write(dump.join("ramp.f32"), bytes).unwrap();
+    let mut options = equal_options(&cases, Some(&wrong));
+    options.engine_samples = Some(dump);
+    let report = cli_equal::run(&entry, &id, &options).unwrap();
+    let case = &report.cases[0];
+    assert_eq!(case.status, Status::Differs);
+    let d = case.difference.as_ref().expect("a measured difference");
+    assert_eq!(d["differing_samples"], 1);
+    assert_eq!(d["first_frame"], 0);
+    assert_eq!(d["last_frame"], 0);
+    assert!(
+        case.reason
+            .as_deref()
+            .unwrap()
+            .contains("1 of 28800 samples differ")
+    );
+    // The comparison itself.
+    let same = cli_equal::difference(&[0.0, 1.0], 2, &[0.0, 1.0], 2);
+    assert_eq!((same.differing, same.first_frame), (0, None));
+    let d = cli_equal::difference(&[0.0, 1.0, 0.5, 0.25], 2, &[0.0, 1.0, 0.5, f32::NAN], 2);
+    assert_eq!(
+        (d.differing, d.first_frame, d.largest),
+        (1, Some(1), f32::INFINITY)
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ mod common;
 
 use common::*;
 use enth_patch::addr::ModuleId;
+use enth_patch::asset::{MAX_ASSETS, MAX_EMBEDDED_FRAMES};
 use enth_patch::canon::exact_hash;
 use enth_patch::catalogue::ModuleKind;
 use enth_patch::file::{self, load, load_value};
@@ -86,6 +87,100 @@ proptest! {
                 prop_assert!(tx.index < ops.len());
                 assert_typed(&tx.error);
                 prop_assert!(identical(&p, &before), "failed at {} but the patch changed", tx.index);
+            }
+        }
+    }
+
+    /// Lane TST (F8 of the 2026-12-15 test review): a transaction that crosses an asset cap midway (a ninth entry, or
+    /// more frames of data than a patch holds) is refused whole, from a patch with stored sounds; the same transaction
+    /// without its last op stops short of the cap, and applies and inverts (or is refused whole by another op). The
+    /// generator alone almost never fills a patch's 8 entries, so the setup is topped up to `fill` entries here.
+    #[test]
+    fn transactions_that_cross_an_asset_cap_are_refused_whole(
+        setup in raws(0..30),
+        fill in 0..=MAX_ASSETS,
+        long in any::<bool>(),
+        rs in raws(0..6),
+        tail in raws(0..4),
+    ) {
+        let mut p = build(&setup);
+        for k in 0..SOUNDS {
+            if p.assets.entries.len() >= fill {
+                break;
+            }
+            let _ = apply(&mut p, put_sound(k, k));
+        }
+        let before = p.clone();
+        // Other ops first (none that removes an entry, so the cap is still crossed), then the crossing puts, then more.
+        let mut scratch = p.clone();
+        let mut fresh = 3000;
+        let mut ops = Vec::new();
+        let mut other = |ops: &mut Vec<Op>, scratch: &mut Patch, rs: &[Raw]| {
+            for r in rs {
+                let op = make_op(scratch, *r, &mut fresh);
+                if !matches!(op, Op::SetAsset { .. }) {
+                    let _ = apply(scratch, &op);
+                    ops.push(op);
+                }
+            }
+        };
+        other(&mut ops, &mut scratch, &rs);
+        let first_put = ops.len();
+        if long {
+            ops.extend((0..3).map(put_long_sound));
+        } else {
+            let mut held = scratch.assets.entries.len();
+            for k in 0..SOUNDS {
+                let op = put_sound(k, 1);
+                let Op::SetAsset { id, .. } = &op else { unreachable!() };
+                if !scratch.assets.entries.contains_key(id) {
+                    ops.push(op);
+                    held += 1;
+                    if held > MAX_ASSETS {
+                        break;
+                    }
+                }
+            }
+        }
+        let crossing = ops.len() - 1;
+        other(&mut ops, &mut scratch, &tail);
+        match apply_all(&mut p, &ops) {
+            Ok(_) => {
+                return Err(TestCaseError::fail(format!(
+                    "{} entries and {} frames held, and no cap was crossed",
+                    p.assets.entries.len(),
+                    p.assets.embedded_frames()
+                )));
+            }
+            Err(tx) => {
+                assert_typed(&tx.error);
+                prop_assert!(tx.index <= crossing, "refused at {} after the crossing at {crossing}", tx.index);
+                if tx.index >= first_put {
+                    prop_assert!(matches!(tx.error.code(), "too_many" | "bad_asset"), "{}", tx.error);
+                }
+                prop_assert!(identical(&p, &before), "refused at {} but the patch changed", tx.index);
+            }
+        }
+        // Short of the cap.
+        let short = &ops[..crossing];
+        match apply_all(&mut p, short) {
+            Ok(inv) => {
+                valid(&p)?;
+                prop_assert!(p.assets.entries.len() <= MAX_ASSETS && p.assets.embedded_frames() <= MAX_EMBEDDED_FRAMES);
+                let after = p.clone();
+                apply_all(&mut p, &inv).map_err(|e| TestCaseError::fail(e.to_string()))?;
+                prop_assert!(identical(&p, &before));
+                apply_all(&mut p, short).map_err(|e| TestCaseError::fail(e.to_string()))?;
+                prop_assert!(identical(&p, &after));
+            }
+            Err(tx) => {
+                // Only a full patch refuses a long sound before the third.
+                prop_assert!(
+                    tx.index < first_put || (long && tx.error.code() == "too_many"),
+                    "a put short of the cap was refused: {}",
+                    tx.error
+                );
+                prop_assert!(identical(&p, &before));
             }
         }
     }
@@ -379,6 +474,14 @@ proptest! {
 /// 3,000 ops without one `not_integral` (nightly 39506542786). Across seeds 1 to 60 (after lane NTF's generator
 /// changes, FU1) the rarest codes still come up at least once each: `too_many` 1 to 10 times, `not_automatable` 5 to
 /// 18, `not_integral` 6 to 20.
+///
+/// Lane TST (F8 of the 2026-12-15 test review) added stored sounds: `SetAsset` and `UseAsset` must apply and fail, and
+/// the asset ops must give `unknown_asset`, `asset_in_use`, `no_asset_input` and `bad_asset` (a ninth entry's
+/// `too_many` is `transactions_that_cross_an_asset_cap_are_refused_whole`'s, and `rejections.rs`'). Across seeds 1 to
+/// 60 with the asset ops in the generator: patches with an entry 1,432 or more of 3,000, with a module playing one 246
+/// or more, with a missing one 169 or more; removals of a module that plays one 6 or more; `asset_in_use` and
+/// `no_asset_input` 1 or more, `unknown_asset` 6, `bad_asset` 7; and the older rare codes `too_many` 6, `not_integral`
+/// 3, `not_automatable` 6 or more.
 #[test]
 fn the_generator_exercises_every_op_and_every_patch_feature() {
     use std::collections::BTreeMap;
@@ -389,6 +492,9 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
     let (mut routes, mut slots, mut named, mut labelled, mut multi, mut remove_with_routes) =
         (0, 0, 0, 0, 0, 0);
     let (mut with_via, mut remove_with_via) = (0, 0);
+    // Lane TST (F8): stored sounds, and the codes the asset ops give.
+    let (mut with_entry, mut with_use, mut with_missing, mut remove_with_sound) = (0, 0, 0, 0);
+    let mut asset_codes: BTreeMap<&str, u32> = BTreeMap::new();
     let cases = 3000;
     for _ in 0..cases {
         let (setup, r) = (raws(0..60), raw())
@@ -404,7 +510,11 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
         let mut q = p.clone();
         let mut fresh = 1000;
         let op = make_op(&p, r, &mut fresh);
+        with_entry += u32::from(!p.assets.entries.is_empty());
+        with_use += u32::from(!p.assets.uses.is_empty());
+        with_missing += u32::from(p.assets.entries.values().any(|a| !a.is_present()));
         if let Op::RemoveModule { id } = &op {
+            remove_with_sound += u32::from(p.assets.uses.contains_key(id));
             remove_with_routes += u32::from(
                 p.routes.iter().any(|r| r.dst.module_id() == Some(id))
                     || p.slots.iter().flatten().any(|a| a.module_id() == Some(id)),
@@ -421,6 +531,9 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
             Err(e) => {
                 *err.entry(op.name()).or_default() += 1;
                 *codes.entry(e.code()).or_default() += 1;
+                if matches!(op, Op::SetAsset { .. } | Op::UseAsset { .. }) {
+                    *asset_codes.entry(e.code()).or_default() += 1;
+                }
             }
         }
     }
@@ -444,6 +557,8 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
         "SetMeta",
         "SetMacroName",
         "SetVia",
+        "SetAsset",
+        "UseAsset",
     ] {
         assert!(
             ok.get(name).copied().unwrap_or(0) >= 5,
@@ -458,6 +573,8 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
         "SetEnabled",
         "SetAmpEnv",
         "SetSlot",
+        "SetAsset",
+        "UseAsset",
     ] {
         assert!(
             err.get(name).copied().unwrap_or(0) >= 3,
@@ -496,5 +613,26 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
         "bad_index",
     ] {
         assert!(codes.contains_key(code), "{code} never produced: {codes:?}");
+    }
+    eprintln!(
+        "patches with an entry {with_entry}, a module playing one {with_use}, a missing one {with_missing}; removals of a module playing one {remove_with_sound}; asset codes {asset_codes:?}"
+    );
+    assert!(
+        with_entry > cases / 4
+            && with_use > cases / 20
+            && with_missing > cases / 40
+            && remove_with_sound >= 3,
+        "stored sounds are rare: {with_entry} patches with an entry, {with_use} with a module playing one, {with_missing} with a missing one, {remove_with_sound} removals of a module playing one"
+    );
+    for code in [
+        "unknown_asset",
+        "asset_in_use",
+        "no_asset_input",
+        "bad_asset",
+    ] {
+        assert!(
+            asset_codes.contains_key(code),
+            "the asset ops never gave {code}: {asset_codes:?}"
+        );
     }
 }

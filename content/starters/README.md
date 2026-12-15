@@ -250,7 +250,10 @@ starting point for the answering figure." Unchanged.
   --expected content/starters/checks/expected --min-compared 7` plays each case through the plugin's CLAP entry at host
   blocks of 1, 64, 100 and 4096 samples: all seven equal, bit for bit. (`cargo xtask bundle --release` and `cargo build
   --release -p enth-test-host` first; `python3 tools/make_checks.py ENTH` rewrites the hashes after a patch changes.)
-  Since lane PLG `cargo xtask host-render` (the full gate) runs this check after the engine's cli-equal cases.
+  Since lane PLG `cargo xtask host-render` (the full gate) runs this check after the engine's cli-equal cases. Since
+  lane TST a check is tied to the patch that ships: `enth-golden`'s `tests/starter_checks.rs` (every gate that touches
+  the starters) fails when a starter has no check, when a check's inline patch is not `<name>.patch.json`, or when its
+  expected hash is not the engine's render of the case, and says to run `make_checks.py`.
 - **In REAPER** (7.82, CLAP, the repository's headless harness): `sung-lead` and `plucked-string` loaded as plugin
   state, 32 short notes rendered offline, saved, reopened in a new process and rendered again. Notes 2 to 32 are within
   0.09 dB in level and 1.2 Hz in spectral centroid of `enth render` of the same notes, the loudness within 0.05 LU,
