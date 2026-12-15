@@ -16,7 +16,7 @@
   "amp_env": "env1"
  },
  "master": {
-  "level": -9.1
+  "level": -8.4
  },
  "generators": [
   {
@@ -89,6 +89,17 @@
   }
  ],
  "fx": [
+  {
+   "id": "chorus1",
+   "kind": "chorus",
+   "params": {
+    "mode": "chorus",
+    "rate": 0.8,
+    "depth": 40,
+    "delay": 9,
+    "mix": 0
+   }
+  },
   {
    "id": "width1",
    "kind": "width",
@@ -213,6 +224,11 @@
    "src": "velocity",
    "dst": "filter1.cutoff",
    "depth": 5.03
+  },
+  {
+   "src": "macro5",
+   "dst": "chorus1.mix",
+   "depth": 50
   }
  ],
  "macros": [
@@ -233,7 +249,8 @@
    "name": "Attack"
   },
   {
-   "value": 0.0
+   "value": 0.3,
+   "name": "Chorus"
   },
   {
    "value": 0.0

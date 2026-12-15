@@ -177,6 +177,26 @@ fn source_swing(p: &Patch, src: &ModSource) -> (f64, String) {
     }
 }
 
+/// A route's `means` with its via (lane VIA): what the route does at full via, and how the via scales it.
+fn scaled_by(p: &Patch, via: Option<&ModSource>, means: String) -> String {
+    let Some(via) = via else {
+        return means;
+    };
+    let (lo, _) = source_swing(p, via);
+    let scale = match via {
+        ModSource::Key => "scaled by key, (note - 60) / 120: nothing at C4, the other way below it, half at five octaves up"
+            .to_owned(),
+        ModSource::Timbre => {
+            "scaled by timbre, which runs -1 to 1: nothing at the centre, the other way below it".to_owned()
+        }
+        _ if lo < 0.0 => format!(
+            "scaled by {via}, which runs -1 to 1: at 0 the route adds nothing, at -1 it moves the other way"
+        ),
+        _ => format!("scaled by {via} (0 to 1): at 0 the route adds nothing"),
+    };
+    format!("{scale}; at full {via}: {means}")
+}
+
 /// The change from `a` to `b` of a parameter, as a musical interval where that is what it is.
 fn interval(spec: &ParamSpec, a: f32, b: f32) -> String {
     let (a, b) = (f64::from(a), f64::from(b));
@@ -358,7 +378,8 @@ fn change(p: &Patch, op: &Op) -> ChangeOut {
             None,
         ),
         Op::SetDepth { route, depth } => ChangeOut {
-            means: route_means(p, &route.src, &route.dst, *depth),
+            means: route_means(p, &route.src, &route.dst, *depth)
+                .map(|m| scaled_by(p, p.via(&route.src, &route.dst), m)),
             ..c(
                 "route",
                 route.to_string(),
@@ -457,6 +478,24 @@ fn change(p: &Patch, op: &Op) -> ChangeOut {
             p.assets.uses.get(module).map(enth_patch::AssetId::short),
             asset.as_ref().map(enth_patch::AssetId::short),
         ),
+        Op::SetVia { route, via } => {
+            let depth = p
+                .routes
+                .iter()
+                .find(|r| r.src == route.src && r.dst == route.dst)
+                .map(|r| r.depth);
+            ChangeOut {
+                means: depth
+                    .and_then(|d| route_means(p, &route.src, &route.dst, d))
+                    .map(|m| scaled_by(p, via.as_ref(), m)),
+                ..c(
+                    "via",
+                    route.to_string(),
+                    p.via(&route.src, &route.dst).map(ToString::to_string),
+                    via.as_ref().map(ToString::to_string),
+                )
+            }
+        }
         other => c(other.name(), String::new(), None, None),
     }
 }

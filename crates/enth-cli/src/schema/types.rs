@@ -579,9 +579,13 @@ pub struct RouteOut {
     pub route: String,
     /// Depth in percent of the destination's range.
     pub depth: f64,
+    /// The route's via (lane VIA, ADR-0009), a second source that scales it: the route adds depth x source x via.
+    /// Absent when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
     /// The source's full swing as the engine runs it: `0..1` (envelopes, velocity, macros, the mod wheel, a
     /// unipolar LFO or MSEG), `-1..1` (bipolar), `-0.5..0.5583` (`key`, notes 0 to 127 unbent; a pitch bend takes
-    /// it further).
+    /// it further). With a via, the swing of source times via (the lowest and highest of their ends' products).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swing: Option<String>,
     /// The destination with this route alone (the others' sources at 0) at the low end of the swing, in its units.
@@ -1219,6 +1223,10 @@ pub struct RouteDoc {
     pub dst: String,
     /// Percent of the destination's range, -100..100.
     pub depth: f64,
+    /// A second source that scales the route (lane VIA, ADR-0009): the route adds depth x source x via. A modulator
+    /// id or a built-in source, as `src`; absent when the route has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 /// One macro in a file.
@@ -1268,6 +1276,19 @@ pub enum OpDoc {
     /// `{"use_asset": "attack1", "to": "3f0c12ab"}`: give a module of an asset kind an entry to play, or (with null)
     /// take it away (lane TEX).
     UseAsset(UseAssetOp),
+    /// `{"via": "lfo1 -> osc1.fine", "to": "modwheel"}`: give a route a second source that scales it, or (with null)
+    /// take it away (lane VIA).
+    Via(ViaOp),
+}
+
+/// `via` (lane VIA, ADR-0009).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ViaOp {
+    /// The route, `src -> dst`.
+    pub via: String,
+    /// The via: a modulator id, `velocity`, `key`, `modwheel`, `pressure`, `timbre` or `macro1`..`macro8`; or null.
+    pub to: Option<String>,
 }
 
 /// `asset` (lane TEX).
@@ -1379,6 +1400,10 @@ pub struct RouteOp {
     /// Position in the summation order (new routes only; default: the end).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<u32>,
+    /// A second source that scales the route (lane VIA): set it with the route; null takes it away, and leaving it
+    /// out keeps an existing route's via.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 /// `unroute`.

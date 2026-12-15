@@ -50,6 +50,7 @@ pub struct Patch {
     pub routes: Vec<Route>,                   // source → (module, param), depth; the order is the summation order
     pub macros: [Macro; 8],
     pub slots: [Option<ParamAddr>; 64],       // host-exposed automation slots (§4)
+    pub vias: BTreeMap<RouteAddr, ModSource>, // a route's second source that scales it (ADR-0009); empty in most patches
 }
 pub struct ModuleInstance { pub id: ModuleId, pub kind: ModuleKind, pub label: Option<String> /* UI only, not hashed */,
                             pub enabled: bool, pub values: Vec<f32> /* dense, in the kind's ParamSpec order; never NaN, never -0.0 */ }
@@ -72,6 +73,8 @@ out = from_norm(n)
 ```
 
 So `+1oct` on a Log cutoff of 20 Hz–20 kHz is exactly 10.03 %. The CLI accepts musical units where they make sense (`+1oct` on a cutoff, `+12st` on pitch) and converts them at the current base value, saying so where the scale is not Log. **Polarity belongs to the source**, not the route: an LFO is bipolar or unipolar, envelopes and velocity run 0–1, and the key source is `(note − 60) / 120`. A route then carries only a depth; a curve is deferred (an additive field later). A voice-rate source routed to a global destination is a validation error (`route_rate_mismatch`).
+
+**A route's via** (2026-12-15, lane VIA, [ADR-0009](adr/0009-route-via-bend-range-fx-slots.md)): a route may name a second source that scales it, so the mod wheel can bring in vibrato. Its term becomes `(depth / 100) · source · via`, each source over its own span (`(depth · source) · via` in `f32`, in that order), sampled per segment as the source is. The via's rate counts as the source's does: a per-voice via (velocity, key, pressure, timbre, an envelope) can only scale a route into a per-voice destination. In the file it is `"via": "modwheel"` on the route, absent when unused, and in memory a side table keyed by the route, so a patch without one writes, hashes and renders as before. One via per route; several controls at once go through an envelope with attack and decay 0 whose sustain they drive (its sustain stage follows the parameter every segment).
 
 Every mutation is an **op**:
 

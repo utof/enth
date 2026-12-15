@@ -24,12 +24,16 @@
 //!    [`Patch::target_rate`]).
 //! 5. `voice.amp_env` names an `adsr` module in `modulators`.
 //! 6. Every slot points at an existing `automatable` parameter; macro values are in 0–1.
+//! 7. Vias (lane VIA, ADR-0009): each entry of [`Patch::vias`] names an existing route, a control route (not an audio
+//!    route), and a via source that exists (a modulator or a built-in source); a per-voice via scales only a route into
+//!    a per-voice destination (`route_rate_mismatch`).
 
 use core::fmt;
+use std::collections::BTreeMap;
 
 use enth_params::ParamSpec;
 
-use crate::addr::{ModSource, ModuleId, ParamAddr, Position, Target};
+use crate::addr::{ModSource, ModuleId, ParamAddr, Position, RouteAddr, Target};
 use crate::asset::Assets;
 use crate::catalogue::{
     Builtin, MACRO_VALUE, MASTER_PARAMS, MasterParam, ModuleKind, ModuleSpec, Rate, VOICE_PARAMS,
@@ -40,8 +44,9 @@ use crate::catalogue::{
 pub const MAX_GENERATORS: usize = 4;
 /// Most per-voice effects (a serial chain).
 pub const MAX_VOICE_FX: usize = 4;
-/// Most global effects (a serial chain).
-pub const MAX_FX: usize = 4;
+/// Most global effects (a serial chain). 8 since lane VIA (ADR-0009, C; 4 before): the starters' standard ending
+/// (width, two sends, safety) took all four.
+pub const MAX_FX: usize = 8;
 /// Most modulators.
 pub const MAX_MODULATORS: usize = 8;
 /// Most modulation routes.
@@ -160,7 +165,8 @@ impl ModuleInstance {
 /// `n = clamp(to_norm(base) + Σ depth/100 · src, 0, 1)` (design.md §2). Routes sum in patch order.
 ///
 /// Polarity belongs to the source, so a route carries only a depth. Invariant: `-100 <= depth <= 100`
-/// ([`enth_params::DEPTH`]); `canonical_hash` drops depth-0 routes.
+/// ([`enth_params::DEPTH`]); `canonical_hash` drops depth-0 routes. A route may also have a **via** (lane VIA,
+/// ADR-0009), a second source that scales it, kept beside the routes in [`Patch::vias`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Route {
     /// The modulation source.
@@ -248,6 +254,11 @@ pub struct Patch {
     /// The audio assets the asset kinds play, and which module plays which (lane TEX, docs/assets.md). Empty in
     /// every patch without an asset kind; an empty table is absent from the file and from both hashes.
     pub assets: Assets,
+    /// Each route's **via** (lane VIA, ADR-0009), by its (src, dst): a second source that scales the route, which then
+    /// adds `(depth / 100) · src · via` (each source over its own span) instead of `(depth / 100) · src`. Empty in
+    /// every patch without one; a route's via is written on the route in the file (`"via": "modwheel"`) and is
+    /// absent from the file and from both hashes when unused. Ops keep every entry on an existing route.
+    pub vias: BTreeMap<RouteAddr, ModSource>,
 }
 
 impl Patch {
@@ -273,7 +284,24 @@ impl Patch {
             }),
             slots: core::array::from_fn(|_| None),
             assets: Assets::default(),
+            vias: BTreeMap::new(),
         }
+    }
+
+    /// The via of the route `src -> dst`, if it has one (lane VIA).
+    pub fn via(&self, src: &ModSource, dst: &ParamAddr) -> Option<&ModSource> {
+        if self.vias.is_empty() {
+            return None;
+        }
+        self.vias.get(&RouteAddr {
+            src: src.clone(),
+            dst: dst.clone(),
+        })
+    }
+
+    /// The via of `route`, if it has one (lane VIA).
+    pub fn via_of(&self, route: &Route) -> Option<&ModSource> {
+        self.via(&route.src, &route.dst)
     }
 
     /// The modules of one section, in order.

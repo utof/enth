@@ -46,6 +46,8 @@
 //!   needs migration is read through `serde_json::Value`, where the last duplicate wins (`migrate` notes nothing).
 //! - `macros` holds up to eight entries, in order (written: all eight). `slots` maps 1-based slot numbers to
 //!   addresses (written sparse, only assigned slots).
+//! - A route may carry `"via": "<source>"` (lane VIA, ADR-0009: a second source that scales it), written only when it
+//!   has one.
 //! - Unknown fields are rejected (`deny_unknown_fields`); `schema` is checked and migrated before these types are
 //!   used (`migrate` works on `serde_json::Value`).
 //! - **Write through the typed `PatchFile`** (`Patch::to_json`): `serde_json::to_value` widens an `f32` to `f64` text
@@ -222,6 +224,10 @@ pub struct RouteFile {
     pub dst: String,
     /// Percent of the destination's range, −100..=100.
     pub depth: f32,
+    /// The route's via (lane VIA, ADR-0009): a second source, in the same text as `src`, that scales the route;
+    /// **absent** when the route has none, so a patch without vias writes exactly the text it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 /// One macro in a file.

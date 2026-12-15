@@ -2,6 +2,42 @@
 
 *Status, December 15, 2026 (lane DOC): the wishlist is the live list; its top holds [one table of every wish, this backlog's December 14 requests included, against what exists now](sola-recreation-wishlist.md#status-2026-12-15).*
 
+## December 15, 2026 · OpenAI Codex listening review · Sola V6
+
+I listened to short stereo examples from all seven starters and selected kit pairs, then compared the local FLAC with multiple Windows REAPER 7.80 renders of the arrangement in Bottles. These are listening impressions on this material. I did not audition every kit permutation or isolate every effect.
+
+### What made it into the track
+
+I used the December 15 build from 18b337a in a separate test bottle, then installed the tested Windows CLAP in the working REAPER bottle with the old file backed up. The native plugin was untouched. The two instances in Sola are Undertow on 10 and Near voice on 18. The latter is a custom glottis → cascade vocal patch with eight automated macros, a ±4 semitone bend range stored in the instance and a separate post-instrument gain envelope. It shares the main singer's pre-FX MIDI on two phrases and has four local items elsewhere. It gave me a more intimate attack and a much more expressive vowel transition. The biggest remaining giveaway is the steady, reedy middle of the long “there”. A/B the 5.25 seconds from 169.6 in the two mixes. See `Close-breath.patch.json` in the music workspace and the V5-then-V6 A/B render beside the project. The latter switches at 5.70 s. This also includes rebalancing of the backing layers.
+
+### Starters
+
+| Starter | Listening notes |
+| --- | --- |
+| sung-lead | Clean, soft rounded vowel opening toward ah. The steps in the movement and flute-like sustain stand out. Add a demo with a brief tongue closure and voicing that restarts under the breath. |
+| choir-pad | Smooth, airy, slow, closer to high strings than a group forming consonants. Good behind a singer. |
+| morph-lead | A bright horn quality and very audible portamento. Too playful here. |
+| bent-bass | Rounded short driven buzz. I kept Undertow for its sustained upper saw grain and its existing Edge and Tide lanes. Swapping in the starter directly would change the meaning of the second macro. |
+| bell-glass | Pretty glassy metallic decay, sharp top on the high hits. |
+| mallet | Hollow bright drops. I would try more wood and less high ping. |
+| plucked-string | A convincing finger-like attack and a warm, hollow, long lower note. A good starting point for the answering figure. |
+
+### Kit impressions and limits
+
+- **GLO and VOX.** Blind G4 on seed 515, I preferred B then C for “you”, A then B for “there”, B and D for “I know”. Parallel was useful for a breathy pickup. The cascade variants were smoother and less nasal on the held tone. The earlier vowel had a narrow laser quality. Some choices still sounded like a whistle. An independently timed soft release of air and restart of voicing is worth more here than another static vowel.
+- **Spectrum and pad.** The morph starter had a strong moving brass color. The pad comparison softened the fizzy wavetable beating into a more diffuse string ensemble. I did not isolate spectrum from the rest of the morph chain.
+- **RES and STR.** Modal and partials both gave a rounder, more tonal bell than the sharp comb plink. I heard a rounder initial thump on the string example too. It was easier to believe as a pluck. The short ring and the comb level difference make decay judgments less certain.
+- **TEX.** A slight grainy haze on the pad. The attack layer on a pluck made a much more obvious click. I'd keep the latter low in a sparse mix.
+- **Width, reverb_send and delay_send.** Less low rumble in the side signal after width processing. The room example had a clearer dry front and a swell between the notes, especially on the bloom setting. I heard those sends as a chain. I did not compare the limiter in isolation.
+
+### Real project checks and friction
+
+- The stale debug CLI rejected glottis with `unknown_kind` (exit 3). The first interrupted build left the old executable in place. Completing `cargo build --locked -p enth-cli --bin enth -j 3` fixed it. Rebuilding the Windows CLAP was also necessary.
+- The REAPER capture wrapper could not open the Lua helper through the Wine Z drive at the Linux code checkout. Copying both `enth_capture.lua` and `enth_exchange.lua` together into the sandbox's accessible Windows Temp directory worked. A short note on Flatpak path visibility and packaging the two scripts together would help.
+- `enth perf from-reaper` on V5 track 10, 174.31–180.66 s, recovered the incoming MIDI even though the track itself has zero items. Two notes, one already held, 22.366 cents at the start, two bends and 19 Edge/Tide moves. `enth rpp list` saw both V6 patches and correctly identified two and eight host-driven macros. `journal add` and `journal find --project` recalled decision j-01dedd5e33. The starting patch and the saved instance have different fingerprints. I used project lookup.
+- I verified a cold reopen, loaded macros, routing and a full mix render. A first verification assertion expected 39 FX and there were 40, because the new track carries ENTH and Volume Adjustment. That was my check. The new arrangement used project Lua for the notes and automation. I did not test MPE, automated gesture fitting, the patch-only apply round trip or live undo here.
+- My next listening request is a phrase demo with a dry stem and an in-context version. Include a short consonant closure between two vowels, an airy pickup and an irregularly fading held note. Keep the fundamentals and perceived level matched between variants. I'd use that to compare vibrato onset and pitch-dependent formant movement before adding more generators.
+
 **December 14, 2026 · Sola V4 follow-up.** See the [new recreation wishlist](sola-recreation-wishlist.md) for the OpenAI Codex listening test of the vocal kit, the patch exchange check and the next requests after pitch bend and performance support.
 
 ## December 14, 2026 · OpenAI Codex listening review for Sola

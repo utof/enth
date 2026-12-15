@@ -10,7 +10,7 @@ How to read it:
 - Route **depth** is a percentage of the destination's range in its normalised domain, −100..100; polarity belongs to the source (an LFO's `polarity`; envelopes, velocity, mod wheel, macros and `pressure` run 0–1; `key` is `(note − 60)/120`; `timbre` runs −1..1, 0 at rest).
 - Sources: any `adsr` or `lfo` module, `velocity`, `key`, `modwheel`, `macro1`…`macro8`, and (lane MPE) `pressure` (channel, polyphonic or note-expression pressure) and `timbre` (CC 74 or the brightness note expression). A per-voice source (an envelope, a voice LFO, velocity, key, pressure, timbre) may not target a global destination (`fx` modules, `master`, a global LFO).
 - `phase_mode` (osc, lfo): `free` draws each note's start phase from the render seed (the descriptors' noise estimate varies it), `reset` starts at `phase`, `seeded` draws it from the module's own `seed`, so the patch fixes it.
-- Limits: 4 generators, 4 voice effects, 4 effects, 8 modulators, 64 routes, 8 macros, 64 automation slots, polyphony ≤ 16.
+- Limits: 4 generators, 4 voice effects, 8 effects (4 until lane VIA, [ADR-0009](../adr/0009-route-via-bend-range-fx-slots.md)), 8 modulators, 64 routes, 8 macros, 64 automation slots, polyphony ≤ 16.
 
 ### `osc` — Oscillator (generators, ids `osc1`, `osc2`…)
 
