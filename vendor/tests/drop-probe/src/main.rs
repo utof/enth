@@ -1,4 +1,4 @@
-//! Drop probe: drops files on the vendored egui-baseview through XDND (fork patch 11).
+//! Drop probe: drops files on the vendored egui-baseview through XDND (fork patches 11 and 14).
 //!
 //! **Xvfb only.** It plays a host and a file manager. The host is a toplevel window that is not XDND-aware, with the egui
 //! editor embedded in it as a child (`--reparent`: created without a parent and reparented, the CLAP way). The file
@@ -11,9 +11,15 @@
 //! - `[x11]`: what the source hears back (XdndStatus, XdndFinished). That is baseview's part, the same with or without
 //!   the patch;
 //! - `[egui]`: what egui sees in `RawInput::hovered_files` and `dropped_files`, and whether a drag event alone draws a
-//!   frame. That is the patch's part.
+//!   frame (patch 11); where egui's pointer is while the files hover, in the frame of the drop and after `XdndLeave`,
+//!   and which of two drop areas egui's own hit test puts it on (patch 14). That is the patches' part.
 //!
-//!   xvfb-run -a -s "-screen 0 1920x1080x24" drop-probe [--reparent]
+//! The X pointer is parked in the screen's far corner, away from the editor, before anything is drawn, so any pointer
+//! position egui knows came from the drag's events. `--scale 2` sets `Xft.dpi: 192` on the root (baseview's X11 scale
+//! factor is `Xft.dpi / 96`; the default run sets 96): the drag positions are physical pixels and egui must see them
+//! in points, halved, as it sees an ordinary pointer move.
+//!
+//!   xvfb-run -a -s "-screen 0 1920x1080x24" drop-probe [--reparent] [--scale 1|2]
 //!
 //! Exit status: 0 when every check passed; 1 when only `[egui]` checks failed (baseview took the drop and egui never saw
 //! it: upstream egui-baseview 0.9.0, the negative control); 3 when an `[x11]` check failed; 2 on a setup error.
@@ -84,7 +90,23 @@ struct State {
     dropped_bytes: Vec<Result<usize, String>>,
     /// Frames whose `dropped_files` was not empty.
     drop_frames: u32,
+    /// egui's points per physical pixel in the last frame.
+    pixels_per_point: f32,
+    /// egui's pointer (`latest_pos`, in points) in the last frame (patch 14).
+    pointer: Option<egui::Pos2>,
+    /// The drop area egui's hit test put the pointer on in the last frame (patch 14).
+    lit: Option<&'static str>,
+    /// For each frame whose `dropped_files` was not empty: egui's pointer and the area under it then (patch 14).
+    drops_at: Vec<(Option<egui::Pos2>, Option<&'static str>)>,
 }
+
+/// The probe's two drop areas, the editor's halves below its label, in points: as the editor's cards are, each is a
+/// widget that senses hover, and egui's own hit test says which one the pointer is on.
+const AREAS: [(&str, [f32; 4]); 2] = [("left", [0.0, 40.0, 150.0, 200.0]), ("right", [150.0, 40.0, 300.0, 200.0])];
+
+/// Where the drag enters (on the left area) and where it moves and drops (on the right one), in points.
+const ENTER_AT: (f32, f32) = (90.0, 100.0);
+const DROP_AT: (f32, f32) = (210.0, 120.0);
 
 struct Probe {
     shared: Arc<Mutex<State>>,
@@ -92,7 +114,7 @@ struct Probe {
 
 impl egui_baseview::App for Probe {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut Frame) {
-        let (hovered, dropped) = ui.input(|i| {
+        let (hovered, dropped, pointer) = ui.input(|i| {
             let hovered: Vec<PathBuf> = i.raw.hovered_files.iter().filter_map(|f| f.path.clone()).collect();
             let dropped: Vec<(PathBuf, Result<usize, String>)> = i
                 .raw
@@ -100,14 +122,25 @@ impl egui_baseview::App for Probe {
                 .iter()
                 .map(|f| (f.path().to_path_buf(), f.bytes().map(|b| b.len())))
                 .collect();
-            (hovered, dropped)
+            (hovered, dropped, i.pointer.latest_pos())
         });
         ui.label(if hovered.is_empty() { "drop a file here" } else { "release to drop" });
+        let mut lit = None;
+        for (name, [x0, y0, x1, y1]) in AREAS {
+            let rect = egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1));
+            if ui.interact(rect, egui::Id::unique(("drop area", name)), egui::Sense::hover()).hovered() {
+                lit = Some(name);
+            }
+        }
         let mut state = self.shared.lock().unwrap();
         state.frames += 1;
         state.hovered = hovered;
+        state.pixels_per_point = ui.ctx().pixels_per_point();
+        state.pointer = pointer;
+        state.lit = lit;
         if !dropped.is_empty() {
             state.drop_frames += 1;
+            state.drops_at.push((pointer, lit));
             for (path, bytes) in dropped {
                 state.dropped.push(path);
                 state.dropped_bytes.push(bytes);
@@ -410,6 +443,11 @@ fn wait(ms: u64, mut cond: impl FnMut() -> bool) -> bool {
     }
 }
 
+/// Whether egui's pointer is at `want` (points) within a hundredth of a point.
+fn at(pointer: Option<egui::Pos2>, want: (f32, f32)) -> bool {
+    pointer.is_some_and(|p| (p.x - want.0).abs() < 0.01 && (p.y - want.1).abs() < 0.01)
+}
+
 fn names(paths: &[PathBuf]) -> Vec<String> {
     paths.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect()
 }
@@ -628,10 +666,18 @@ fn main() {
         };
         std::process::exit(run_into(title));
     }
-    let reparent = args.iter().any(|a| a == "--reparent");
-    if let Some(other) = args.iter().find(|a| *a != "--reparent") {
-        eprintln!("usage: drop-probe [--reparent] | --into <window title>, not {other:?}");
-        std::process::exit(2);
+    let mut reparent = false;
+    let mut scale: u16 = 1;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match (arg.as_str(), rest.clone().next().map(String::as_str)) {
+            ("--reparent", _) => reparent = true,
+            ("--scale", Some("1" | "2")) => scale = rest.next().unwrap().parse().unwrap(),
+            _ => {
+                eprintln!("usage: drop-probe [--reparent] [--scale 1|2] | --into <window title>, not {arg:?}");
+                std::process::exit(2);
+            }
+        }
     }
 
     // The files to drop: one plain name, one that needs percent-encoding (a space and a non-ASCII letter).
@@ -644,9 +690,30 @@ fn main() {
         std::fs::write(file, vec![0u8; size]).unwrap();
     }
 
-    // The host: a toplevel that is not XDND-aware, away from the root's origin.
+    // The host: a toplevel that is not XDND-aware, away from the root's origin, with room for the editor.
     let (conn, screen_num) = RustConnection::connect(None).unwrap();
     let screen = conn.setup().roots[screen_num].clone();
+    // The X pointer in the screen's far corner, away from the host: egui learns no position but the drag's.
+    conn.warp_pointer(
+        NONE,
+        screen.root,
+        0,
+        0,
+        0,
+        0,
+        (screen.width_in_pixels - 1) as i16,
+        (screen.height_in_pixels - 1) as i16,
+    )
+    .unwrap();
+    // baseview's X11 scale factor is Xft.dpi / 96, read from the root's resources when the editor connects.
+    conn.change_property8(
+        PropMode::REPLACE,
+        screen.root,
+        AtomEnum::RESOURCE_MANAGER,
+        AtomEnum::STRING,
+        format!("Xft.dpi:\t{}\n", 96 * scale).as_bytes(),
+    )
+    .unwrap();
     let host = conn.generate_id().unwrap();
     conn.create_window(
         screen.root_depth,
@@ -654,8 +721,8 @@ fn main() {
         screen.root,
         200,
         150,
-        400,
-        300,
+        300 * scale + 100,
+        200 * scale + 100,
         0,
         WindowClass::INPUT_OUTPUT,
         0,
@@ -688,15 +755,31 @@ fn main() {
         std::process::exit(2);
     }
     let editor = *conn.query_tree(host).unwrap().reply().unwrap().children.last().expect("a child window");
-    // The drop point: the middle of the editor, in root coordinates.
-    let at = conn.translate_coordinates(editor, screen.root, 150, 100).unwrap().reply().unwrap();
-    let (x, y) = (at.dst_x, at.dst_y);
+    let s = snapshot();
+    if (s.pixels_per_point - f32::from(scale)).abs() > 1e-6 || s.pointer.is_some() {
+        eprintln!(
+            "drop-probe: egui draws at {} pixels per point (want {scale}) and knows the pointer at {:?} (want none) \
+             before the drag",
+            s.pixels_per_point, s.pointer
+        );
+        std::process::exit(2);
+    }
+    // A point of the editor (points) on the root (physical pixels).
+    let root_point = |(px, py): (f32, f32)| {
+        let (ex, ey) = ((px * f32::from(scale)) as i16, (py * f32::from(scale)) as i16);
+        let at = conn.translate_coordinates(editor, screen.root, ex, ey).unwrap().reply().unwrap();
+        (at.dst_x, at.dst_y)
+    };
+    // The drag enters on the left area and moves to the right one, where it drops.
+    let (x, y) = root_point(ENTER_AT);
+    let (x2, y2) = root_point(DROP_AT);
 
     let mut source = Source::new();
     let copy = source.atoms.action_copy;
     let mut c = Checks { list: vec![] };
     println!(
-        "{}; host window {host:#x} (not XDND-aware), editor window {editor:#x}, drop point ({x}, {y}) on the root",
+        "{}, scale {scale}; host window {host:#x} (not XDND-aware), editor window {editor:#x}; the drag enters at \
+         ({x}, {y}) and drops at ({x2}, {y2}) on the root, {ENTER_AT:?} and {DROP_AT:?} in egui's points",
         if reparent { "created without a parent, reparented (the CLAP way)" } else { "created inside the host window" }
     );
 
@@ -759,14 +842,37 @@ fn main() {
         s.dropped.is_empty(),
         format!("dropped_files so far {:?}", names(&s.dropped)),
     );
+    let followed = wait(2000, || {
+        let s = snapshot();
+        at(s.pointer, ENTER_AT) && s.lit == Some("left")
+    });
+    let s = snapshot();
+    c.record(
+        Side::Egui,
+        "while the files hover: egui's pointer is at the enter point, on the left area",
+        followed,
+        format!("pointer {:?}, want {ENTER_AT:?}; area under it {:?}", s.pointer, s.lit),
+    );
 
-    source.position(target, x + 20, y + 10);
+    source.position(target, x2, y2);
     let reply = source.next_reply(3000);
     c.record(
         Side::X11,
         "a move: XdndStatus still accepts the copy",
         reply == Some((target, Reply::Status { accept: true, action: copy })),
         format!("reply {reply:?}"),
+    );
+    notifier.request_repaint();
+    let followed = wait(2000, || {
+        let s = snapshot();
+        at(s.pointer, DROP_AT) && s.lit == Some("right")
+    });
+    let s = snapshot();
+    c.record(
+        Side::Egui,
+        "a move: egui's pointer follows it to the right area",
+        followed,
+        format!("pointer {:?}, want {DROP_AT:?}; area under it {:?}", s.pointer, s.lit),
     );
 
     source.send_drop(target);
@@ -800,6 +906,13 @@ fn main() {
         wait(1000, || snapshot().hovered.is_empty()),
         format!("hovered_files {:?}", names(&snapshot().hovered)),
     );
+    let s = snapshot();
+    c.record(
+        Side::Egui,
+        "the drop's frame: egui's pointer is at the drop point, on the right area",
+        s.drops_at.len() == 1 && s.drops_at.iter().all(|&(p, lit)| at(p, DROP_AT) && lit == Some("right")),
+        format!("pointer and area in each drop frame {:?}, want [({DROP_AT:?}, \"right\")]", s.drops_at),
+    );
 
     // ---------------------------------------------------------------- 2. one file, then XdndLeave
     let owned = source.start_drag(&files[..1]);
@@ -820,6 +933,17 @@ fn main() {
         hovered,
         format!("hovered_files {:?}", names(&snapshot().hovered)),
     );
+    let followed = wait(2000, || {
+        let s = snapshot();
+        at(s.pointer, ENTER_AT) && s.lit == Some("left")
+    });
+    let s = snapshot();
+    c.record(
+        Side::Egui,
+        "the second drag: egui's pointer is back at its enter point, on the left area",
+        followed,
+        format!("pointer {:?}, want {ENTER_AT:?}; area under it {:?}", s.pointer, s.lit),
+    );
     let dropped_before = snapshot().dropped.len();
     source.leave(target);
     notifier.request_repaint();
@@ -831,6 +955,17 @@ fn main() {
         "XdndLeave: hovered_files is empty again and nothing more is dropped",
         cleared && s.dropped.len() == dropped_before,
         format!("hovered_files {:?}, dropped {} -> {}", names(&s.hovered), dropped_before, s.dropped.len()),
+    );
+    let gone = wait(2000, || {
+        let s = snapshot();
+        s.pointer.is_none() && s.lit.is_none()
+    });
+    let s = snapshot();
+    c.record(
+        Side::Egui,
+        "XdndLeave: egui's pointer is gone and no area is lit",
+        gone,
+        format!("pointer {:?}, area under it {:?}", s.pointer, s.lit),
     );
 
     // ---------------------------------------------------------------- 3. a drag of text, not files
@@ -849,9 +984,9 @@ fn main() {
     let s = snapshot();
     c.record(
         Side::Egui,
-        "a drag of text: no hovered file and nothing dropped",
-        s.hovered.is_empty() && s.dropped.len() == dropped_before,
-        format!("hovered_files {:?}, dropped {}", names(&s.hovered), s.dropped.len()),
+        "a drag of text: no hovered file, nothing dropped, and no pointer",
+        s.hovered.is_empty() && s.dropped.len() == dropped_before && s.pointer.is_none(),
+        format!("hovered_files {:?}, dropped {}, pointer {:?}", names(&s.hovered), s.dropped.len(), s.pointer),
     );
     source.leave(target);
 
