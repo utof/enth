@@ -1,6 +1,6 @@
 //! **Lane PHR (2026-12-15).** The phrase judge behind `enth phrase judge|rank|refine`: a patch scored over several
 //! windows of one played phrase against a target that may be a full mix, listening only where the instrument lives
-//! (docs/sola-recreation-wishlist.md, item 3; docs/agent-cli.md, "Judging a patch in a phrase"; docs/dsp/match.md,
+//! (docs/recreation-wishlist.md, item 3; docs/agent-cli.md, "Judging a patch in a phrase"; docs/dsp/match.md,
 //! "The phrase objective"). Pure functions, no I/O: the command reads, renders and writes; this turns signals into
 //! readings.
 //!

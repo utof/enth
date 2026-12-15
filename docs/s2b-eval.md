@@ -63,7 +63,7 @@ Three consequences:
 
 ### The bass held-out set
 
-No benchmark for growls, reeses or wobbles exists anywhere ([the report](../_local/research/2026-11-30-01-sound-to-patch-next-model.md), row 6), so this one is ours.
+No benchmark for growls, reeses or wobbles exists anywhere (the report (not published), row 6), so this one is ours.
 
 - **Content:** our own patches. Three base recipes for each of report 04's bass families 1–10: sub, wobble, reese, growl, metallic FM, riddim, vowel, screech and laser, foghorn, neuro. Each is written from that report's description of the family. None is one of the ten sketches, the four create templates or TPL's hold-out patches.
 - **With and without distortion and OTT:** every base is a **wet** file and a **dry** twin. The dry file is the wet one with every `dist` and `ott` module removed. The wet treatments are `dist` alone 10, `ott` alone 9, both 11. The hash split put 7, 3 and 5 of them in dev and 3, 6 and 6 in test.
