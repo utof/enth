@@ -1,0 +1,90 @@
+{
+ "schema": "enth.perf/1",
+ "dur_s": 2.0,
+ "notes": [
+  {
+   "note": 60,
+   "vel": 100,
+   "on_s": 0.05,
+   "off_s": 0.9
+  },
+  {
+   "note": 64,
+   "vel": 100,
+   "on_s": 0.8,
+   "off_s": 1.5
+  },
+  {
+   "note": 67,
+   "vel": 100,
+   "on_s": 1.5,
+   "off_s": 1.8
+  }
+ ],
+ "controls": [
+  {
+   "control": "macro1",
+   "time_s": 0.4,
+   "value": 0.75
+  },
+  {
+   "control": "macro2",
+   "time_s": 0.5,
+   "value": 0.75
+  },
+  {
+   "control": "macro3",
+   "time_s": 0.6,
+   "value": 0.75
+  },
+  {
+   "control": "macro4",
+   "time_s": 0.7,
+   "value": 0.75
+  },
+  {
+   "control": "modwheel",
+   "time_s": 0.9,
+   "value": 0.7559055089950562
+  }
+ ],
+ "bend": [
+  {
+   "time_s": 0.9997,
+   "cents": 0.0
+  },
+  {
+   "time_s": 0.9997,
+   "cents": 100.0
+  },
+  {
+   "time_s": 1.1997,
+   "cents": 100.0
+  },
+  {
+   "time_s": 1.1997,
+   "cents": 0.0
+  }
+ ],
+ "bend_range": 2,
+ "pressure": [
+  {
+   "time_s": 0.2997,
+   "value": 0.0
+  },
+  {
+   "time_s": 0.2997,
+   "value": 0.787401556968689
+  }
+ ],
+ "timbre": [
+  {
+   "time_s": 0.3497,
+   "value": 0.0
+  },
+  {
+   "time_s": 0.3497,
+   "value": 0.5079365372657776
+  }
+ ]
+}

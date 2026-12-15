@@ -1,0 +1,249 @@
+{
+ "schema": 1,
+ "engine": "0.4.0",
+ "meta": {
+  "name": "Morph Lead",
+  "description": "A lead between two measured spectra (harmonic 3 handing over to harmonic 4) on a macro and the mod wheel.",
+  "tags": [
+   "lead"
+  ]
+ },
+ "voice": {
+  "mode": "legato",
+  "polyphony": 1,
+  "glide": 45,
+  "glide_mode": "legato",
+  "amp_env": "env1"
+ },
+ "master": {
+  "level": -9.1
+ },
+ "generators": [
+  {
+   "id": "spectrum1",
+   "kind": "spectrum",
+   "params": {
+    "phase_mode": "reset",
+    "phases": "soft",
+    "a1": -2.5,
+    "a2": -5.9,
+    "a3": 0.0,
+    "a4": -27.0,
+    "a5": -15.4,
+    "a6": -17.9,
+    "a7": -19.3,
+    "a8": -20.5,
+    "a9": -21.5,
+    "a10": -22.5,
+    "a11": -23.3,
+    "a12": -24.0,
+    "a13": -24.7,
+    "a14": -25.4,
+    "a15": -26.0,
+    "a16": -26.5,
+    "a17": -27.1,
+    "a18": -27.6,
+    "a19": -28.0,
+    "a20": -28.5,
+    "a21": -28.9,
+    "a22": -29.3,
+    "a23": -29.7,
+    "a24": -30.1,
+    "b1": 0.0,
+    "b2": -5.9,
+    "b3": -22.0,
+    "b4": 0.0,
+    "b5": -6.5,
+    "b6": -13.0,
+    "b7": -16.3,
+    "b8": -17.9,
+    "b9": -19.1,
+    "b10": -20.0,
+    "b11": -20.8,
+    "b12": -21.6,
+    "b13": -22.3,
+    "b14": -22.9,
+    "b15": -23.5,
+    "b16": -24.1,
+    "b17": -24.6,
+    "b18": -25.1,
+    "b19": -25.6,
+    "b20": -26.0,
+    "b21": -26.4,
+    "b22": -26.8,
+    "b23": -27.2,
+    "b24": -27.6
+   }
+  }
+ ],
+ "voice_fx": [
+  {
+   "id": "filter1",
+   "kind": "svf",
+   "params": {
+    "mode": "lp",
+    "cutoff": 400,
+    "resonance": 12,
+    "keytrack": 50
+   }
+  }
+ ],
+ "fx": [
+  {
+   "id": "width1",
+   "kind": "width",
+   "params": {
+    "crossover": 140,
+    "low_width": 0,
+    "high_width": 110,
+    "stereoize": 25
+   }
+  },
+  {
+   "id": "reverb_send1",
+   "kind": "reverb_send",
+   "params": {
+    "dry": 0,
+    "wet": -18,
+    "room": 70,
+    "decay": 2200,
+    "low_cut": 180,
+    "high_cut": 7000,
+    "pre_delay": 35,
+    "duck": 9,
+    "duck_threshold": -30,
+    "duck_release": 350
+   }
+  },
+  {
+   "id": "delay_send1",
+   "kind": "delay_send",
+   "params": {
+    "sync": true,
+    "beats": "eighth_dotted",
+    "feedback": 22,
+    "low_cut": 300,
+    "high_cut": 4500,
+    "duck": 12,
+    "duck_threshold": -30,
+    "duck_release": 300,
+    "mix": 12
+   }
+  },
+  {
+   "id": "safety1",
+   "kind": "safety",
+   "params": {}
+  }
+ ],
+ "modulators": [
+  {
+   "id": "env1",
+   "kind": "adsr",
+   "params": {
+    "attack": 6,
+    "decay": 300,
+    "sustain": 85,
+    "release": 220,
+    "velocity": 30
+   }
+  },
+  {
+   "id": "lfo1",
+   "kind": "lfo",
+   "params": {
+    "shape": "sine",
+    "rate": 5.2
+   }
+  },
+  {
+   "id": "env2",
+   "kind": "adsr",
+   "params": {
+    "attack": 0,
+    "decay": 450,
+    "sustain": 0,
+    "release": 300,
+    "velocity": 0
+   }
+  }
+ ],
+ "routes": [
+  {
+   "src": "macro1",
+   "dst": "spectrum1.morph",
+   "depth": 100
+  },
+  {
+   "src": "modwheel",
+   "dst": "spectrum1.morph",
+   "depth": 100
+  },
+  {
+   "src": "lfo1",
+   "dst": "spectrum1.fine",
+   "depth": 3
+  },
+  {
+   "src": "env2",
+   "dst": "filter1.cutoff",
+   "depth": 10.03
+  },
+  {
+   "src": "macro2",
+   "dst": "filter1.cutoff",
+   "depth": 33.33
+  },
+  {
+   "src": "macro3",
+   "dst": "filter1.drive",
+   "depth": 50
+  },
+  {
+   "src": "macro3",
+   "dst": "filter1.resonance",
+   "depth": 25
+  },
+  {
+   "src": "macro4",
+   "dst": "env1.attack",
+   "depth": 35
+  },
+  {
+   "src": "velocity",
+   "dst": "filter1.cutoff",
+   "depth": 5.03
+  }
+ ],
+ "macros": [
+  {
+   "value": 0.0,
+   "name": "Morph"
+  },
+  {
+   "value": 0.5,
+   "name": "Tone"
+  },
+  {
+   "value": 0.2,
+   "name": "Edge"
+  },
+  {
+   "value": 0.0,
+   "name": "Attack"
+  },
+  {
+   "value": 0.0
+  },
+  {
+   "value": 0.0
+  },
+  {
+   "value": 0.0
+  },
+  {
+   "value": 0.0
+  }
+ ],
+ "slots": {}
+}

@@ -314,6 +314,13 @@ expression: v
           "description": "The distance's id: `phrase-partials-db/1` or `phrase-band-db/1`.",
           "type": "string"
         },
+        "model": {
+          "description": "Partials (lane JDT, additive within `/2`): the reference's partials the bands follow instead of the\nharmonics, when the reference is not harmonic in this window (`modal1 ratios 1, 2.756, 5.404, 8.933`;\n`string1 stiff string, B 0.002048, partials 1 to 8 by the law`). Absent when the window follows the\nharmonics, so a harmonic reference's output is as before.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "tail_s": {
           "description": "Partials: how long released notes are followed (s).",
           "format": "double",
