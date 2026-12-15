@@ -60,6 +60,10 @@ pub const CODES: &[&str] = &[
     "migration_failed",
     "unknown_op",
     "bad_op",
+    "unknown_asset",
+    "asset_in_use",
+    "no_asset_input",
+    "bad_asset",
 ];
 
 /// What went wrong. See the [module docs](self); every variant has a stable [`code`](Self::code), a one-line
@@ -273,6 +277,33 @@ pub enum PatchError {
         /// What is wrong.
         message: String,
     },
+    /// No asset entry has this id (lane TEX). Code `unknown_asset`.
+    UnknownAsset {
+        /// The id or prefix as written.
+        id: String,
+        /// The ids of the entries the patch has.
+        existing: Vec<String>,
+    },
+    /// Removing an asset entry that a module still plays (lane TEX). Code `asset_in_use`.
+    AssetInUse {
+        /// The entry's id.
+        id: String,
+        /// The modules that play it.
+        by: Vec<String>,
+    },
+    /// Giving an asset to a module whose kind plays none (lane TEX). Code `no_asset_input`.
+    NoAssetInput {
+        /// The module.
+        id: String,
+        /// Its kind.
+        kind: ModuleKind,
+    },
+    /// An asset entry that cannot be made or held: a bad id, rate or frame count, provenance too long, data whose id is
+    /// not the one given, or a patch over the asset caps (lane TEX). Code `bad_asset`.
+    BadAsset {
+        /// What is wrong.
+        message: String,
+    },
 }
 
 /// The error of applying an [`Op`](crate::ops::Op); the same type as every other patch error.
@@ -333,6 +364,10 @@ impl PatchError {
             PatchError::MigrationFailed { .. } => "migration_failed",
             PatchError::UnknownOp { .. } => "unknown_op",
             PatchError::BadOp { .. } => "bad_op",
+            PatchError::UnknownAsset { .. } => "unknown_asset",
+            PatchError::AssetInUse { .. } => "asset_in_use",
+            PatchError::NoAssetInput { .. } => "no_asset_input",
+            PatchError::BadAsset { .. } => "bad_asset",
         }
     }
 
@@ -425,6 +460,14 @@ impl PatchError {
                 }
             }
             PatchError::BadOp { verb, message } => format!("{verb}: {message}"),
+            PatchError::UnknownAsset { id, .. } => format!("no asset '{id}' in the patch"),
+            PatchError::AssetInUse { id, by } => {
+                format!("asset {id} is played by {}", by.join(", "))
+            }
+            PatchError::NoAssetInput { id, kind } => {
+                format!("'{id}' is a {} module, which plays no asset", kind.key())
+            }
+            PatchError::BadAsset { message } => message.clone(),
         }
     }
 
@@ -518,6 +561,20 @@ impl PatchError {
             PatchError::BadOp { verb, .. } => {
                 format!("see `enth guide --topic ops` for the shape of {verb}")
             }
+            PatchError::UnknownAsset { existing, .. } => {
+                if existing.is_empty() {
+                    "the patch has no assets; add one with `enth asset add PATCH SOUND`".to_owned()
+                } else {
+                    "list them with `enth asset list PATCH`".to_owned()
+                }
+            }
+            PatchError::AssetInUse { .. } => {
+                "remove the modules or give them another asset first (`use_asset` to null)".to_owned()
+            }
+            PatchError::NoAssetInput { .. } => {
+                "assets go to the asset kinds (`attack`, `grain`)".to_owned()
+            }
+            PatchError::BadAsset { .. } => "see docs/assets.md for the entry's shape and caps".to_owned(),
         }
     }
 

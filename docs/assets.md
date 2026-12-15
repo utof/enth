@@ -43,7 +43,7 @@
   **reference** (the second case is *damaged*; the bad data is dropped). The patch is valid: it loads, renders,
   saves and hashes. A module whose asset is a reference plays **silence** and costs nothing.
 - Every CLI command that reads a patch adds a note per missing asset: its id, which modules play it, and the recovery
-  command. `enth asset verify` lists them and exits 4 when one is missing.
+  command. `enth asset verify` lists them and exits 1 (a failed check) when one is missing or damaged.
 - **Recovery** is by content: `enth asset add PATCH SOUND` decodes the sound, makes its canonical PCM, and if a reference
   in the patch has that id, fills it in. Any other sound is a new entry (bind it with `--to MODULE`).
 

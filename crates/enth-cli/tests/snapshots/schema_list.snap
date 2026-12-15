@@ -322,6 +322,31 @@ exit: 0
       "describes": "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
       "id": "enth.phrase-refine/2",
       "name": "phrase-refine"
+    },
+    {
+      "describes": "the output of enth asset list (a patch's audio assets: id, rate, frames, present or missing, provenance, the modules that play each)",
+      "id": "enth.asset-list/1",
+      "name": "asset-list"
+    },
+    {
+      "describes": "the output of enth asset add (a sound file put into a patch as an asset, or a missing asset's data put back)",
+      "id": "enth.asset-add/1",
+      "name": "asset-add"
+    },
+    {
+      "describes": "the output of enth asset verify (whether every asset's data is there and hashes to its id, and how to recover the rest)",
+      "id": "enth.asset-verify/1",
+      "name": "asset-verify"
+    },
+    {
+      "describes": "the output of enth asset extract (an asset written as a mono 16-bit WAV, exactly)",
+      "id": "enth.asset-extract/1",
+      "name": "asset-extract"
+    },
+    {
+      "describes": "the output of enth asset strip (assets' data removed from a patch, each kept as a reference)",
+      "id": "enth.asset-strip/1",
+      "name": "asset-strip"
     }
   ]
 }

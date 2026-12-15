@@ -1,0 +1,152 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "AssetCheckOut": {
+      "additionalProperties": false,
+      "description": "One entry checked by `enth asset verify`.",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/AssetOut",
+          "description": "The entry."
+        },
+        "recover": {
+          "description": "For a missing or damaged entry: the command that puts its data back, given the sound.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "type": "object"
+    },
+    "AssetOut": {
+      "additionalProperties": false,
+      "description": "One asset entry of a patch.",
+      "properties": {
+        "frames": {
+          "description": "Frames (mono).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The id: 64 hex digits, SHA-256 of the canonical PCM (`enth-asset-a1`, rate, frames, samples).",
+          "type": "string"
+        },
+        "licence": {
+          "description": "Its licence, if said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The display name, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peak_db": {
+          "description": "Peak level in dBFS, when the data is present.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rate": {
+          "description": "Samples per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seconds": {
+          "description": "Seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "short": {
+          "description": "Its first 12 digits, for people (8 or more name it in `--ops` and here).",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the sound comes from, if said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "`present` (the data is in the patch), `missing` (a reference: the modules that play it are silent) or\n`damaged` (the file held data that does not hash to the id, so it loaded as missing).",
+          "type": "string"
+        },
+        "used_by": {
+          "description": "The modules that play it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "short",
+        "rate",
+        "frames",
+        "seconds",
+        "status",
+        "used_by"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.asset-verify/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth asset verify` (`enth.asset-verify/1`). Exit 1 when an entry is missing or damaged.",
+  "properties": {
+    "assets": {
+      "description": "Every entry.",
+      "items": {
+        "$ref": "#/$defs/AssetCheckOut"
+      },
+      "type": "array"
+    },
+    "notes": {
+      "description": "What a missing entry means for the sound.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ok": {
+      "description": "True when every entry's data is there and hashes to its id.",
+      "type": "boolean"
+    },
+    "patch": {
+      "description": "The patch, as given.",
+      "type": "string"
+    },
+    "schema": {
+      "const": "enth.asset-verify/1",
+      "description": "`enth.asset-verify/1`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "patch",
+    "ok",
+    "assets",
+    "notes"
+  ],
+  "title": "AssetVerifyOut",
+  "type": "object"
+}

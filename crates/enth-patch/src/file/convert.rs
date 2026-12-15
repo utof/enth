@@ -1,12 +1,16 @@
 //! `Patch` ⇄ `PatchFile`: dense writing, sparse reading with values parsed against their `ParamSpec`, collected typed
 //! errors with paths.
 
+use std::sync::Arc;
+
 use enth_params::{DEPTH, Expected, Kind, ParamSpec, ValueError};
 
 use super::{
-    ENGINE_VERSION, MacroFile, MetaFile, ModuleFile, Params, PatchFile, RawValue, RouteFile, SCHEMA,
+    AssetFile, ENGINE_VERSION, MacroFile, MetaFile, ModuleFile, Params, PatchFile, RawValue,
+    RouteFile, SCHEMA,
 };
 use crate::addr::{AddrError, ModSource, ModuleId, ParamAddr, SlotIndex};
+use crate::asset::{Asset, AssetId, Assets};
 use crate::catalogue::{
     MACRO_VALUE, MASTER_PARAMS, MasterParam, ModuleKind, ModuleSpec, VOICE_PARAMS, VoiceParam,
 };
@@ -40,13 +44,26 @@ fn dense(specs: &[ParamSpec], values: &[f32]) -> Vec<(String, RawValue)> {
         .collect()
 }
 
-fn module_file(m: &ModuleInstance) -> ModuleFile {
+fn module_file(m: &ModuleInstance, assets: &Assets) -> ModuleFile {
     ModuleFile {
         id: m.id.to_string(),
         kind: m.kind.key().to_owned(),
         enabled: m.enabled,
         label: m.label.clone(),
+        asset: assets.uses.get(&m.id).map(AssetId::to_hex),
         params: Params(dense(m.kind.params(), &m.values)),
+    }
+}
+
+pub(crate) fn asset_file(a: &Asset) -> AssetFile {
+    AssetFile {
+        id: a.id().to_hex(),
+        rate: a.rate(),
+        frames: a.frames(),
+        name: a.name.clone(),
+        source: a.source.clone(),
+        licence: a.licence.clone(),
+        pcm16: a.pcm16(),
     }
 }
 
@@ -70,10 +87,26 @@ impl Patch {
             meta: MetaFile::from(self.meta.clone()),
             voice: Params(voice),
             master: Params(dense(&MASTER_PARAMS, &self.master)),
-            generators: self.generators.iter().map(module_file).collect(),
-            voice_fx: self.voice_fx.iter().map(module_file).collect(),
-            fx: self.fx.iter().map(module_file).collect(),
-            modulators: self.modulators.iter().map(module_file).collect(),
+            generators: self
+                .generators
+                .iter()
+                .map(|m| module_file(m, &self.assets))
+                .collect(),
+            voice_fx: self
+                .voice_fx
+                .iter()
+                .map(|m| module_file(m, &self.assets))
+                .collect(),
+            fx: self
+                .fx
+                .iter()
+                .map(|m| module_file(m, &self.assets))
+                .collect(),
+            modulators: self
+                .modulators
+                .iter()
+                .map(|m| module_file(m, &self.assets))
+                .collect(),
             routes: self
                 .routes
                 .iter()
@@ -102,6 +135,12 @@ impl Patch {
                         a.as_ref()?.to_string(),
                     ))
                 })
+                .collect(),
+            assets: self
+                .assets
+                .entries
+                .values()
+                .map(|a| asset_file(a))
                 .collect(),
         }
     }
@@ -246,6 +285,8 @@ impl PatchFile {
         let mut master_errs: Vec<Violation> = Vec::new();
         let mut module_errs: Vec<Violation> = Vec::new();
         let mut sections: [Vec<ModuleInstance>; 4] = Default::default();
+        // Module asset bindings as written (lane TEX), resolved once the entries are read.
+        let mut bindings: Vec<(ModuleId, &str, String)> = Vec::new();
         for section in Section::ALL {
             let files = match section {
                 Section::Generators => &self.generators,
@@ -256,6 +297,9 @@ impl PatchFile {
             for (i, mf) in files.iter().enumerate() {
                 let path = format!("{section}[{i}]");
                 if let Some(m) = resolve_module(mf, section, &path, &mut module_errs) {
+                    if let Some(text) = &mf.asset {
+                        bindings.push((m.id.clone(), text.as_str(), format!("{path}.asset")));
+                    }
                     sections[section as usize].push(m);
                 }
             }
@@ -348,6 +392,8 @@ impl PatchFile {
             }
         }
 
+        let assets = resolve_assets(&self.assets, &bindings, &mut errs);
+
         if !errs.is_empty() {
             return Err(Invalid(errs));
         }
@@ -373,6 +419,7 @@ impl PatchFile {
             routes,
             macros,
             slots,
+            assets,
         };
         let problems = violations(&patch);
         if problems.is_empty() {
@@ -381,6 +428,57 @@ impl PatchFile {
             Err(Invalid(problems))
         }
     }
+}
+
+/// The asset table of a file (lane TEX): each entry read and checked against its id (data that does not match makes a
+/// damaged reference, not an error), then the modules' bindings, by full id or unique prefix. A malformed entry, a
+/// repeated id or a binding that names no entry is a violation; the kind and cap rules are `validate`'s.
+fn resolve_assets(
+    files: &[AssetFile],
+    bindings: &[(ModuleId, &str, String)],
+    errs: &mut Vec<Violation>,
+) -> Assets {
+    let mut assets = Assets::default();
+    for (i, af) in files.iter().enumerate() {
+        let path = format!("assets[{i}]");
+        match Asset::from_file(
+            &af.id,
+            af.rate,
+            af.frames,
+            af.pcm16.as_deref(),
+            af.name.clone(),
+            af.source.clone(),
+            af.licence.clone(),
+        ) {
+            Ok(a) => match assets.entries.entry(a.id()) {
+                std::collections::btree_map::Entry::Occupied(_) => errs.push(Violation::new(
+                    format!("{path}.id"),
+                    PatchError::BadAsset {
+                        message: format!("asset {} is listed twice", a.id().short()),
+                    },
+                )),
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(Arc::new(a));
+                }
+            },
+            Err(e) => errs.push(Violation::new(path, PatchError::BadAsset { message: e.0 })),
+        }
+    }
+    for (module, text, path) in bindings {
+        match assets.resolve(text) {
+            Ok(id) if assets.entries.contains_key(&id) => {
+                assets.uses.insert(module.clone(), id);
+            }
+            Ok(_) | Err(_) => errs.push(Violation::new(
+                path.clone(),
+                PatchError::UnknownAsset {
+                    id: (*text).to_owned(),
+                    existing: assets.entries.keys().map(AssetId::to_hex).collect(),
+                },
+            )),
+        }
+    }
+    assets
 }
 
 fn resolve_module(

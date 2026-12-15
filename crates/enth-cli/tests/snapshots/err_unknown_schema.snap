@@ -74,7 +74,12 @@ exit: 3
     "phrase-spec",
     "phrase-judge",
     "phrase-rank",
-    "phrase-refine"
+    "phrase-refine",
+    "asset-list",
+    "asset-add",
+    "asset-verify",
+    "asset-extract",
+    "asset-strip"
   ],
   "message": "no schema named 'chek'",
   "schema": "enth.error/1"

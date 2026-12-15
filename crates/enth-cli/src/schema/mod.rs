@@ -5,6 +5,7 @@
 //! another version. There is no `jsonschema` crate: its default features build C code. The typed round trip in the
 //! tests keeps the schemas honest instead.
 
+pub mod asset;
 pub mod audition;
 pub mod capture;
 pub mod create;
@@ -25,6 +26,7 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::Value;
 
+pub use asset::*;
 pub use audition::*;
 pub use capture::*;
 pub use create::*;
@@ -171,6 +173,16 @@ pub mod ids {
     pub const PHRASE_RANK: &str = "enth.phrase-rank/2";
     /// `enth phrase refine` (lane PHR; `/2` lane JDG: `free.macro_base`, the drowning bound).
     pub const PHRASE_REFINE: &str = "enth.phrase-refine/2";
+    /// `enth asset list` (lane TEX).
+    pub const ASSET_LIST: &str = "enth.asset-list/1";
+    /// `enth asset add` (lane TEX).
+    pub const ASSET_ADD: &str = "enth.asset-add/1";
+    /// `enth asset verify` (lane TEX).
+    pub const ASSET_VERIFY: &str = "enth.asset-verify/1";
+    /// `enth asset extract` (lane TEX).
+    pub const ASSET_EXTRACT: &str = "enth.asset-extract/1";
+    /// `enth asset strip` (lane TEX).
+    pub const ASSET_STRIP: &str = "enth.asset-strip/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -581,6 +593,36 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::PHRASE_REFINE,
         describes: "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
         generate: gen_schema::<PhraseRefineOut>,
+    },
+    Entry {
+        name: "asset-list",
+        id: ids::ASSET_LIST,
+        describes: "the output of enth asset list (a patch's audio assets: id, rate, frames, present or missing, provenance, the modules that play each)",
+        generate: gen_schema::<AssetListOut>,
+    },
+    Entry {
+        name: "asset-add",
+        id: ids::ASSET_ADD,
+        describes: "the output of enth asset add (a sound file put into a patch as an asset, or a missing asset's data put back)",
+        generate: gen_schema::<AssetAddOut>,
+    },
+    Entry {
+        name: "asset-verify",
+        id: ids::ASSET_VERIFY,
+        describes: "the output of enth asset verify (whether every asset's data is there and hashes to its id, and how to recover the rest)",
+        generate: gen_schema::<AssetVerifyOut>,
+    },
+    Entry {
+        name: "asset-extract",
+        id: ids::ASSET_EXTRACT,
+        describes: "the output of enth asset extract (an asset written as a mono 16-bit WAV, exactly)",
+        generate: gen_schema::<AssetExtractOut>,
+    },
+    Entry {
+        name: "asset-strip",
+        id: ids::ASSET_STRIP,
+        describes: "the output of enth asset strip (assets' data removed from a patch, each kept as a reference)",
+        generate: gen_schema::<AssetStripOut>,
     },
 ];
 

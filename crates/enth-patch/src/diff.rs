@@ -11,6 +11,8 @@
 //! be invalid in a state between the two (a module's rate scope changing under it), so the second plan takes every
 //! route out first and puts `b`'s back at the end, when the modules and values they refer to are final.
 
+use std::sync::Arc;
+
 use crate::addr::{MacroIndex, ModuleId, ParamAddr, Position, RouteAddr, SlotIndex, Target};
 use crate::catalogue::Builtin;
 use crate::model::{ModuleInstance, Patch, Route, Section};
@@ -20,9 +22,11 @@ use crate::ops::{Op, apply};
 /// `b`, `None` otherwise (the list is not trusted, it is checked).
 ///
 /// The engine stamp (`Patch::engine`, "authored on") is the one thing ops never change, so it is left out of the
-/// comparison: applying the result to `a` gives `b` with `a`'s stamp. Order of the ops: routes `b` does not have,
+/// comparison: applying the result to `a` gives `b` with `a`'s stamp. Order of the ops: asset bindings and entries
+/// `b` does not have, `b`'s entries that differ (lane TEX), routes `b` does not have,
 /// modules `b` does not have (the amplitude envelope last), modules `a` does not have, the amplitude envelope, the
-/// order inside each section, module values, enabled flags and labels, the built-in `voice` and `master`, routes in
+/// order inside each section, module values, enabled flags and labels, `b`'s asset bindings, the built-in `voice` and
+/// `master`, routes in
 /// `b`'s summation order, macros, slots, metadata. Identical patches give `Some(vec![])`.
 ///
 /// An editor preset load is built on it (`Session::load_preset` in `enth-session`): one history entry with these
@@ -83,6 +87,32 @@ fn plan(a: &Patch, b: &Patch, strip_routes: bool) -> Option<Vec<Op>> {
     };
     let same_module =
         |p: &Patch, m: &ModuleInstance| p.find(&m.id).is_some_and(|(_, o)| o.kind == m.kind);
+    // 0. Assets (lane TEX): bindings b does not have go first, then the entries b does not have (no module plays
+    //    them any more), then b's entries that differ; b's bindings come once its modules are in place (6b).
+    for (module, id) in &a.assets.uses {
+        if b.assets.uses.get(module) != Some(id) {
+            w.push(Op::UseAsset {
+                module: module.clone(),
+                asset: None,
+            })?;
+        }
+    }
+    for id in a.assets.entries.keys() {
+        if !b.assets.entries.contains_key(id) {
+            w.push(Op::SetAsset {
+                id: *id,
+                asset: None,
+            })?;
+        }
+    }
+    for (id, entry) in &b.assets.entries {
+        if w.cur.assets.entries.get(id) != Some(entry) {
+            w.push(Op::SetAsset {
+                id: *id,
+                asset: Some(Arc::clone(entry)),
+            })?;
+        }
+    }
     // 1. Routes b does not have (all of them in the second plan).
     for r in &a.routes {
         if strip_routes || !b.routes.iter().any(|x| same_route(x, r)) {
@@ -176,6 +206,15 @@ fn plan(a: &Patch, b: &Patch, strip_routes: bool) -> Option<Vec<Op>> {
             w.push(Op::SetLabel {
                 id: m.id.clone(),
                 label: m.label.clone(),
+            })?;
+        }
+    }
+    // 6b. b's asset bindings (lane TEX).
+    for (module, id) in &b.assets.uses {
+        if w.cur.assets.uses.get(module) != Some(id) {
+            w.push(Op::UseAsset {
+                module: module.clone(),
+                asset: Some(*id),
             })?;
         }
     }

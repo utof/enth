@@ -1,0 +1,115 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "AssetOut": {
+      "additionalProperties": false,
+      "description": "One asset entry of a patch.",
+      "properties": {
+        "frames": {
+          "description": "Frames (mono).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The id: 64 hex digits, SHA-256 of the canonical PCM (`enth-asset-a1`, rate, frames, samples).",
+          "type": "string"
+        },
+        "licence": {
+          "description": "Its licence, if said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The display name, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peak_db": {
+          "description": "Peak level in dBFS, when the data is present.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rate": {
+          "description": "Samples per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seconds": {
+          "description": "Seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "short": {
+          "description": "Its first 12 digits, for people (8 or more name it in `--ops` and here).",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the sound comes from, if said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "`present` (the data is in the patch), `missing` (a reference: the modules that play it are silent) or\n`damaged` (the file held data that does not hash to the id, so it loaded as missing).",
+          "type": "string"
+        },
+        "used_by": {
+          "description": "The modules that play it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "short",
+        "rate",
+        "frames",
+        "seconds",
+        "status",
+        "used_by"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.asset-extract/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth asset extract` (`enth.asset-extract/1`).",
+  "properties": {
+    "asset": {
+      "$ref": "#/$defs/AssetOut",
+      "description": "The entry."
+    },
+    "schema": {
+      "const": "enth.asset-extract/1",
+      "description": "`enth.asset-extract/1`.",
+      "type": "string"
+    },
+    "wav": {
+      "description": "The WAV written: mono 16-bit PCM at the asset's rate, the samples exactly (adding it back gives the same id).",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "asset",
+    "wav"
+  ],
+  "title": "AssetExtractOut",
+  "type": "object"
+}

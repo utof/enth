@@ -1,0 +1,146 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "AssetOut": {
+      "additionalProperties": false,
+      "description": "One asset entry of a patch.",
+      "properties": {
+        "frames": {
+          "description": "Frames (mono).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The id: 64 hex digits, SHA-256 of the canonical PCM (`enth-asset-a1`, rate, frames, samples).",
+          "type": "string"
+        },
+        "licence": {
+          "description": "Its licence, if said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The display name, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peak_db": {
+          "description": "Peak level in dBFS, when the data is present.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rate": {
+          "description": "Samples per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seconds": {
+          "description": "Seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "short": {
+          "description": "Its first 12 digits, for people (8 or more name it in `--ops` and here).",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the sound comes from, if said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "`present` (the data is in the patch), `missing` (a reference: the modules that play it are silent) or\n`damaged` (the file held data that does not hash to the id, so it loaded as missing).",
+          "type": "string"
+        },
+        "used_by": {
+          "description": "The modules that play it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "short",
+        "rate",
+        "frames",
+        "seconds",
+        "status",
+        "used_by"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.asset-list/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth asset list` (`enth.asset-list/1`).",
+  "properties": {
+    "assets": {
+      "description": "The entries, in id order.",
+      "items": {
+        "$ref": "#/$defs/AssetOut"
+      },
+      "type": "array"
+    },
+    "embedded_frames": {
+      "description": "Frames of data the patch holds, all entries together (references count 0).",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_assets": {
+      "description": "The most entries a patch holds (8).",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_embedded_frames": {
+      "description": "The most a patch holds (131,072).",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "missing": {
+      "description": "How many entries are missing or damaged.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "patch": {
+      "description": "The patch, as given.",
+      "type": "string"
+    },
+    "schema": {
+      "const": "enth.asset-list/1",
+      "description": "`enth.asset-list/1`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "patch",
+    "assets",
+    "embedded_frames",
+    "max_embedded_frames",
+    "max_assets",
+    "missing"
+  ],
+  "title": "AssetListOut",
+  "type": "object"
+}

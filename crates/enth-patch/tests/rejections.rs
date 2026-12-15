@@ -226,7 +226,9 @@ fn unreachable_for_now(code: &str) -> bool {
     // `audio_into_sync_master` needs an audio route into the hard-sync master, an `osc`, and no `osc` parameter is an
     // `audio` input. Its logic is tested in `validate.rs` (with a kind that has one) and in `enth-engine`'s
     // `routing.rs` (against the run order).
+    // `asset_in_use` needs a module that plays an asset, and no kind plays one until lane TEX's Part 3 adds one.
     code == "audio_into_sync_master"
+        || (code == "asset_in_use" && enth_patch::catalogue::ASSET_KINDS.is_empty())
 }
 
 #[test]
@@ -1519,7 +1521,175 @@ fn every_refusal_has_its_code_path_and_hint() {
         &[("generators[0]", "wrong_value_count")],
     );
 
+    asset_cases(&mut c, &p);
     c.done();
+}
+
+/// Lane TEX: the asset entries and bindings (docs/assets.md), in files, ops and the wire form.
+fn asset_cases(c: &mut Checks, p: &Patch) {
+    use enth_patch::asset::{Asset, AssetId, MAX_ASSETS};
+    use std::sync::Arc;
+    let a = Arc::new(Asset::from_pcm(48_000, vec![0, 100, -100, 50]).unwrap());
+    let id = a.id();
+    let entry =
+        || json!({"id": id.to_hex(), "rate": 48000, "frames": 4, "pcm16": a.pcm16().unwrap()});
+    c.file(
+        "asset: a rate out of range",
+        |v| v["assets"] = json!([{"id": id.to_hex(), "rate": 4000, "frames": 4}]),
+        &[("assets[0]", "bad_asset")],
+    );
+    c.file(
+        "asset: an id that is not hex",
+        |v| v["assets"] = json!([{"id": "abc", "rate": 48000, "frames": 4}]),
+        &[("assets[0]", "bad_asset")],
+    );
+    c.file(
+        "asset: listed twice",
+        |v| v["assets"] = json!([entry(), entry()]),
+        &[("assets[1].id", "bad_asset")],
+    );
+    c.file(
+        "asset: damaged data loads as a missing asset",
+        |v| {
+            let mut e = entry();
+            e["pcm16"] = json!("AAAAAAAAAAA=");
+            v["assets"] = json!([e]);
+        },
+        &[],
+    );
+    c.file(
+        "asset: a binding to no entry",
+        |v| v["generators"][0]["asset"] = json!("0123456789abcdef"),
+        &[("generators[0].asset", "unknown_asset")],
+    );
+    c.file(
+        "asset: a binding on a kind that plays none",
+        |v| {
+            v["assets"] = json!([entry()]);
+            v["generators"][0]["asset"] = json!(id.to_hex());
+        },
+        &[("generators[0].asset", "no_asset_input")],
+    );
+    c.file_text(
+        "asset: an unknown field in an entry",
+        &{
+            let mut v = rich_json();
+            let mut e = entry();
+            e["loop"] = json!(true);
+            v["assets"] = json!([e]);
+            v.to_string()
+        },
+        &[("", "bad_file")],
+    );
+    let mut with = p.clone();
+    apply(
+        &mut with,
+        Op::SetAsset {
+            id,
+            asset: Some(Arc::clone(&a)),
+        },
+    )
+    .unwrap();
+    c.op(
+        "set_asset: an entry under another id",
+        p,
+        &Op::SetAsset {
+            id: AssetId([7; 32]),
+            asset: Some(Arc::clone(&a)),
+        },
+        "bad_asset",
+    );
+    c.op(
+        "set_asset: removing what is not there",
+        p,
+        &Op::SetAsset { id, asset: None },
+        "unknown_asset",
+    );
+    c.op(
+        "use_asset: an oscillator",
+        &with,
+        &Op::UseAsset {
+            module: m("osc1"),
+            asset: Some(id),
+        },
+        "no_asset_input",
+    );
+    c.op(
+        "use_asset: no such module",
+        &with,
+        &Op::UseAsset {
+            module: m("osc9"),
+            asset: Some(id),
+        },
+        "unknown_module",
+    );
+    let mut full = p.clone();
+    for i in 0..MAX_ASSETS {
+        let e = Arc::new(Asset::from_pcm(48_000, vec![i as i16; 4]).unwrap());
+        apply(
+            &mut full,
+            Op::SetAsset {
+                id: e.id(),
+                asset: Some(e),
+            },
+        )
+        .unwrap();
+    }
+    c.op(
+        "set_asset: one entry too many",
+        &full,
+        &Op::SetAsset {
+            id,
+            asset: Some(Arc::clone(&a)),
+        },
+        "too_many",
+    );
+    let big = Arc::new(Asset::from_pcm(48_000, vec![1; 100_000]).unwrap());
+    let big2 = Arc::new(Asset::from_pcm(48_000, vec![2; 100_000]).unwrap());
+    let mut one_big = p.clone();
+    apply(
+        &mut one_big,
+        Op::SetAsset {
+            id: big.id(),
+            asset: Some(big),
+        },
+    )
+    .unwrap();
+    c.op(
+        "set_asset: over the patch's frames",
+        &one_big,
+        &Op::SetAsset {
+            id: big2.id(),
+            asset: Some(big2),
+        },
+        "bad_asset",
+    );
+    c.wire(
+        "wire: an asset prefix that names nothing",
+        &with,
+        r#"[{"use_asset":"osc1","to":"00000000"}]"#,
+        &[("ops[0].to", "unknown_asset")],
+    );
+    c.wire(
+        "wire: data that is not the id's",
+        &with,
+        &json!([{"asset": id.to_hex(), "to": {"rate": 48000, "frames": 4, "pcm16": "AAAAAAAAAAA="}}])
+            .to_string(),
+        &[("ops[0].to.pcm16", "bad_asset")],
+    );
+    c.wire(
+        "wire: an entry with a stray field",
+        &with,
+        &json!([{"asset": id.to_hex(), "to": {"rate": 48000, "frames": 4, "loop": true}}])
+            .to_string(),
+        &[("ops[0].to", "bad_asset")],
+    );
+    c.wire(
+        "wire: an asset (by prefix) to an oscillator",
+        &with,
+        &json!([{"use_asset": "osc1", "to": &id.to_hex()[..10]}]).to_string(),
+        &[("ops[0]", "no_asset_input")],
+    );
 }
 
 /// Canonical storage, checked on the stored bits: `-0.0` is `0.0`, the top of a periodic range is its bottom, and

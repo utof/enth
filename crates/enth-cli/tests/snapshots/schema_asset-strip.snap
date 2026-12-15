@@ -1,0 +1,59 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$id": "enth.asset-strip/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth asset strip` (`enth.asset-strip/1`).",
+  "properties": {
+    "bytes_after": {
+      "description": "And after.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "bytes_before": {
+      "description": "The patch text's size before, in bytes.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "notes": {
+      "description": "What the stripped patch sounds like now, and how to put the data back.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "patch": {
+      "description": "The patch written (none with `--dry-run`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema": {
+      "const": "enth.asset-strip/1",
+      "description": "`enth.asset-strip/1`.",
+      "type": "string"
+    },
+    "stripped": {
+      "description": "The ids whose data was removed (each stays as a reference).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "stripped",
+    "bytes_before",
+    "bytes_after",
+    "notes"
+  ],
+  "title": "AssetStripOut",
+  "type": "object"
+}

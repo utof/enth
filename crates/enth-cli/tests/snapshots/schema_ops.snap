@@ -12,6 +12,13 @@ expression: v
           "description": "The kind key.",
           "type": "string"
         },
+        "asset": {
+          "description": "The id of an asset entry for it to play (an asset kind only; lane TEX).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "at": {
           "description": "`section[index]` (default: the end of the kind's section).",
           "type": [
@@ -67,6 +74,82 @@ expression: v
       },
       "required": [
         "amp_env"
+      ],
+      "type": "object"
+    },
+    "AssetEntryDoc": {
+      "additionalProperties": false,
+      "description": "The entry an `asset` op puts: an [`AssetDoc`] without its id.",
+      "properties": {
+        "frames": {
+          "description": "Frames.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "licence": {
+          "description": "Its licence.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Display name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pcm16": {
+          "description": "The samples (base64 of little-endian i16); absent for a reference.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rate": {
+          "description": "Samples per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "Where the sound comes from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rate",
+        "frames"
+      ],
+      "type": "object"
+    },
+    "AssetOp": {
+      "additionalProperties": false,
+      "description": "`asset` (lane TEX).",
+      "properties": {
+        "asset": {
+          "description": "The entry's id: 64 hex digits, or 8 or more that start exactly one entry's id.",
+          "type": "string"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetEntryDoc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The entry (its `id` comes from `asset`), or null to remove it."
+        }
+      },
+      "required": [
+        "asset"
       ],
       "type": "object"
     },
@@ -226,6 +309,14 @@ expression: v
         {
           "$ref": "#/$defs/MetaOp",
           "description": "`{\"meta\": {\"name\": \"Soft pluck\"}}`: change metadata fields."
+        },
+        {
+          "$ref": "#/$defs/AssetOp",
+          "description": "`{\"asset\": \"3f0c…\", \"to\": {\"rate\": 48000, \"frames\": 4800, \"pcm16\": \"…\"}}`: put, replace or (with null) remove an\naudio asset entry (lane TEX)."
+        },
+        {
+          "$ref": "#/$defs/UseAssetOp",
+          "description": "`{\"use_asset\": \"attack1\", \"to\": \"3f0c12ab\"}`: give a module of an asset kind an entry to play, or (with null)\ntake it away (lane TEX)."
         }
       ],
       "description": "One op of the ops JSON (`--ops`). Values are plain numbers in the parameter's unit, unit strings (`\"1.2kHz\"`,\n`\"600ms\"`, `\"-6dB\"`), enum keys or booleans. The verb is the key that names it."
@@ -382,6 +473,27 @@ expression: v
       },
       "required": [
         "unroute"
+      ],
+      "type": "object"
+    },
+    "UseAssetOp": {
+      "additionalProperties": false,
+      "description": "`use_asset` (lane TEX).",
+      "properties": {
+        "to": {
+          "description": "The entry's id (or 8+ digits of it), or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "use_asset": {
+          "description": "The module id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "use_asset"
       ],
       "type": "object"
     }

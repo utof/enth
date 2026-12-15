@@ -448,6 +448,9 @@ pub enum ModuleKind {
     Pad = 27,
 }
 
+/// The kinds that play an audio asset ([`ModuleKind::takes_asset`]; lane TEX).
+pub const ASSET_KINDS: &[ModuleKind] = &[];
+
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
 #[derive(Clone, Copy, Debug)]
 pub struct ModuleSpec {
@@ -962,6 +965,13 @@ impl ModuleKind {
     #[inline]
     pub const fn is_hidden(self) -> bool {
         self.spec().hidden
+    }
+
+    /// Whether a module of this kind plays an audio asset of the patch (lane TEX, docs/assets.md): only these kinds
+    /// take an `asset` binding ([`crate::asset::Assets::uses`]); a binding on any other is `no_asset_input`.
+    #[inline]
+    pub fn takes_asset(self) -> bool {
+        ASSET_KINDS.contains(&self)
     }
 
     /// Every kind the Add menu, `enth modules`, the generator, `lesson-coverage` and user-facing suggestions may

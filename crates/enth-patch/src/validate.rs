@@ -262,7 +262,88 @@ fn violations_with(p: &Patch, master_kind: ModuleKind) -> Vec<Violation> {
             Ok(_) => {}
         }
     }
+    check_assets(p, &mut out);
     out
+}
+
+/// The asset table's invariants (lane TEX, docs/assets.md): each binding's module exists and is of an asset kind,
+/// each binding names an entry, each entry is keyed by its own id, and the caps hold. Bindings are reported where
+/// the file writes them (`generators[1].asset`), the rest under `assets`.
+fn check_assets(p: &Patch, out: &mut Vec<Violation>) {
+    use crate::asset::{MAX_ASSETS, MAX_EMBEDDED_FRAMES};
+    if p.assets.is_empty() {
+        return;
+    }
+    for (module, id) in &p.assets.uses {
+        let Some((pos, m)) = p.find(module) else {
+            out.push(Violation::new(
+                "assets",
+                PatchError::UnknownModule {
+                    id: module.to_string(),
+                    existing: crate::ops::existing_ids(p),
+                },
+            ));
+            continue;
+        };
+        let at = format!("{}[{}].asset", pos.section, pos.index);
+        if !m.kind.takes_asset() {
+            out.push(Violation::new(
+                &at,
+                PatchError::NoAssetInput {
+                    id: module.to_string(),
+                    kind: m.kind,
+                },
+            ));
+        }
+        if !p.assets.entries.contains_key(id) {
+            out.push(Violation::new(
+                at,
+                PatchError::UnknownAsset {
+                    id: id.to_hex(),
+                    existing: p
+                        .assets
+                        .entries
+                        .keys()
+                        .map(crate::asset::AssetId::to_hex)
+                        .collect(),
+                },
+            ));
+        }
+    }
+    for (i, (key, a)) in p.assets.entries.iter().enumerate() {
+        if *key != a.id() {
+            out.push(Violation::new(
+                format!("assets[{i}].id"),
+                PatchError::BadAsset {
+                    message: format!(
+                        "the entry under {} is asset {}",
+                        key.short(),
+                        a.id().short()
+                    ),
+                },
+            ));
+        }
+    }
+    if p.assets.entries.len() > MAX_ASSETS {
+        out.push(Violation::new(
+            "assets",
+            PatchError::TooMany {
+                what: "assets",
+                max: MAX_ASSETS,
+            },
+        ));
+    }
+    let embedded = p.assets.embedded_frames();
+    if embedded > MAX_EMBEDDED_FRAMES {
+        out.push(Violation::new(
+            "assets",
+            PatchError::BadAsset {
+                message: format!(
+                    "the assets hold {embedded} frames of data; a patch holds at most {MAX_EMBEDDED_FRAMES}"
+                ),
+            },
+        ));
+    }
 }
 
 /// What a route carries (S2a, lane RTE).
