@@ -29,7 +29,7 @@ exit: 0
   "journal": "[TMP]/enth-journal.jsonl",
   "matched": 1,
   "mode": "list",
-  "schema": "enth.journal-list/1",
+  "schema": "enth.journal-list/2",
   "total": 3,
   "withdrawn": 0
 }

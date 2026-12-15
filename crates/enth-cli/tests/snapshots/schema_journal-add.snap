@@ -27,7 +27,7 @@ expression: v
     },
     "JournalEntry": {
       "additionalProperties": false,
-      "description": "One decision, as a line of the journal (`enth.journal-entry/1`): the take that was chosen, those it was chosen over,\nand why, with what identifies the sound.",
+      "description": "One decision, as a line of the journal (`enth.journal-entry/2`; version 1, without `host_params`, is still read): the\ntake that was chosen, those it was chosen over, and why, with what identifies the sound.",
       "properties": {
         "at": {
           "description": "When it was recorded: UTC, `2026-12-15T09:30:00Z` (`--at` sets it, for scripts and tests).",
@@ -75,7 +75,7 @@ expression: v
           "type": "array"
         },
         "schema": {
-          "description": "`enth.journal-entry/1`.",
+          "description": "`enth.journal-entry/2` (`/1` for a line an enth before 2026-12-15's lane FIX wrote).",
           "type": "string"
         },
         "source": {
@@ -157,11 +157,20 @@ expression: v
           ]
         },
         "fingerprint": {
-          "description": "The patch fingerprint (`fp2:`, `enth rpp`'s definition, over the patch's text); null when the file could not be\nread and the manifest gave none.",
+          "description": "The patch fingerprint (`fp2:`, `enth rpp`'s definition, over the patch's text with the `host_params` values as\n`null`); null when the file could not be read and the manifest gave none.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "host_params": {
+          "description": "The host parameters (REAPER's indices: 0-7 the macros, 8-71 the slots) whose values automation drove in the\ninstance the patch was heard in, so the fingerprint leaves them out, as `enth rpp` does (an `enth rpp audition`\nmanifest's instance); left out for a patch file on its own, whose fingerprint counts every value (version 2,\nlane FIX: `find --patch FILE` takes the file's fingerprint with these left out too).",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -245,10 +254,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.journal-add/1",
+  "$id": "enth.journal-add/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.journal-add/1`: the entry appended.",
+  "description": "`enth.journal-add/2`: the entry appended (version 2: the entry's version 2).",
   "properties": {
     "entry": {
       "$ref": "#/$defs/JournalEntry",
@@ -270,8 +279,8 @@ expression: v
       "type": "array"
     },
     "schema": {
-      "const": "enth.journal-add/1",
-      "description": "`enth.journal-add/1`.",
+      "const": "enth.journal-add/2",
+      "description": "`enth.journal-add/2`.",
       "type": "string"
     }
   },

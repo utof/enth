@@ -1271,3 +1271,152 @@ fn check_sees_what_the_project_plays_without_a_capture() {
         c.notes
     );
 }
+
+/// Lane FIX (2026-12-15, lane DOC's finding 1): `rpp check`'s notes say one true thing about the playing in each case.
+/// With a `played` record and the saved project the playing IS checked (with or without `--performance`, with or
+/// without a performance recorded at the audition); with an `enth.rpp-audition/2` record or `--exchange` it is
+/// checked only through `--performance`, and not at all without one.
+#[test]
+fn check_notes_say_whether_the_playing_was_checked() {
+    let s = Scratch::new("rpp-audition-check-notes");
+    std::fs::create_dir_all(s.path("song")).unwrap();
+    let song = s.path("song/song.rpp");
+    let data = format!("{}/tests/data", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(format!("{data}/reaper-7.82-song.rpp")).unwrap();
+    std::fs::write(&song, &text).unwrap();
+    let receipt = s.path("b.receipt.json");
+    let o = run(&[
+        "perf",
+        "from-reaper",
+        &format!("{data}/reaper-7.82-song-bass.capture.json"),
+        "--out",
+        &s.path("b.perf.json"),
+        "--receipt",
+        &receipt,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let template = stand_in(&wav(&s));
+    let audition = |out: &str, extra: &[&str]| {
+        let mut a = vec![
+            "rpp",
+            "audition",
+            song.as_str(),
+            "--sources",
+            "mix",
+            "--reaper-command",
+            template.as_str(),
+            "--out",
+            out,
+        ];
+        a.extend_from_slice(extra);
+        let o = run(&a);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+    };
+    let with = s.path("with");
+    audition(&with, &["--performance", &receipt]);
+    let without = s.path("without");
+    audition(
+        &without,
+        &[
+            "--fx",
+            "{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}",
+            "--start",
+            "1.5",
+            "--end",
+            "6",
+        ],
+    );
+    let check = |clips: &str, extra: &[&str]| -> RppCheckOut {
+        let mut a = vec!["rpp", "check", clips];
+        a.extend_from_slice(extra);
+        let o = run(&a);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        serde_json::from_value(json(&o)).unwrap()
+    };
+    let says = |c: &RppCheckOut, what: &str| c.notes.iter().any(|n| n.contains(what));
+    let not_checked = "whether the playing changed is not checked";
+    let moved = s.write(
+        "song/moved.rpp",
+        &text.replacen("PT 4 0.7 0", "PT 4 0.55 0", 1),
+    );
+
+    // A /3 record, the saved project: the playing is checked from it, whatever else is given or recorded.
+    for (clips, extra) in [
+        (&with, vec![]),
+        (&with, vec!["--performance", receipt.as_str()]),
+        (&without, vec![]),
+    ] {
+        let c = check(clips, &extra);
+        assert!(c.all_fresh, "{c:?}");
+        assert!(!says(&c, "not checked"), "{extra:?}: {:?}", c.notes);
+        assert!(
+            says(&c, "is what it played at the audition"),
+            "{:?}",
+            c.notes
+        );
+        let mut on_moved = extra.clone();
+        on_moved.extend(["--project", moved.as_str()]);
+        let c = check(clips, &on_moved);
+        assert!(c.clips.iter().all(|x| x.why == ["performance_changed"]));
+        assert!(!says(&c, "not checked"), "{on_moved:?}: {:?}", c.notes);
+        assert!(
+            says(&c, "plays the instance something else"),
+            "{:?}",
+            c.notes
+        );
+    }
+    // The capture recorded and none given now: said, and the playing still checked.
+    let c = check(&with, &[]);
+    assert!(says(&c, "no --performance given now"), "{:?}", c.notes);
+
+    // A /2 record (no `played`): checked through --performance only, else not at all.
+    let record = std::path::Path::new(&with).join("rpp-audition.json");
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+    v["schema"] = "enth.rpp-audition/2".into();
+    let m = v.as_object_mut().unwrap();
+    m.remove("played");
+    m.remove("time0_s");
+    std::fs::write(&record, v.to_string()).unwrap();
+    let c = check(&with, &[]);
+    assert!(
+        says(&c, not_checked) && says(&c, "enth.rpp-audition/2"),
+        "{:?}",
+        c.notes
+    );
+    assert!(!says(&c, "is what it played"), "{:?}", c.notes);
+    let c = check(&with, &["--performance", &receipt]);
+    assert!(!says(&c, "not checked"), "{:?}", c.notes);
+    assert!(says(&c, "through --performance alone"), "{:?}", c.notes);
+
+    // --exchange: the project's playing is not compared, so only --performance checks it.
+    let r: RppAuditionOut = serde_json::from_slice(
+        &std::fs::read(std::path::Path::new(&without).join("rpp-audition.json")).unwrap(),
+    )
+    .unwrap();
+    let x = s.write(
+        "x.exchange.json",
+        &format!(
+            r#"{{"schema":"enth.exchange/3","fingerprint":"{}","fx_guid":"{{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}}","format":"CLAP","track":"bass","fx_index":0,"host_params":[0,1],"event":"export","at":"2026-12-15T00:00:00Z"}}"#,
+            r.patches[0].fingerprint
+        ),
+    );
+    let c = check(&without, &["--exchange", &x]);
+    assert!(
+        says(&c, not_checked) && says(&c, "--exchange"),
+        "{:?}",
+        c.notes
+    );
+    // Stale against the live record: the hint names the project to audition again, never the record.
+    let y = s.write(
+        "y.exchange.json",
+        r#"{"schema":"enth.exchange/3","fingerprint":"fp2:0000000000000000","fx_guid":"{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}","format":"CLAP","track":"bass","fx_index":0,"host_params":[0,1],"event":"export","at":"2026-12-15T00:00:00Z"}"#,
+    );
+    let c = check(&without, &["--exchange", &y]);
+    assert_eq!(c.stale, 1, "{c:?}");
+    assert!(
+        !c.hint.contains("exchange.json") && c.hint.contains("song.rpp"),
+        "{}",
+        c.hint
+    );
+}

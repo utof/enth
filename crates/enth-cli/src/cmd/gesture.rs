@@ -60,6 +60,14 @@ use crate::wav::{self, Bits};
 
 /// The most moments.
 const MAX_MOMENTS: usize = 32;
+/// The defaults of the settings `rerun` repeats when they differ (lane FIX).
+const DEFAULT_TOLERANCE: f64 = 3.0;
+const DEFAULT_WINDOW_MS: f64 = 120.0;
+const DEFAULT_HOP_MS: f64 = 50.0;
+const DEFAULT_BUDGET: usize = 48;
+const DEFAULT_FRAME_BUDGET: usize = 12;
+const DEFAULT_SEED: u64 = 1;
+const DEFAULT_SWEEPS: usize = 3;
 /// The default number of automatic moments.
 const DEFAULT_AUTO: usize = 4;
 /// The longest window, ms.
@@ -121,7 +129,7 @@ pub struct Args {
     pub pin: Option<String>,
     /// The simplification's bound: no dense point further than this from the simplified curve, in % of the
     /// control's range.
-    #[arg(long, value_name = "PCT", default_value_t = 3.0)]
+    #[arg(long, value_name = "PCT", default_value_t = DEFAULT_TOLERANCE)]
     pub tolerance: f64,
     /// The most points per control.
     #[arg(long, value_name = "N")]
@@ -130,19 +138,19 @@ pub struct Args {
     #[arg(long, value_name = "D")]
     pub max_loss: Option<f64>,
     /// The window each frame judges, ms (50 to 1000).
-    #[arg(long, value_name = "MS", default_value_t = 120.0)]
+    #[arg(long, value_name = "MS", default_value_t = DEFAULT_WINDOW_MS)]
     pub window: f64,
     /// The most time between frames of the dense grid, ms (0: the moments and pins only; else 5 or more).
-    #[arg(long, value_name = "MS", default_value_t = 50.0)]
+    #[arg(long, value_name = "MS", default_value_t = DEFAULT_HOP_MS)]
     pub hop: f64,
     /// Renders per moment.
-    #[arg(long, value_name = "N", default_value_t = 48)]
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_BUDGET)]
     pub budget: usize,
     /// Renders per grid frame.
-    #[arg(long, value_name = "N", default_value_t = 12)]
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_FRAME_BUDGET)]
     pub frame_budget: usize,
     /// The search seed: the same one repeats the fit exactly.
-    #[arg(long, value_name = "SEED", default_value_t = 1)]
+    #[arg(long, value_name = "SEED", default_value_t = DEFAULT_SEED)]
     pub seed: u64,
     /// Replace the performance's own moves of a fitted macro (refused without it).
     #[arg(long)]
@@ -156,7 +164,7 @@ pub struct Args {
     /// The causal fit's passes over the phrase, 1 to 8: the first sees nothing after a frame (its candidates hold),
     /// each later one sees the pass before's settings there (a fast move is met, not chased). Each pass costs about
     /// one more pass of renders. Unused by `held`.
-    #[arg(long, value_name = "N", default_value_t = 3)]
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_SWEEPS)]
     pub sweeps: usize,
     /// Write the merged performance, the renders (dense, simplified, a patch target's), the ops, and the audition
     /// command's clips' sources here.
@@ -175,6 +183,69 @@ pub struct Args {
 // ---------------------------------------------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------------------------------------------
+
+/// A word of a printed command, quoted for `sh` when it needs it.
+fn quote(s: &str) -> String {
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-@:,=+".contains(c))
+    {
+        s.to_owned()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+/// The flags that repeat this run after the same inputs (`PATCH`, `--target`, `--target-perf` and the performance:
+/// `--perf`, `--note`, `--vel`, `--hold`, `--dur`): the moments as `--at` (picked ones too) and every setting given
+/// other than its default, quoted for `sh` (lane FIX, 2026-12-15: it held only `--at` and `--pin`, so a held fit's
+/// rerun ran the causal fit). Not repeated: `--out`, `--full` and `--workers`, which change no fitted value.
+fn rerun_flags(args: &Args, at: &str) -> String {
+    let mut flags: Vec<String> = Vec::new();
+    let mut flag = |name: &str, value: String| flags.push(format!("--{name} {}", quote(&value)));
+    if !args.controls.is_empty() {
+        flag("controls", args.controls.join(","));
+    }
+    flag("at", at.to_owned());
+    if let Some(p) = &args.pin {
+        flag("pin", p.clone());
+    }
+    // A flag's value against its default, both parsed the same way: the same bits or not.
+    let differs = |v: f64, d: f64| v.to_bits() != d.to_bits();
+    if differs(args.tolerance, DEFAULT_TOLERANCE) {
+        flag("tolerance", args.tolerance.to_string());
+    }
+    if let Some(n) = args.max_points {
+        flag("max-points", n.to_string());
+    }
+    if let Some(d) = args.max_loss {
+        flag("max-loss", d.to_string());
+    }
+    if differs(args.window, DEFAULT_WINDOW_MS) {
+        flag("window", args.window.to_string());
+    }
+    if differs(args.hop, DEFAULT_HOP_MS) {
+        flag("hop", args.hop.to_string());
+    }
+    if args.budget != DEFAULT_BUDGET {
+        flag("budget", args.budget.to_string());
+    }
+    if args.frame_budget != DEFAULT_FRAME_BUDGET {
+        flag("frame-budget", args.frame_budget.to_string());
+    }
+    if args.seed != DEFAULT_SEED {
+        flag("seed", args.seed.to_string());
+    }
+    if args.fit == Fit::Held {
+        flag("fit", "held".to_owned());
+    } else if args.sweeps != DEFAULT_SWEEPS {
+        flag("sweeps", args.sweeps.to_string());
+    }
+    if args.replace {
+        flags.push("--replace".to_owned());
+    }
+    flags.join(" ")
+}
 
 fn check_settings(args: &Args) -> Result<(), CliError> {
     game::check_workers(args.workers)?;
@@ -1503,15 +1574,6 @@ pub fn run(args: &Args, stdin: &str) -> Res {
                 None if target.start_s > 0.0 => format!("{}@{}", target.source, target.start_s),
                 None => target.source.clone(),
             };
-            let quote = |s: &str| {
-                if s.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "/._-@:".contains(c))
-                {
-                    s.to_owned()
-                } else {
-                    format!("'{}'", s.replace('\'', "'\\''"))
-                }
-            };
             let clips = patchio::show(&dir.join("clips"));
             Some(format!(
                 "enth audition {} {} {} --labels target,dense,simplified --signals reference,synth,synth --out {}",
@@ -1543,20 +1605,17 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             }
         })
         .collect();
-    let mut rerun = format!(
-        "--at {}",
-        moments
+    let rerun = rerun_flags(
+        args,
+        &moments
             .iter()
             .map(|m| match &m.label {
                 Some(l) => format!("{}={l}", m.time_s),
                 None => m.time_s.to_string(),
             })
             .collect::<Vec<_>>()
-            .join(",")
+            .join(","),
     );
-    if let Some(p) = &args.pin {
-        let _ = write!(rerun, " --pin {p}");
-    }
     let fit_d: Vec<f64> = fit.fits.iter().map(|f| f.distance).collect();
     let distances = GestureDistancesOut {
         unmoved: mean(&unmoved.distances),

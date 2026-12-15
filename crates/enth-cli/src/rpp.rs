@@ -237,6 +237,31 @@ pub fn describe_driven(patch: &str, driven: &[usize]) -> Vec<String> {
         .collect()
 }
 
+/// The host parameters (0-71) that [`describe_driven`]'s names stand for (`macro1` is 0, `slot3 filter1.cutoff` is
+/// 10), sorted; a name of no host parameter is left out. For records that keep the names only (an audition's
+/// `instance.host_driven`).
+pub fn driven_from_names(names: &[String]) -> Vec<usize> {
+    let mut out: Vec<usize> = names
+        .iter()
+        .filter_map(|n| {
+            let head = n.split(' ').next().unwrap_or("");
+            let num = |prefix: &str| {
+                head.strip_prefix(prefix)
+                    .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+                    .and_then(|d| d.parse::<usize>().ok())
+            };
+            match (num("macro"), num("slot")) {
+                (Some(m), _) if (1..=MACROS).contains(&m) => Some(m - 1),
+                (_, Some(sl)) if (1..=SLOTS).contains(&sl) => Some(MACROS + sl - 1),
+                _ => None,
+            }
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Slot `slot`'s address (from 1) in the patch text.
 fn slot_address(b: &[u8], slot: usize) -> Option<String> {
     let (s, _) = Scan::new(b, 0).member(&["slots"]).ok()??;
@@ -1161,6 +1186,16 @@ mod tests {
                 "slot8 (empty)"
             ]
         );
+    }
+
+    #[test]
+    fn driven_names_read_back() {
+        let names = describe_driven(PATCH, &[0, 8, 10, 15, 71]);
+        assert_eq!(driven_from_names(&names), [0, 8, 10, 15, 71]);
+        let odd: Vec<String> = ["macro0", "macro9", "slot65", "slot", "cutoff", "macro2"]
+            .map(str::to_owned)
+            .to_vec();
+        assert_eq!(driven_from_names(&odd), [1]);
     }
 
     /// The cases the Lua library must give too (the `patch-exchange` REAPER scenario checks it on them), written by

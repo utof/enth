@@ -1,17 +1,17 @@
 //! **Owner: lane JRN** (2026-12-15). `enth journal`: an optional, local, append-only record of listening decisions.
-//! The file is JSON Lines, one record per line: a decision (`enth.journal-entry/1`) or the withdrawal of an earlier one
-//! (`enth.journal-withdraw/1`). Nothing else in the CLI reads it. The command outputs (`-add`, `-list`, `-show`,
+//! The file is JSON Lines, one record per line: a decision (`enth.journal-entry/2`, or `/1` from before lane FIX) or
+//! the withdrawal of an earlier one (`enth.journal-withdraw/1`). Nothing else in the CLI reads it. The command outputs (`-add`, `-list`, `-show`,
 //! `-forget`) carry the same records, with every number printed exactly, so what a command shows is what the file holds.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// One decision, as a line of the journal (`enth.journal-entry/1`): the take that was chosen, those it was chosen over,
-/// and why, with what identifies the sound.
+/// One decision, as a line of the journal (`enth.journal-entry/2`; version 1, without `host_params`, is still read): the
+/// take that was chosen, those it was chosen over, and why, with what identifies the sound.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalEntry {
-    /// `enth.journal-entry/1`.
+    /// `enth.journal-entry/2` (`/1` for a line an enth before 2026-12-15's lane FIX wrote).
     pub schema: String,
     /// `j-` and 10 hex digits: FNV-1a 64 of the entry with this field empty, so the same decision at the same second is
     /// the same id.
@@ -53,9 +53,15 @@ pub struct JournalPatch {
     /// The patch file, relative to the journal's folder when it is under it (else absolute); null for the project's
     /// own patch in an `enth rpp audition`.
     pub file: Option<String>,
-    /// The patch fingerprint (`fp2:`, `enth rpp`'s definition, over the patch's text); null when the file could not be
-    /// read and the manifest gave none.
+    /// The patch fingerprint (`fp2:`, `enth rpp`'s definition, over the patch's text with the `host_params` values as
+    /// `null`); null when the file could not be read and the manifest gave none.
     pub fingerprint: Option<String>,
+    /// The host parameters (REAPER's indices: 0-7 the macros, 8-71 the slots) whose values automation drove in the
+    /// instance the patch was heard in, so the fingerprint leaves them out, as `enth rpp` does (an `enth rpp audition`
+    /// manifest's instance); left out for a patch file on its own, whose fingerprint counts every value (version 2,
+    /// lane FIX: `find --patch FILE` takes the file's fingerprint with these left out too).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_params: Vec<usize>,
 }
 
 /// A clip, by file and content hash.
@@ -128,11 +134,11 @@ pub struct JournalDamage {
     pub why: String,
 }
 
-/// `enth.journal-add/1`: the entry appended.
+/// `enth.journal-add/2`: the entry appended (version 2: the entry's version 2).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalAddOut {
-    /// `enth.journal-add/1`.
+    /// `enth.journal-add/2`.
     pub schema: String,
     /// The journal file appended to.
     pub journal: String,
@@ -174,11 +180,11 @@ pub struct JournalRow {
     pub entry: Option<JournalEntry>,
 }
 
-/// `enth.journal-list/1`: entries newest first, from `list` or `find`.
+/// `enth.journal-list/2`: entries newest first, from `list` or `find` (version 2: the entries' version 2 with `--full`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalListOut {
-    /// `enth.journal-list/1`.
+    /// `enth.journal-list/2`.
     pub schema: String,
     /// The journal file read.
     pub journal: String,
@@ -211,11 +217,12 @@ pub struct JournalFileOut {
     pub state: String,
 }
 
-/// `enth.journal-show/1`: one entry, whole, with whether the files it names are still there.
+/// `enth.journal-show/2`: one entry, whole, with whether the files it names are still there (version 2: the entry's
+/// version 2).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalShowOut {
-    /// `enth.journal-show/1`.
+    /// `enth.journal-show/2`.
     pub schema: String,
     /// The journal file read.
     pub journal: String,

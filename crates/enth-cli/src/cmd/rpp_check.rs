@@ -204,6 +204,64 @@ fn from_exchange(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
     })
 }
 
+/// What the check knew about the playing.
+struct Playing<'a> {
+    audition: &'a RppAuditionOut,
+    /// The patch came from `--exchange` (the saved project's playing is then not compared).
+    exchange: bool,
+    /// The instance is not in the project now.
+    instance_gone: bool,
+    /// A performance was given now (`--performance`).
+    given_now: bool,
+    /// What the saved project plays the instance changed (`None`: not compared).
+    played_changed: Option<bool>,
+}
+
+/// The notes about the playing (lane FIX, 2026-12-15): one true statement per case. The playing is checked from the
+/// saved project whenever the record has `played` (an `enth.rpp-audition/3` record) and the instance is still there,
+/// with or without `--performance`; otherwise only a performance given now and recorded at the audition checks it.
+fn playing_notes(p: &Playing<'_>) -> Vec<String> {
+    let a = p.audition;
+    let window = format!("{}-{} s", a.window.start_s, a.window.end_s);
+    let recorded = a.performance.is_some();
+    let mut notes = Vec::new();
+    match p.played_changed {
+        Some(true) => notes.push(format!(
+            "the project plays the instance something else over {window} than at the audition (its envelopes, the MIDI reaching it or the tempo there): the clips' performance is out of date"
+        )),
+        Some(false) => notes.push(format!(
+            "what the saved project plays the instance over {window} (its envelopes, the MIDI reaching it, the tempo) is what it played at the audition"
+        )),
+        None => {}
+    }
+    if p.played_changed.is_some() {
+        if recorded && !p.given_now {
+            notes.push("no --performance given now: the playing is checked from the saved project alone (the capture's own fingerprint and span are compared only with a new receipt)".to_owned());
+        } else if !recorded && p.given_now {
+            notes.push("the audition recorded no performance, so the one given now is not compared: the playing is checked from the saved project".to_owned());
+        }
+        return notes;
+    }
+    if p.instance_gone {
+        return notes;
+    }
+    let why = if p.exchange {
+        "with --exchange what the saved project plays is not compared (the patch comes from the running REAPER, the project from its last save)"
+    } else {
+        "the audition recorded nothing of what the project plays (an enth.rpp-audition/2 record)"
+    };
+    notes.push(match (recorded, p.given_now) {
+        (true, true) => format!("{why}: the playing is checked through --performance alone"),
+        (true, false) => format!(
+            "{why}, and no --performance is given now: whether the playing changed is not checked (capture the same span again with the export action and give its receipt)"
+        ),
+        (false, _) => format!(
+            "{why}, and the audition recorded no performance (rpp audition --performance): whether the playing changed is not checked"
+        ),
+    });
+    notes
+}
+
 pub fn run(args: &Args) -> Res {
     let (file, a) = read_audition(&args.audition)?;
     let now = match (&args.exchange, &args.project) {
@@ -246,11 +304,6 @@ pub fn run(args: &Args) -> Res {
             ));
         }
     }
-    if a.performance.is_none() {
-        notes.push("the audition recorded no performance (rpp audition --performance): whether the playing changed is not checked".to_owned());
-    } else if performance_now.is_none() {
-        notes.push("no --performance given now: whether the playing changed is not checked (capture the same span again with the export action and give its receipt)".to_owned());
-    }
     notes.push("other tracks, their effects and the master are not compared: a track or mix clip can be out of date for reasons this does not see".to_owned());
 
     // Each patch's fingerprint now: the instance's for the baseline, the file's for a candidate.
@@ -279,14 +332,13 @@ pub fn run(args: &Args) -> Res {
         (Some(was), Some(is)) => Some(was.fingerprint != is.fingerprint),
         _ => None,
     };
-    if played_changed == Some(true) {
-        notes.push(format!(
-            "the project plays the instance something else over {}-{} s than at the audition (its envelopes, the MIDI reaching it or the tempo there): the clips' performance is out of date",
-            a.window.start_s, a.window.end_s
-        ));
-    } else if a.played.is_none() {
-        notes.push("the audition recorded nothing of what the project plays (an enth.rpp-audition/2 record): whether envelopes or MIDI changed is checked only through --performance".to_owned());
-    }
+    notes.extend(playing_notes(&Playing {
+        audition: &a,
+        exchange: args.exchange.is_some(),
+        instance_gone: now.out.fingerprint.is_none(),
+        given_now: performance_now.is_some(),
+        played_changed,
+    }));
     let span_changed = performance_now
         .as_ref()
         .and_then(|p| p.span.as_ref())
@@ -336,14 +388,22 @@ pub fn run(args: &Args) -> Res {
     }
     let stale = clips.iter().filter(|c| c.state == "stale").count();
     let fresh = clips.len() - stale;
+    // The project to audition again: the one checked, or the audition's own (never the exchange record).
+    let project = args
+        .project
+        .as_deref()
+        .map_or_else(|| a.project.clone(), patchio::show);
     let hint = if stale == 0 {
         "the clips stand for the project as checked; listen on".to_owned()
+    } else if now.out.fingerprint.is_none() {
+        format!(
+            "{project} no longer holds the instance: find it with enth rpp list {project}, then audition again with --fx"
+        )
     } else {
         format!(
-            "render them again from the project as it is now: enth rpp audition {} … --out NEW (the same candidates and span{})",
-            now.out.file,
+            "render them again from the project as it is now: enth rpp audition {project} … --out NEW (the same candidates and span{})",
             if a.performance.is_some() {
-                ", --performance with the new receipt"
+                ", --performance with a new receipt of the same span"
             } else {
                 ""
             }

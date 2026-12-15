@@ -127,7 +127,7 @@ fn an_entry_by_hand_takes_its_fingerprints_from_the_files() {
     // The excerpt file does not exist: a passage is only named, never read.
     let a: JournalAddOut = typed(&o);
     let e = &a.entry;
-    assert_eq!(e.schema, "enth.journal-entry/1");
+    assert_eq!(e.schema, "enth.journal-entry/2");
     assert_eq!(e.tags, ["edge", "gap", "vocal"]);
     assert_eq!(e.preferred.label, "v2");
     assert_eq!(
@@ -635,7 +635,7 @@ fn a_damaged_or_torn_line_is_reported_and_skipped() {
     let good = std::fs::read_to_string(&path).unwrap();
     let mut text = good.clone();
     text.push_str("this is not json\n");
-    text.push_str("{\"schema\":\"enth.journal-entry/2\",\"id\":\"j-0\"}\n");
+    text.push_str("{\"schema\":\"enth.journal-entry/3\",\"id\":\"j-0\"}\n");
     text.push('\n');
     text.push_str("{\"schema\":\"enth.journal-entry/1\",\"id\":\"j-torn"); // no newline: a writer died here
     std::fs::write(&path, text).unwrap();
@@ -646,7 +646,7 @@ fn a_damaged_or_torn_line_is_reported_and_skipped() {
     assert_eq!(at[0].0, 4);
     assert!(at[0].1.starts_with("not JSON"), "{at:?}");
     assert_eq!(at[1].0, 5);
-    assert!(at[1].1.contains("enth.journal-entry/2"), "{at:?}");
+    assert!(at[1].1.contains("enth.journal-entry/3"), "{at:?}");
     assert_eq!(at[2].0, 7);
     let o = run(&["journal", "--journal", &path, "list"]);
     assert!(o.stderr.contains("line 4 skipped"), "{}", o.stderr);
@@ -943,4 +943,244 @@ fn errors_say_what_to_do() {
             )
         );
     });
+}
+
+// ---- one fingerprint per patch, in a project with automated macros (lane FIX) ----------------------------------------
+
+/// Lane FIX (2026-12-15, lane DOC's finding 2): a patch has one fingerprint in an instance whose macros automation
+/// drives, wherever it is taken: `rpp list` and `rpp export`, the capture's receipt, `rpp audition`'s record (the
+/// baseline, and a candidate as `rpp apply` writes it), `rpp check`, the exchange record the live actions keep, and the
+/// journal (`add` from that record, and `find`, `list` and `show` given the patch FILE). `enth rpp`'s definition leaves
+/// the driven values out (REAPER puts the envelope's value at the edit cursor there); the journal recorded the
+/// record's value and then looked the file up without its instance, so `find --patch FILE` missed. A patch file on
+/// its own keeps its own `fp2:` (nothing driven), and an entry written before the fix (`enth.journal-entry/1`, no
+/// `host_params`) is still found, through its manifest or, when that is gone, its project.
+#[test]
+fn one_fingerprint_for_a_patch_in_a_project_with_automated_macros() {
+    let s = Scratch::new("journal_one_fingerprint");
+    let data = format!("{}/tests/data", env!("CARGO_MANIFEST_DIR"));
+    std::fs::create_dir_all(s.path("song")).unwrap();
+    let song = s.path("song/song.rpp");
+    std::fs::copy(format!("{data}/reaper-7.82-song.rpp"), &song).unwrap();
+    let bass = "{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}";
+    let fp_plain = |p: &str| fingerprint_of(p);
+    let fp_in = |p: &str, driven: &[usize]| {
+        let loaded = enth_patch::file::load(&std::fs::read_to_string(p).unwrap()).unwrap();
+        enth_cli::rpp::fingerprint(&loaded.patch.to_json(), driven)
+    };
+
+    // The instance: macros 1 and 2 driven by active envelopes.
+    let l = ok(&run(&["rpp", "list", &song]));
+    let inst = l["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["fx_guid"] == bass)
+        .unwrap()
+        .clone();
+    assert_eq!(inst["host_driven"], serde_json::json!(["macro1", "macro2"]));
+    let fp_inst = inst["fingerprint"].as_str().unwrap().to_owned();
+    // `rpp export`: the instance's fingerprint; the file it writes holds REAPER's values at the cursor, so the file
+    // on its own has another.
+    let exported = s.path("bass.patch.json");
+    let x = ok(&run(&[
+        "rpp", "export", &song, "--fx", bass, "--out", &exported,
+    ]));
+    assert_eq!(x["fingerprint"], fp_inst.as_str());
+    assert_eq!(fp_in(&exported, &[0, 1]), fp_inst);
+    assert_ne!(fp_plain(&exported), fp_inst);
+    // The capture's receipt.
+    let receipt = s.path("b.receipt.json");
+    ok(&run(&[
+        "perf",
+        "from-reaper",
+        &format!("{data}/reaper-7.82-song-bass.capture.json"),
+        "--out",
+        &s.path("b.perf.json"),
+        "--receipt",
+        &receipt,
+    ]));
+    let r: Value = serde_json::from_slice(&std::fs::read(&receipt).unwrap()).unwrap();
+    assert_eq!(r["fingerprints"]["patch"], fp_inst.as_str());
+
+    // A candidate, and the audition's record.
+    let edge = s.path("edge.patch.json");
+    ok(&run(&[
+        "apply",
+        &exported,
+        "--set",
+        "filter1.drive=2dB",
+        "--out",
+        &edge,
+    ]));
+    let fp_edge = fp_in(&edge, &[0, 1]);
+    let fake = s.path("fake.wav");
+    ok(&run(&[
+        "render",
+        &edge,
+        "--perf",
+        "note=A3,hold=4s,dur=6s",
+        "--out",
+        &fake,
+    ]));
+    let clips = s.path("song/clips");
+    let o = run(&[
+        "rpp",
+        "audition",
+        &song,
+        &edge,
+        "--labels",
+        "edge",
+        "--sources",
+        "mix",
+        "--performance",
+        &receipt,
+        "--reaper-command",
+        &stand_in(&fake),
+        "--out",
+        &clips,
+    ]);
+    let a: RppAuditionOut = serde_json::from_value(ok(&o)).unwrap();
+    let fp_of = |label: &str| {
+        a.patches
+            .iter()
+            .find(|p| p.label == label)
+            .unwrap()
+            .fingerprint
+            .clone()
+    };
+    assert_eq!(fp_of("baseline"), fp_inst);
+    assert_eq!(fp_of("edge"), fp_edge);
+    assert_eq!(
+        a.performance.as_ref().unwrap().patch_fingerprint.as_deref(),
+        Some(fp_inst.as_str())
+    );
+    // `rpp check`: the instance now.
+    let c = ok(&run(&["rpp", "check", &clips]));
+    assert_eq!(c["patch_now"]["fingerprint"], fp_inst.as_str());
+    // `rpp apply` writes the candidate: the instance then has the fingerprint the record gave it, in the copy and in
+    // the record the live apply action keeps.
+    let applied = s.path("song/applied.rpp");
+    let w = ok(&run(&[
+        "rpp",
+        "apply",
+        &song,
+        &edge,
+        "--fx",
+        bass,
+        "--fingerprint",
+        &fp_inst,
+        "--out",
+        &applied,
+    ]));
+    assert_eq!(w["fingerprint"], fp_edge.as_str());
+    let c = ok(&run(&["rpp", "check", &clips, "--project", &applied]));
+    assert_eq!(c["patch_now"]["fingerprint"], fp_edge.as_str());
+    let xr = s.write(
+        "x.exchange.json",
+        &format!(
+            r#"{{"schema":"enth.exchange/3","fingerprint":"{fp_edge}","fx_guid":"{bass}","format":"CLAP","track":"bass","fx_index":0,"host_params":[0,1],"event":"apply","at":"2026-12-15T00:00:00Z","applied":{{"wrote":"{fp_edge}","before":"{fp_inst}","exact":true,"forced":false}}}}"#
+        ),
+    );
+    let c = ok(&run(&["rpp", "check", &clips, "--exchange", &xr]));
+    assert_eq!(c["patch_now"]["applied"], "edge");
+
+    // The journal: the record's fingerprints, and the parameters they leave out.
+    let j = s.path("song/enth-journal.jsonl");
+    let e = typed::<JournalAddOut>(&run(&[
+        "journal",
+        "--journal",
+        &j,
+        "add",
+        "--from",
+        &clips,
+        "--prefer",
+        "edge",
+        "--reason",
+        "more edge",
+        "--at",
+        T1,
+    ]))
+    .entry;
+    let p = e.preferred.patch.as_ref().unwrap();
+    assert_eq!(
+        (p.fingerprint.as_deref(), p.host_params.as_slice()),
+        (Some(fp_edge.as_str()), [0_usize, 1].as_slice())
+    );
+    let b = e.rejected[0].patch.as_ref().unwrap();
+    assert_eq!(b.fingerprint.as_deref(), Some(fp_inst.as_str()));
+    let find = |journal: &str, what: &str| -> Vec<Vec<String>> {
+        typed::<JournalListOut>(&run(&[
+            "journal",
+            "--journal",
+            journal,
+            "find",
+            "--patch",
+            what,
+        ]))
+        .entries
+        .into_iter()
+        .map(|r| r.why)
+        .collect()
+    };
+    assert_eq!(find(&j, &edge), [["patch preferred: edge"]]);
+    assert_eq!(find(&j, &exported), [["patch rejected: baseline"]]);
+    assert_eq!(find(&j, &fp_inst), [["patch rejected: baseline"]]);
+    assert_eq!(find(&j, &fp_edge), [["patch preferred: edge"]]);
+    let listed = typed::<JournalListOut>(&run(&[
+        "journal",
+        "--journal",
+        &j,
+        "list",
+        "--patch",
+        &edge,
+    ]));
+    assert_eq!(listed.matched, 1);
+    let sh = typed::<JournalShowOut>(&run(&["journal", "--journal", &j, "show", &e.id]));
+    let edge_state = sh
+        .files
+        .iter()
+        .find(|f| f.role == "preferred patch")
+        .map(|f| f.state.as_str());
+    assert_eq!(edge_state, Some("ok"), "{:?}", sh.files);
+
+    // The same file added by hand, outside any project: its own fingerprint, as before; `find` gives both entries.
+    let by_hand = typed::<JournalAddOut>(&run(&[
+        "journal",
+        "--journal",
+        &j,
+        "add",
+        "--prefer",
+        &edge,
+        "--reason",
+        "alone",
+        "--at",
+        T2,
+    ]))
+    .entry;
+    let p = by_hand.preferred.patch.as_ref().unwrap();
+    assert_eq!(p.fingerprint.as_deref(), Some(fp_plain(&edge).as_str()));
+    assert_eq!(p.host_params, Vec::<usize>::new());
+    assert_eq!(find(&j, &edge).len(), 2);
+
+    // An entry written before the fix: found through its manifest, then, with the manifest gone, its project.
+    let mut old: Value = serde_json::to_value(&e).unwrap();
+    old["schema"] = "enth.journal-entry/1".into();
+    let m = old.as_object_mut().unwrap();
+    m.get_mut("preferred").unwrap()["patch"]
+        .as_object_mut()
+        .unwrap()
+        .remove("host_params");
+    for t in m.get_mut("rejected").unwrap().as_array_mut().unwrap() {
+        t["patch"].as_object_mut().unwrap().remove("host_params");
+    }
+    let oj = s.write("song/old.jsonl", &format!("{old}\n"));
+    assert_eq!(find(&oj, &edge), [["patch preferred: edge"]]);
+    std::fs::rename(
+        std::path::Path::new(&clips).join("rpp-audition.json"),
+        s.path("moved-rpp-audition.json"),
+    )
+    .unwrap();
+    assert_eq!(find(&oj, &edge), [["patch preferred: edge"]]);
+    assert_eq!(find(&oj, &exported), [["patch rejected: baseline"]]);
 }
