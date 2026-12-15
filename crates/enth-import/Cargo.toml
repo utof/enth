@@ -1,0 +1,21 @@
+[package]
+name = "enth-import"
+description = "L6: sound files into patches, one implementation for the CLI and the plugin's editor: the decoder, an asset from a file, the harmonics and the partial bank of a window (docs/assets.md, docs/editor.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Lane UIC (2026-12-15). Not a core crate (it reads files), so it sits above them, at L6 beside enth-session: enth-ui
+# (L7) names its job and result types, and the shells (L8) run it. Nothing here touches the audio thread.
+enth-analysis.workspace = true     # the intake's codec hint and rates (the decoder); the snapshot and the bank (`enth spectrum`)
+enth-patch.workspace = true        # Asset and its caps, the ops, the list syntax (`spectra`, `partial_lists`)
+# The decoders, moved here from the plugin's `create` feature and the CLI (Cargo.lock unchanged).
+hound.workspace = true
+claxon.workspace = true
+lewton.workspace = true
+nanomp3.workspace = true
+
+[lints]
+workspace = true

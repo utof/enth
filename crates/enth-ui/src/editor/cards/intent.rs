@@ -130,6 +130,9 @@ pub enum Intent {
     BendRange(u8),
     /// The header's MIDI menu (lane PLG): the instance's MPE mode. An instance setting, like [`Intent::BendRange`].
     Mpe(enth_session::MpeZones),
+    /// A sound file dropped on a card, or a card's "Remove sound" (lane UIC): the editor hands a drop to the shell's
+    /// reader and applies its result in a later frame ([`sounds`](crate::editor::sounds)); never ops of its own here.
+    Sound(crate::editor::sounds::SoundIntent),
     /// The header Add menu's "Experimental modules" switch (lane UIA): whether the Add menus also offer the hidden
     /// kinds. An instance preference (`UiState::experimental`), like [`Intent::BendRange`]: no op, no undo step; the
     /// session marks the host project dirty.
@@ -316,6 +319,12 @@ impl Intent {
                     vec![Op::SetAmpEnv { id: id.clone() }]
                 }
             }
+            // A drop's ops come when the shell has read the file (lane UIC, `editor::sounds`).
+            #[allow(
+                clippy::match_same_arms,
+                reason = "lane UIC's arm stays apart from the shared one, so concurrent lanes add arms without a conflict"
+            )]
+            Intent::Sound(_) => Vec::new(),
             Intent::Begin(_)
             | Intent::End(_)
             | Intent::ShowMore { .. }

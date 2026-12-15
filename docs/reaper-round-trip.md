@@ -241,6 +241,37 @@ the same within 0.6 s. REAPER's renders dominate.
 Earlier figures (lane DOG's first walk, and the reruns by lanes JDG, ENV and GFD) are in this page's git history and
 in the wishlist's dated notes.
 
+## REAPER in a sandbox (Wine, Bottles, Flatpak)
+
+A REAPER that runs in a sandbox (a Windows REAPER under Wine or Bottles, or a Flatpak build) reads only the folders
+exposed to it, and sees them under its own drive letters (`Z:` is Wine's view of `/`; a Flatpak or a bottle may expose
+less). This section comes from one user's report, not from a test: the project's automated tests cover a native Linux
+REAPER only.
+
+1. **Install the scripts where that REAPER can open them.** `enth rpp scripts --to DIR` writes the five files (the
+   three actions and `enth_exchange.lua`, `enth_capture.lua`); give it a folder the sandboxed REAPER can browse to in
+   its "Load ReaScript" dialog, and load the three actions from there. Keep all five together: each action loads its
+   helpers from its own folder, so a copy of one action without the helpers fails when it starts. A source checkout
+   outside the sandbox's view is not readable from inside it; the report that led to this section copied the five
+   files into a Windows temporary folder inside the prefix, and that worked.
+2. **Both sides must see the exchange folder.** The scripts write `<fx-guid>.patch.json`, `.exchange.json`,
+   `.capture.json`, `.perf.json` and `.receipt.json` into the exchange folder: the ExtState `enth`/`exchange_dir` if
+   set, else `enth-exchange` beside the saved project, else `enth-exchange` in REAPER's resource folder. The CLI then
+   reads those files by the paths you give it (`--performance enth-exchange/{guid}.receipt.json`, `enth render
+   enth-exchange/{guid}.patch.json`, `enth rpp apply`'s candidate, which you put in the folder for "enth: apply
+   patch"). So that folder must be one both REAPER (by its own path, such as `C:\users\me\Temp\enth-exchange`) and
+   the shell running `enth` (by its path, such as the prefix's `drive_c/users/me/Temp/enth-exchange`) can open.
+   Easiest: keep the project and its exchange folder inside the prefix, or set the ExtState to a folder both can
+   reach. After an export, check that the file is there from the CLI's side before going on.
+3. **The CLI the export action runs.** With a time selection the export action runs `enth perf from-reaper` through
+   `reaper.ExecProcess`, from inside the sandbox; the ExtState `enth`/`cli` must name an `enth` that the sandbox can
+   run, or leave it unset and run the command it prints yourself from outside.
+4. **The plugin is the Windows build inside that prefix.** A Windows REAPER loads Windows plugins: install the Windows
+   `enth.vst3` or `enth.clap` into the prefix, not the Linux one.
+
+If an older `enth` binary is on the path, the patch may hold a module it does not know and fail with `unknown_kind`;
+the hint names the binary's engine version. Rebuild or reinstall `enth` and run again.
+
 ## Where the pieces do not fit yet
 
 - **The exchange record follows an undo only while the project stays open after the apply.** Once REAPER or the

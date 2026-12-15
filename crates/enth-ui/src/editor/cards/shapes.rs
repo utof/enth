@@ -555,6 +555,272 @@ fn wavetable(x: f32, table: Option<Wavetable>, position: f32) -> f32 {
     }
 }
 
+/// The lowest and highest sample of each of `columns` equal stretches of `pcm` (lane UIC: the waveform body's
+/// columns), in −1..1. A stretch shorter than a sample takes the sample under its start, so a short sound still draws
+/// one column per pixel.
+pub fn peaks(pcm: &[i16], columns: usize) -> Vec<[f32; 2]> {
+    if pcm.is_empty() || columns == 0 {
+        return Vec::new();
+    }
+    let scale = 1.0 / 32_768.0;
+    (0..columns)
+        .map(|c| {
+            let from = c * pcm.len() / columns;
+            let to = ((c + 1) * pcm.len() / columns).max(from + 1).min(pcm.len());
+            let (lo, hi) = pcm[from..to]
+                .iter()
+                .fold((i16::MAX, i16::MIN), |(lo, hi), &s| (lo.min(s), hi.max(s)));
+            [f32::from(lo) * scale, f32::from(hi) * scale]
+        })
+        .collect()
+}
+
+/// How fast a played sound runs at the root key (or on every key, with track off): one heard millisecond covers this
+/// many of the sound, $2^{(\text{semi} + \text{fine}/100)/12}$ (docs/dsp/attack.md and grain.md, "the step").
+pub fn sound_rate(semi: f32, fine: f32) -> f64 {
+    ((f64::from(semi) + f64::from(fine) / 100.0) / 12.0).exp2()
+}
+
+/// What an `attack`'s or a `grain`'s markers stand for (lane UIC), as its parameters hold them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SoundParams {
+    /// `start`, `length` and `fade`, in ms; `length` at its top (`ATTACK_WHOLE_MS`) is the whole sound.
+    Attack {
+        start_ms: f32,
+        length_ms: f32,
+        fade_ms: f32,
+    },
+    /// `position` and `position_spread` in percent, `length` (a grain's) in ms.
+    Grain {
+        position: f32,
+        spread: f32,
+        length_ms: f32,
+    },
+}
+
+/// Which part of the sound a time is in: what a note plays, what fades out, or neither.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundPart {
+    /// An `attack` plays it at full level; a `grain` can start a grain on it or read it.
+    Played,
+    /// An `attack`'s fade-out.
+    Fading,
+    /// Nothing reads it.
+    Outside,
+}
+
+/// Where an `attack`'s or a `grain`'s set values put its markers on its sound (lane UIC), in seconds of the sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoundMarks {
+    /// The sound's length, s.
+    pub sound_s: f64,
+    /// [`sound_rate`]: ms of the sound per heard ms.
+    pub rate: f64,
+    /// The values.
+    pub params: SoundParams,
+}
+
+impl SoundMarks {
+    /// An `attack`'s start, the end of what it plays at full level, and the end of its fade, s (all within the sound).
+    fn attack(&self, start_ms: f32, length_ms: f32, fade_ms: f32) -> (f64, f64, f64) {
+        let d = self.sound_s;
+        let start = (f64::from(start_ms) / 1000.0).min(d);
+        if length_ms >= enth_patch::catalogue::ATTACK_WHOLE_MS {
+            return (start, d, d);
+        }
+        let end = (start + f64::from(length_ms) / 1000.0 * self.rate).min(d);
+        (
+            start,
+            end,
+            (end + f64::from(fade_ms) / 1000.0 * self.rate).min(d),
+        )
+    }
+
+    /// A `grain`'s length in seconds of the sound, and the stretch its starts are spread over: the sound less a grain
+    /// (`position` 100 % ends a grain at the sound's end), or the whole sound when a grain is about as long as it (every
+    /// grain then starts at the sound's start, and the markers still have room to move).
+    fn grain(&self, length_ms: f32) -> (f64, f64) {
+        let d = self.sound_s;
+        let grain = f64::from(length_ms) / 1000.0 * self.rate;
+        let span = d - grain;
+        (grain, if span > d / 100.0 { span } else { d })
+    }
+
+    /// Whether a `grain`'s position is (about) 100 %: every grain then ends at the sound's end whatever its size, and
+    /// the size marker is its start.
+    fn pinned(position: f32) -> bool {
+        1.0 - f64::from(position) / 100.0 <= 1.0 / 100.0
+    }
+
+    /// The grain length, s of the sound, whose grain at the position has its free edge ([`SoundMarks::at`]'s `length`)
+    /// at `s`. The position is a share of the sound less a grain, so a longer grain also starts earlier: its end is
+    /// `position · (d − g) + g`, solved for `g` (with the whole sound as the stretch, `position · d + g`, when that
+    /// leaves less than a hundredth of it); a pinned grain ([`Self::pinned`]) starts at `d − g`.
+    fn grain_for_edge(&self, position: f32, s: f64) -> f64 {
+        let d = self.sound_s;
+        let pos = f64::from(position) / 100.0;
+        if Self::pinned(position) {
+            return d - s;
+        }
+        let g = (s - pos * d) / (1.0 - pos);
+        if d - g > d / 100.0 { g } else { s - pos * d }
+    }
+
+    /// Whether a `grain`'s spread is dragged by its right edge (`position` at most 50 %, where it has more room), else
+    /// by its left.
+    pub fn spread_right(&self) -> bool {
+        match self.params {
+            SoundParams::Grain { position, .. } => position <= 50.0,
+            SoundParams::Attack { .. } => true,
+        }
+    }
+
+    /// Where the marker of `key` sits, s: an `attack`'s `start`, the end of its `length` and of its `fade`; a
+    /// `grain`'s `position`, its spread's dragged edge (`position_spread`) and the free edge of a grain that starts at
+    /// the position (`length`): its end, or its start when the position pins it to the sound's end.
+    pub fn at(&self, key: &str) -> Option<f64> {
+        let d = self.sound_s;
+        match self.params {
+            SoundParams::Attack {
+                start_ms,
+                length_ms,
+                fade_ms,
+            } => {
+                let (start, end, fade_end) = self.attack(start_ms, length_ms, fade_ms);
+                match key {
+                    "start" => Some(start),
+                    "length" => Some(end),
+                    "fade" => Some(fade_end),
+                    _ => None,
+                }
+            }
+            SoundParams::Grain {
+                position,
+                spread,
+                length_ms,
+            } => {
+                let (grain, scale) = self.grain(length_ms);
+                let pos = f64::from(position) / 100.0;
+                let edge =
+                    |sign: f64| (pos + sign * f64::from(spread) / 100.0).clamp(0.0, 1.0) * scale;
+                match key {
+                    "position" => Some(pos * scale),
+                    "position_spread" => Some(edge(if self.spread_right() { 1.0 } else { -1.0 })),
+                    "length" if Self::pinned(position) => Some((d - grain).max(0.0)),
+                    "length" => Some((pos * scale + grain).min(d)),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    /// A `grain`'s spread's other edge (not dragged), s.
+    pub fn other_edge(&self) -> Option<f64> {
+        let SoundParams::Grain {
+            position,
+            spread,
+            length_ms,
+        } = self.params
+        else {
+            return None;
+        };
+        let (_, scale) = self.grain(length_ms);
+        let sign = if self.spread_right() { -1.0 } else { 1.0 };
+        Some((f64::from(position + sign * spread) / 100.0).clamp(0.0, 1.0) * scale)
+    }
+
+    /// A grain that starts at the position: its start and end, s.
+    pub fn grain_at_position(&self) -> Option<(f64, f64)> {
+        let SoundParams::Grain {
+            position,
+            length_ms,
+            ..
+        } = self.params
+        else {
+            return None;
+        };
+        let (grain, scale) = self.grain(length_ms);
+        let start = f64::from(position) / 100.0 * scale;
+        Some((start, (start + grain).min(self.sound_s)))
+    }
+
+    /// Which part of the sound `s` is in.
+    pub fn part(&self, s: f64) -> SoundPart {
+        match self.params {
+            SoundParams::Attack {
+                start_ms,
+                length_ms,
+                fade_ms,
+            } => {
+                let (start, end, fade_end) = self.attack(start_ms, length_ms, fade_ms);
+                if s >= start && s < end {
+                    SoundPart::Played
+                } else if s >= end && s < fade_end {
+                    SoundPart::Fading
+                } else {
+                    SoundPart::Outside
+                }
+            }
+            SoundParams::Grain {
+                position,
+                spread,
+                length_ms,
+            } => {
+                let (grain, scale) = self.grain(length_ms);
+                let lo = (f64::from(position - spread) / 100.0).clamp(0.0, 1.0) * scale;
+                let hi = (f64::from(position + spread) / 100.0).clamp(0.0, 1.0) * scale + grain;
+                if s >= lo && s <= hi {
+                    SoundPart::Played
+                } else {
+                    SoundPart::Outside
+                }
+            }
+        }
+    }
+
+    /// The value of `key` that puts its marker at `s` (before the parameter's range clamps it); `to_end`, a marker
+    /// dragged to the sound's end, makes an `attack`'s `length` its top: the whole sound.
+    pub fn value(&self, key: &str, s: f64, to_end: bool) -> Option<f32> {
+        let v = match self.params {
+            SoundParams::Attack {
+                start_ms,
+                length_ms,
+                fade_ms,
+            } => {
+                let (start, end, _) = self.attack(start_ms, length_ms, fade_ms);
+                match key {
+                    "start" => s * 1000.0,
+                    "length" if to_end => f64::from(enth_patch::catalogue::ATTACK_WHOLE_MS),
+                    "length" => (s - start) / self.rate * 1000.0,
+                    "fade" => (s - end) / self.rate * 1000.0,
+                    _ => return None,
+                }
+            }
+            SoundParams::Grain {
+                position,
+                length_ms,
+                ..
+            } => {
+                let (_, scale) = self.grain(length_ms);
+                let at = s / scale * 100.0;
+                match key {
+                    "position" => at,
+                    "position_spread" if self.spread_right() => at - f64::from(position),
+                    "position_spread" => f64::from(position) - at,
+                    "length" => self.grain_for_edge(position, s) / self.rate * 1000.0,
+                    _ => return None,
+                }
+            }
+        };
+        Some(v as f32)
+    }
+}
+
+/// A sound's line: its length and its rate ("0.40 s, 44100 Hz").
+pub fn sound_info(seconds: f64, rate: u32) -> String {
+    format!("{seconds:.2} s, {rate} Hz")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

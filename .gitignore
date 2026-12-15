@@ -14,3 +14,5 @@
 **/.pending-snap
 # Lane SK3: the create decoders' own test fixtures (our renders, ~60 KB).
 !crates/enth-plugin/tests/fixtures/create/*.wav
+
+__pycache__/

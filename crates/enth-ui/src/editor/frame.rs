@@ -97,6 +97,8 @@ pub struct Editor {
     output: OutputState,
     /// The preset browser (lane PBU): its store, the sheet over the body, the crash offer.
     presets: Presets,
+    /// Sound files dropped on cards (lane UIC): the shell's reader, the jobs on their way, the cards' error lines.
+    sounds: super::sounds::Sounds,
     /// egui's input time at the last frame (the meters fall by the time between frames).
     last_time: Option<f64>,
     /// The Recreate bar's state (lane SKR's skeleton): the round view the shell handed over, the round intents
@@ -174,6 +176,7 @@ impl Editor {
             live: Live::default(),
             output: OutputState::default(),
             presets: Presets::default(),
+            sounds: super::sounds::Sounds::default(),
             last_time: None,
             #[cfg(feature = "recreate")]
             recreate: super::recreate::bar::Recreate::default(),
@@ -282,6 +285,19 @@ impl Editor {
     /// ([`Presets::offer_crash`]).
     pub fn presets_mut(&mut self) -> &mut Presets {
         &mut self.presets
+    }
+
+    /// Sound files dropped on cards (lane UIC): the jobs on their way and the cards' error lines.
+    pub fn sounds(&self) -> &super::sounds::Sounds {
+        &self.sounds
+    }
+
+    /// Sound files dropped on cards (lane UIC), to hand it the shell's reader ([`Sounds::set_reader`]): until then the
+    /// cards take no files.
+    ///
+    /// [`Sounds::set_reader`]: super::sounds::Sounds::set_reader
+    pub fn sounds_mut(&mut self) -> &mut super::sounds::Sounds {
+        &mut self.sounds
     }
 
     /// Before a frame (lane SKR, the Recreate hook): the session's round, from `GameEdit::round()`. A shell that
@@ -521,7 +537,10 @@ impl Editor {
                 !i.raw.hovered_files.is_empty(),
             )
         });
+        // With sound drops on (lane UIC), a card under the pointer takes the file first: the frame's end hands Create
+        // what no card took ([`Editor::frame`]).
         if self.create.available()
+            && !self.sounds.available()
             && let Some(path) = dropped
         {
             self.create.push(super::create::CreateIntent::Choose(path));
@@ -552,6 +571,10 @@ impl Editor {
         };
         for card in &mut cards {
             card.more_open = self.more.contains(&card.key);
+            // The card's sound files (lane UIC): what is being read for it, its error line.
+            if let CardKey::Module(id) = &card.key {
+                card.file = self.sounds.file_state(id);
+            }
             // A dense layout shows the intermediate tier of every card and the audio inputs (lane EDS).
             if density == Density::Dense {
                 card.visible = card.visible.max(VISIBLE_TIER);
@@ -678,6 +701,12 @@ impl Editor {
         self.presets.set_restricted(restricted);
         let experimental = (!restricted).then(|| session.instance().ui.experimental);
         let ctx = ui.ctx().clone();
+        // Sound files (lane UIC): the jobs the shell's reader finished (they wait while a drag's gesture is open), then
+        // this frame's files over the window, for the cards' drop areas.
+        if let Some(said) = self.sounds.poll(session, self.gesture.is_some()) {
+            self.said = Some(said);
+        }
+        self.sounds.begin_frame(&ctx);
         let now = ctx.input(|i| i.time);
         let dt = self.last_time.map_or(0.0, |last| (now - last) as f32);
         self.last_time = Some(now);
@@ -1006,7 +1035,32 @@ impl Editor {
             density: layout.density(),
         };
         let intents = out.take();
+        // A dropped file no card took (lane UIC): the Create view takes it where it is on, as it took every drop before.
+        match self.sounds.end_frame(&ctx, &intents) {
+            super::sounds::Ended::Nothing => {}
+            #[cfg(feature = "create")]
+            super::sounds::Ended::Elsewhere(path) if self.create.available() => {
+                self.create.push(super::create::CreateIntent::Choose(path));
+            }
+            super::sounds::Ended::Elsewhere(_) => {}
+            #[cfg(feature = "create")]
+            super::sounds::Ended::Waiting if self.create.available() => {
+                if let Some(path) = self.sounds.take_waiting() {
+                    self.create.push(super::create::CreateIntent::Choose(path));
+                }
+            }
+            super::sounds::Ended::Waiting => {}
+            super::sounds::Ended::Lost => self.said = Some(super::sounds::LOST.to_owned()),
+        }
         self.apply(session, intents, pointer_down);
+        // A drop's "Reading …", a result or an error line shows in the next pass (lane UIC); while a job runs, a
+        // slow tick as well, in case a shell's reader asks for no repaint of its own.
+        if self.sounds.take_changed() {
+            ctx.request_repaint();
+        }
+        if self.sounds.busy() {
+            ctx.request_repaint_after(t.motion.sound_poll());
+        }
         // A sheet that opened or closed at the frame's end shows in the next pass.
         if self.presets.take_changed() {
             ctx.request_repaint();
@@ -1103,6 +1157,7 @@ impl Editor {
                         self.more.remove(card);
                     }
                 }
+                Intent::Sound(s) => self.sound(session, s),
                 Intent::BendRange(range) => session.set_bend_range(*range),
                 Intent::Mpe(zones) => session.set_mpe(*zones),
                 Intent::Experimental(on) => {
@@ -1166,6 +1221,46 @@ impl Editor {
         self.release_held(session);
         session.end_gesture();
         self.gesture = None;
+    }
+
+    /// A sound drop or a card's "Remove sound" (lane UIC, [`super::sounds`]). A drop is refused, with a line on the
+    /// card, where the editor is [`restricted`](Self::restricted) (Recreate mode, a round, a duel, a live lesson) and on
+    /// a module or a list an overlay locks or hides; else the shell's reader starts on it. "Remove sound" is one edit.
+    fn sound(&mut self, session: &mut dyn SessionEdit, intent: &super::sounds::SoundIntent) {
+        use super::sounds::{SoundIntent, refusal, remove_ops};
+        match intent {
+            SoundIntent::Drop {
+                module,
+                target,
+                path,
+            } => {
+                let restricted = self.restricted(&*session);
+                let refused =
+                    self.with_overlay(|o| refusal(session.patch(), o, restricted, module, *target));
+                match refused {
+                    Some((line, hint)) => self.sounds.refuse(module, *target, line, hint),
+                    None => self.sounds.start(module, *target, path.clone()),
+                }
+            }
+            SoundIntent::Remove(module) => {
+                let ops = remove_ops(session.patch(), module);
+                if !ops.is_empty() {
+                    let title = session.patch().find(module).map_or_else(
+                        || module.to_string(),
+                        |(_, m)| {
+                            m.label
+                                .clone()
+                                .unwrap_or_else(|| view::title(m.kind, module))
+                        },
+                    );
+                    self.said = session
+                        .edit(ops, None)
+                        .ok()
+                        .map(|_| format!("Removed the sound of {title}"));
+                }
+            }
+            SoundIntent::Dismiss(module) => self.sounds.dismiss(module),
+        }
     }
 
     /// Hands the session the edits the open drag held back (lane UIB): one edit, in the drag's gesture, so one plan

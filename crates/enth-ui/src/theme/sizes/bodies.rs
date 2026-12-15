@@ -1,5 +1,6 @@
 //! **Owner: lane UIB.** Size tokens for the purpose-made card bodies (`editor/cards/bodies`): the harmonic bar
-//! editor of `spectrum` and `pad`, and the partial and mode table of `partials` and `modal` (component tier). A lane
+//! editor of `spectrum` and `pad`, the partial and mode table of `partials` and `modal`, and lane UIC's waveform of
+//! `attack` and `grain` (component tier). A lane
 //! adds its tokens here and nowhere else (docs/design-system.md, "Token files"). Every field has a serde default (the
 //! dark theme's value), so older theme files still load.
 //!
@@ -38,6 +39,14 @@ pub struct BodiesSizes {
     pub dense_plot_height: f32,
     /// The plot's width beside the table in a strip (in a lane card it takes the card's width).
     pub plot_width: f32,
+    /// The sound of an `attack` or a `grain` (lane UIC's waveform), under its line: three marker lanes high.
+    pub wave_height: f32,
+    /// The same in a dense card.
+    pub dense_wave_height: f32,
+    /// The width a marker on the sound is grabbed by, centred on its line.
+    pub marker_grab: f32,
+    /// A marker's flag: the filled bar on its line in its lane.
+    pub marker_flag: f32,
 }
 
 impl BodiesSizes {
@@ -57,6 +66,10 @@ impl BodiesSizes {
             plot_height: 56.0,
             dense_plot_height: 40.0,
             plot_width: 160.0,
+            wave_height: 72.0,
+            dense_wave_height: 56.0,
+            marker_grab: 10.0,
+            marker_flag: 4.0,
         }
     }
 }

@@ -4,7 +4,7 @@
 //! | --- | --- | --- |
 //! | 0 | OK (`check`: every item passed) | |
 //! | 1 | Ran fine, but `check` had failures | |
-//! | 2 | Usage error | `usage`, `bad_expect`, `bad_perf`, `bad_ops_source`, `nothing_to_apply`; the game commands': `bad_level`, `bad_workers`, `bad_budget`, `bad_stop_at`, `bad_seconds`, `bad_free`, `bad_amount`, `perf_required`, `perf_fixed`, `phrase_fixed`, `unknown_phrase`; `not_built_yet` (an R2, R3, R4 or R5 command whose lane has not built it) |
+//! | 2 | Usage error | `usage`, `scripts_differ`, `bad_expect`, `bad_perf`, `bad_ops_source`, `nothing_to_apply`; the game commands': `bad_level`, `bad_workers`, `bad_budget`, `bad_stop_at`, `bad_seconds`, `bad_free`, `bad_amount`, `perf_required`, `perf_fixed`, `phrase_fixed`, `unknown_phrase`; `not_built_yet` (an R2, R3, R4 or R5 command whose lane has not built it) |
 //! | 3 | Validation error | every `enth-patch` code (`unknown_param`, `unknown_module`, `out_of_range`, `bad_json`, ...), `unknown_feature`, `unknown_kind`, `unknown_template`, `unknown_topic`, `unknown_schema`; the game commands': a challenge code's own (`bad_check`, `bad_symbol`, `empty_code`, `code_too_new`, `target_mismatch`, ...), `unknown_category`, `unknown_module`, `unknown_kind` |
 //! | 4 | Render or analysis failure | `render_failed` (and the render's own codes), `analysis_failed`, `unsupported_wav`, `write_failed` |
 //! | 5 | File not found | `file_not_found` |
@@ -111,6 +111,22 @@ pub fn invalid(code: &str, message: impl Into<String>, hint: impl Into<String>) 
 /// A render, analysis or write failure (exit 4).
 pub fn failed(code: &str, message: impl Into<String>, hint: impl Into<String>) -> CliError {
     CliError::new(EXIT_RENDER, code, message, hint)
+}
+
+/// A sound file's error from the code the CLI shares with the editor (`enth-import`, lane UIC), one to one: its kind
+/// is the exit code, and its code, message, hint and file are kept.
+pub fn from_import(e: enth_import::ImportError) -> CliError {
+    let exit = match e.kind {
+        enth_import::Kind::Usage => EXIT_USAGE,
+        enth_import::Kind::Invalid => EXIT_VALIDATION,
+        enth_import::Kind::Failed => EXIT_RENDER,
+        enth_import::Kind::NotFound => EXIT_NOT_FOUND,
+    };
+    let err = CliError::new(exit, &e.code, e.message, e.hint);
+    match e.file {
+        Some(file) => err.in_file(file),
+        None => err,
+    }
 }
 
 /// An input file that cannot be read (exit 5).

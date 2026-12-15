@@ -1215,11 +1215,11 @@ name = "enth-cli"
 version = "0.0.0"
 dependencies = [
  "clap",
- "claxon",
  "enth-analysis",
  "enth-challenge",
  "enth-dsp",
  "enth-engine",
+ "enth-import",
  "enth-learn",
  "enth-music",
  "enth-params",
@@ -1229,12 +1229,11 @@ dependencies = [
  "hound",
  "insta",
  "insta-cmd",
- "lewton",
- "nanomp3",
  "rayon",
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "strsim",
  "toml",
 ]
@@ -1296,6 +1295,18 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+]
+
+[[package]]
+name = "enth-import"
+version = "0.0.0"
+dependencies = [
+ "claxon",
+ "enth-analysis",
+ "enth-patch",
+ "hound",
+ "lewton",
+ "nanomp3",
 ]
 
 [[package]]
@@ -1399,11 +1410,11 @@ dependencies = [
 name = "enth-plugin"
 version = "0.0.0"
 dependencies = [
- "claxon",
  "egui",
  "enth-analysis",
  "enth-challenge",
  "enth-engine",
+ "enth-import",
  "enth-learn",
  "enth-music",
  "enth-params",
@@ -1415,8 +1426,6 @@ dependencies = [
  "getrandom",
  "hound",
  "insta",
- "lewton",
- "nanomp3",
  "nice-plug",
  "nice-plug-egui",
  "parking_lot",
@@ -1495,6 +1504,7 @@ dependencies = [
  "egui-wgpu",
  "egui_kittest",
  "enth-challenge",
+ "enth-import",
  "enth-learn",
  "enth-music",
  "enth-params",

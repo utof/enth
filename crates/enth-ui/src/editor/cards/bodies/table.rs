@@ -14,6 +14,9 @@
 //! - **Knobs.** `partials`: stretch, decay tilt, detune, pitch and level ("More": the phase settings and the seed).
 //!   `modal`: its four shapers (structure, brightness, damping, position), pitch, key tracking, strike, mix and gain.
 //!
+//! - **Sound files** (lane UIC): a file dropped on the table sets its ratios, levels and decays as `enth spectrum
+//!   FILE --partials --into ID` does, from the same windows at the file's start: one undo step, one table build.
+//!
 //! Every cell keeps the overlays: hidden is not drawn, dimmed is drawn dimmed and stays editable, locked carries the
 //! lock glyph and takes no drag or typed value, and highlights, hints and scores outline it.
 
@@ -31,6 +34,7 @@ use crate::editor::cards::view::{CardKind, CardView, ParamView};
 use crate::editor::cards::{ids, menu};
 use crate::editor::modulate;
 use crate::editor::overlay::{self, Emphasis};
+use crate::editor::sounds::{self, Target};
 use crate::widgets::CardShape;
 
 /// The partial table.
@@ -235,6 +239,11 @@ fn show(ui: &mut Ui, t: &Theme, view: &CardView, shape: CardShape, out: &mut Int
             }
         }
         plot(ui, t, view, g.plot, under);
+        // A sound file over the table fills its ratios, levels and decays (lane UIC): the drop area, and over it what
+        // is being read or the error of the last.
+        let area = Rect::from_min_size(min, vec2(width, g.height));
+        sounds::target(ui, t, view, area, Target::Bank, out);
+        sounds::file_line(ui, t, view, area, Target::Bank, Align2::CENTER_CENTER, out);
         ui.add_space(t.space.gap - t.space.tight);
         controls(ui, t, view, shape, &knobs, out);
         if view.more_open && !more.is_empty() {
