@@ -5,6 +5,15 @@
 # Research sessions are committed; anything else under _local/ (e.g. reference screenshots) stays local.
 /_local/*
 !/_local/sessions/
+# Only the written notes of a session are committed: no screenshots, status pages or links to local reports.
+/_local/sessions/**/*.png
+/_local/sessions/**/*.jpg
+/_local/sessions/**/*.html
+/_local/sessions/**/agent-reports/
+/_local/sessions/*-owner-status/
+# Scratch files agents leave at the root.
+/notes.md
+/*.pgid
 # egui_kittest leaves these next to a snapshot on failure or update; only <name>.png is committed.
 **/tests/snapshots/*.new.png
 **/tests/snapshots/*.diff.png
