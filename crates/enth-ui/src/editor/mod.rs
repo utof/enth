@@ -51,6 +51,7 @@ pub mod layout;
 #[cfg(feature = "learn")]
 pub mod learn;
 pub mod live;
+pub mod midi;
 pub mod modulate;
 pub mod overlay;
 #[cfg(feature = "recreate")]

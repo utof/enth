@@ -143,7 +143,11 @@ fn a_load_clears_the_history_and_counts_as_saved() {
     let history = session.history();
     assert!(!history.can_undo() && !history.can_redo() && !history.is_dirty());
     let requests: Vec<_> = session.drain_requests().collect();
-    assert_eq!(requests, vec![ShellRequest::RenameParams]);
+    assert_eq!(
+        requests,
+        vec![ShellRequest::ShowPatch, ShellRequest::RenameParams],
+        "the host is shown the loaded patch's values (lane PLG) and its names"
+    );
 }
 
 #[test]
@@ -872,6 +876,47 @@ fn hostile_shapes_are_typed_errors_not_panics() {
     }
 }
 
+/// Lane PLG: the editor's MIDI menu sets the bend range and the MPE mode through `SessionEdit`, which also asks the
+/// shell to mark the project dirty (once per drain, only on a change); the session's own setters and a load never do.
+#[test]
+fn the_editors_midi_settings_mark_the_project_dirty_only_when_they_change() {
+    use enth_session::SessionEdit;
+    let mut session = Session::default();
+    SessionEdit::set_bend_range(&mut session, 2);
+    SessionEdit::set_mpe(&mut session, MpeZones::OFF);
+    assert_eq!(session.drain_requests().count(), 0, "no change, no request");
+    SessionEdit::set_bend_range(&mut session, 12);
+    let lower = MpeZones {
+        lower: 15,
+        upper: 0,
+    };
+    SessionEdit::set_mpe(&mut session, lower);
+    let requests: Vec<_> = session.drain_requests().collect();
+    assert_eq!(
+        requests,
+        vec![
+            ShellRequest::BendRange(12),
+            ShellRequest::InstanceEdited,
+            ShellRequest::Mpe(lower),
+        ]
+    );
+    assert_eq!(session.instance().bend_range(), 12);
+    assert_eq!(session.instance().mpe(), lower);
+    // The session's own setter (an agent, a test) and a load of the saved state: no dirty mark.
+    session.set_bend_range(24);
+    let text = session.instance().to_json();
+    let mut other = Session::default();
+    let _ = other.load_instance(&text);
+    assert!(
+        !session
+            .drain_requests()
+            .chain(other.drain_requests())
+            .any(|r| r == ShellRequest::InstanceEdited)
+    );
+    assert_eq!(other.instance().bend_range(), 24);
+    assert_eq!(other.instance().mpe(), lower);
+}
+
 /// Lane PB: the pitch-bend range is saved in an optional `midi` object, absent at the default (so every v1 fixture
 /// keeps its bytes), reported to the shell when it changes and on every load, clamped to 96, and read leniently.
 #[test]
@@ -890,7 +935,7 @@ fn the_bend_range_is_saved_only_when_it_is_not_the_default() {
         r#"{"schema":"enth.plugin-state/1","monitor":{"fx_bypass":false},"ui":{"layout":"lanes","scale_percent":100,"advanced":false},"midi":{"bend_range":48}}"#
     );
     let mut other = Session::default();
-    other.load_instance(&text);
+    let _ = other.load_instance(&text);
     assert_eq!(other.instance().bend_range(), 48);
     let requests: Vec<_> = other.drain_requests().collect();
     assert_eq!(

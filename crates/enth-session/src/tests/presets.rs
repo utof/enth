@@ -52,7 +52,8 @@ fn plain() -> Patch {
     p
 }
 
-/// What the requests a step left hold, in order, without the data: host writes, rename, dirty.
+/// What the requests a step left hold, in order, without the data: show (the host is shown the new patch's values,
+/// lane PLG), host writes, rename, dirty.
 fn kinds(session: &mut Session) -> Vec<&'static str> {
     session
         .drain_requests()
@@ -63,6 +64,8 @@ fn kinds(session: &mut Session) -> Vec<&'static str> {
             ShellRequest::BendRange(_) => "bend",
             ShellRequest::Mpe(_) => "mpe",
             ShellRequest::PatchEdited => "dirty",
+            ShellRequest::ShowPatch => "show",
+            ShellRequest::InstanceEdited => "instance",
         })
         .collect()
 }
@@ -105,25 +108,34 @@ fn a_preset_load_is_one_undo_step_whatever_it_changes() {
 fn a_load_its_undo_and_its_redo_make_no_host_writes_and_mark_the_project_dirty() {
     let (mut session, _engine) = live(patch());
     session.drain_requests().for_each(drop);
-    // Same host layout: the load asks for nothing but the dirty mark.
+    // Same host layout: the load asks for no write, only that the host be shown the new values (lane PLG) and the
+    // dirty mark.
     let loaded = session.load_preset(&bright(), None).unwrap();
     assert_eq!(loaded.applied.host_writes, 0);
     assert!(loaded.applied.recompile && !loaded.applied.renamed);
-    assert_eq!(kinds(&mut session), ["dirty"], "load");
+    assert_eq!(kinds(&mut session), ["show", "dirty"], "load");
     session.undo().unwrap();
-    assert_eq!(kinds(&mut session), ["dirty"], "undo");
+    assert_eq!(kinds(&mut session), ["show", "dirty"], "undo");
     session.redo().unwrap();
-    assert_eq!(kinds(&mut session), ["dirty"], "redo");
-    // A load that changes the host's names asks for the rename, then the dirty mark, still no write.
+    assert_eq!(kinds(&mut session), ["show", "dirty"], "redo");
+    // A load that changes the host's names asks for the rename too, still no write.
     session.undo().unwrap();
     session.drain_requests().for_each(drop);
     let loaded = session.load_preset(&plain(), None).unwrap();
     assert!(loaded.applied.renamed);
-    assert_eq!(kinds(&mut session), ["rename", "dirty"], "load, new names");
+    assert_eq!(
+        kinds(&mut session),
+        ["show", "rename", "dirty"],
+        "load, new names"
+    );
     session.undo().unwrap();
-    assert_eq!(kinds(&mut session), ["rename", "dirty"], "undo, names back");
+    assert_eq!(
+        kinds(&mut session),
+        ["show", "rename", "dirty"],
+        "undo, names back"
+    );
     session.redo().unwrap();
-    assert_eq!(kinds(&mut session), ["rename", "dirty"], "redo");
+    assert_eq!(kinds(&mut session), ["show", "rename", "dirty"], "redo");
 }
 
 #[test]

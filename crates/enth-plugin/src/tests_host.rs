@@ -718,6 +718,165 @@ fn values_restored_with_a_load_are_adopted_not_sent() {
     assert_eq!(engine.host_slot(0), Some(0.3));
 }
 
+/// Lane PLG's starter for the host-value tests: `bent-bass` (macros 0.3, 0.5, 0.3, 0.4, none at the host's default;
+/// macro 1, Edge, drives the distortion).
+const STARTER: &str = include_str!("../../../content/starters/bent-bass.patch.json");
+/// A second starter with other macro values (0.5, 0.2, 0.4, 0.3).
+const STARTER_2: &str = include_str!("../../../content/starters/sung-lead.patch.json");
+
+fn starter(text: &str) -> Patch {
+    enth_patch::file::load(text).unwrap().patch
+}
+
+fn macros_of(patch: &Patch) -> [f32; 8] {
+    std::array::from_fn(|i| patch.macros[i].value)
+}
+
+/// The 8 macros as the host reads them: nice-plug's own parameter values.
+fn shown(host: &Host) -> [f32; 8] {
+    host.plugin.host_params().host_values().macros
+}
+
+/// The 8 macros of the patch the plugin would save now (a save folds what the host changed).
+fn saved(host: &Host) -> [f32; 8] {
+    let fields = host.plugin.host_params().serialize_fields();
+    macros_of(&starter(&fields["patch"]))
+}
+
+/// A host state load while the plugin is active: the patch field alone, as REAPER's apply and undo send it.
+fn load_state(host: &Host, text: &str) {
+    let mut fields = BTreeMap::new();
+    fields.insert("patch".to_owned(), text.to_owned());
+    host.plugin.host_params().deserialize_fields(&fields);
+}
+
+#[test]
+fn a_patch_loaded_as_state_shows_its_macros_and_a_small_move_continues_from_them() {
+    // The test host's and the harness's way: the state goes in before activation, the parameters at their defaults
+    // (macros 0). After the load the host must show the patch's macros; a move of +0.02 from what it shows must play
+    // the patch's value + 0.02 (no jump), bit for bit what `enth render` plays for that move.
+    let patch = starter(STARTER);
+    let own = macros_of(&patch);
+    let mut host = Host::new(Some(STARTER), None);
+    let after_load = shown(&host);
+    let sr = f64::from(SR);
+    let (frames, move_at) = (19_200usize, 9_600u64);
+    let to = after_load[0] + 0.02;
+    let schedule = vec![
+        on(0, 48, 0, 1.0),
+        at(move_at, HostEvent::Param(macro_(1), to)),
+        off(16_800, 48, 0),
+    ];
+    let got = host.render(frames, 64, &schedule);
+    let perf = |value: f32| Performance {
+        notes: vec![Note::new(48, 1.0, 0.0, 16_800.0 / sr)],
+        controls: vec![Control {
+            time_s: move_at as f64 / sr,
+            controller: Controller::Macro(MacroIndex::new(0).unwrap()),
+            value,
+        }],
+        duration_s: frames as f64 / sr,
+        ..Performance::default()
+    };
+    let (continues, jumps) = (cli(&patch, &perf(own[0] + 0.02)), cli(&patch, &perf(0.02)));
+    let head = |r: &(Vec<f32>, Vec<f32>)| {
+        let n = move_at as usize;
+        (r.0[..n].to_vec(), r.1[..n].to_vec())
+    };
+    let after_move = (shown(&host), saved(&host));
+    eprintln!(
+        "PLG facts, state before activation: host shows {after_load:?}, patch {own:?}; the load plays the patch: {}; \
+         after a move to {to}: host {:?}, saved patch {:?}; plays the patch's + 0.02: {}, plays 0.02: {}",
+        same(&head(&got), &head(&continues)),
+        after_move.0,
+        after_move.1,
+        same(&got, &continues),
+        same(&got, &jumps)
+    );
+    assert!(loud(&got));
+    assert!(
+        same(&head(&got), &head(&continues)),
+        "the load plays the patch"
+    );
+    assert_eq!(after_load, own, "the host shows the patch's macros");
+    assert!(
+        same(&got, &continues),
+        "the move continues from the patch's value"
+    );
+    assert_eq!(after_move.1[0], own[0] + 0.02);
+}
+
+#[test]
+fn a_state_load_while_active_shows_the_patchs_macros_and_a_move_continues_from_them() {
+    // REAPER's apply, its undo and an offline render's load: the patch field arrives while the plugin plays, the
+    // parameters left as they were (here the previous patch's).
+    let mut host = Host::new(Some(STARTER_2), None);
+    let _ = host.render(640, 64, &[]);
+    let before = shown(&host);
+    load_state(&host, STARTER);
+    let _ = host.render(640, 64, &[]);
+    let own = macros_of(&starter(STARTER));
+    let after_load = shown(&host);
+    let to = after_load[0] + 0.02;
+    let _ = host.render(640, 64, &[at(0, HostEvent::Param(macro_(1), to))]);
+    let after_move = saved(&host);
+    eprintln!(
+        "PLG facts, state load while active: host before {before:?}, after the load {after_load:?}, patch {own:?}; \
+         after a move to {to}: saved patch {after_move:?}"
+    );
+    assert_eq!(after_load, own, "the host shows the patch's macros");
+    assert_eq!(
+        after_move[0],
+        own[0] + 0.02,
+        "the move continues from the patch's value"
+    );
+    assert_eq!(&after_move[1..], &own[1..]);
+}
+
+#[test]
+fn a_preset_load_and_its_undo_show_the_patchs_macros_and_a_move_continues_from_them() {
+    // The editor's preset load (and its undo and redo) while the plugin plays.
+    let mut host = Host::new(Some(STARTER_2), None);
+    let _ = host.render(640, 64, &[]);
+    let first = macros_of(&starter(STARTER_2));
+    let before = shown(&host);
+    let preset = starter(STARTER);
+    let own = macros_of(&preset);
+    let shared = Arc::clone(host.plugin.shared());
+    let (loaded, _) =
+        shared.with_session(|s| enth_session::SessionEdit::load_preset(s, &preset, None));
+    assert!(loaded.unwrap().changed);
+    let _ = host.render(640, 64, &[]);
+    let after_load = shown(&host);
+    let (undone, _) = shared.with_session(enth_session::SessionEdit::undo);
+    assert_eq!(undone, Ok(true));
+    let _ = host.render(640, 64, &[]);
+    let after_undo = shown(&host);
+    let (redone, _) = shared.with_session(enth_session::SessionEdit::redo);
+    assert_eq!(redone, Ok(true));
+    let _ = host.render(640, 64, &[]);
+    let after_redo = shown(&host);
+    let to = after_redo[0] + 0.02;
+    let _ = host.render(640, 64, &[at(0, HostEvent::Param(macro_(1), to))]);
+    let after_move = saved(&host);
+    eprintln!(
+        "PLG facts, preset load: host before {before:?} (patch {first:?}); after the load {after_load:?} (patch \
+         {own:?}); after undo {after_undo:?}; after redo {after_redo:?}; after a move to {to}: saved patch \
+         {after_move:?}"
+    );
+    assert_eq!(after_load, own, "the host shows the preset's macros");
+    assert_eq!(
+        after_undo, first,
+        "the undo shows the previous patch's macros"
+    );
+    assert_eq!(after_redo, own);
+    assert_eq!(
+        after_move[0],
+        own[0] + 0.02,
+        "the move continues from the patch's value"
+    );
+}
+
 #[test]
 fn a_host_change_in_the_first_block_after_a_load_still_reaches_the_engine() {
     // REAPER's offline render: it loads the project's state while the plugin is active, then sends an automation

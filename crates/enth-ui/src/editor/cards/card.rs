@@ -119,8 +119,10 @@ impl<'a> Card<'a> {
             } else {
                 STRIP_ROW_CELLS.min(fits)
             };
+            // The width a strip's rows of cells have (lane PLG: a row wraps before a control that would cross it).
+            let room = ui.available_width() - strip_fixed_width(t);
             card = match self.shape {
-                CardShape::Strip => card.rows(strip_rows(view, row_cells)),
+                CardShape::Strip => card.rows(strip_rows(ui, t, view, row_cells, room)),
                 CardShape::Stacked => card.stacked(display_height(t, view)),
             };
             let mut display_out = Intents::default();
@@ -129,7 +131,7 @@ impl<'a> Card<'a> {
             let response = card.show(
                 ui,
                 |ui, rect| display(ui, t, view, rect, &mut display_out),
-                |ui| params(ui, t, view, shape, row_cells, &mut params_out),
+                |ui| params(ui, t, view, shape, row_cells, room, &mut params_out),
             );
             out.extend(display_out);
             out.extend(params_out);
@@ -409,6 +411,7 @@ fn params(
     view: &CardView,
     shape: CardShape,
     row_cells: usize,
+    room: f32,
     out: &mut Intents,
 ) {
     let shown: Vec<&ParamView> = view.shown().collect();
@@ -428,8 +431,9 @@ fn params(
             }
             match shape {
                 CardShape::Strip => {
-                    // One row per group, or more when it holds more cells than a row does (lane SKS).
-                    for row in group.chunks(row_cells) {
+                    // One row per group, or more when it holds more cells than a row does (lane SKS), or when a
+                    // wider control would cross the strip's edge (lane PLG).
+                    for row in strip_group_rows(ui, t, view, &group, row_cells, room) {
                         ui.horizontal_top(|ui| {
                             for p in row {
                                 control(ui, t, view, p, Form::Cell, out);
@@ -467,15 +471,72 @@ pub fn strip_min_width(t: &Theme) -> f32 {
 }
 
 /// The rows of knob cells a strip needs: each of the shown and the opened groups takes one row, or more when its cells
-/// do not fit one (`row_cells` to a row).
-fn strip_rows(view: &CardView, row_cells: usize) -> usize {
-    let rows = |n: usize| n.div_ceil(row_cells);
-    let hidden = if view.more_open {
-        view.hidden().count()
+/// do not fit one (`row_cells` to a row, within `room`: [`strip_group_rows`]).
+fn strip_rows(ui: &Ui, t: &Theme, view: &CardView, row_cells: usize, room: f32) -> usize {
+    let shown: Vec<&ParamView> = view.shown().collect();
+    let hidden: Vec<&ParamView> = if view.more_open {
+        view.hidden().collect()
     } else {
-        0
+        Vec::new()
     };
-    (rows(view.shown().count()) + rows(hidden)).max(1)
+    let rows = |group: &[&ParamView]| strip_group_rows(ui, t, view, group, row_cells, room).len();
+    (rows(&shown) + rows(&hidden)).max(1)
+}
+
+/// A strip group's rows: at most `row_cells` controls to a row, as always, and a row also ends before a control that
+/// would take it past `room`, the width the strip has for its cells (lane PLG). Only a segmented control can be wider
+/// than a knob cell (its track or its label), so a row of knobs and switches lays out exactly as before; a group with a
+/// wide segmented control in a full row (a `spectrum`'s "More" in layout 1, whose fourth cell crossed the region's
+/// edge with no way to scroll to it) takes one more row instead.
+fn strip_group_rows<'v>(
+    ui: &Ui,
+    t: &Theme,
+    view: &CardView,
+    group: &[&'v ParamView],
+    row_cells: usize,
+    room: f32,
+) -> Vec<Vec<&'v ParamView>> {
+    let gap = t.space.tight;
+    let mut rows: Vec<Vec<&'v ParamView>> = Vec::new();
+    let mut width = 0.0;
+    for &p in group {
+        let w = cell_width(ui, t, view, p);
+        match rows.last_mut() {
+            Some(row) if row.len() < row_cells && width + gap + w <= room + 0.5 => {
+                width += gap + w;
+                row.push(p);
+            }
+            _ => {
+                rows.push(vec![p]);
+                width = w;
+            }
+        }
+    }
+    rows
+}
+
+/// The width a control takes in a strip's knob cell: a knob cell's, or a segmented control's own; none for a control
+/// the overlay hides (it is not drawn).
+fn cell_width(ui: &Ui, t: &Theme, view: &CardView, p: &ParamView) -> f32 {
+    if p.emphasis == Emphasis::Hidden {
+        return 0.0;
+    }
+    match present::control(t, p.spec) {
+        Control::Segmented => {
+            let labels: Vec<&str> = p
+                .spec
+                .enum_items()
+                .unwrap_or(&[])
+                .iter()
+                .map(|i| present::item_label_in(view.kind, p.spec, i, view.dense))
+                .collect();
+            let mut selected = 0;
+            Segmented::new(t, "measure", &mut selected, &labels)
+                .label(present::label_in(view.kind, p.spec, view.dense))
+                .cell_width(ui)
+        }
+        Control::Knob | Control::Stepped(_) | Control::Toggle => t.size.knob.cell_width,
+    }
 }
 
 /// One group of a lane card: its segmented enums as rows, then its cells spread over rows.
