@@ -10,7 +10,7 @@
 //! | --- | --- | --- |
 //! | `SetParam { addr, value }` | a parameter of a module, `voice` or `master`, in plain units | `SetParam` with the old value |
 //! | `AddModule { at, module }` | inserts the full instance (so an inverse can re-add it) | `RemoveModule` |
-//! | `RemoveModule { id }` | removes a module, its routes and its slot assignments | `AddModule`, then `InsertRoute`s at their original indices (ascending), then `SetSlot`s |
+//! | `RemoveModule { id }` | removes a module, its routes, its slot assignments and its asset binding | `AddModule`, then `InsertRoute`s at their original indices (ascending), then `SetSlot`s, then `UseAsset` |
 //! | `Move { id, to }` | reorders a module within its section (`to.index` is the final index) | `Move` back |
 //! | `InsertRoute { index, route }` | inserts a route at a place in the summation order (`index == routes.len()` appends) | `RemoveRoute` |
 //! | `RemoveRoute { route }` | removes the route with this source and destination | `InsertRoute` at its old index |
@@ -22,6 +22,8 @@
 //! | `SetLabel { id, label }` | a module's display label | `SetLabel` |
 //! | `SetMeta { meta }` | name, author, description, tags | `SetMeta` |
 //! | `SetMacroName { index, name }` | a macro's display name | `SetMacroName` |
+//! | `SetAsset { id, asset }` | puts, replaces (`Some`) or removes (`None`) the audio asset entry `id` (lane TEX) | `SetAsset` with the old entry (or `None`) |
+//! | `UseAsset { module, asset }` | gives a module of an asset kind an entry to play, or takes it away (lane TEX) | `UseAsset` with the old one |
 //!
 //! `Move` is `MoveModule`, `RemoveRoute` is `Unroute`, `SetDepth` is the update half of `SetRoute` and `SetSlot`
 //! is `AssignSlot` in docs/design.md: the lane decision split `SetRoute` (insert or update) in two so every op
@@ -65,9 +67,12 @@ use core::borrow::Borrow;
 
 use enth_params::{DEPTH, ParamSpec};
 
+use std::sync::Arc;
+
 use crate::addr::{
     MacroIndex, ModSource, ModuleId, ParamAddr, Position, RouteAddr, SlotIndex, Target,
 };
+use crate::asset::{Asset, AssetId, MAX_ASSETS, MAX_EMBEDDED_FRAMES};
 use crate::catalogue::{Builtin, MACRO_VALUE, MASTER_PARAMS, ModuleKind, Rate, VOICE_PARAMS};
 use crate::error::{OpError, PatchError};
 use crate::model::{MAX_ROUTES, ModuleInstance, Patch, PatchMeta, Route};
@@ -169,6 +174,23 @@ pub enum Op {
         /// The name.
         name: Option<String>,
     },
+    /// Put, replace or remove an audio asset entry (lane TEX, docs/assets.md). `Some(asset)` must have `id` as its
+    /// id (`bad_asset`) and keep the patch within the caps; `None` removes the entry, which no module may play
+    /// (`asset_in_use`). Putting an entry with data over a reference with the same id recovers a missing asset.
+    SetAsset {
+        /// The entry's id.
+        id: AssetId,
+        /// The entry, shared (`Arc`): an op and its undo step never copy samples.
+        asset: Option<Arc<Asset>>,
+    },
+    /// Give a module of an asset kind an entry to play (`Some`), or take it away (`None`; lane TEX). The entry must
+    /// exist (`unknown_asset`) and the kind take one (`no_asset_input`).
+    UseAsset {
+        /// The module.
+        module: ModuleId,
+        /// The entry's id.
+        asset: Option<AssetId>,
+    },
 }
 
 impl Op {
@@ -189,6 +211,8 @@ impl Op {
             Op::SetLabel { .. } => "SetLabel",
             Op::SetMeta { .. } => "SetMeta",
             Op::SetMacroName { .. } => "SetMacroName",
+            Op::SetAsset { .. } => "SetAsset",
+            Op::UseAsset { .. } => "UseAsset",
         }
     }
 
@@ -228,13 +252,17 @@ pub fn effect(patch: &Patch, op: &Op) -> Effect {
         Op::SetSlot { .. } | Op::SetLabel { .. } | Op::SetMeta { .. } | Op::SetMacroName { .. } => {
             Effect::NoAudio
         }
+        // An entry no module plays is not heard; putting data back under a module that plays it is.
+        Op::SetAsset { id, .. } if !patch.assets.uses.values().any(|a| a == id) => Effect::NoAudio,
         Op::AddModule { .. }
         | Op::RemoveModule { .. }
         | Op::Move { .. }
         | Op::InsertRoute { .. }
         | Op::RemoveRoute { .. }
         | Op::SetEnabled { .. }
-        | Op::SetAmpEnv { .. } => Effect::Structural,
+        | Op::SetAmpEnv { .. }
+        | Op::SetAsset { .. }
+        | Op::UseAsset { .. } => Effect::Structural,
     }
 }
 
@@ -345,6 +373,90 @@ fn apply_one(p: &mut Patch, op: &Op) -> Result<Vec<Op>, OpError> {
                 name: old,
             }])
         }
+        Op::SetAsset { id, asset } => set_asset(p, *id, asset.as_ref()),
+        Op::UseAsset { module, asset } => use_asset(p, module, *asset),
+    }
+}
+
+fn set_asset(p: &mut Patch, id: AssetId, asset: Option<&Arc<Asset>>) -> Result<Vec<Op>, OpError> {
+    let Some(a) = asset else {
+        if !p.assets.entries.contains_key(&id) {
+            return Err(unknown_asset(p, &id.to_hex()));
+        }
+        let by: Vec<String> = p
+            .assets
+            .users(&id)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        if !by.is_empty() {
+            return Err(PatchError::AssetInUse {
+                id: id.to_hex(),
+                by,
+            });
+        }
+        let old = p.assets.entries.remove(&id);
+        return Ok(vec![Op::SetAsset { id, asset: old }]);
+    };
+    if a.id() != id {
+        return Err(PatchError::BadAsset {
+            message: format!("the entry is asset {}, not {}", a.id().short(), id.short()),
+        });
+    }
+    let old = p.assets.entries.get(&id);
+    if old.is_none() && p.assets.entries.len() >= MAX_ASSETS {
+        return Err(PatchError::TooMany {
+            what: "assets",
+            max: MAX_ASSETS,
+        });
+    }
+    let old_frames = old
+        .filter(|o| o.is_present())
+        .map_or(0, |o| u64::from(o.frames()));
+    let new_frames = if a.is_present() {
+        u64::from(a.frames())
+    } else {
+        0
+    };
+    let total = p.assets.embedded_frames() - old_frames + new_frames;
+    if total > MAX_EMBEDDED_FRAMES {
+        return Err(PatchError::BadAsset {
+            message: format!(
+                "the assets would hold {total} frames of data; a patch holds at most {MAX_EMBEDDED_FRAMES}"
+            ),
+        });
+    }
+    let old = p.assets.entries.insert(id, Arc::clone(a));
+    Ok(vec![Op::SetAsset { id, asset: old }])
+}
+
+fn use_asset(p: &mut Patch, module: &ModuleId, asset: Option<AssetId>) -> Result<Vec<Op>, OpError> {
+    let (_, m) = locate(p, module)?;
+    if let Some(id) = asset {
+        if !m.kind.takes_asset() {
+            return Err(PatchError::NoAssetInput {
+                id: module.to_string(),
+                kind: m.kind,
+            });
+        }
+        if !p.assets.entries.contains_key(&id) {
+            return Err(unknown_asset(p, &id.to_hex()));
+        }
+    }
+    let old = match asset {
+        Some(id) => p.assets.uses.insert(module.clone(), id),
+        None => p.assets.uses.remove(module),
+    };
+    Ok(vec![Op::UseAsset {
+        module: module.clone(),
+        asset: old,
+    }])
+}
+
+pub(crate) fn unknown_asset(p: &Patch, text: &str) -> PatchError {
+    PatchError::UnknownAsset {
+        id: text.to_owned(),
+        existing: p.assets.entries.keys().map(AssetId::to_hex).collect(),
     }
 }
 
@@ -590,6 +702,13 @@ fn remove_module(p: &mut Patch, id: &ModuleId) -> Result<Vec<Op>, OpError> {
                 addr: slot.take(),
             });
         }
+    }
+    // Its asset binding goes too (the entry stays: another module may play it, and `SetAsset` removes it).
+    if let Some(asset) = p.assets.uses.remove(id) {
+        inverse.push(Op::UseAsset {
+            module: id.clone(),
+            asset: Some(asset),
+        });
     }
     Ok(inverse)
 }

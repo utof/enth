@@ -4,6 +4,62 @@ expression: v
 ---
 {
   "$defs": {
+    "AssetDoc": {
+      "additionalProperties": false,
+      "description": "One audio asset in a patch file (lane TEX, docs/assets.md): mono 16-bit PCM, or a reference to it when `pcm16`\nis absent (the asset is missing: the modules that play it are silent until `enth asset add` puts it back).",
+      "properties": {
+        "frames": {
+          "description": "Frames, 1 to 131072 (a patch embeds at most 131072 frames of data in all).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "64 hex digits: SHA-256 of `enth-asset-a1`, the rate and frame count (u32 little-endian) and the samples (i16\nlittle-endian).",
+          "type": "string"
+        },
+        "licence": {
+          "description": "Its licence (at most 256 bytes).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Display name (at most 64 bytes).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pcm16": {
+          "description": "The samples: RFC 4648 base64 (padded) of the little-endian i16 samples; absent for a reference.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rate": {
+          "description": "Samples per second, 8000 to 192000.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "Where the sound comes from (at most 256 bytes).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "rate",
+        "frames"
+      ],
+      "type": "object"
+    },
     "AuditionOut": {
       "additionalProperties": false,
       "description": "`enth.audition/2`: labelled listening clips of the same length, level-matched by default, each with its source and\nits levels.",
@@ -1754,6 +1810,13 @@ expression: v
       "additionalProperties": false,
       "description": "One module in a file.",
       "properties": {
+        "asset": {
+          "description": "The id of the asset it plays (an asset kind only; lane TEX).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "enabled": {
           "description": "False when bypassed; omitted when true.",
           "type": [
@@ -1813,6 +1876,16 @@ expression: v
       "additionalProperties": false,
       "description": "A patch file (`*.patch.json`, schema 1). Reading accepts sparse parameters (defaults fill in) and any key\norder; writing is dense, in spec order. Parameter values are plain numbers in each parameter's unit (`enth params\n<kind>`), unit strings (`\"1.2kHz\"`), enum keys or booleans.",
       "properties": {
+        "assets": {
+          "description": "Audio assets, by id (lane TEX, docs/assets.md); absent when the patch has none.",
+          "items": {
+            "$ref": "#/$defs/AssetDoc"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "engine": {
           "description": "The engine version the patch was written by.",
           "type": [

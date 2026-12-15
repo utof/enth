@@ -30,6 +30,9 @@
 //!   the patch with typed, path-carrying errors.
 //! - [`spectra`]: the list form of a `spectrum` module's two spectra (`spectrum1.a` = `"0 -6 -9.5 off"`), which
 //!   [`wire`]'s `set` reads and the CLI's `get` writes (lane SPC).
+//! - [`asset`]: audio assets in a patch (lane TEX): [`Asset`] (mono PCM16 or a reference to it, with provenance),
+//!   [`AssetId`] (SHA-256 of the canonical PCM) and [`Assets`] (the patch's entries and which module plays which);
+//!   docs/assets.md and ADR-0008.
 //! - [`partial_lists`]: the same for a `partials` module's bank (`partials1.ratios` = `"1 2.32 4.25"`, `.levels`,
 //!   `.decays`; lane SNP).
 //!
@@ -37,6 +40,7 @@
 //! two hashes are persisted contracts: change them only with a migration or a new hash magic.
 
 pub mod addr;
+pub mod asset;
 pub mod canon;
 pub mod catalogue;
 pub mod diff;
@@ -55,6 +59,7 @@ pub mod wire;
 pub use addr::{
     AddrError, MacroIndex, ModSource, ModuleId, ParamAddr, Position, RouteAddr, SlotIndex, Target,
 };
+pub use asset::{Asset, AssetId, Assets};
 pub use catalogue::{Builtin, CATALOGUE, ModuleKind, ModuleSpec, Rate};
 pub use diff::ops_between;
 pub use error::{Invalid, OpError, PatchError, Violation};

@@ -1138,6 +1138,35 @@ pub struct PatchDoc {
     /// Host automation slots: 1-based slot number to address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slots: Option<BTreeMap<String, String>>,
+    /// Audio assets, by id (lane TEX, docs/assets.md); absent when the patch has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assets: Option<Vec<AssetDoc>>,
+}
+
+/// One audio asset in a patch file (lane TEX, docs/assets.md): mono 16-bit PCM, or a reference to it when `pcm16`
+/// is absent (the asset is missing: the modules that play it are silent until `enth asset add` puts it back).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssetDoc {
+    /// 64 hex digits: SHA-256 of `enth-asset-a1`, the rate and frame count (u32 little-endian) and the samples (i16
+    /// little-endian).
+    pub id: String,
+    /// Samples per second, 8000 to 192000.
+    pub rate: u32,
+    /// Frames, 1 to 131072 (a patch embeds at most 131072 frames of data in all).
+    pub frames: u32,
+    /// Display name (at most 64 bytes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Where the sound comes from (at most 256 bytes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Its licence (at most 256 bytes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    /// The samples: RFC 4648 base64 (padded) of the little-endian i16 samples; absent for a reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pcm16: Option<String>,
 }
 
 /// Patch metadata in a file.
@@ -1172,6 +1201,9 @@ pub struct ModuleDoc {
     /// A display label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The id of the asset it plays (an asset kind only; lane TEX).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
     /// Parameter values by key (sparse on input).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<BTreeMap<String, Reading>>,
@@ -1230,6 +1262,54 @@ pub enum OpDoc {
     Label(LabelOp),
     /// `{"meta": {"name": "Soft pluck"}}`: change metadata fields.
     Meta(MetaOp),
+    /// `{"asset": "3f0c…", "to": {"rate": 48000, "frames": 4800, "pcm16": "…"}}`: put, replace or (with null) remove an
+    /// audio asset entry (lane TEX).
+    Asset(AssetOp),
+    /// `{"use_asset": "attack1", "to": "3f0c12ab"}`: give a module of an asset kind an entry to play, or (with null)
+    /// take it away (lane TEX).
+    UseAsset(UseAssetOp),
+}
+
+/// `asset` (lane TEX).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssetOp {
+    /// The entry's id: 64 hex digits, or 8 or more that start exactly one entry's id.
+    pub asset: String,
+    /// The entry (its `id` comes from `asset`), or null to remove it.
+    pub to: Option<AssetEntryDoc>,
+}
+
+/// The entry an `asset` op puts: an [`AssetDoc`] without its id.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssetEntryDoc {
+    /// Samples per second.
+    pub rate: u32,
+    /// Frames.
+    pub frames: u32,
+    /// Display name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Where the sound comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Its licence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    /// The samples (base64 of little-endian i16); absent for a reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pcm16: Option<String>,
+}
+
+/// `use_asset` (lane TEX).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UseAssetOp {
+    /// The module id.
+    pub use_asset: String,
+    /// The entry's id (or 8+ digits of it), or null.
+    pub to: Option<String>,
 }
 
 /// `set`.
@@ -1263,6 +1343,9 @@ pub struct AddOp {
     /// A display label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The id of an asset entry for it to play (an asset kind only; lane TEX).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
 }
 
 /// `remove`.

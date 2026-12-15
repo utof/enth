@@ -17,6 +17,7 @@
 - Every mutation is an **op** with an inverse; the UI, CLI, undo and any future network sync use the same ops.
 - Every patch carries `schema` (format version) and `engine` (authoring engine version). Migrations are pure functions with fixture tests.
 - `canonicalise()` and `hash()` define patch identity up to symmetries.
+- Addendum (2026-12-15, lane TEX, [ADR-0008](0008-patch-assets.md)): a patch may also carry short **audio assets** (mono PCM16, base64, content-addressed by SHA-256) in a top-level `assets` list, and a module of a kind that plays one names its entry with `"asset"`. Both are absent when unused, so a patch without assets writes, hashes and migrates exactly as before; `schema` stays 1. An entry without its data is a reference (a missing asset: the patch still loads and plays, the layer silent), recovered by adding the same samples. Two ops (`SetAsset`, `UseAsset`) with inverses edit them.
 
 ## Consequences
 

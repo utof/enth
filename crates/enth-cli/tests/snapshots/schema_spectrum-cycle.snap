@@ -1,0 +1,299 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "CycleBandOut": {
+      "additionalProperties": false,
+      "description": "How much of the wave harmonics 1 to 24 hold.",
+      "properties": {
+        "above_24_db": {
+          "description": "The same in dB (`None` when it is exactly 0).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "above_24_share": {
+          "description": "The share of the period's power (DC left out) above harmonic 24, 0 to 1: what a list cannot hold.",
+          "format": "double",
+          "type": "number"
+        },
+        "crest_24_db": {
+          "description": "Peak over RMS of harmonics 1 to 24 with the wave's own phases (dB).",
+          "format": "double",
+          "type": "number"
+        },
+        "crest_db": {
+          "description": "Peak over RMS of the period as drawn (dB, DC left out).",
+          "format": "double",
+          "type": "number"
+        },
+        "crest_sine_db": {
+          "description": "Peak over RMS of harmonics 1 to 24 in sine phase, as `spectrum` plays the list with `phases` at `sine` (dB).\nFar from `crest_24_db` (3 dB or more), the wave's shape is in its phases, which a list loses.",
+          "format": "double",
+          "type": "number"
+        },
+        "dc": {
+          "description": "The period's mean (DC), left out of the list.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "above_24_share",
+        "dc",
+        "crest_db",
+        "crest_24_db",
+        "crest_sine_db"
+      ],
+      "type": "object"
+    },
+    "CycleHarmonicOut": {
+      "additionalProperties": false,
+      "description": "One harmonic.",
+      "properties": {
+        "k": {
+          "description": "The harmonic number, 1 to 24.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level_db": {
+          "description": "Its level in dB against the loudest harmonic, to 0.01 dB; `None` when the period is too short to hold it\n(`k` at or above half the frame length) or it is exactly 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "listed": {
+          "description": "Its entry in the list (`off` from −60 dB).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "k",
+        "listed"
+      ],
+      "type": "object"
+    },
+    "CyclePartialsOut": {
+      "additionalProperties": false,
+      "description": "`--partials`: the first 16 harmonics as the bank of a `partials` module (or a `modal` resonator's lists).",
+      "properties": {
+        "decays": {
+          "description": "`<id>.decays`: `hold` (a cycle has no decay).",
+          "type": "string"
+        },
+        "into": {
+          "description": "The module the lists go to (`--partials ID`; default `partials1`).",
+          "type": "string"
+        },
+        "levels": {
+          "description": "`<id>.levels`: the list's first 16 entries.",
+          "type": "string"
+        },
+        "ops": {
+          "description": "The three ops.",
+          "items": {
+            "$ref": "#/$defs/SnapshotOpOut"
+          },
+          "type": "array"
+        },
+        "ratios": {
+          "description": "`<id>.ratios`: 1 to 16, the harmonics.",
+          "type": "string"
+        },
+        "set": {
+          "description": "The same as `--set` sugar, one per list.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "into",
+        "ratios",
+        "levels",
+        "decays",
+        "ops",
+        "set"
+      ],
+      "type": "object"
+    },
+    "CycleSourceOut": {
+      "additionalProperties": false,
+      "description": "The period read.",
+      "properties": {
+        "decoded": {
+          "description": "How it decoded (\"WAV, 16-bit, 48000 Hz, mono\").",
+          "type": "string"
+        },
+        "f0_hz": {
+          "description": "The pitch the file plays at its own rate, one period per frame (Hz): the rate over the frame length.",
+          "format": "double",
+          "type": "number"
+        },
+        "file": {
+          "description": "The file.",
+          "type": "string"
+        },
+        "frame": {
+          "description": "The frame read, from 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "frame_length": {
+          "description": "Samples per period: the whole file, or `--frame-length`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "frames": {
+          "description": "Whole frames in the file (1 for a single cycle).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sample_rate": {
+          "description": "The rate the samples were read at (Hz).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "samples": {
+          "description": "Samples in the file (per channel, after any decimation).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "decoded",
+        "sample_rate",
+        "samples",
+        "frame_length",
+        "frame",
+        "frames",
+        "f0_hz"
+      ],
+      "type": "object"
+    },
+    "SnapshotOpOut": {
+      "additionalProperties": false,
+      "description": "The op that sets the list.",
+      "properties": {
+        "set": {
+          "description": "The address: `<id>.a` or `<id>.b`.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "set",
+        "to"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.spectrum-cycle/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.spectrum-cycle/1`: harmonics 1 to 24 of one period, as a list, and whether a list holds the wave.",
+  "properties": {
+    "band": {
+      "$ref": "#/$defs/CycleBandOut",
+      "description": "How much of the wave the list holds."
+    },
+    "fits": {
+      "description": "True when the list holds the wave (no reason below).",
+      "type": "boolean"
+    },
+    "harmonics": {
+      "description": "Harmonics 1 to 24, in order.",
+      "items": {
+        "$ref": "#/$defs/CycleHarmonicOut"
+      },
+      "type": "array"
+    },
+    "hint": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "into": {
+      "description": "Where the list goes: a `spectrum` or `pad` module's `a` or `b` (`--into`).",
+      "type": "string"
+    },
+    "list": {
+      "description": "The levels as a `spectrum` list: dB against the loudest harmonic, harmonic 1 first, `off` from −60 dB, the\ntrailing offs left out.",
+      "type": "string"
+    },
+    "needs_sampled_cycle": {
+      "description": "Why the wave needs a sampled cycle (a wavetable oscillator that plays the frames as drawn) rather than a list:\nempty when the list holds it.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "notes": {
+      "description": "What else to know (channels averaged, samples after the last whole frame, a DC offset).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "op": {
+      "$ref": "#/$defs/SnapshotOpOut",
+      "description": "The op that sets it (`enth apply PATCH --ops` takes it as is)."
+    },
+    "partials": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CyclePartialsOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "With `--partials`: the first 16 harmonics as a `partials` (or `modal`) bank."
+    },
+    "schema": {
+      "const": "enth.spectrum-cycle/1",
+      "description": "`enth.spectrum-cycle/1`.",
+      "type": "string"
+    },
+    "set": {
+      "description": "The same as `--set` sugar: `enth apply PATCH --set '<this>'`.",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/CycleSourceOut",
+      "description": "The period read."
+    }
+  },
+  "required": [
+    "schema",
+    "source",
+    "harmonics",
+    "list",
+    "into",
+    "op",
+    "set",
+    "band",
+    "fits",
+    "needs_sampled_cycle",
+    "notes",
+    "hint"
+  ],
+  "title": "SpectrumCycleOut",
+  "type": "object"
+}

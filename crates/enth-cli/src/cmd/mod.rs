@@ -1,11 +1,14 @@
 //! Parsing, dispatch and printing. Each command returns a [`Reply`] (a typed output, normalised) or a
 //! [`CliError`]; this module turns either into an [`Output`].
 
+pub(crate) mod asset;
 pub(crate) mod audition;
 pub(crate) mod challenge;
 mod common;
 pub(crate) mod compare;
 pub(crate) mod create;
+// Lane TEX (2026-12-15): `enth spectrum --cycle`.
+pub(crate) mod cycle;
 pub(crate) mod duel;
 pub(crate) mod ear;
 mod edit;
@@ -244,6 +247,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
         Cmd::Spectrum(args) => spectrum::run(&args),
         Cmd::Journal(args) => journal::run(&args),
         Cmd::Phrase(args) => phrase::run(&args, stdin),
+        Cmd::Asset(args) => asset::run(&args),
     }
 }
 

@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "TEX pluck: before",
+    "description": "A soft synthesised pluck with no edge of its own: a triangle under a short envelope (1 ms attack, 400 ms decay to nothing, 200 ms release), no filter; the master at -10 dB so a chord does not clip.",
+    "tags": [
+      "pluck",
+      "tex-kit"
+    ]
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "triangle"
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 1,
+        "decay": 400,
+        "sustain": 0,
+        "release": 200
+      }
+    }
+  ],
+  "master": {
+    "level": -10
+  }
+}

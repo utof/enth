@@ -47,12 +47,16 @@
 //! | `partials` | `partials.rs` | voice processor (generator) | built (2026-12-15), hidden | SNP |
 //! | `modal` | `modal.rs` | voice processor (per-voice effect) | built (2026-12-15), hidden | RES |
 //! | `string` | `string.rs` | voice processor (per-voice effect) | built (2026-12-15), hidden | STR |
+//! | `attack` | `attack.rs` | voice processor (generator), plays an asset | built (2026-12-15), hidden | TEX |
+//! | `grain` | `grain.rs` | voice processor (generator, stereo), plays an asset | built (2026-12-15), hidden | TEX |
 //!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
 //! the engine changes when a module lands.
 
 pub mod adsr;
+// Lane TEX (2026-12-15).
+pub mod attack;
 pub mod chorus;
 pub mod comb;
 pub mod comp;
@@ -60,6 +64,7 @@ pub mod delay;
 pub mod dist;
 pub mod eq;
 pub mod formant;
+pub mod grain;
 // Lane GLO (2026-12-15).
 pub mod glottis;
 pub mod ladder;
@@ -114,6 +119,9 @@ pub use reverb::Reverb;
 pub use safety::Safety;
 pub use spectrum::Spectrum;
 pub use string::StringLoop;
+// Lane TEX (2026-12-15).
+pub use attack::Attack;
+pub use grain::Grain;
 pub use svf::Svf;
 pub use vocal::Vocal;
 // Lane WID (2026-12-14).
@@ -182,6 +190,10 @@ pub enum VoiceProcessorImpl {
     Pad(Pad),
     /// `string` (lane STR, hidden).
     String(StringLoop),
+    /// `attack` (lane TEX, hidden; plays an asset).
+    Attack(Attack),
+    /// `grain` (lane TEX, hidden; plays an asset; stereo).
+    Grain(Grain),
 }
 
 /// The voice modulators.
@@ -311,6 +323,12 @@ impl ModuleImpl {
             ModuleKind::Pad => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Pad(Pad::new(values, cfg)))
             }
+            ModuleKind::Attack => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Attack(Attack::new(values, cfg)))
+            }
+            ModuleKind::Grain => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Grain(Grain::new(values, cfg)))
+            }
             ModuleKind::String => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::String(StringLoop::new(values, cfg)))
             }
@@ -416,6 +434,8 @@ impl VoiceProcessorImpl {
         match self {
             VoiceProcessorImpl::Wt(wt) => wt.is_stereo(),
             VoiceProcessorImpl::Pad(pad) => pad.is_stereo(),
+            // Lane TEX: a `grain` pans each grain.
+            VoiceProcessorImpl::Grain(grain) => grain.is_stereo(),
             _ => false,
         }
     }
@@ -427,7 +447,20 @@ impl VoiceProcessorImpl {
     pub fn texture(&self) -> u64 {
         match self {
             VoiceProcessorImpl::Pad(pad) => pad.texture(),
+            // Lane TEX: the asset an `attack` or a `grain` plays.
+            VoiceProcessorImpl::Attack(m) => m.texture(),
+            VoiceProcessorImpl::Grain(m) => m.texture(),
             _ => 0,
+        }
+    }
+
+    /// Give a kind that plays an asset ([`ModuleKind::takes_asset`]) the asset its module is bound to (lane TEX):
+    /// the plan calls it when it compiles, off the audio thread. Every other module ignores it.
+    pub fn attach(&mut self, asset: Option<&enth_patch::Asset>) {
+        match self {
+            VoiceProcessorImpl::Attack(m) => m.attach(asset),
+            VoiceProcessorImpl::Grain(m) => m.attach(asset),
+            _ => {}
         }
     }
 
@@ -460,6 +493,8 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Modal(_) => ModuleKind::Modal,
             VoiceProcessorImpl::Pad(_) => ModuleKind::Pad,
             VoiceProcessorImpl::String(_) => ModuleKind::String,
+            VoiceProcessorImpl::Attack(_) => ModuleKind::Attack,
+            VoiceProcessorImpl::Grain(_) => ModuleKind::Grain,
         }
     }
 
@@ -489,6 +524,8 @@ impl VoiceProcessorImpl {
             (VoiceProcessorImpl::Modal(a), VoiceProcessorImpl::Modal(b)) => a.copy_state_from(b),
             (VoiceProcessorImpl::Pad(a), VoiceProcessorImpl::Pad(b)) => a.copy_state_from(b),
             (VoiceProcessorImpl::String(a), VoiceProcessorImpl::String(b)) => a.copy_state_from(b),
+            (VoiceProcessorImpl::Attack(a), VoiceProcessorImpl::Attack(b)) => a.copy_state_from(b),
+            (VoiceProcessorImpl::Grain(a), VoiceProcessorImpl::Grain(b)) => a.copy_state_from(b),
             _ => return false,
         }
         true
@@ -512,6 +549,8 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Modal(m) => m.start_voice(start),
             VoiceProcessorImpl::Pad(m) => m.start_voice(start),
             VoiceProcessorImpl::String(m) => m.start_voice(start),
+            VoiceProcessorImpl::Attack(m) => m.start_voice(start),
+            VoiceProcessorImpl::Grain(m) => m.start_voice(start),
         }
     }
 
@@ -533,6 +572,8 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Modal(m) => m.process(cx),
             VoiceProcessorImpl::Pad(m) => m.process(cx),
             VoiceProcessorImpl::String(m) => m.process(cx),
+            VoiceProcessorImpl::Attack(m) => m.process(cx),
+            VoiceProcessorImpl::Grain(m) => m.process(cx),
         }
     }
 
@@ -580,6 +621,8 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Modal(m) => m.subnormals(),
             VoiceProcessorImpl::Pad(m) => m.subnormals(),
             VoiceProcessorImpl::String(m) => m.subnormals(),
+            VoiceProcessorImpl::Attack(m) => m.subnormals(),
+            VoiceProcessorImpl::Grain(m) => m.subnormals(),
         }
     }
 }
@@ -958,6 +1001,9 @@ mod tests {
             (Role::VoiceProcessor, ModuleKind::Pad),
             // Lane STR's hidden kind.
             (Role::VoiceProcessor, ModuleKind::String),
+            // Lane TEX's hidden kind.
+            (Role::VoiceProcessor, ModuleKind::Attack),
+            (Role::VoiceProcessor, ModuleKind::Grain),
         ]
         .into_iter()
         .collect();

@@ -18,6 +18,9 @@
 //! `modal` resonator (`--partials modal1`, 2026-12-15) fills its lists instead: they are `partials`' own, index for
 //! index, and a struck `modal` rings as the `partials` bank with the same lists plays; only the add op's kind differs.
 //!
+//! **`--cycle`** (lane TEX, 2026-12-15) reads a single-cycle file, or one frame of a frame set (`--frame-length`,
+//! `--frame`), as one period: `super::cycle`, `enth.spectrum-cycle/1`.
+//!
 //! **Output:** `enth.spectrum/1` ([`SpectrumSnapshotOut`]). Deterministic (the scalar FFT path, f64, `libm`). Errors: exit 2
 //! `bad_start`, `bad_window`, `bad_note`, `bad_tolerance`, `bad_into`, `bad_decay_at`; exit 3 `unknown_format`, `bad_file`,
 //! `past_the_end`; exit 4 `silent_window`, `no_pitch`; exit 5 `file_not_found`.
@@ -100,6 +103,17 @@ pub struct Args {
     /// a T60.
     #[arg(long, value_name = "TIME", requires = "partials")]
     pub decay_at: Option<String>,
+    /// Read the whole file as one period of a wave (a single-cycle file), or with `--frame-length` one frame of a frame
+    /// set (a wavetable file): harmonics 1 to 24 by an exact DFT of the period, no pitch to detect, no window (lane
+    /// TEX). The output is `enth.spectrum-cycle/1`, which also says what a list cannot hold.
+    #[arg(long, conflicts_with_all = ["window", "note", "hz", "tolerance", "decay_at"])]
+    pub cycle: bool,
+    /// With `--cycle`: the file is frames of this many samples each (2048 for most wavetable files).
+    #[arg(long, value_name = "SAMPLES", requires = "cycle")]
+    pub frame_length: Option<usize>,
+    /// With `--cycle`: which frame to read, from 1, or `last` (default 1).
+    #[arg(long, value_name = "N|last", requires = "cycle")]
+    pub frame: Option<String>,
 }
 
 /// `--window`, checked (s).
@@ -169,7 +183,7 @@ fn tolerance(text: Option<&str>) -> Result<f64, CliError> {
 }
 
 /// `--into`, checked: `<id>.a` or `<id>.b` → `(id, which)`.
-fn into(text: &str) -> Result<(String, char), CliError> {
+pub(crate) fn into(text: &str) -> Result<(String, char), CliError> {
     let bad = || {
         error::usage(
             "bad_into",
@@ -188,7 +202,7 @@ fn into(text: &str) -> Result<(String, char), CliError> {
 }
 
 /// One level as list text, rounded to 0.1 dB: `off` at or below −60 dB, `0`, `-9.5`.
-fn level_text(db: f64) -> String {
+pub(crate) fn level_text(db: f64) -> String {
     let r = ((db * 10.0).round() / 10.0) as f32;
     if f64::from(r) <= OFF_DB {
         "off".to_owned()
@@ -200,7 +214,7 @@ fn level_text(db: f64) -> String {
 }
 
 /// The list: each harmonic's entry, then joined with the trailing offs left out (`off` when all are).
-fn list_of(entries: &[String]) -> String {
+pub(crate) fn list_of(entries: &[String]) -> String {
     match entries.iter().rposition(|e| e != "off") {
         None => "off".to_owned(),
         Some(last) => entries[..=last].join(" "),
@@ -415,6 +429,9 @@ fn read_window(path: &Path, start_s: f64, window_s: f64) -> Result<Read, CliErro
 
 /// Run `enth spectrum`.
 pub fn run(args: &Args) -> Res {
+    if args.cycle {
+        return super::cycle::run(args);
+    }
     let (path, start_s) = split_source(&args.source)?;
     let window = window_s(args.window.as_deref())?;
     let f0 = given_f0(args)?;

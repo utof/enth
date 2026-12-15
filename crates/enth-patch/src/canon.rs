@@ -56,13 +56,21 @@
 //! discriminant, enabled flag, value bits), then the routes. Strings are length-prefixed UTF-8, numbers
 //! little-endian, f32 as bits. **The encoding and [`ModuleKind`] discriminants are a persisted contract** (render
 //! caches and goldens key on it): a change needs a new magic.
+//!
+//! **Assets (lane TEX, docs/assets.md).** A patch with audio assets appends, after the routes, `assets`, each
+//! entry's id, rate, frames and whether its data is present, then each binding (module id, asset id); a patch without
+//! assets has no such part, so its hashes are what they always were. The canonical form keeps only the bindings of
+//! enabled modules and the entries they play, relabelled with the new ids, and a module's asset id enters its
+//! colour. Provenance (`name`, `source`, `licence`) only enters [`identical`].
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use enth_params::ParamSpec;
 use sha2::{Digest, Sha256};
 
 use crate::addr::{ModSource, ModuleId, ParamAddr, Target};
+use crate::asset::Assets;
 use crate::catalogue::{MACRO_VALUE, MASTER_PARAMS, ModuleKind, OscParam, VOICE_PARAMS};
 use crate::file::SCHEMA;
 use crate::model::{Macro, ModuleInstance, Patch, PatchMeta, Route, Section};
@@ -235,6 +243,11 @@ fn encode(p: &Patch, magic: &[u8], full: bool) -> Vec<u8> {
         encode_addr(&mut e, &r.dst);
         e.f32(r.depth);
     }
+    // Lane TEX: only a patch with assets has this part, so every patch without one keeps its encoding. The parts
+    // above are length-prefixed, so this suffix cannot make two encodings equal.
+    if !p.assets.is_empty() {
+        encode_assets(&mut e, &p.assets);
+    }
     if full {
         e.str(&p.engine);
         e.str(&p.meta.name);
@@ -260,8 +273,31 @@ fn encode(p: &Patch, magic: &[u8], full: bool) -> Vec<u8> {
             }
         }
         e.u8(0);
+        for a in p.assets.entries.values() {
+            e.opt_str(a.name.as_deref());
+            e.opt_str(a.source.as_deref());
+            e.opt_str(a.licence.as_deref());
+        }
     }
     e.0
+}
+
+/// The asset part of a hash (lane TEX): each entry's id and whether its data is there (the id pins the samples, so
+/// they need not be hashed again; a missing asset renders silence, so it hashes apart), then each binding.
+fn encode_assets(e: &mut Enc, assets: &Assets) {
+    e.0.extend_from_slice(b"assets");
+    e.u32(assets.entries.len());
+    for (id, a) in &assets.entries {
+        e.0.extend_from_slice(&id.0);
+        e.u32(a.rate() as usize);
+        e.u32(a.frames() as usize);
+        e.u8(u8::from(a.is_present()));
+    }
+    e.u32(assets.uses.len());
+    for (module, id) in &assets.uses {
+        e.str(module.as_str());
+        e.0.extend_from_slice(&id.0);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -412,6 +448,13 @@ impl<'a> Graph<'a> {
                         .zip(m.kind.params())
                         .map(|(&v, spec)| normalised(spec, v).to_bits()),
                 );
+                // Lane TEX: a module that plays an asset is told apart by it (only asset kinds have one, so no
+                // other module's colour moves).
+                if let Some(a) = p.assets.uses.get(&m.id) {
+                    fp.push(0xA55E_7000);
+                    fp.extend(a.words());
+                    fp.push(u32::from(p.assets.get(a).is_some_and(|x| x.is_present())));
+                }
                 index.insert(&m.id, nodes.len());
                 nodes.push(Node {
                     section,
@@ -712,9 +755,31 @@ fn build(g: &Graph<'_>, orders: &[Vec<usize>; 4]) -> (Patch, Vec<u8>) {
             name: None,
         }),
         slots: core::array::from_fn(|_| None),
+        assets: canonical_assets(g, &new_id),
     };
     let bytes = encode(&patch, MAGIC_CANON, false);
     (patch, bytes)
+}
+
+/// The canonical asset table (lane TEX): the bindings of the placed (enabled) modules under their new ids, and only
+/// the entries they play, without provenance (it never changes the sound).
+fn canonical_assets(g: &Graph<'_>, new_id: &[Option<ModuleId>]) -> Assets {
+    let p = g.patch;
+    let mut out = Assets::default();
+    for (v, n) in g.nodes.iter().enumerate() {
+        let (Some(asset), Some(id)) = (p.assets.uses.get(&n.module.id), &new_id[v]) else {
+            continue;
+        };
+        out.uses.insert(id.clone(), *asset);
+        if let Some(a) = p.assets.get(asset) {
+            let mut bare = (**a).clone();
+            bare.name = None;
+            bare.source = None;
+            bare.licence = None;
+            out.entries.insert(*asset, Arc::new(bare));
+        }
+    }
+    out
 }
 
 fn canonical_form(p: &Patch) -> (Patch, Vec<u8>) {

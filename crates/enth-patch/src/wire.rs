@@ -19,14 +19,16 @@
 //!   {"slot": 7, "to": "filter1.cutoff"},
 //!   {"amp_env": "env1"},
 //!   {"label": "osc1", "to": "Bass"},
-//!   {"meta": {"name": "Soft pluck", "tags": ["pluck"]}}
+//!   {"meta": {"name": "Soft pluck", "tags": ["pluck"]}},
+//!   {"asset": "3f0c…64 hex…", "to": {"rate": 48000, "frames": 4800, "licence": "CC0-1.0", "pcm16": "AAAB…"}},
+//!   {"use_asset": "attack1", "to": "3f0c12ab"}
 //! ]
 //! ```
 //!
 //! | Verb | Keys | Becomes |
 //! | --- | --- | --- |
 //! | `set` | `to` (number, unit string, enum key, bool) | `SetParam`; reaches `voice.*` and `master.*`; **a number for an enum is `bad_value`**; a `spectrum` module's `<id>.a` or `<id>.b` takes a list of 24 levels and becomes 24 `SetParam`s ([`crate::spectra`]) |
-//! | `add` | kind; `id` (default: lowest free `<prefix><n>`), `at` (`section[i]`, default: end of the kind's section), `params` (sparse, like a file), `enabled` (default true), `label` | `AddModule` |
+//! | `add` | kind; `id` (default: lowest free `<prefix><n>`), `at` (`section[i]`, default: end of the kind's section), `params` (sparse, like a file), `enabled` (default true), `label`, `asset` (an entry's id or prefix, for an asset kind) | `AddModule` (then `UseAsset` with `asset`) |
 //! | `remove` | module id | `RemoveModule` |
 //! | `move` | `to` (`section[i]`) | `Move` |
 //! | `route` | `"src -> dst"`, `depth` (percent number, or `30%`, `+1oct`, `+12st` converted at the destination's **current** value), `index` | `SetDepth` if the route exists (then `index` is an error), else `InsertRoute` at `index` (default: append) |
@@ -37,6 +39,8 @@
 //! | `amp_env` | module id | `SetAmpEnv` |
 //! | `label` | module id; `to` (text or null) | `SetLabel` |
 //! | `meta` | any of `name`, `author`, `description`, `tags`; the others keep their value | `SetMeta` |
+//! | `asset` | the entry's id (64 hex digits, or a unique prefix of 8 or more naming an entry the patch has); `to`: the entry (`rate`, `frames`, optional `name`, `source`, `licence`, `pcm16`, as in a file's `assets`) or `null` to remove it | `SetAsset` (lane TEX; data that does not hash to the id is `bad_asset`) |
+//! | `use_asset` | module id; `to`: an entry's id or prefix, or `null` | `UseAsset` (lane TEX) |
 //!
 //! Input is an array of ops (a single object is one op). An object is read by finding its verb key in the order
 //! above (`add` comes before `label`, so `{"add": "osc", "label": "Bass"}` is an `add`); a key the verb does not use
@@ -48,17 +52,32 @@
 
 use serde_json::{Map, Number, Value};
 
+use std::sync::Arc;
+
 use crate::addr::{AddrError, MacroIndex, ModuleId, ParamAddr, Position, RouteAddr, SlotIndex};
+use crate::asset::{Asset, AssetId};
 use crate::catalogue::{MACRO_VALUE, ModuleKind};
 use crate::error::{Invalid, PatchError, Violation};
-use crate::file::{Params, RawValue, module_values, resolve_value};
+use crate::file::{AssetFile, Params, RawValue, module_values, resolve_value};
 use crate::model::{ModuleInstance, Patch, PatchMeta, Route};
 use crate::ops::{Op, apply, canonical_value, resolve as resolve_addr};
 
 /// The verbs, in the order they are looked for.
 pub const VERBS: &[&str] = &[
-    "set", "add", "remove", "move", "route", "unroute", "enable", "macro", "slot", "amp_env",
-    "label", "meta",
+    "set",
+    "add",
+    "remove",
+    "move",
+    "route",
+    "unroute",
+    "enable",
+    "macro",
+    "slot",
+    "amp_env",
+    "label",
+    "meta",
+    "asset",
+    "use_asset",
 ];
 
 type Failure = (String, PatchError);
@@ -378,6 +397,18 @@ fn parse_op(p: &Patch, elem: &Value) -> Result<Vec<Op>, Failure> {
             Ok(vec![Op::SetLabel { id, label }])
         }
         "meta" => parse_meta(p, map),
+        "asset" => parse_asset(p, map),
+        "use_asset" => {
+            let k = Keys::new("use_asset", map, &["to"])?;
+            let module = module_id(&k, "use_asset")?;
+            existing(p, &module, "use_asset")?;
+            let asset = match k.opt_text("to")? {
+                Field::Text(t) => Some(asset_id(p, t, "to")?),
+                Field::Null => None,
+                Field::Missing => return bad_op("use_asset", "to", "missing 'to'"),
+            };
+            Ok(vec![Op::UseAsset { module, asset }])
+        }
         _ => fail(
             "",
             PatchError::UnknownOp {
@@ -417,8 +448,76 @@ fn parse_set(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
     Ok(vec![Op::SetParam { addr, value }])
 }
 
+/// The id an `asset` or `use_asset` text names: 64 hex digits, or a unique prefix of an entry the patch has.
+fn asset_id(p: &Patch, text: &str, path: &str) -> Result<AssetId, Failure> {
+    p.assets
+        .resolve(text)
+        .map_err(|_| (path.to_owned(), crate::ops::unknown_asset(p, text)))
+}
+
+fn parse_asset(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
+    let k = Keys::new("asset", map, &["to"])?;
+    let id = asset_id(p, k.text("asset")?, "asset")?;
+    let asset = match k.get("to") {
+        Some(Value::Null) => None,
+        Some(Value::Object(_)) => {
+            let mut entry = k.get("to").cloned().unwrap_or(Value::Null);
+            if let Value::Object(m) = &mut entry {
+                m.insert("id".to_owned(), Value::from(id.to_hex()));
+            }
+            let file: AssetFile = serde_json::from_value(entry).map_err(|e| {
+                (
+                    "to".to_owned(),
+                    PatchError::BadAsset {
+                        message: e.to_string(),
+                    },
+                )
+            })?;
+            let a = Asset::from_file(
+                &file.id,
+                file.rate,
+                file.frames,
+                file.pcm16.as_deref(),
+                file.name,
+                file.source,
+                file.licence,
+            )
+            .map_err(|e| ("to".to_owned(), PatchError::BadAsset { message: e.0 }))?;
+            if a.is_damaged() {
+                return fail(
+                    "to.pcm16",
+                    PatchError::BadAsset {
+                        message: format!(
+                            "the data is not {} frames that hash to {}",
+                            file.frames,
+                            id.short()
+                        ),
+                    },
+                );
+            }
+            Some(Arc::new(a))
+        }
+        Some(other) => {
+            return bad_op(
+                "asset",
+                "to",
+                format!(
+                    "'to' must be an asset entry or null, found {}",
+                    type_name(other)
+                ),
+            );
+        }
+        None => return bad_op("asset", "to", "missing 'to'"),
+    };
+    Ok(vec![Op::SetAsset { id, asset }])
+}
+
 fn parse_add(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
-    let k = Keys::new("add", map, &["id", "at", "params", "enabled", "label"])?;
+    let k = Keys::new(
+        "add",
+        map,
+        &["id", "at", "params", "enabled", "label", "asset"],
+    )?;
     let kind = k
         .text("add")?
         .parse::<ModuleKind>()
@@ -457,16 +556,27 @@ fn parse_add(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
     if let Some(first) = errs.into_iter().next() {
         return Err((first.path, first.error));
     }
-    Ok(vec![Op::AddModule {
+    let asset = match k.opt_text("asset")?.text() {
+        Some(t) => Some(asset_id(p, t, "asset")?),
+        None => None,
+    };
+    let mut ops = vec![Op::AddModule {
         at,
         module: ModuleInstance {
-            id,
+            id: id.clone(),
             kind,
             label: k.opt_text("label")?.text().map(str::to_owned),
             enabled: k.flag("enabled")?.unwrap_or(true),
             values,
         },
-    }])
+    }];
+    if let Some(asset) = asset {
+        ops.push(Op::UseAsset {
+            module: id,
+            asset: Some(asset),
+        });
+    }
+    Ok(ops)
 }
 
 fn parse_route(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
@@ -752,6 +862,24 @@ fn op_json(p: &Patch, op: &Op) -> Value {
         Op::SetMacroName { index, name } => obj([
             ("macro", Value::from(index.one_based())),
             ("name", opt(name.as_ref())),
+        ]),
+        Op::SetAsset { id, asset } => obj([
+            ("asset", Value::from(id.to_hex())),
+            (
+                "to",
+                asset.as_ref().map_or(Value::Null, |a| {
+                    let mut entry =
+                        serde_json::to_value(crate::file::asset_file(a)).unwrap_or(Value::Null);
+                    if let Value::Object(m) = &mut entry {
+                        m.remove("id");
+                    }
+                    entry
+                }),
+            ),
+        ]),
+        Op::UseAsset { module, asset } => obj([
+            ("use_asset", Value::from(module.as_str())),
+            ("to", asset.map_or(Value::Null, |a| Value::from(a.to_hex()))),
         ]),
     }
 }

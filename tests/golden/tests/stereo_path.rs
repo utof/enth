@@ -12,7 +12,8 @@
 //!   (when the voice pan is centred). `wt-unison-reese` has spread 0 throughout, so its stereo render equals the mono
 //!   reference on both channels bit for bit; the cases with a spread differ between the channels. A case with a `pad`
 //!   (lane PAD, 2026-12-15) is the same: a `pad` is a stereo generator, and its left channel equals the mono reference
-//!   bit for bit.
+//!   bit for bit. A case with a `grain` (lane TEX, 2026-12-15) is one too: `grain-scan` centres every grain
+//!   (`stereo_spread` 0), so its two channels equal the mono reference bit for bit; `grain-cloud` spreads them.
 //! - **A case whose voice effect makes its own noise** (lane VOX's `vocal` with `breath` or `consonant`): the right
 //!   instance's seed is the right channel's (docs/dsp/engine.md, "Stereo voice path"), so its noise is another
 //!   stream and only the left channel of the forced render equals the mono path; the right one must differ.
@@ -26,10 +27,13 @@ fn bits(x: &[f32]) -> Vec<u32> {
     x.iter().map(|v| v.to_bits()).collect()
 }
 
-/// The cases that hold a stereo generator: lane UNI's `wt-unison-*`, the G2 reference patch (lane G2B, `g2-*`) and lane
-/// PAD's `pad-*`.
+/// The cases that hold a stereo generator: lane UNI's `wt-unison-*`, the G2 reference patch (lane G2B, `g2-*`), lane
+/// PAD's `pad-*` and lane TEX's `grain-*`.
 fn has_unison_wt(name: &str) -> bool {
-    name.starts_with("wt-unison-") || name.starts_with("g2-") || name.starts_with("pad-")
+    name.starts_with("wt-unison-")
+        || name.starts_with("g2-")
+        || name.starts_with("pad-")
+        || name.starts_with("grain-")
 }
 
 /// Whether a voice effect of the patch draws on its seed in its audio path: an enabled `vocal` whose `breath` or
@@ -102,8 +106,9 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
                 // A `pad`'s left channel is what the mono plan plays (lane PAD).
                 assert_eq!(bits(&auto.left), bits(&off.left), "{name}: left = mono");
             }
-            if name == "wt-unison-reese" {
-                // Spread 0 throughout: stereo equals mono on both channels.
+            if name == "wt-unison-reese" || name == "grain-scan" {
+                // Spread 0 throughout (`grain-scan`: stereo_spread 0, every grain centred at unity on both sides):
+                // stereo equals mono on both channels.
                 assert_eq!(bits(&auto.left), bits(&off.left), "{name}: left = mono");
                 assert_eq!(bits(&auto.right), bits(&off.left), "{name}: right = mono");
             } else {
@@ -130,7 +135,8 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
     assert!(cases >= 73, "{cases} case files");
     assert!(patches >= 70, "{patches} patch cases");
     assert_eq!(
-        flagged, 12,
-        "the eight wt-unison-* cases (lane WID's wt-unison-width-pad among them), g2-growl and lane PAD's three pad-*"
+        flagged, 14,
+        "the eight wt-unison-* cases (lane WID's wt-unison-width-pad among them), g2-growl, lane PAD's three pad-* and \
+         lane TEX's two grain-*"
     );
 }

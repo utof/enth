@@ -39,6 +39,7 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
 | `enable` | `to` (default true) | bypass or restore a module |
 | `amp_env` | an `adsr` id | choose the amplitude envelope |
 | `macro`, `slot`, `label`, `meta` | see above | knobs, host slots, names |
+| `asset`, `use_asset` | an asset id (8+ digits), `to`: entry or null; a module, `to`: id or null | audio assets of the kinds that play one; `enth asset add` makes them from a sound file |
 
 - Kinds, by section (`enth modules` lists them, `enth params <kind>` their parameters):
   - `generators` (at most 4): `osc`, `noise`, `wt` (wavetable; FM, PM, AM, ring mod, unison).

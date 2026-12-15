@@ -1534,7 +1534,9 @@ pub fn category_of_kind(kind: Option<ModuleKind>) -> Category {
             | ModuleKind::Spectrum
             | ModuleKind::Glottis
             | ModuleKind::Partials
-            | ModuleKind::Pad,
+            | ModuleKind::Pad
+            | ModuleKind::Attack
+            | ModuleKind::Grain,
         ) => Category::Oscillators,
         Some(
             ModuleKind::Svf
@@ -3224,6 +3226,8 @@ mod tests {
             (ModuleKind::Vocal, Category::Filter),
             (ModuleKind::Modal, Category::Filter),
             (ModuleKind::String, Category::Filter),
+            (ModuleKind::Attack, Category::Oscillators),
+            (ModuleKind::Grain, Category::Oscillators),
             (ModuleKind::Adsr, Category::Envelopes),
             (ModuleKind::Lfo, Category::Modulation),
             (ModuleKind::Mseg, Category::Modulation),
@@ -3244,7 +3248,7 @@ mod tests {
         }
         assert_eq!(
             ModuleKind::ALL.len(),
-            29,
+            31,
             "a new kind needs a category above"
         );
         assert_eq!(
