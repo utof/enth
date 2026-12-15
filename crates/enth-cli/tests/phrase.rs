@@ -468,7 +468,7 @@ fn judging_one_patch_full_and_listening() {
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let j: PhraseJudgeOut = round_trip(&o);
-    assert_eq!(j.schema, "enth.phrase-judge/2");
+    assert_eq!(j.schema, "enth.phrase-judge/3");
     assert_eq!(j.windows.len(), 3);
     for w in &j.windows {
         let l = w.listen.as_ref().unwrap();
@@ -669,10 +669,68 @@ fn refine_is_the_same_for_any_worker_count() {
     let c1 = constrained("1");
     assert_eq!(c1.code, 0, "{}", c1.stdout);
     let c: PhraseRefineOut = round_trip(&c1);
-    assert_eq!(c.schema, "enth.phrase-refine/3");
+    assert_eq!(c.schema, "enth.phrase-refine/4");
     assert_eq!((c.settings.bounds.as_str(), c.renders), ("constraints", 16));
     assert!(c.feasible && c.broken.is_empty(), "{:?}", c.broken);
     assert_eq!(constrained("3").stdout, c1.stdout);
+}
+
+/// The judge and refine count the guards alike (lane GFD). Lane GFT saw a +45 cent start judged with `penalty` 0
+/// (rejected for its notes) while refine's `start_objective` was 50 above its score: `penalty` is the protect
+/// windows' share of `score`, and the notes, drowning and silence reject without adding to it. Every score now says
+/// what refine adds for the guards (`guard_penalty`) and the sum (`objective`), and refine's `start_objective` is
+/// the judge's `overall.objective` for the same patch.
+#[test]
+fn judge_and_refine_count_the_guards_alike() {
+    let s = Scratch::new("phrase_guards");
+    let k = kit(&s);
+    let spec = s.write("bass.phrase.json", &bass_spec(&k));
+    let judge = |patch: &str| -> PhraseJudgeOut {
+        let o = run(&["phrase", "judge", patch, "--spec", &spec]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        round_trip(&o)
+    };
+    // +45 cents: rejected for its notes, nothing protected to pay for, the guards' penalty in the objective.
+    let j = judge(&k.notes);
+    let o = &j.overall;
+    assert_eq!(o.verdict, "rejected", "{o:?}");
+    assert!(o.flags.contains(&"notes_changed".to_owned()), "{o:?}");
+    assert!(o.penalty == 0.0 && o.guard_penalty > 0.0, "{o:?}");
+    // The JSON rounds each number to four significant digits.
+    let sum = o.score + o.guard_penalty;
+    assert!((o.objective - sum).abs() <= 1e-3 * sum, "{o:?}");
+    // The reference's own score, and a patch nothing rejects: no guard penalty, the objective is the score.
+    let reference = j.reference_score.as_ref().unwrap();
+    assert!(reference.guard_penalty == 0.0 && reference.objective == reference.score);
+    let saw = judge(&k.saw).overall;
+    assert_eq!(saw.verdict, "ok");
+    assert!(
+        saw.guard_penalty == 0.0 && saw.objective == saw.score,
+        "{saw:?}"
+    );
+    // Refine from the +45 cent patch: its start is the judge's, number for number.
+    let r = run(&[
+        "phrase",
+        "refine",
+        &k.notes,
+        "--spec",
+        &spec,
+        "--free",
+        "filter1.cutoff",
+        "--budget",
+        "2",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let r: PhraseRefineOut = round_trip(&r);
+    assert_eq!(r.schema, "enth.phrase-refine/4");
+    assert_eq!(&r.start_score, o);
+    assert_eq!(r.start_objective, o.objective);
+    assert_eq!(r.objective, r.score.objective);
+    assert!(!r.feasible && r.score.guard_penalty > 0.0);
+    eprintln!(
+        "PHRASE: guards: +45 cents score {:.3} penalty {} guard_penalty {:.3} objective {:.3}; refine start_objective {:.3}",
+        o.score, o.penalty, o.guard_penalty, o.objective, r.start_objective
+    );
 }
 
 /// `--macro` (lane GFT) on the round trip's bass patch (`xtask/reaper/enth-song-bass.patch.json`), whose audible
@@ -916,6 +974,10 @@ fn saturate(x: f32) -> f32 {
 struct SubKit {
     perf: String,
     dry: String,
+    /// More edge at the same level, as the round trip's `edge` candidate is (lane GFD): 4 dB of drive takes 2.56 dB
+    /// off the low end (30 to 120 Hz; the saturator before the low-pass compresses the three layers' sum), so the
+    /// master goes up 2.5 dB, to -3.5 dB (the low end within 0.06 dB of the dry bass). It was -7 dB, a trim the wrong
+    /// way: 3.56 dB under the dry bass, past the round trip's 1 dB level bound.
     edge: String,
     driven: String,
     detuned: String,
@@ -943,7 +1005,7 @@ fn sub_kit(s: &Scratch) -> SubKit {
     SubKit {
         perf: s.write("sub.perf.json", SUB_PERF),
         dry: s.write("dry.patch.json", &sub_bass(0.0, 0.0, -6.0)),
-        edge: s.write("edge.patch.json", &sub_bass(4.0, 0.0, -7.0)),
+        edge: s.write("edge.patch.json", &sub_bass(4.0, 0.0, -3.5)),
         driven: s.write("driven.patch.json", &sub_bass(12.0, 0.0, -10.0)),
         detuned: s.write("detuned.patch.json", &sub_bass(0.0, 45.0, -6.0)),
         clipped: s.write(
@@ -1119,6 +1181,54 @@ fn a_driven_candidate_keeps_its_notes_in_a_narrow_focus() {
         "{det:?}"
     );
     assert_eq!(det.overall.verdict, "rejected");
+}
+
+/// The round trip's spec (lane DOG's windows and its 30 to 120 Hz low-end protect window, the dry bass as reference)
+/// on the sub bass (lane GFD). Drive before the low-pass compresses the three layers' sum, so more edge takes level
+/// off the low end; an `edge` candidate keeps that window only when its master makes up for it: the walk's (2 dB of
+/// drive, master -6 to -4 dB) and the kit's (4 dB, -3.5 dB) do, the kit's old one (4 dB, -7 dB) did not.
+#[test]
+fn more_edge_keeps_the_low_end_only_at_the_same_level() {
+    let s = Scratch::new("phrase_edge_level");
+    let sk = sub_kit(&s);
+    let spec = s.write(
+        "walk.phrase.json",
+        &format!(
+            r#"{{"target":"{}","target_signal":"mix","perf":"{}","reference":"{}",
+ "windows":[{{"name":"held-bend","start_s":1.0,"end_s":2.5}},{{"name":"g2-a2","start_s":2.7,"end_s":4.7}},
+            {{"name":"low-end","start_s":1.0,"end_s":4.7,"role":"protect","focus":{{"kind":"band","band":[30,120]}}}}]}}"#,
+            sk.mix, sk.perf, sk.dry
+        ),
+    );
+    let low_end = |patch: &str| {
+        let o = run(&["phrase", "judge", patch, "--spec", &spec]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        let j: PhraseJudgeOut = round_trip(&o);
+        let w = &j.windows[2];
+        eprintln!(
+            "PHRASE: edge {}: low-end level {:?} distance {:?}, {} {:?}",
+            patch.rsplit('/').next().unwrap_or(""),
+            w.level_db,
+            w.distance,
+            j.overall.verdict,
+            j.overall.flags
+        );
+        (w.level_db.unwrap(), j.overall.verdict)
+    };
+    // Drive alone, the master as the dry bass's: 1.6 dB under at 2 dB of drive, 2.6 dB under at 4.
+    let (l2, _) = low_end(&s.write("d2.patch.json", &sub_bass(2.0, 0.0, -6.0)));
+    let (l4, _) = low_end(&s.write("d4.patch.json", &sub_bass(4.0, 0.0, -6.0)));
+    assert!(l2 < -1.0 && l4 < l2, "{l2} {l4}");
+    // The walk's candidate and the kit's keep the window; the old trim the wrong way broke it.
+    for p in [
+        s.write("walk-edge.patch.json", &sub_bass(2.0, 0.0, -4.0)),
+        sk.edge.clone(),
+    ] {
+        let (l, verdict) = low_end(&p);
+        assert!(l.abs() < 0.5 && verdict == "ok", "{p}: {l} {verdict}");
+    }
+    let (old, verdict) = low_end(&s.write("old-edge.patch.json", &sub_bass(4.0, 0.0, -7.0)));
+    assert!(old < -3.0 && verdict == "rejected", "{old} {verdict}");
 }
 
 /// Lane MPE's pressure and timbre curves (`enth.perf/1`): the judge renders them, and a patch whose pitch a pressure
@@ -1787,9 +1897,10 @@ fn renders_to(trace: &[(usize, f64)], goal: f64) -> Option<usize> {
 /// penalty and as constraints, on PHR's kit (the scoop and its protect window, from the start and from a patch that
 /// drowns; the three partial windows against the start as reference, from the patch that drowns with its noise free
 /// and from the +45 cent patch with its tuning free), JDG's sub-bass kit with the round trip's spec (held-bend,
-/// g2-a2, the low-end protect window, the dry bass as reference, from the walk's `edge` candidate; once with the
-/// saws' tuning free too), seeds 1 to 5, budgets 60, 120 and 200. `GFT_AB` appends the per-run lines to a file,
-/// `GFT_AB_CASES` (comma-separated prefixes) picks cases.
+/// g2-a2, the low-end protect window, the dry bass as reference; from the kit's `edge` candidate, more drive at the
+/// same level as the walk's, and from the trimmed one it had until lane GFD, which breaks the low end; each once
+/// with the saws' tuning free too), seeds 1 to 5, budgets 60, 120 and 200. `GFT_AB` appends the per-run lines to a
+/// file, `GFT_AB_CASES` (comma-separated prefixes) picks cases.
 #[test]
 #[ignore = "lane GFT's A/B: several minutes; run with --ignored --nocapture"]
 fn refine_bounds_ab() {
@@ -1807,6 +1918,9 @@ fn refine_bounds_ab() {
         ),
     );
     let partial_spec = s.write("bass.phrase.json", &bass_spec(&k));
+    // The kit's `edge` until lane GFD: its master trimmed the wrong way, so its low end sits 3.56 dB under the dry
+    // bass and the start breaks the protect window's level bound (GFT's "from edge" rows; kept as an infeasible start).
+    let trimmed = s.write("edge-trimmed.patch.json", &sub_bass(4.0, 0.0, -7.0));
     let cases: Vec<(&str, Vec<&str>)> = vec![
         (
             "PHR scoop, from the start",
@@ -1864,6 +1978,26 @@ fn refine_bounds_ab() {
             "walk spec, from edge, tuning free",
             vec![
                 &sk.edge,
+                "--spec",
+                &walk_spec,
+                "--free",
+                "filter1,osc1.level,osc2.level,osc1.fine,osc2.fine",
+            ],
+        ),
+        (
+            "walk spec, from a trimmed edge",
+            vec![
+                &trimmed,
+                "--spec",
+                &walk_spec,
+                "--free",
+                "filter1,osc1.level,osc2.level",
+            ],
+        ),
+        (
+            "walk spec, from a trimmed edge, tuning free",
+            vec![
+                &trimmed,
                 "--spec",
                 &walk_spec,
                 "--free",

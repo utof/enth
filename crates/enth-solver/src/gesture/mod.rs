@@ -6,6 +6,10 @@
 //!
 //! # The fit
 //!
+//! The steps below are the held fit ([`FitMode::Held`], lane MOM). The default since lane GFD (2026-12-15) is the
+//! causal fit ([`FitMode::Causal`], lane GFT, [`causal`]): the same frames, fitted in time order, each candidate the
+//! curve already fitted played up to its window.
+//!
 //! 1. **Frames.** The marked moments (or the automatic ones, [`auto`]) are the *anchors*; a grid at most
 //!    [`GestureCfg::hop_s`] apart fills the span between and around them; pins add frames of their own
 //!    ([`frames`]). Each frame judges one window of [`GestureCfg::window_s`] around its time with the window metric
@@ -184,22 +188,25 @@ impl Default for GestureCfg {
             moment_budget: 48,
             frame_budget: 12,
             seed: 1,
-            fit: FitMode::Held,
+            fit: FitMode::Causal,
             sweeps: 3,
         }
     }
 }
 
-/// How a fit's candidate plays the time before its window (lane GFT).
+/// How a fit's candidate plays the time before its window (lane GFT). [`FitMode::Causal`] is the default since lane
+/// GFD (2026-12-15): it was closer on 12 of the 14 cases measured, far closer where the sound remembers the control,
+/// and its renders grow with the phrase (`docs/agent-cli.md`, "Held or causal").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum FitMode {
     /// Every candidate holds its setting from time 0 (lane MOM): each frame is fitted on its own, the anchors first,
-    /// then the grid outwards from them, then propagation. Its renders grow with the square of the phrase.
-    #[default]
+    /// then the grid outwards from them, then propagation. Its renders grow with the square of the phrase. The default
+    /// before lane GFD; its results are unchanged.
     Held,
     /// Frames in time order, each candidate the render of the curve already fitted up to the frame before, resumed
     /// with a ramp from there to the candidate's setting and held after it ([`causal`]): what the performance plays
     /// up to the window. Its renders grow with the phrase.
+    #[default]
     Causal,
 }
 

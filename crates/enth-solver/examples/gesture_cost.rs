@@ -4,8 +4,9 @@
 //! The setting is lane MOM's pass test (`crates/enth-cli/tests/gesture.rs`): a `spectrum` oscillator whose harmonic 3
 //! hands over to harmonic 4 as macro 1 turns, a noise whose level macro 2 turns, a low-pass; one note; the target is
 //! the same patch with the two macros following drawn curves (ten and eight points), and the fit has four marked
-//! moments, `enth gesture`'s default settings (120 ms windows, a 50 ms grid, 48 renders per moment, 12 per frame) and
-//! both macros free. For a longer phrase the curves, the moments and the note stretch with it.
+//! moments, `enth gesture`'s default settings (120 ms windows, a 50 ms grid, 48 renders per moment, 12 per frame) with
+//! the held fit (`--fit held`, the default before lane GFD) and both macros free. For a longer phrase the curves, the
+//! moments and the note stretch with it.
 //!
 //! Each length runs the fit twice on one thread: through an objective that renders every candidate from frame 0, and
 //! through `FrameWorker`, which resumes. The two fits must be identical (the run stops if not); the table gives wall
@@ -32,7 +33,7 @@ use std::time::Instant;
 use enth_patch::{MacroIndex, Patch, apply_all, wire};
 use enth_render::{Control, Controller, Note, Performance, RenderSpec, render};
 use enth_solver::gesture::window::{FrameObjective, FrameTarget, FrameWorker, Paused};
-use enth_solver::gesture::{Control as Knob, Fit, GestureCfg, Job, Moment, fit};
+use enth_solver::gesture::{Control as Knob, Fit, FitMode, GestureCfg, Job, Moment, fit};
 use enth_solver::search::{FreeSet, SearchCfg, search_with};
 
 const MORPH: &[(f64, f64)] = &[
@@ -182,7 +183,11 @@ impl FrameObjective for Counting {
 fn anchors() {
     let p = patch();
     let spec = RenderSpec::default();
-    let cfg = GestureCfg::default();
+    // The held fit's own anchor search (its default before lane GFD): what lane HOK measured.
+    let cfg = GestureCfg {
+        fit: FitMode::Held,
+        ..GestureCfg::default()
+    };
     let m = |i| MacroIndex::new(i).unwrap();
     let controls = [Knob::Macro(m(0)), Knob::Macro(m(1))];
     let free = FreeSet::new_with_macros(&p, &[], &[m(0), m(1)]).expect("macro axes");
@@ -280,7 +285,12 @@ fn main() {
     };
     let p = patch();
     let spec = RenderSpec::default();
-    let cfg = GestureCfg::default();
+    // The held fit (the default before lane GFD): its candidates render from frame 0 or resume their own render,
+    // which is what this measures; the causal fit continues the fitted curve instead.
+    let cfg = GestureCfg {
+        fit: FitMode::Held,
+        ..GestureCfg::default()
+    };
     let controls = [
         Knob::Macro(MacroIndex::new(0).unwrap()),
         Knob::Macro(MacroIndex::new(1).unwrap()),

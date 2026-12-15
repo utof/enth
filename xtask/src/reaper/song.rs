@@ -595,11 +595,19 @@ pub(super) fn run(
         "phrase judge (edge)",
         &["phrase", "judge", &show(&edge), "--spec", &sp],
     );
+    // More edge at the same level (lane GFD): the drive takes level off the low end and the master makes up for it,
+    // so the candidate keeps its own spec's protect window, its level within the bound.
+    let protect_kept = j["windows"].as_array().is_some_and(|a| {
+        a.iter()
+            .filter(|w| w["role"] == "protect")
+            .all(|w| w["protect"]["ok"] == true)
+    });
     report.add(
         &scope,
         "judge-edge-beats-baseline",
         code == 0
             && j["overall"]["verdict"] == "ok"
+            && protect_kept
             && f(&j["overall"]["score"]) < f(&j["reference_score"]["score"]),
         format!(
             "exit {code} {}: score {} against the baseline's {}; windows {}",
@@ -610,17 +618,28 @@ pub(super) fn run(
                 .as_array()
                 .map(|a| a
                     .iter()
-                    .map(|w| format!(
-                        "{} {} ({})",
-                        w["name"],
-                        w["distance"],
-                        w["evidence"]
-                            .as_str()
-                            .unwrap_or("")
-                            .split(':')
-                            .next()
-                            .unwrap_or("")
-                    ))
+                    .map(|w| if w["role"] == "protect" {
+                        format!(
+                            "{} {} (level {} dB, bound {}; kept {})",
+                            w["name"],
+                            w["distance"],
+                            w["level_db"],
+                            w["protect"]["level_bound_db"],
+                            w["protect"]["ok"]
+                        )
+                    } else {
+                        format!(
+                            "{} {} ({})",
+                            w["name"],
+                            w["distance"],
+                            w["evidence"]
+                                .as_str()
+                                .unwrap_or("")
+                                .split(':')
+                                .next()
+                                .unwrap_or("")
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join("; "))
                 .unwrap_or_default()
@@ -676,10 +695,12 @@ pub(super) fn run(
                 .as_array()
                 .is_some_and(|a| a.iter().any(|x| x["addr"] == "filter1.cutoff")),
         format!(
-            "exit {code} {}: {} -> {}, pinned {}, changes {}",
+            "exit {code} {}: {} -> {} ({}, feasible {}), pinned {}, changes {}",
             rf["error"],
             rf["start_score"]["score"],
             rf["score"]["score"],
+            rf["score"]["verdict"],
+            rf["feasible"],
             rf["free"]["pinned"],
             rf["changes"]
         ),

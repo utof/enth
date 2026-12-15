@@ -84,17 +84,27 @@ follows the notes out of the floors and scores more of each window. Adding `--ma
 refine moved the cutoff's base 300 Hz -> 339.2 Hz (Edge then sweeps 339.2 Hz to 5.376 kHz, was 300 Hz to 4.755 kHz)
 and reached 1.687, no better on the same budget of 200 renders.
 
+The edge candidate keeps its own spec's protect window: its low end is 0.83 dB above the dry bass's (the bound is
+1 dB; distance 0.60), because the 2 dB of drive before the low-pass takes level off the low end and the 2 dB more
+master gives it back. Lane GFD measured it and the scenario now checks it (every protect window kept, its level and
+bound in the check's line). The 3.56 dB under the bound reported against "the walk's edge" came from lane JDG's
+synthetic stand-in for it (4 dB of drive with the master trimmed to -7 dB, the wrong way), not from this walk; the
+stand-in now makes up the level (-3.5 dB, 0.06 dB under the dry bass) and a test pins both.
+
 **6. A macro curve fitted to the bass as REAPER plays it** (its track render), merged into the performance:
 
 ```sh
 enth gesture refined.patch.json --target target/renders/02-baseline-track/render.wav@0 \
     --perf enth-exchange/{guid}.perf.json --controls Edge --replace --out g
-# distance 0.973 unmoved -> 0.302; 1 lane, 8 points to keep (the dense fit had 110); macro2's 462 moves kept
+# distance 0.973 unmoved -> 0.302; 1 lane, 12 points to keep (the dense fit had 110); macro2's 462 moves kept
 enth phrase judge refined.patch.json --spec phrase.json --perf g/gesture.perf.json
 ```
 
-The distances are the scenario's run with lane JDG's judge (lane ENV, December 15, 2026); with the judge before
-it, lane DOG's run read 0.947 -> 0.287.
+The fit is the causal one, `enth gesture`'s default since lane GFD (December 15, 2026): 0.299 dense, 0.302
+simplified, 12 points, 3,741 renders of 442 s of audio. With `--fit held`, the default before, the same files gave
+0.299 and 0.302 with 8 points (2,178 renders of 3,570 s), so on this passage the two fits are as close and the causal
+one keeps more points. Lane ENV's run read the held fit's numbers with lane JDG's judge; with the judge before it,
+lane DOG's run read 0.947 -> 0.287.
 
 **7. Heard in the song.** The baseline and three candidates as the synth, its track and the mix, at matched level,
 with REAPER's own level beside each:
@@ -148,19 +158,21 @@ step 6 becomes the bass's macro 1 envelope, placed by the receipt, over the perf
 enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid}.receipt.json
 # exit 2 envelope_exists: "macro1 already has an envelope with 4 point(s) …, 2 of them inside the range"
 enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid}.receipt.json --controls Edge --replace
-# song.enth.rpp, verified: 9 moves as 11 points (2 replaced, 1 kept before, 1 after); joins at 0.5 s (0.2 outside,
-# 0.336 inside) and 6.0 s (0.35 outside, 0.537 inside); the same fingerprint (Edge had an envelope)
+# song.enth.rpp, verified: 13 moves as 15 points (2 replaced, 1 kept before, 1 after); joins at 0.5 s (0.2 outside,
+# 0.336 inside) and 6.0 s (0.35 outside, 0.528 inside); the same fingerprint (Edge had an envelope)
 ```
 
-Opened in REAPER, Edge holds the 13 points the file has (difference 0); Tide, the lead's Vowel, every item, chain
-and send and both fingerprints are as built. "enth: export patch" over the same selection gives the gesture's 9 Edge
+Opened in REAPER, Edge holds the 17 points the file has (difference 0); Tide, the lead's Vowel, every item, chain
+and send and both fingerprints are as built. "enth: export patch" over the same selection gives the gesture's 13 Edge
 moves back exactly and Tide's 462 as before. REAPER's render of the copy is `enth render` of `g/gesture.perf.json`
 to a median of 0.000 dB per 250 ms (largest 0.151 dB), and to 0.001 dB in brightness (the level of the first
-difference; largest 0.032 dB), where the performance before the write is 2.4 dB away in brightness (largest 3.3 dB).
-The same on VST3, to the digits shown. (Numbers from the scenario on main with lanes MPE and JDG merged; before
-them the curve fitted in step 6 differed slightly: joins inside at 0.326 and 0.527, 2.3 dB before the write.)
+difference; largest 0.031 dB), where the performance before the write is 2.4 dB away in brightness (largest 3.5 dB).
+The same on VST3, to the digits shown. (Numbers from lane GFD's run, with the causal fit of step 6. With the held
+fit, on main with lanes MPE and JDG merged, it was 9 moves as 11 points, 13 in REAPER, the end join at 0.537 inside,
+brightness largest 0.032 dB and 3.3 dB before the write; before those lanes the held curve differed slightly: joins
+inside at 0.326 and 0.527, 2.3 dB before the write.)
 Live instead: `--live` writes `enth-exchange/{guid}.automation.json`; with the bass track selected, "enth: write
-automation" writes the same 13 points as one undo point, and one undo restores Edge with the 23 other facts
+automation" writes the same 17 points as one undo point, and one undo restores Edge with the 23 other facts
 untouched. See [Macro moves into a REAPER project](agent-cli.md#macro-moves-into-a-reaper-project-enth-rpp-automate).
 
 ## Timing
@@ -170,15 +182,19 @@ This laptop, release CLI, CLAP (VST3 within 1.7 s of each). REAPER's renders dom
 | Step | Time |
 | --- | --- |
 | `rpp audition`, 3 candidates x synth, track, mix (12 renders) | 23.0 s |
-| `gesture`, one macro on a 5.5 s passage | 12.2 s |
 | `rpp audition`, lead: 1 candidate, track and mix (4 renders) | 8.2 s |
 | `rpp audition`, baseline: synth, track, mix | 4.5 s |
 | `rpp audition` of the automated copy (synth, track, mix) | 4.4 s |
+| `gesture`, one macro on a 5.5 s passage (the causal fit) | 2.9 s |
 | `phrase refine`, 200 renders | 1.9 s |
 | `render` of the lead's capture | 0.32 s |
 | `phrase judge` / `rank` (2 patches) | 0.15 / 0.19 s |
 | `render` of the bass's capture | 0.06 s |
 | `rpp list`, `export`, `apply`, `automate`, `check`, `enth apply` | under 0.01 s each |
+
+The `gesture` row is lane GFD's run (December 15, 2026), with the causal fit, `enth gesture`'s default since then;
+the held fit took 12.2 s in the run the other rows come from. Run alone on the same files, held took 5.1 s and causal
+3.3 s.
 
 ## Where the pieces do not fit yet
 

@@ -1,5 +1,5 @@
-//! **The causal fit** (lane GFT, 2026-12-15; [`super::FitMode::Causal`]): the frames in time order, every candidate
-//! the performance as it will be played up to its window's end.
+//! **The causal fit** (lane GFT, 2026-12-15; [`super::FitMode::Causal`], the default since lane GFD): the frames in
+//! time order, every candidate the performance as it will be played up to its window's end.
 //!
 //! # What a candidate plays
 //!
