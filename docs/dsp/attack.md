@@ -90,7 +90,7 @@ The asset's own samples, read by no resampler, measure −88.7 dB (−86.6 dB on
 
 | | Measured |
 | --- | --- |
-| The module by value (16 voices) | 2,592 bytes; the bank is shared behind an `Arc` (a snapshot copies the 2.5 KB, never the bank) |
+| The module by value (its 32 voice slots inline) | 2,592 bytes; the bank is shared behind an `Arc` (a snapshot copies the 2.5 KB, never the bank) |
 | A 30 ms click (1,440 frames at 48 kHz) | 8 levels, 6,868 floats (27 KB), 4.1 ms to build (the first build also designs the filters) |
 | 1 s at 48 kHz | 192,380 floats (0.77 MB, 8.0× the PCM16 data), 52 ms |
 | The cap, 131,072 frames at 48 kHz or 192 kHz | 523,370 floats (2.09 MB), 133–136 ms |

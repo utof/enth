@@ -570,7 +570,7 @@ fn state_memory_and_preparation_time() {
     use std::time::Instant;
 
     eprintln!(
-        "attack module: {} bytes by value (16 voices; the bank is shared behind an Arc)",
+        "attack module: {} bytes by value (32 voice slots; the bank is shared behind an Arc)",
         core::mem::size_of::<enth_engine::modules::Attack>()
     );
     // A bank per asset: its floats (every level with its guards) and the time to build it (the best of five), for a
