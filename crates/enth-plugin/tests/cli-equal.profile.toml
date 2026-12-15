@@ -26,6 +26,7 @@ delay-feedback-auto = "engine-address automation (delay1.feedback): the plugin's
 delay-send-duck = "engine-address automation (delay_send1.pre_sync): the plugin's host parameters are macros and slots"
 delay-time-auto = "engine-address automation (delay1.time): the plugin's host parameters are macros and slots"
 engine-chord = "render seed 7: the plugin always renders with the default seed"
+lag-global-random = "engine-address automation (lag1.rise): the plugin's host parameters are macros and slots"
 lfo-seeded-sh = "render seed 987654321: the plugin always renders with the default seed"
 mod-routes = "engine-address automation (osc1.level): the plugin's host parameters are macros and slots"
 mseg-edit-automation = "engine-address automation (mseg1.level2): the plugin's host parameters are macros and slots"

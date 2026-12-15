@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "engine": "0.4.0",
+  "meta": {
+    "name": "closure: through a lag (after)",
+    "description": "AFTER: macro 1 into lag1 (linear, rise 25 ms, fall 80 ms), lag1 moving the glottal source's level (-85 %) and the formant's F1 (-45 %). Lane LAG kit.",
+    "tags": [
+      "lag-kit"
+    ]
+  },
+  "voice": {
+    "mode": "poly",
+    "polyphony": 8.0,
+    "glide": 0.0,
+    "glide_mode": "always",
+    "pan": 0.0,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": 0.0
+  },
+  "generators": [
+    {
+      "id": "glottis1",
+      "kind": "glottis",
+      "params": {
+        "rd": 1.0,
+        "semi": 0.0,
+        "fine": 0.0,
+        "level": 100.0,
+        "tilt": 0.0,
+        "breath": 0.0,
+        "breath_pulse": 50.0,
+        "flutter": 0.0,
+        "jitter": 0.0,
+        "shimmer": 0.0,
+        "phase_mode": "free",
+        "phase": 0.0,
+        "seed": 0.0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "formant1",
+      "kind": "formant",
+      "params": {
+        "f1": 850.0,
+        "f2": 1200.0,
+        "shift": 0.0,
+        "resonance": 50.0,
+        "mix": 100.0
+      }
+    }
+  ],
+  "fx": [],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 30.0,
+        "decay": 300.0,
+        "sustain": 100.0,
+        "release": 120.0,
+        "velocity": 0.0
+      }
+    },
+    {
+      "id": "lag1",
+      "kind": "lag",
+      "params": {
+        "input": 0.0,
+        "rise": 25.0,
+        "fall": 80.0,
+        "shape": "linear",
+        "start": "input",
+        "polarity": "unipolar",
+        "scope": "voice"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "macro1",
+      "dst": "lag1.input",
+      "depth": 100.0
+    },
+    {
+      "src": "lag1",
+      "dst": "glottis1.level",
+      "depth": -85.0
+    },
+    {
+      "src": "lag1",
+      "dst": "formant1.f1",
+      "depth": -45.0
+    }
+  ],
+  "macros": [
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    }
+  ],
+  "slots": {}
+}

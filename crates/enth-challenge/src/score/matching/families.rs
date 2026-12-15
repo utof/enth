@@ -239,8 +239,8 @@ pub const EFFECTS: &[ModuleKind] = &[
 ];
 
 /// The modulators, in the order their passes run (`adsr` and `lfo` are v1's; the order among them matters, because
-/// a route onto a modulator reads the pairs found so far).
-pub const MODULATORS: &[ModuleKind] = &[Adsr, Lfo, Mseg];
+/// a route onto a modulator reads the pairs found so far). Lane LAG's hidden `lag` last, linked to nothing.
+pub const MODULATORS: &[ModuleKind] = &[Adsr, Lfo, Mseg, ModuleKind::Lag];
 
 /// The link between two kinds, either way round.
 pub fn link(x: ModuleKind, y: ModuleKind) -> Option<&'static Link> {

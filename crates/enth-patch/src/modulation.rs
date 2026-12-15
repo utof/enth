@@ -8,7 +8,7 @@
 //! ```
 //!
 //! where each source runs over its own span, set by its polarity: envelopes, velocity, macros, the mod wheel, `pressure`
-//! and a unipolar LFO 0..1, a bipolar LFO and `timbre` −1..1, and `key` `(note − 60) / 120` over MIDI notes 0..=127. Since the clamp is
+//! and a unipolar LFO, MSEG or `lag` 0..1, a bipolar one and `timbre` −1..1, and `key` `(note − 60) / 120` over MIDI notes 0..=127. Since the clamp is
 //! monotonic, the span of `n` is the clamped sum of each route's lowest and highest contribution. Routes from or to a
 //! disabled module have no term in the engine's plan, so they contribute nothing here either.
 //!
@@ -17,7 +17,7 @@
 //! ends. A route whose via is a disabled module contributes nothing.
 
 use crate::addr::{ModSource, ParamAddr, Target};
-use crate::catalogue::{LfoParam, ModuleKind, MsegParam, Polarity};
+use crate::catalogue::{LagParam, LfoParam, ModuleKind, MsegParam, Polarity};
 use crate::model::Patch;
 
 /// The depth a route made without one starts at, in percent of the destination's range: the editor's drag-to-modulate
@@ -71,6 +71,16 @@ pub fn source_span(patch: &Patch, src: &ModSource) -> Option<(f32, f32)> {
                 ModuleKind::Mseg => match m
                     .values
                     .get(MsegParam::Polarity.index())
+                    .copied()
+                    .and_then(Polarity::from_value)
+                {
+                    Some(Polarity::Unipolar) => Some((0.0, 1.0)),
+                    _ => Some((-1.0, 1.0)),
+                },
+                // Lane LAG: its input's span, 0..1, or -1..1 bipolar.
+                ModuleKind::Lag => match m
+                    .values
+                    .get(LagParam::Polarity.index())
                     .copied()
                     .and_then(Polarity::from_value)
                 {
@@ -279,5 +289,17 @@ mod tests {
         );
         assert_eq!(source_span(&p, &"osc1".parse().unwrap()), None);
         assert_eq!(source_span(&p, &"nope".parse().unwrap()), None);
+    }
+
+    /// Lane LAG: a `lag` spans 0..1 as added (unipolar) and -1..1 when bipolar.
+    #[test]
+    fn a_lag_spans_its_polarity() {
+        let mut p = patch();
+        let mut lag = ModuleInstance::new(ModuleId::new("lag1").unwrap(), ModuleKind::Lag);
+        p.modulators.push(lag.clone());
+        assert_eq!(source_span(&p, &"lag1".parse().unwrap()), Some((0.0, 1.0)));
+        lag.values[LagParam::Polarity.index()] = Polarity::Bipolar.index() as f32;
+        p.modulators[2] = lag;
+        assert_eq!(source_span(&p, &"lag1".parse().unwrap()), Some((-1.0, 1.0)));
     }
 }

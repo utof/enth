@@ -562,11 +562,13 @@ fn module_visibility(
         // Lane SNP's hidden `partials`: the same placeholder; lane RES's hidden `modal` and lane STR's `string` too.
         | ModuleKind::Partials
         | ModuleKind::Modal
-        // Lane PAD's hidden `pad`: the same placeholder; lane TEX's hidden `attack` and `grain` too.
+        // Lane PAD's hidden `pad`: the same placeholder; lane TEX's hidden `attack` and `grain` too, and lane LAG's
+        // hidden `lag` (a modulator, so `modulator_visibility` classifies it; its fallback counts every parameter).
         | ModuleKind::Pad
         | ModuleKind::String
         | ModuleKind::Attack
-        | ModuleKind::Grain => Visibility::Observable,
+        | ModuleKind::Grain
+        | ModuleKind::Lag => Visibility::Observable,
     }
 }
 
