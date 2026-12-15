@@ -7,6 +7,8 @@ pub(crate) mod challenge;
 mod common;
 pub(crate) mod compare;
 pub(crate) mod create;
+// Lane TEX (2026-12-15): `enth spectrum --cycle`.
+pub(crate) mod cycle;
 pub(crate) mod duel;
 pub(crate) mod ear;
 mod edit;

@@ -8,7 +8,9 @@
 pub mod asset;
 pub mod audition;
 pub mod capture;
+// Lane TEX (2026-12-15): `enth spectrum --cycle`.
 pub mod create;
+pub mod cycle;
 pub mod duel;
 pub mod ear;
 pub mod game;
@@ -30,6 +32,7 @@ pub use asset::*;
 pub use audition::*;
 pub use capture::*;
 pub use create::*;
+pub use cycle::*;
 pub use duel::*;
 pub use ear::*;
 pub use game::*;
@@ -183,6 +186,8 @@ pub mod ids {
     pub const ASSET_EXTRACT: &str = "enth.asset-extract/1";
     /// `enth asset strip` (lane TEX).
     pub const ASSET_STRIP: &str = "enth.asset-strip/1";
+    /// `enth spectrum FILE --cycle` (lane TEX): one period of a wave as a harmonic list.
+    pub const SPECTRUM_CYCLE: &str = "enth.spectrum-cycle/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -623,6 +628,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::ASSET_STRIP,
         describes: "the output of enth asset strip (assets' data removed from a patch, each kept as a reference)",
         generate: gen_schema::<AssetStripOut>,
+    },
+    Entry {
+        name: "spectrum-cycle",
+        id: ids::SPECTRUM_CYCLE,
+        describes: "the output of enth spectrum --cycle (one period of a wave, a single-cycle file or one frame of a frame set, as the harmonic list a spectrum or pad profile takes, and what the list cannot hold)",
+        generate: gen_schema::<SpectrumCycleOut>,
     },
 ];
 

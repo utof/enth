@@ -79,6 +79,29 @@
   over one 32-sample segment; Niemitalo's 6-point 5th-order "optimal 2×" polynomial (2001), about 50 operations
   per sample, the same whatever the pitch.
 
+## Imported cycles (part 2): no asset
+
+A single-cycle wave is one period, so everything it is fits in 24 harmonic levels as long as it is band-limited and
+its shape does not depend on its phases. `enth spectrum FILE --cycle` (or `--frame-length N --frame K|last` for one
+frame of a wavetable file) reads the period by an exact DFT and prints the list a `spectrum` or `pad` profile takes
+(`--into spectrum1.a`, `pad1.b`), or with `--partials` the first 16 as a `partials` or `modal` bank, with the op that
+sets it ([agent-cli.md](agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)). The patch then holds parameters only:
+nothing to embed, nothing to go missing.
+
+**Where a true sampled cycle is needed instead** (the command names each case with its measurement, `needs_sampled_cycle`):
+
+- **Power above harmonic 24** (1 % or more): a stepped (naive) saw keeps 2.5 % of its power there and a naive square
+  1.7 %; a list plays them band-limited at 24 harmonics, which at low notes is audibly duller than the drawn wave.
+- **The shape is in the phases** (the crest factor of the wave's own 24 harmonics 3 dB or more from the same
+  magnitudes in sine phase): the list keeps magnitudes and `spectrum` plays them in sine or soft phases, so a wave
+  that is peaky because its harmonics line up (the saw's magnitudes in cosine phase are about 6 dB peakier) sounds
+  the same dry but drives a `dist`, `ott` or a filter's drive differently.
+- **A scan through more than two frames**: `spectrum` and `pad` morph between two (A and B).
+
+Such a wave would need a wavetable oscillator that plays imported frames as drawn: `wt` with a user table. That is
+not built: `wt`'s tables are built in, and a user table would be an asset (one or more frames of 2048 samples, under
+the caps above) that a new `wt` source reads at compile time into its mip-mapped frames, through the same model.
+
 ## Stage 0: does the design hold? (evidence from the code)
 
 1. **Where an asset lives.** In the patch (above). The plugin's state is the patch text (`enth-plugin/src/state.rs`,
