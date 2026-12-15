@@ -6,7 +6,9 @@
 # `wt-*` cases are in, audio routes included. Since lane PB `pitch-bend` (MIDI pitch bend, 14-bit, the default range of
 # 2 semitones) and `pitch-notes` (CLAP note expression tuning by note id) are in. Since lane MPE `mpe-expression` (an
 # MPE Configuration Message, notes on member channels with their own bend, pressure and CC 74, the master's on channel
-# 1; the engine renders its offline form) is in. Run with --min-compared 60.
+# 1; the engine renders its offline form) is in. Since lane TEX the five `attack-*` and `grain-*` cases are in: their patches
+# carry audio assets, loaded through the state's `patch` field (`attack-retrigger` automates an engine address and is
+# skipped, as `wt-automation` is). Run with --min-compared 60.
 cases = [
     "adsr-long-release",
     "adsr-pad",
@@ -14,9 +16,14 @@ cases = [
     "adsr-retrigger",
     "adsr-velocity",
     "adsr-zero-times",
+    "attack-click",
+    "attack-retrigger",
+    "attack-track",
     "comp-parallel",
     "comp-steps",
     "engine-chord",
+    "grain-cloud",
+    "grain-scan",
     "lfo-global",
     "lfo-global-comp",
     "lfo-rate-mod",
