@@ -15,6 +15,8 @@ These are requests and listening experiments. The examples describe desired beha
 
 ## In order of usefulness
 
+*Note, December 15, 2026 (lane DOG):* items 1 to 4 walked end to end, in the order a musician's agent takes them, on a song-like project in the headless harness (a bass fed only by a MIDI send with two macro curves and effects after it, a `glottis` lead, a synthesised singer and drums, a limiter): [a round trip through REAPER](reaper-round-trip.md), with real outputs, the time of each step and the places where the pieces do not fit yet. Not tried on Sola, under Wine or by ear.
+
 ### 1. Capture the selected passage and its dependencies
 
 Extend the existing export action. Let REAPER resolve takes, tempo, sends, loops and automation. Start with one instrument, one direct MIDI send, pitch bends and macro envelopes. Save the existing patch, an `enth.perf/1` performance and a short receipt saying which track supplied the notes, the time span, bend range, source FX, tempo, seed when known, and anything that could not be represented. Include the starting controller values and enough lead-in to replay a held note. A fresh attack halfway through a sustained chord changes the comparison.

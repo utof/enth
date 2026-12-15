@@ -6,7 +6,8 @@
 //! enth rpp export  PROJECT.rpp [--fx N|{GUID}] [--out p.patch.json]
 //! enth rpp apply   PROJECT.rpp CANDIDATE.patch.json [--fx N|{GUID}] (--fingerprint fp2:… | --force)
 //!                  [--out COPY.rpp [--overwrite] | --in-place]
-//! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] --start S --end E (--reaper PATH | --reaper-command T) --out DIR
+//! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] (--start S --end E | --performance RECEIPT.json)
+//!                  (--reaper PATH | --reaper-command T) --out DIR
 //! ```
 //!
 //! `audition` (lane CAP) is in `cmd/rpp_audition.rs`.
