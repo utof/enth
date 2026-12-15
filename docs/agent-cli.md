@@ -936,6 +936,12 @@ enth rpp scripts --to ~/reaper-scripts/enth
 - The folder is made if missing. A file already byte-identical is `kept`; a new one is `written`.
 - A file that differs from the embedded one is refused before anything is written (exit 2 `scripts_differ`, naming
   the files) unless `--force`, which makes it `replaced`.
+- Every name is looked at before anything is written, and only a name that is not there is missing (lane FXB,
+  2026-12-15, finding F15 of the second review: before, any entry that could not be read counted as missing, so a
+  dangling symlink was written through and an unreadable entry failed after the files before it were written). A
+  symlink with a script's name is refused (exit 2 `script_symlink`, naming them) unless `--force`, which replaces the
+  link itself with the script (`replaced`); the file it points at is never written. A folder, or a file enth cannot
+  read, with a script's name is exit 4 `write_failed` before anything is written, with or without `--force`.
 - Keep the five together: each action loads its helpers from its own folder. A REAPER in a sandbox reads only the
   folders exposed to it: [REAPER in a sandbox](reaper-round-trip.md#reaper-in-a-sandbox-wine-bottles-flatpak).
 
