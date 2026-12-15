@@ -14,6 +14,7 @@ pub mod game;
 pub mod gesture;
 pub mod handoff;
 pub mod lesson;
+pub mod phrase;
 pub mod rpp_audition;
 pub mod spectrum;
 pub mod types;
@@ -31,6 +32,7 @@ pub use game::*;
 pub use gesture::*;
 pub use handoff::*;
 pub use lesson::*;
+pub use phrase::*;
 pub use rpp_audition::*;
 pub use spectrum::*;
 pub use types::*;
@@ -136,6 +138,14 @@ pub mod ids {
     pub const RPP_CHECK: &str = "enth.rpp-check/1";
     /// `enth spectrum` (lane SNP).
     pub const SPECTRUM: &str = "enth.spectrum/1";
+    /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).
+    pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
+    /// `enth phrase judge` (lane PHR).
+    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/1";
+    /// `enth phrase rank` (lane PHR).
+    pub const PHRASE_RANK: &str = "enth.phrase-rank/1";
+    /// `enth phrase refine` (lane PHR).
+    pub const PHRASE_REFINE: &str = "enth.phrase-refine/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -474,6 +484,30 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::SPECTRUM,
         describes: "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
         generate: gen_schema::<SpectrumSnapshotOut>,
+    },
+    Entry {
+        name: "phrase-spec",
+        id: ids::PHRASE_SPEC,
+        describes: "what enth phrase reads (a target that may be a full mix, the performance, the current patch, and windows with a role and a focus)",
+        generate: gen_schema::<PhraseSpecFile>,
+    },
+    Entry {
+        name: "phrase-judge",
+        id: ids::PHRASE_JUDGE,
+        describes: "the output of enth phrase judge (a patch over windows of a phrase: focused distances, evidence, other sources, collisions and guards)",
+        generate: gen_schema::<PhraseJudgeOut>,
+    },
+    Entry {
+        name: "phrase-rank",
+        id: ids::PHRASE_RANK,
+        describes: "the output of enth phrase rank (patches in order by the phrase judge, with why each loses and each window's best)",
+        generate: gen_schema::<PhraseRankOut>,
+    },
+    Entry {
+        name: "phrase-refine",
+        id: ids::PHRASE_REFINE,
+        describes: "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
+        generate: gen_schema::<PhraseRefineOut>,
     },
 ];
 

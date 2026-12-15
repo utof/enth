@@ -262,6 +262,26 @@ exit: 0
       "describes": "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
       "id": "enth.spectrum/1",
       "name": "spectrum"
+    },
+    {
+      "describes": "what enth phrase reads (a target that may be a full mix, the performance, the current patch, and windows with a role and a focus)",
+      "id": "enth.phrase-spec/1",
+      "name": "phrase-spec"
+    },
+    {
+      "describes": "the output of enth phrase judge (a patch over windows of a phrase: focused distances, evidence, other sources, collisions and guards)",
+      "id": "enth.phrase-judge/1",
+      "name": "phrase-judge"
+    },
+    {
+      "describes": "the output of enth phrase rank (patches in order by the phrase judge, with why each loses and each window's best)",
+      "id": "enth.phrase-rank/1",
+      "name": "phrase-rank"
+    },
+    {
+      "describes": "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
+      "id": "enth.phrase-refine/1",
+      "name": "phrase-refine"
     }
   ]
 }

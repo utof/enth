@@ -16,6 +16,7 @@ mod info;
 pub(crate) mod lesson;
 pub(crate) mod matching;
 pub(crate) mod perf;
+pub(crate) mod phrase;
 mod ranges;
 pub(crate) mod rpp;
 mod rpp_audition;
@@ -239,6 +240,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
         Cmd::Perf(args) => perf::run(&args),
         Cmd::Rpp(args) => rpp::run(&args),
         Cmd::Spectrum(args) => spectrum::run(&args),
+        Cmd::Phrase(args) => phrase::run(&args, stdin),
     }
 }
 

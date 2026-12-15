@@ -69,3 +69,9 @@ fits the controls at those moments and between them, simplifies each curve to a 
 `--pin macro1@1.2=0.3`, `--max-points N`, `--max-loss D`) and merges the moves into the performance (other
 controls' moves kept). Its `audition` is the command that plays the target, the dense fit and the simplified
 result side by side; `loss` says which harmonic or the breath the simplification moved away from the target.
+
+## A phrase in a mix
+`enth phrase judge v7.json --spec phrase.json --full --listen z` judges a patch over windows of one played
+phrase against a full mix, only where the instrument lives (the played notes' harmonics, a band, mid or side):
+a distance, the target's evidence, "another source may dominate here", and guards (gain only, notes changed,
+drowning). `rank` orders candidates; `refine` searches, protect windows held. `enth schema phrase-spec`.

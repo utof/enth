@@ -270,4 +270,8 @@ pub enum Cmd {
     /// A harmonic snapshot of a sound: harmonics 1 to 24 of its pitch in a short window (`FILE@START`), whether each
     /// tracks the pitch, the noise beside them, and the list and op that set them into a `spectrum` module's A or B.
     Spectrum(crate::cmd::spectrum::Args),
+    // Lane PHR (2026-12-15), in its own file under `cmd/`; the judge is `judge/`.
+    /// A patch judged over windows of a played phrase against a target that may be a full mix, listening only where
+    /// the instrument lives: `judge` one patch, `rank` several, `refine` one with the judge as the objective.
+    Phrase(crate::cmd::phrase::Args),
 }
