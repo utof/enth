@@ -5,13 +5,14 @@
 //! enth gesture PATCH --target FILE[@START]|PATCH [--target-perf PERF] [--perf …] [--controls LIST]
 //!              [--at T[=LABEL],… | --auto N] [--pin CONTROL@T=V,…] [--tolerance PCT] [--max-points N]
 //!              [--max-loss D] [--window MS] [--hop MS] [--budget N] [--frame-budget N] [--seed N] [--replace]
-//!              [--fit held|causal] [--out DIR] [--full] [--workers N]
+//!              [--fit causal|held] [--sweeps N] [--out DIR] [--full] [--workers N]
 //! ```
 //!
 //! The fit is [`enth_solver::gesture`]: every frame (the moments, the pins, a grid between them) gets the controls'
-//! best setting for the target's window there, warm-started from its neighbour: held from time 0 (`--fit held`), or
-//! (`--fit causal`, lane GFT) in time order, each candidate the fitted curve so far continued with a ramp to it, as
-//! the performance plays it ([`enth_solver::gesture::causal`]). This file loads the target,
+//! best setting for the target's window there, warm-started from its neighbour: by default (`--fit causal`, lane GFT;
+//! the default since lane GFD) in time order, each candidate the fitted curve so far continued with a ramp to it, as
+//! the performance plays it ([`enth_solver::gesture::causal`]), or held from time 0 (`--fit held`, the default before
+//! lane GFD, its output unchanged). This file loads the target,
 //! resolves the controls, evaluates the solver's batches on a rayon pool (results by index: the output is the same for
 //! any `--workers`), plays the dense and the simplified curves as performance moves, measures what the simplification
 //! lost, and builds the two forms. The performance's notes, timing and tuning are never changed; other controls' moves
@@ -71,12 +72,13 @@ const SIMPLIFY: &str =
 /// A loss-report growth below this (dB or octaves) is not named.
 const NAMED_GROWTH: f64 = 0.05;
 
-/// How the fit plays the time before a frame's window (`--fit`).
+/// How the fit plays the time before a frame's window (`--fit`; `causal` by default since lane GFD).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Fit {
-    /// Every candidate holds its setting from time 0; frames fitted anchors first (lane MOM).
+    /// Every candidate holds its setting from time 0; frames fitted anchors first (lane MOM; the default before lane
+    /// GFD).
     Held,
-    /// Frames in time order, each candidate the curve fitted so far with a ramp to it (lane GFT).
+    /// Frames in time order, each candidate the curve fitted so far with a ramp to it (lane GFT; the default).
     Causal,
 }
 
@@ -145,10 +147,11 @@ pub struct Args {
     /// Replace the performance's own moves of a fitted macro (refused without it).
     #[arg(long)]
     pub replace: bool,
-    /// How a candidate plays the time before its window: `held` (its setting from time 0, the frames fitted anchors
-    /// first) or `causal` (the frames in time order, each candidate the curve fitted so far with a ramp to it, as the
-    /// performance plays it; its renders grow with the phrase, not its square).
-    #[arg(long, value_enum, default_value = "held")]
+    /// How a candidate plays the time before its window: `causal` (the default: the frames in time order, each
+    /// candidate the curve fitted so far with a ramp to it, as the performance plays it; its renders grow with the
+    /// phrase, not its square) or `held` (its setting from time 0, the frames fitted anchors first: the default before
+    /// 2026-12-15, to repeat an earlier fit exactly).
+    #[arg(long, value_enum, default_value = "causal")]
     pub fit: Fit,
     /// The causal fit's passes over the phrase, 1 to 8: the first sees nothing after a frame (its candidates hold),
     /// each later one sees the pass before's settings there (a fast move is met, not chased). Each pass costs about

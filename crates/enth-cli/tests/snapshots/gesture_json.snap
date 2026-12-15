@@ -156,11 +156,11 @@ exit: 0
       {
         "at_s": "<num>",
         "dense_off": "<num>",
-        "descriptor": "harmonic 3",
+        "descriptor": "between harmonics",
         "max_growth": "<num>",
         "mean_growth": "<num>",
         "simplified_off": "<num>",
-        "sounds_like": "the vowel colour (one harmonic's level)",
+        "sounds_like": "breath and noise",
         "unit": "dB"
       },
       "..."
@@ -170,8 +170,7 @@ exit: 0
       {
         "dense": "<num>",
         "grew": [
-          "<text>",
-          "..."
+          "<text>"
         ],
         "simplified": "<num>",
         "time_s": "<num>"
@@ -223,7 +222,7 @@ exit: 0
   "schema": "enth.gesture/2",
   "settings": {
     "budget": "<num>",
-    "fit": "held",
+    "fit": "causal",
     "frame_budget": "<num>",
     "hop_ms": "<num>",
     "max_loss": null,
@@ -231,7 +230,7 @@ exit: 0
     "metric": "window-logmel-l1/1",
     "seed": 1,
     "simplify": "greedy Ramer-Douglas-Peucker (vertical error, farthest point first; pins kept)",
-    "sweeps": null,
+    "sweeps": "<num>",
     "tolerance_pct": "<num>",
     "window_ms": "<num>"
   },

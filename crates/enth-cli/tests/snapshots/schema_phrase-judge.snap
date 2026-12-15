@@ -398,12 +398,22 @@ expression: v
           },
           "type": "array"
         },
+        "guard_penalty": {
+          "description": "What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine\n`/4`): half a point per cent the notes move past 20, 10 for a sub-octave, 2 per dB of drowning plus 2, 40 for\nsilence, 10 for a broken protect window (beside its share of `penalty`). 0 exactly when the verdict is not\n`rejected`.",
+          "format": "double",
+          "type": "number"
+        },
         "notes": {
           "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).",
           "type": "string"
         },
+        "objective": {
+          "description": "`score + guard_penalty` (lane GFD, with `guard_penalty`): refine's objective, the value it minimises with\n`--bounds penalty` (its `objective` and `start_objective` are this field of `score` and `start_score`).",
+          "format": "double",
+          "type": "number"
+        },
         "penalty": {
-          "description": "The protect windows' penalty.",
+          "description": "The protect windows' penalty, part of `score`: 4 per dB a protect window passes its distance or level bound.\nThe other guards are not in it: they reject (`verdict`) and are counted in `guard_penalty`.",
           "format": "double",
           "type": "number"
         },
@@ -416,7 +426,7 @@ expression: v
           ]
         },
         "score": {
-          "description": "`reward + penalty` (dB): lower is better.",
+          "description": "`reward + penalty` (dB): lower is better. What `rank` orders by (after the verdict).",
           "format": "double",
           "type": "number"
         },
@@ -435,6 +445,8 @@ expression: v
       "required": [
         "score",
         "penalty",
+        "guard_penalty",
+        "objective",
         "verdict",
         "flags",
         "notes"
@@ -770,10 +782,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.phrase-judge/2",
+  "$id": "enth.phrase-judge/3",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.phrase-judge/2`: one patch over the windows of a phrase.",
+  "description": "`enth.phrase-judge/3`: one patch over the windows of a phrase.",
   "properties": {
     "hint": {
       "description": "The next step.",
@@ -824,8 +836,8 @@ expression: v
       "description": "The reference's own overall judgement."
     },
     "schema": {
-      "const": "enth.phrase-judge/2",
-      "description": "`enth.phrase-judge/2`.",
+      "const": "enth.phrase-judge/3",
+      "description": "`enth.phrase-judge/3` (`/3`, lane GFD: `guard_penalty` and `objective` in `overall` and `reference_score`).",
       "type": "string"
     },
     "target": {

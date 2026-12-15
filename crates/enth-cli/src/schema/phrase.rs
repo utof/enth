@@ -1,6 +1,6 @@
 //! **Owner: lane PHR** (2026-12-15). The spec `enth phrase` reads (`enth.phrase-spec/1`) and the objects its three
-//! subcommands print: `enth.phrase-judge/2` (one patch over the windows), `enth.phrase-rank/2` (several, in order,
-//! with why each loses) and `enth.phrase-refine/3` (a search with the judge as its objective). The judge itself is
+//! subcommands print: `enth.phrase-judge/3` (one patch over the windows), `enth.phrase-rank/3` (several, in order,
+//! with why each loses) and `enth.phrase-refine/4` (a search with the judge as its objective). The judge itself is
 //! `crate::judge` (its docs give the readings and their thresholds). Numbers are rounded to 4 significant digits as
 //! everywhere except `ops`, which replays exactly.
 //!
@@ -438,12 +438,21 @@ pub struct PhraseWindowOut {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseScoreOut {
-    /// `reward + penalty` (dB): lower is better.
+    /// `reward + penalty` (dB): lower is better. What `rank` orders by (after the verdict).
     pub score: f64,
     /// The weighted mean of the reward windows' distances; null when none could be scored.
     pub reward: Option<f64>,
-    /// The protect windows' penalty.
+    /// The protect windows' penalty, part of `score`: 4 per dB a protect window passes its distance or level bound.
+    /// The other guards are not in it: they reject (`verdict`) and are counted in `guard_penalty`.
     pub penalty: f64,
+    /// What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine
+    /// `/4`): half a point per cent the notes move past 20, 10 for a sub-octave, 2 per dB of drowning plus 2, 40 for
+    /// silence, 10 for a broken protect window (beside its share of `penalty`). 0 exactly when the verdict is not
+    /// `rejected`.
+    pub guard_penalty: f64,
+    /// `score + guard_penalty` (lane GFD, with `guard_penalty`): refine's objective, the value it minimises with
+    /// `--bounds penalty` (its `objective` and `start_objective` are this field of `score` and `start_score`).
+    pub objective: f64,
     /// `ok`, `flagged` (louder, gain only) or `rejected` (notes changed, drowning, a protect bound, silence).
     pub verdict: String,
     /// Every flag, once.
@@ -460,11 +469,11 @@ pub struct PhraseScoreOut {
 // The three objects
 // ---------------------------------------------------------------------------------------------------------------
 
-/// `enth.phrase-judge/2`: one patch over the windows of a phrase.
+/// `enth.phrase-judge/3`: one patch over the windows of a phrase.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseJudgeOut {
-    /// `enth.phrase-judge/2`.
+    /// `enth.phrase-judge/3` (`/3`, lane GFD: `guard_penalty` and `objective` in `overall` and `reference_score`).
     pub schema: String,
     /// The patch judged.
     pub patch: String,
@@ -543,11 +552,11 @@ pub struct WindowBestOut {
     pub distance: Option<f64>,
 }
 
-/// `enth.phrase-rank/2`: several patches over the windows, best first, with why each loses.
+/// `enth.phrase-rank/3`: several patches over the windows, best first, with why each loses.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseRankOut {
-    /// `enth.phrase-rank/2`.
+    /// `enth.phrase-rank/3` (`/3`, lane GFD: `guard_penalty` and `objective` in every `overall`).
     pub schema: String,
     /// The target.
     pub target: PhraseTargetOut,
@@ -708,12 +717,12 @@ pub struct RefineWindowOut {
     pub flags: Vec<String>,
 }
 
-/// `enth.phrase-refine/3`: a patch refined with the phrase judge as the objective.
+/// `enth.phrase-refine/4`: a patch refined with the phrase judge as the objective.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseRefineOut {
-    /// `enth.phrase-refine/3` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,
-    /// `macros`).
+    /// `enth.phrase-refine/4` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,
+    /// `macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`).
     pub schema: String,
     /// The start patch.
     pub start: String,
@@ -733,11 +742,13 @@ pub struct PhraseRefineOut {
     pub renders: usize,
     /// CMA-ES runs begun.
     pub runs: usize,
-    /// The objective: `score` plus the guards' penalty (notes moved, drowning, silence); what the search minimised
-    /// with `--bounds penalty`. With `--bounds constraints` the search ranked by the reward distance
-    /// (`score.reward`) with the bounds kept; this is still the penalised value, to compare the two.
+    /// The objective: `score.score` plus the guards' penalty (`score.guard_penalty`: notes moved, drowning, silence,
+    /// a broken protect window), so the same number as `score.objective`; what the search minimised with `--bounds
+    /// penalty`. With `--bounds constraints` the search ranked by the reward distance (`score.reward`) with the bounds
+    /// kept; this is still the penalised value, to compare the two.
     pub objective: f64,
-    /// The start's objective.
+    /// The start's objective (`start_score.objective`, the same number as `enth phrase judge`'s `overall.objective`
+    /// for the start).
     pub start_objective: f64,
     /// Whether the best patch keeps every rejecting guard (its verdict is not `rejected`; lane GFT).
     pub feasible: bool,
