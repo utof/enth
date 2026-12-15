@@ -10,8 +10,8 @@
 //! - **The switch** is `UiState::experimental`, per instance like every other editor preference (the layout, the
 //!   scale; the MIDI menu's settings live beside them): saved with the host project, off by default, omitted from the
 //!   saved state while off. Toggling it is not an undo step; it marks the project dirty, as the MIDI menu does.
-//! - **One plain line per kind** ([`line`]): what the module does, never how it sounds (nobody has listened to these
-//!   kinds yet). The catalogue's own sentences describe sounds, so they are not used here.
+//! - **One plain line per kind** ([`line`]): what the module does, never how it sounds (this lane did not listen to
+//!   them). The catalogue's own sentences describe sounds, so they are not used here.
 //! - **The asset kinds** (`attack`, `grain`) play a sound kept in the patch. One added from the menu has none and is
 //!   silent: its card says so on its title row ([`SoundState::label`]) and its tooltip names the command that adds
 //!   one ([`sound_hint`]).
@@ -31,8 +31,8 @@ pub const SWITCH_HINT: &str = "Also offer the new module kinds that are not in t
     instance (saved with the project). Recreate, lessons and generated patches never use them.";
 
 /// What the experimental submenu's tooltip says.
-pub const MENU_HINT: &str = "New module kinds, not in the regular list yet. Nobody has judged them by ear. Recreate, \
-    lessons and generated patches never use them.";
+pub const MENU_HINT: &str = "New module kinds, not in the regular list yet. Recreate, lessons and generated patches \
+    never use them.";
 
 /// The hidden kinds of `section`, in catalogue order: what the "Experimental" part of an Add menu offers.
 pub fn kinds(section: Section) -> impl Iterator<Item = ModuleKind> {
@@ -51,7 +51,9 @@ pub fn line(kind: ModuleKind) -> Option<&'static str> {
             "Three formant peaks with their own levels and widths, plus breath and consonant noise, per voice.",
         ),
         K::Width => Some("Stereo width by frequency after the voices: the lows stay mono."),
-        K::ReverbSend => Some("A reverb with a pre-delay; its tail is turned down while the dry signal plays."),
+        K::ReverbSend => {
+            Some("A reverb with a pre-delay; its tail is turned down while the dry signal plays.")
+        }
         K::DelaySend => {
             Some("A delay with a pre-delay; its echoes are turned down while the dry signal plays.")
         }
@@ -62,7 +64,9 @@ pub fn line(kind: ModuleKind) -> Option<&'static str> {
         K::Glottis => Some(
             "A voice's pulse source, from pressed to breathy, with breath noise and a pitch flutter.",
         ),
-        K::Partials => Some("16 sine partials, each with its own ratio to the note, level and decay."),
+        K::Partials => {
+            Some("16 sine partials, each with its own ratio to the note, level and decay.")
+        }
         K::Modal => Some(
             "16 resonant modes per voice, each with its own pitch ratio, level and ring time, struck by the voice.",
         ),
@@ -73,9 +77,9 @@ pub fn line(kind: ModuleKind) -> Option<&'static str> {
             "A string model per voice, excited by the voice, with decay, damping, stiffness and pick position.",
         ),
         K::Attack => Some("Plays a sound kept in the patch once at each note's start."),
-        K::Grain => {
-            Some("Plays short grains of a sound kept in the patch, with position, pitch and pan spreads.")
-        }
+        K::Grain => Some(
+            "Plays short grains of a sound kept in the patch, with position, pitch and pan spreads.",
+        ),
         K::Osc
         | K::Noise
         | K::Svf
@@ -191,7 +195,10 @@ mod tests {
         assert_eq!(sound_state(&patch, &attack), Some(SoundState::None));
         assert_eq!(sound_state(&patch, &patch.generators[0].clone()), None);
         let hint = sound_hint(SoundState::None, &id);
-        assert!(hint.contains("enth asset add <preset file> <sound file> --to attack1"), "{hint}");
+        assert!(
+            hint.contains("enth asset add <preset file> <sound file> --to attack1"),
+            "{hint}"
+        );
         assert!(item_hint(ModuleKind::Grain).contains("no sound yet"));
         assert!(!item_hint(ModuleKind::Pad).contains("sound yet"));
     }

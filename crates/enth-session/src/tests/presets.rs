@@ -127,7 +127,10 @@ fn every_starter_loads_like_a_factory_preset() {
         assert!(!requests.contains(&"host"), "{key}: {requests:?}");
         let mut want = parse_preset(&key, &store.read_text(&key).unwrap()).unwrap();
         want.engine.clone_from(&start.engine);
-        assert!(same(session.patch(), &want), "{key}: the patch is the starter");
+        assert!(
+            same(session.patch(), &want),
+            "{key}: the patch is the starter"
+        );
         assert_eq!(
             session
                 .instance()

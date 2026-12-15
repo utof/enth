@@ -1063,7 +1063,10 @@ fn the_experimental_switch_is_saved_only_when_on() {
     let mut on = InstanceState::default();
     on.ui.experimental = true;
     let text = on.to_json();
-    assert!(text.contains(r#""advanced":false,"experimental":true}"#), "{text}");
+    assert!(
+        text.contains(r#""advanced":false,"experimental":true}"#),
+        "{text}"
+    );
     let (back, version) = InstanceState::from_json(&text).unwrap();
     assert_eq!((back, version), (on.clone(), 1));
     // A state from before the field reads as off.

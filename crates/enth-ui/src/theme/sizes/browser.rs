@@ -23,7 +23,7 @@ pub struct BrowserSizes {
     /// The author column, at the right end; the tags take what is left between the folder and the author.
     pub author_column: f32,
     /// The Starters tab's macros column ("Vowel, Breath, Effort, Vibrato"; lane UIA), where the other tabs put the
-    /// folder; the plain line takes the rest of the row.
+    /// folder; the starters README's line on what each is for takes the rest of the row.
     pub macros_column: f32,
     /// The Save dialog's card, centred over the body.
     pub dialog_width: f32,

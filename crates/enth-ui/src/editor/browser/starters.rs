@@ -1,63 +1,86 @@
 //! **Owner: lane UIA** (2026-12-15). The starting patches in the browser (`content/starters`, lane PST; the preset
-//! source `Source::Starter`): one plain line each, saying what the patch is built from.
+//! source `Source::Starter`): the one-line description each row shows, and its macros.
 //!
-//! The lines name modules and voice settings only, never how anything sounds (nobody has listened to the starters).
-//! The patches' own descriptions (lane PST) describe their sound, so the browser shows these instead; a starter added
-//! later without a line here shows its own description until one is written.
+//! The descriptions are the starters' README's own (`content/starters/README.md`, the "For" column of its table,
+//! read when the crate is built), so the browser says what the people who made and measured the patches wrote, and a
+//! change there shows here with no edit. A starter the README's table does not list shows the patch's own
+//! description.
+
+use std::sync::OnceLock;
 
 use enth_session::{PresetEntry, Source};
 
-/// The plain line of each starting patch, by its key's path (the file name without `.patch.json`).
-const LINES: [(&str, &str); 7] = [
-    (
-        "bell-glass",
-        "Sine partials that each decay on their own, over a struck modal resonator; polyphonic",
-    ),
-    (
-        "bent-bass",
-        "A saw and a sine an octave down, into a low-pass filter and drive; one voice, legato",
-    ),
-    (
-        "choir-pad",
-        "One PADsynth voice per note, into a low-pass filter, with a slow attack; polyphonic",
-    ),
-    (
-        "mallet",
-        "A short noise strike into a bank of bar modes and a tuned comb; polyphonic",
-    ),
-    (
-        "morph-lead",
-        "Two harmonic spectra and a morph between them, into a low-pass filter; one voice, with glide",
-    ),
-    (
-        "plucked-string",
-        "A saw and noise pick into a string model and a bank of fixed body modes; polyphonic",
-    ),
-    (
-        "sung-lead",
-        "A glottal pulse source into a three-formant vowel filter; one voice, with glide",
-    ),
-];
+/// The starters' README, as the build found it.
+const README: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../content/starters/README.md"
+));
 
-/// The line a starter's row shows: the plain one written here, else the patch's own description. `None` for an
-/// entry that is not a starter.
-pub fn line(entry: &PresetEntry) -> Option<&str> {
+/// The README's table of patches, parsed once: (file name without `.patch.json`, the "For" text).
+fn table() -> &'static [(String, String)] {
+    static TABLE: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    TABLE.get_or_init(|| readme_lines(README))
+}
+
+/// The rows of the first table in `readme` whose header starts `| Patch | For |`: each row's patch (its backticks
+/// dropped) and its "For" text, backticks dropped and the first letter made upper case ("A sung line: glottis into a
+/// vocal formant filter").
+pub fn readme_lines(readme: &str) -> Vec<(String, String)> {
+    let mut lines = readme
+        .lines()
+        .skip_while(|l| !l.starts_with("| Patch | For |"));
+    let _header = lines.next();
+    let _rule = lines.next();
+    lines
+        .take_while(|l| l.starts_with('|'))
+        .filter_map(|row| {
+            let mut cells = row.split('|').skip(1).map(str::trim);
+            let patch = cells.next()?.replace('`', "");
+            let what = cells.next()?.replace('`', "");
+            let mut chars = what.chars();
+            let first = chars.next()?;
+            Some((patch, first.to_uppercase().chain(chars).collect::<String>()))
+        })
+        .filter(|(patch, what)| !patch.is_empty() && !what.is_empty())
+        .collect()
+}
+
+/// The line a starter's row shows: the README's "For" text for it, else the patch's own description (`None` when
+/// that is empty too). `None` for an entry that is not a starter.
+pub fn line(entry: &PresetEntry) -> Option<String> {
     if entry.key.source != Source::Starter {
         return None;
     }
-    LINES
+    table()
         .iter()
         .find(|(path, _)| *path == entry.key.path)
-        .map(|(_, line)| *line)
-        .or(Some(entry.meta.description.trim()))
-}
-
-/// Whether a plain line is written for the starter at `path`.
-pub fn has_line(path: &str) -> bool {
-    LINES.iter().any(|(p, _)| *p == path)
+        .map(|(_, line)| line.clone())
+        .or_else(|| {
+            let own = entry.meta.description.trim();
+            (!own.is_empty()).then(|| own.to_owned())
+        })
 }
 
 /// The macros as a starter's row shows them: "Vowel, Breath, Effort, Vibrato".
 pub fn macros(entry: &PresetEntry) -> String {
     entry.macros.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_readme_table_is_read_row_by_row() {
+        let readme = "intro\n\n| Patch | For | Voices |\n| --- | --- | --- |\n| `a-b` | a sung line: `glottis` in | 1 |\n\
+                      | `c` | chords | 8 |\n\nafter\n| `d` | not this table | 1 |\n";
+        assert_eq!(
+            readme_lines(readme),
+            [
+                ("a-b".to_owned(), "A sung line: glottis in".to_owned()),
+                ("c".to_owned(), "Chords".to_owned()),
+            ]
+        );
+        assert_eq!(readme_lines("no table"), []);
+    }
 }

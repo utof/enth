@@ -114,8 +114,7 @@ fn hidden() -> Vec<ModuleKind> {
 /// envelope's card), the last control, which is the open menu's.
 fn item<'h>(h: &'h Harness<'_, App>, label: &'h str) -> Option<egui_kittest::Node<'h>> {
     h.query_all_by_label(label)
-        .filter(|n| matches!(n.accesskit_node().role(), Role::Button | Role::CheckBox))
-        .last()
+        .rfind(|n| matches!(n.accesskit_node().role(), Role::Button | Role::CheckBox))
 }
 
 /// Clicks the menu item or button labelled `label` and lets the editor apply it.
@@ -292,9 +291,15 @@ fn every_hidden_kind_is_added_moved_removed_undone_and_redone_from_the_menu() {
             "{kind}: one op, one step: {step:?}"
         );
         click(&mut h, "Undo");
-        assert!(canon::identical(h.state().session.patch(), &added), "{kind}");
+        assert!(
+            canon::identical(h.state().session.patch(), &added),
+            "{kind}"
+        );
         click(&mut h, "Redo");
-        assert!(canon::identical(h.state().session.patch(), &moved), "{kind}");
+        assert!(
+            canon::identical(h.state().session.patch(), &moved),
+            "{kind}"
+        );
 
         // Remove through its card's menu, then undo the removal.
         click(&mut h, &format!("{card} menu"));
@@ -344,15 +349,38 @@ fn a_region_menu_offers_the_hidden_kinds_of_its_own_sections_only() {
         );
     }
     click(&mut h, ModuleKind::Modal.spec().name);
-    assert_eq!(h.state().session.patch().voice_fx[0].kind, ModuleKind::Modal);
+    assert_eq!(
+        h.state().session.patch().voice_fx[0].kind,
+        ModuleKind::Modal
+    );
 }
 
 #[test]
 fn a_full_section_disables_its_kinds_and_says_how_to_make_room() {
-    // Every starter uses all four effect slots (lane PST's finding 1).
-    let file = starter_files().into_iter().next().expect("a starter");
-    let patch = parse_preset(&file.key, &file.text).unwrap();
-    assert_eq!(patch.fx.len(), Section::Fx.max_len(), "{}", file.key);
+    // The effects section filled up to its limit (`MAX_FX`, through `Section::max_len`), with one module of each
+    // listed effect kind in turn.
+    let mut patch = Patch::init();
+    let effects: Vec<ModuleKind> = ModuleKind::listed()
+        .filter(|k| k.section() == Section::Fx)
+        .collect();
+    for index in 0..Section::Fx.max_len() {
+        let kind = effects[index % effects.len()];
+        enth_patch::apply(
+            &mut patch,
+            Op::AddModule {
+                at: enth_patch::Position {
+                    section: Section::Fx,
+                    index,
+                },
+                module: enth_patch::ModuleInstance::new(
+                    ModuleId::new(&format!("fx{}", index + 1)).unwrap(),
+                    kind,
+                ),
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(patch.fx.len(), Section::Fx.max_len());
     let mut h = harness(patch.clone(), true);
     click(&mut h, "+ Add");
     for kind in ModuleKind::listed().filter(|k| k.section() == Section::Fx) {
@@ -370,11 +398,12 @@ fn a_full_section_disables_its_kinds_and_says_how_to_make_room() {
     }
     item(&h, ModuleKind::Width.spec().name).unwrap().hover();
     h.run_steps(8);
+    let full = format!(
+        "A patch holds at most {} effects: remove one to add another effect",
+        Section::Fx.max_len()
+    );
     assert!(
-        shows(
-            &h,
-            "A patch holds at most 4 effects: remove one to add another effect"
-        ),
+        shows(&h, &full),
         "the disabled item says why and what to do: {:?}",
         painted(&h)
     );
@@ -399,10 +428,18 @@ fn a_patch_with_hidden_kinds_shows_every_module_whatever_the_switch_says() {
                 .filter_map(|n| n.accesskit_node().label())
                 .filter(|l| !matches!(l.as_str(), "Move Voice" | "Move Master"))
                 .count();
-            assert_eq!(cards, modules, "{}: a card per module, switch {on}", file.key);
+            assert_eq!(
+                cards, modules,
+                "{}: a card per module, switch {on}",
+                file.key
+            );
             trees.push(tree(&h));
         }
-        assert_eq!(trees[0], trees[1], "{}: the switch changes no card", file.key);
+        assert_eq!(
+            trees[0], trees[1],
+            "{}: the switch changes no card",
+            file.key
+        );
     }
 }
 
@@ -415,7 +452,10 @@ fn an_asset_kind_added_from_the_menu_says_it_has_no_sound_and_how_to_add_one() {
         click(&mut h, kind.spec().name);
         let patch = h.state().session.patch().clone();
         let (_, module) = patch.find(&new).unwrap();
-        assert!(patch.assets.of(&new).is_none(), "{kind}: no sound in the patch");
+        assert!(
+            patch.assets.of(&new).is_none(),
+            "{kind}: no sound in the patch"
+        );
         let view = CardView::module(&patch, module);
         assert_eq!(view.sound, Some(SoundState::None));
         assert_eq!(view.kind_text(), Some("No sound"));

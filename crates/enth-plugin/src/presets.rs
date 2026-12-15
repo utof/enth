@@ -951,14 +951,21 @@ mod tests {
         );
         // The starting patches (lane UIA) are served from the build, never from the folder, and are read-only.
         for file in starter_files() {
-            assert_eq!(store.read_text(&file.key).as_deref(), Ok(file.text.as_str()));
+            assert_eq!(
+                store.read_text(&file.key).as_deref(),
+                Ok(file.text.as_str())
+            );
             assert_eq!(
                 store.write_text(&file.key, "x", true),
                 Err(PresetError::ReadOnly {
                     key: file.key.clone()
                 })
             );
-            assert!(store.scan().get(&file.key).is_some(), "{} is listed", file.key);
+            assert!(
+                store.scan().get(&file.key).is_some(),
+                "{} is listed",
+                file.key
+            );
         }
         let gone = PresetKey::starter("no-such-starter");
         assert_eq!(

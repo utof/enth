@@ -32,19 +32,21 @@ The seven starting patches and the hidden kinds in the table above can now be re
 in REAPER or any host, with no command line:
 
 1. Put enth (CLAP or VST3) on a track, open its window, and click **Browse**, then the **Starters** tab. Each row shows
-   the patch's name, its four macro names and a line saying what it is built from. Click one to load it (one undo
+   the patch's name, its macros' names and the line the starters' README gives it. Click one to load it (one undo
    step: the editor's **Undo** brings your patch back), or type a name or a macro's name ("vowel") in the search field.
-   The four named macros appear on the macro bar and as host parameters 1 to 4, which REAPER can automate.
+   The named macros appear on the macro bar and as the first macro host parameters, which REAPER can automate.
 2. To add a hidden module yourself: **+ Add** → tick **Experimental modules** (at the bottom of the menu; it is saved
    with the project, for this instance only). **+ Add** then ends with **Experimental ▸**, which lists them by role
-   (sources, voice effects, effects), each with a one-line tooltip. A starter already uses all four effect slots, so
-   an effect can only be added to one after removing another; the menu says so.
+   (sources, voice effects, effects), each with a one-line tooltip. A section that is full (8 effects, for instance)
+   disables its items and says what to remove.
 3. An `attack` or `grain` added this way has no sound and stays silent; its card says "No sound" and its tooltip gives
    the `enth asset add` command ([assets.md](assets.md)) to run on the patch saved as a preset.
 
 Recreate rounds and lessons never show or load either, whatever the switch says. Tested in the editor's own tests and
-in the repository's headless REAPER harness (`preset-load`, `host-values`, `undo-state-load`); nobody has listened to
-the starters or the hidden kinds in a song yet. The details are in [editor.md](editor.md#starters-and-experimental-modules-lane-uia).
+in the repository's headless REAPER harness (`preset-load`, `host-values`, `undo-state-load`, which load presets and
+host state but not a starter through the window). For what the starters were heard to do, see the December 15 listening
+review in [agent-feedback-backlog.md](agent-feedback-backlog.md). The details are in
+[editor.md](editor.md#starters-and-experimental-modules-lane-uia).
 
 **First choice: capture what the selected ENTH instance actually played.** In Sola, track 10 has a patch and two animated macros but zero MIDI items. Its notes and bends arrive from track 4. An agent handed only track 10's patch has to reconstruct the performance before it can even judge a knob change. A musician should be able to select a passage, ask for more edge on the bass, and get two immediately comparable, editable choices.
 

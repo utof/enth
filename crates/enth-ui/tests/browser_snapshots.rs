@@ -71,51 +71,68 @@ fn store() -> MemStore {
     store
 }
 
-/// The starting patches as of 2026-12-15 (name, tags, macro names), as a fixture: the Starters tab's snapshot shows
-/// these, so a later change to the real files (`content/starters`, lane VIA) changes no picture here. Their keys are
-/// the real ones, so the rows show the plain lines the browser keeps for them.
-const STARTERS: [(&str, &str, &[&str], [&str; 4]); 7] = [
+/// A fixture starter: file name, name, tags, macro names, description.
+type FixtureStarter = (
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    [&'static str; 4],
+    &'static str,
+);
+
+/// The starting patches as of 2026-12-15 (name, tags, macro names, and the README's "For" line as the description),
+/// as a fixture: the Starters tab's snapshot shows these, so a later change to the real files or the README
+/// (`content/starters`, lanes VIA and SNG) changes no picture here. Their keys are not the real ones, so the rows show
+/// the fixture's own descriptions (the browser's fallback for a starter the README does not list).
+const STARTERS: [FixtureStarter; 7] = [
     (
-        "bell-glass",
+        "fixture-bell-glass",
         "Bell Glass",
         &["bell", "keys"],
         ["Hardness", "Damping", "Inharmonic", "Size"],
+        "Struck bells under a glass of free partials (modal, partials)",
     ),
     (
-        "bent-bass",
+        "fixture-bent-bass",
         "Bent Bass",
         &["bass"],
         ["Edge", "Sub", "Pluck", "Tone"],
+        "A bass for scoops and bends: saw, sine sub, filter, then drive",
     ),
     (
-        "choir-pad",
+        "fixture-choir-pad",
         "Choir Pad",
         &["pad", "vocal"],
         ["Vowel", "Ensemble", "Brightness", "Swell"],
+        "Slow choir chords: one pad (PADsynth) voice per note",
     ),
     (
-        "mallet",
+        "fixture-mallet",
         "Mallet",
         &["pluck", "keys"],
         ["Position", "Damping", "Stiffness", "Body"],
+        "A mallet on a free-free bar (modal) over a tuned tube (comb)",
     ),
     (
-        "morph-lead",
+        "fixture-morph-lead",
         "Morph Lead",
         &["lead"],
         ["Morph", "Tone", "Edge", "Attack"],
+        "A lead moving between two measured spectra (spectrum)",
     ),
     (
-        "plucked-string",
+        "fixture-plucked-string",
         "Plucked String",
         &["pluck", "guitar"],
         ["Position", "Damping", "Stiffness", "Body"],
+        "A plucked string (string) with a body of fixed low resonances (modal)",
     ),
     (
-        "sung-lead",
+        "fixture-sung-lead",
         "Sung Lead",
         &["lead", "vocal"],
         ["Vowel", "Breath", "Effort", "Vibrato"],
+        "A sung line: glottis into a vocal formant filter",
     ),
 ];
 
@@ -123,8 +140,8 @@ const STARTERS: [(&str, &str, &[&str], [&str; 4]); 7] = [
 fn starters() -> Vec<RawPreset> {
     STARTERS
         .iter()
-        .map(|(path, name, tags, macros)| {
-            let mut patch = preset(name, tags, "enth", "");
+        .map(|(path, name, tags, macros, description)| {
+            let mut patch = preset(name, tags, "enth", description);
             for (m, macro_name) in patch.macros.iter_mut().zip(macros) {
                 m.name = Some((*macro_name).to_owned());
             }
@@ -253,7 +270,7 @@ fn browser_snapshots() {
         vec![PresetIntent::Browse(true)],
     );
     editor_snapshot(&mut results, "browser_save", vec![PresetIntent::OpenSave]);
-    // Lane UIA: the Starters tab, a row per starter with its macros and its plain line.
+    // Lane UIA: the Starters tab, a row per starter with its macros and its line.
     editor_snapshot_of(
         &mut results,
         "browser_starters",

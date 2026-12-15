@@ -2,9 +2,9 @@
 //! field, one row per preset and a footer line.
 //!
 //! Lane UIA: the Starters tab (shown when the store has starting patches, and not in Recreate mode or a lesson) has
-//! its own columns: the name, the four macros' names, and a plain line saying what the patch is built from. In the
-//! All and Favorites tabs a starter's row says "Starters" where it lives and lists its macros where tags go; the plain
-//! line is its tooltip everywhere.
+//! its own columns: the name, the macros' names, and the starters README's one line on what the patch is for. In the
+//! All and Favorites tabs a starter's row says "Starters" where it lives and lists its macros where tags go; the line
+//! is its tooltip everywhere.
 //!
 //! A row is ☆ (star it), ▶ (hold to hear it: it loads the preset, then plays middle C until the pointer is released),
 //! the name, where it lives, its tags and its author. A click on the row loads it (one undo step), a double-click
@@ -60,7 +60,7 @@ impl Columns {
         }
     }
 
-    /// The Starters tab's columns (lane UIA): the macros take the folder's place and more, the plain line the rest
+    /// The Starters tab's columns (lane UIA): the macros take the folder's place and more, the line the rest
     /// (the tags' and the author's place).
     fn starters(t: &Theme, row: Rect) -> Self {
         let mut cols = Columns::of(t, row);
@@ -369,17 +369,22 @@ impl Row<'_> {
             out.push(Intent::Preset(PresetIntent::Audition(key.clone())));
         }
         text_left(ui, cols.name, title, &t.text.body, c.text.primary);
-        let starter = starters::line(entry);
+        let starter = entry.key.source == enth_session::Source::Starter;
+        let line = starters::line(entry);
         let (place_text, tags_text, author_text) = match (starter, self.tab) {
-            // The Starters tab: the macros, then the plain line.
-            (Some(line), Tab::Starters) => (starters::macros(entry), line.to_owned(), String::new()),
+            // The Starters tab: the macros, then the line.
+            (true, Tab::Starters) => (
+                starters::macros(entry),
+                line.clone().unwrap_or_default(),
+                String::new(),
+            ),
             // A starter elsewhere: "Starters", then its macros where tags go.
-            (Some(_), _) => (
+            (true, _) => (
                 place(entry, self.with_source),
                 format!("Macros: {}", starters::macros(entry)),
                 entry.meta.author.clone(),
             ),
-            (None, _) => (
+            (false, _) => (
                 place(entry, self.with_source),
                 entry.meta.tags.join(", "),
                 entry.meta.author.clone(),
@@ -388,7 +393,10 @@ impl Row<'_> {
         text_left(ui, cols.place, &place_text, &t.text.label, c.text.label);
         text_left(ui, cols.tags, &tags_text, &t.text.label, c.text.label);
         text_left(ui, cols.author, &author_text, &t.text.label, c.text.label);
-        let description = starter.unwrap_or(entry.meta.description.as_str()).trim();
+        let description = line
+            .as_deref()
+            .unwrap_or(entry.meta.description.as_str())
+            .trim();
         let response = if description.is_empty() {
             response
         } else {

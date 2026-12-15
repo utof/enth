@@ -1018,7 +1018,8 @@ impl PresetError {
                 "the file was moved or deleted: open the browser again".to_owned()
             }
             PresetError::ReadOnly { .. } => {
-                "factory presets and starters cannot be changed: save a copy under your own name".to_owned()
+                "factory presets and starters cannot be changed: save a copy under your own name"
+                    .to_owned()
             }
             PresetError::Invalid { .. } => {
                 "the file is damaged or from a newer enth: open it with `enth describe`".to_owned()

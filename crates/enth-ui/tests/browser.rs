@@ -753,7 +753,11 @@ fn starter_entries(h: &Harness<'_, App>) -> Vec<enth_session::PresetEntry> {
 }
 
 #[test]
-fn the_starters_tab_lists_each_starter_with_its_macros_and_a_plain_line() {
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test reads the starters README from disk, as the build read it"
+)]
+fn the_starters_tab_lists_each_starter_with_its_macros_and_its_readme_line() {
     use enth_ui::editor::browser::starters;
     let mut h = harness_with(starters_store(), false);
     browse(&mut h);
@@ -772,28 +776,31 @@ fn the_starters_tab_lists_each_starter_with_its_macros_and_a_plain_line() {
         .collect();
     let keys: Vec<PresetKey> = entries.iter().map(|e| e.key.clone()).collect();
     assert_eq!(shown, keys, "the tab holds the starters, in browsing order");
+    // The line each row shows is the starters README's "For" text, read from disk here (lane SNG may change it).
+    let readme = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/starters/README.md"
+    ))
+    .unwrap();
+    let table = starters::readme_lines(&readme);
     for entry in &entries {
         assert!(entry.macros.len() >= 4, "{}: {:?}", entry.key, entry.macros);
         assert_eq!(starters::macros(entry), entry.macros.join(", "));
-        let line = starters::line(entry).unwrap();
-        assert!(!line.is_empty(), "{}", entry.key);
+        let (_, from_readme) = table
+            .iter()
+            .find(|(path, _)| *path == entry.key.path)
+            .unwrap_or_else(|| panic!("{}: a row in the README's table: {table:?}", entry.key));
+        assert_eq!(
+            starters::line(entry).as_ref(),
+            Some(from_readme),
+            "{}",
+            entry.key
+        );
         assert!(
             h.query_by_label(entry.title()).is_some(),
             "{}: a row by its name",
             entry.key
         );
-    }
-    // The seven of 2026-12-15 have a plain line written for them, not the patch's own description.
-    for path in [
-        "bell-glass",
-        "bent-bass",
-        "choir-pad",
-        "mallet",
-        "morph-lead",
-        "plucked-string",
-        "sung-lead",
-    ] {
-        assert!(starters::has_line(path), "{path}");
     }
     // A store without starters has no such tab.
     let mut bare = harness();
@@ -841,9 +848,15 @@ fn a_starter_loads_like_a_preset_in_one_undo_step_with_no_host_writes() {
         h.state().requests.contains(&ShellRequest::ShowPatch),
         "the host is shown the patch's values (lane PLG)"
     );
-    assert!(h.query_by_label(&format!("Preset {}", entry.title())).is_some());
+    assert!(
+        h.query_by_label(&format!("Preset {}", entry.title()))
+            .is_some()
+    );
     h.state_mut().session.undo().unwrap();
-    assert!(enth_patch::canon::identical(h.state().session.patch(), &start));
+    assert!(enth_patch::canon::identical(
+        h.state().session.patch(),
+        &start
+    ));
 }
 
 #[test]
@@ -873,8 +886,11 @@ fn a_restricted_browser_lists_no_starter_and_refuses_to_load_one() {
         },
         PresetIntent::Audition(key.clone()),
     ] {
-        app.editor
-            .apply(&mut app.session, vec![enth_ui::editor::cards::Intent::Preset(intent)], true);
+        app.editor.apply(
+            &mut app.session,
+            vec![enth_ui::editor::cards::Intent::Preset(intent)],
+            true,
+        );
         assert!(app.editor.presets().message().is_some_and(|m| m.error));
     }
     assert!(enth_patch::canon::identical(app.session.patch(), &before));

@@ -1125,12 +1125,18 @@ fn the_starters_are_embedded_as_their_own_source_and_never_as_factory_presets() 
     let embedded = presets::starter_files();
     let keys: Vec<String> = embedded.iter().map(|f| f.key.path.clone()).collect();
     let stems: Vec<String> = disk.iter().map(|(s, _)| s.clone()).collect();
-    assert_eq!(keys, stems, "build.rs embeds content/starters/*.patch.json, the top level only");
+    assert_eq!(
+        keys, stems,
+        "build.rs embeds content/starters/*.patch.json, the top level only"
+    );
     for (file, (_, text)) in embedded.iter().zip(&disk) {
         assert_eq!(file.key.source, Source::Starter);
         assert_eq!(&file.text, text, "{}", file.key);
         assert_eq!(presets::starter_text(&file.key), Some(text.as_str()));
-        assert_eq!(presets::factory_text(&PresetKey::factory(&file.key.path)), None);
+        assert_eq!(
+            presets::factory_text(&PresetKey::factory(&file.key.path)),
+            None
+        );
         let patch = presets::parse_preset(&file.key, &file.text).unwrap();
         let named = patch.macros.iter().filter(|m| m.name.is_some()).count();
         assert!(named >= 4, "{}: {named} named macros", file.key);
@@ -1145,7 +1151,10 @@ fn the_starters_are_embedded_as_their_own_source_and_never_as_factory_presets() 
             assert!(!m.kind.is_hidden(), "{}: {} is hidden", file.key, m.kind);
         }
     }
-    assert_eq!(presets::starter_text(&PresetKey::factory("sung-lead")), None);
+    assert_eq!(
+        presets::starter_text(&PresetKey::factory("sung-lead")),
+        None
+    );
     assert_eq!(presets::starter_text(&PresetKey::user("sung-lead")), None);
 }
 
@@ -1161,7 +1170,10 @@ fn starter_keys_have_one_text_form_and_cannot_be_written() {
         store.write_text(&key, "x", true),
         Err(PresetError::ReadOnly { key: key.clone() })
     );
-    assert!(store.read_text(&key).is_ok(), "the default store serves the embedded starters");
+    assert!(
+        store.read_text(&key).is_ok(),
+        "the default store serves the embedded starters"
+    );
     // A store made with its own factory list has no starters until it is given some.
     let bare = MemStore::with_factory(Vec::new());
     assert_eq!(bare.read_text(&key), Err(PresetError::NotFound { key }));

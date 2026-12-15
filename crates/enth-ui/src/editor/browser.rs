@@ -21,10 +21,10 @@
 //! to be offered as a [`CrashReports`]. Sizes are in `theme/sizes/browser.rs`.
 //!
 //! **The starting patches** (lane UIA): the store's `starter:` presets (`content/starters`) are a tab of their own,
-//! shown when the store has any. Their rows show each one's macro names and a plain line ([`starters`]), and the
-//! search finds them by a macro's name too. They load like any preset (one undo step). In Recreate mode and while a
-//! lesson is live ([`Presets::set_restricted`]) the browser lists none and refuses to load one, so a round or a lesson
-//! never meets their hidden module kinds.
+//! shown when the store has any. Their rows show each one's macro names and the starters README's line on what it is
+//! for ([`starters`]), and the search finds them by a macro's name too. They load like any preset (one undo step). In
+//! Recreate mode and while a lesson is live ([`Presets::set_restricted`]) the browser lists none and refuses to load
+//! one, so a round or a lesson never meets their hidden module kinds.
 
 mod crash;
 #[cfg(feature = "presets")]
@@ -368,11 +368,10 @@ impl Presets {
     /// browser is not [restricted](Presets::set_restricted).
     pub fn tabs(&self) -> Vec<Tab> {
         let starters = !self.restricted
-            && self.library.as_ref().is_some_and(|l| {
-                l.entries()
-                    .iter()
-                    .any(|e| e.key.source == Source::Starter)
-            });
+            && self
+                .library
+                .as_ref()
+                .is_some_and(|l| l.entries().iter().any(|e| e.key.source == Source::Starter));
         Tab::ALL
             .into_iter()
             .filter(|&tab| tab != Tab::Starters || starters)
@@ -381,7 +380,12 @@ impl Presets {
 
     /// The current list: the tab's presets that match the search, best first (browsing order with no words).
     pub fn list(&mut self) -> &[PresetEntry] {
-        let wanted = (self.tab, self.search.clone(), self.generation, self.restricted);
+        let wanted = (
+            self.tab,
+            self.search.clone(),
+            self.generation,
+            self.restricted,
+        );
         if self.shown_for.as_ref() != Some(&wanted) {
             self.shown = match &self.library {
                 Some(library) => {
