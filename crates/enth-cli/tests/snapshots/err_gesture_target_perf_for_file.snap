@@ -1,0 +1,14 @@
+---
+source: crates/enth-cli/tests/gesture.rs
+expression: "err(&s, &[&p, \"--target\", &wav, \"--target-perf\", &main], 2,\n\"target_perf_for_file\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "target_perf_for_file",
+  "exit": 2,
+  "hint": "give the notes the file plays with --perf, or drop --target-perf",
+  "message": "--target-perf is how a target patch plays; a sound file is already played",
+  "schema": "enth.error/1"
+}

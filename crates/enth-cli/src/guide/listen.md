@@ -63,6 +63,13 @@ Candidates in the song, rendered by REAPER itself from copies of the saved proje
 `enth rpp audition song.rpp c.json --fx N --start 12 --end 18 --reaper PATH --out clips` gives the baseline and
 `c.json` as aligned `synth`, `track` and `mix` clips, each with REAPER's level beside its matching gain.
 
+## Moments into automation
+`enth gesture p.json --target t.wav --perf p.perf.json --controls macro1,macro2 --at 0.5=open,1.9=air --out DIR`
+fits the controls at those moments and between them, simplifies each curve to a few points (`--tolerance 3`,
+`--pin macro1@1.2=0.3`, `--max-points N`, `--max-loss D`) and merges the moves into the performance (other
+controls' moves kept). Its `audition` is the command that plays the target, the dense fit and the simplified
+result side by side; `loss` says which harmonic or the breath the simplification moved away from the target.
+
 ## A phrase in a mix
 `enth phrase judge v7.json --spec phrase.json --full --listen z` judges a patch over windows of one played
 phrase against a full mix, only where the instrument lives (the played notes' harmonics, a band, mid or side):

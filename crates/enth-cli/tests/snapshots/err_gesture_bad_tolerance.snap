@@ -1,0 +1,14 @@
+---
+source: crates/enth-cli/tests/gesture.rs
+expression: "err(&s, &[&p, \"--target\", &wav, \"--tolerance\", \"0\"], 2, \"bad_tolerance\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_tolerance",
+  "exit": 2,
+  "hint": "the default 3 keeps every dense point within 3 % of the control's range",
+  "message": "--tolerance 0: the bound is a percentage above 0, at most 50",
+  "schema": "enth.error/1"
+}

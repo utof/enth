@@ -1,0 +1,1110 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "ControlMoveFile": {
+      "additionalProperties": false,
+      "description": "A move of a macro or the mod wheel (lane PRF).",
+      "properties": {
+        "control": {
+          "description": "`macro1` to `macro8`, or `modwheel`.",
+          "type": "string"
+        },
+        "ramp": {
+          "description": "Glide from this control's previous move to `value` in a straight line, ending at `time_s` (one step per\n32-frame segment); otherwise the control jumps at `time_s`.",
+          "type": "boolean"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`.",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "The position, 0 to 1 (a macro's knob, the mod wheel's travel).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "control",
+        "time_s",
+        "value"
+      ],
+      "type": "object"
+    },
+    "GestureControlOut": {
+      "additionalProperties": false,
+      "description": "A control and its simplified curve.",
+      "properties": {
+        "carrier": {
+          "description": "The macro that plays a parameter's curve in the performance (a new route from a macro nothing used); null for\na macro, or when the curve is flat or no macro is free.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "control": {
+          "description": "`macro1`…`macro8`, or a parameter address.",
+          "type": "string"
+        },
+        "dense_points": {
+          "description": "Points of the dense fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deviations": {
+          "description": "The largest deviations of the simplified curve from the dense fit, the largest first (at most 3).",
+          "items": {
+            "$ref": "#/$defs/GestureDeviationOut"
+          },
+          "type": "array"
+        },
+        "drives": {
+          "description": "What it moves: a macro's destinations, or the parameter itself.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The macro's name, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "points": {
+          "description": "The simplified curve: the first point holds from the start of the performance, each later one is reached by\na straight line from the one before.",
+          "items": {
+            "$ref": "#/$defs/GesturePointOut"
+          },
+          "type": "array"
+        },
+        "replaced": {
+          "description": "The performance had moves of this control, replaced by these (`--replace`, or the target file's own).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "control",
+        "drives",
+        "points",
+        "dense_points",
+        "deviations",
+        "replaced"
+      ],
+      "type": "object"
+    },
+    "GestureDescriptorLossOut": {
+      "additionalProperties": false,
+      "description": "One descriptor's loss.",
+      "properties": {
+        "at_s": {
+          "description": "Where, seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "dense_off": {
+          "description": "The mean `|dense − target|`.",
+          "format": "double",
+          "type": "number"
+        },
+        "descriptor": {
+          "description": "`level`, `centroid`, `harmonic N` (of the note playing), `between harmonics`.",
+          "type": "string"
+        },
+        "max_growth": {
+          "description": "The largest growth of `|version − target|` from dense to simplified, in its unit.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean_growth": {
+          "description": "The mean growth.",
+          "format": "double",
+          "type": "number"
+        },
+        "simplified_off": {
+          "description": "The mean `|simplified − target|`.",
+          "format": "double",
+          "type": "number"
+        },
+        "sounds_like": {
+          "description": "What a difference in it sounds like.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "`dB` or `oct`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "descriptor",
+        "unit",
+        "sounds_like",
+        "max_growth",
+        "at_s",
+        "mean_growth",
+        "dense_off",
+        "simplified_off"
+      ],
+      "type": "object"
+    },
+    "GestureDeviationOut": {
+      "additionalProperties": false,
+      "description": "A deviation of the simplified curve from the dense fit.",
+      "properties": {
+        "dense": {
+          "description": "The dense fit there, in real units.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "off_pct": {
+          "description": "Simplified minus dense, in % of the control's range.",
+          "format": "double",
+          "type": "number"
+        },
+        "simplified": {
+          "description": "The simplified curve there, in real units.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "time_s": {
+          "description": "Seconds.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "off_pct",
+        "dense",
+        "simplified"
+      ],
+      "type": "object"
+    },
+    "GestureDistancesOut": {
+      "additionalProperties": false,
+      "description": "The judged distances, mean over the frames' windows.",
+      "properties": {
+        "dense": {
+          "description": "The dense curves played (a move at every frame).",
+          "format": "double",
+          "type": "number"
+        },
+        "fit": {
+          "description": "Each frame's own best setting held still (what the fit found, frame by frame).",
+          "format": "double",
+          "type": "number"
+        },
+        "simplified": {
+          "description": "The simplified curves played: what the forms below play.",
+          "format": "double",
+          "type": "number"
+        },
+        "unmoved": {
+          "description": "The patch as it is, the controls never moving.",
+          "format": "double",
+          "type": "number"
+        },
+        "worst_growth": {
+          "description": "The window whose distance grew most from dense to simplified: by how much.",
+          "format": "double",
+          "type": "number"
+        },
+        "worst_growth_at_s": {
+          "description": "Where, seconds.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "unmoved",
+        "fit",
+        "dense",
+        "simplified",
+        "worst_growth",
+        "worst_growth_at_s"
+      ],
+      "type": "object"
+    },
+    "GestureFormsOut": {
+      "additionalProperties": false,
+      "description": "The editable forms.",
+      "properties": {
+        "mseg": {
+          "$ref": "#/$defs/GestureMsegFormOut",
+          "description": "An MSEG per control, restarted by each note."
+        },
+        "perf": {
+          "$ref": "#/$defs/GesturePerfFormOut",
+          "description": "Performance moves."
+        }
+      },
+      "required": [
+        "perf",
+        "mseg"
+      ],
+      "type": "object"
+    },
+    "GestureFrameOut": {
+      "additionalProperties": false,
+      "description": "One frame (`--full`).",
+      "properties": {
+        "dense": {
+          "description": "Of the dense version played.",
+          "format": "double",
+          "type": "number"
+        },
+        "fit": {
+          "description": "The judged distance of the fitted setting held still.",
+          "format": "double",
+          "type": "number"
+        },
+        "moment": {
+          "description": "The moment it is (index into `moments`), if any.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "renders": {
+          "description": "Renders the frame's fit used.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simplified": {
+          "description": "Of the simplified version played.",
+          "format": "double",
+          "type": "number"
+        },
+        "time_s": {
+          "description": "Seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "values": {
+          "description": "Each control's fitted position, 0-1.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "time_s",
+        "values",
+        "fit",
+        "dense",
+        "simplified",
+        "renders"
+      ],
+      "type": "object"
+    },
+    "GestureKeptOut": {
+      "additionalProperties": false,
+      "description": "Moves of a control the gesture leaves alone.",
+      "properties": {
+        "control": {
+          "description": "`macroN` or `modwheel`.",
+          "type": "string"
+        },
+        "moves": {
+          "description": "Its moves, unchanged in the merged performance.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "control",
+        "moves"
+      ],
+      "type": "object"
+    },
+    "GestureLanesOut": {
+      "additionalProperties": false,
+      "description": "How many points the player keeps.",
+      "properties": {
+        "controls": {
+          "description": "Controls (automation lanes).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dense_points": {
+          "description": "Points the dense fit had.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "Points over all of them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "description": "In words.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "controls",
+        "points",
+        "dense_points",
+        "text"
+      ],
+      "type": "object"
+    },
+    "GestureLossOut": {
+      "additionalProperties": false,
+      "description": "The loss report.",
+      "properties": {
+        "descriptors": {
+          "description": "Per descriptor, the largest growth of its distance to the target from dense to simplified first (the 4 worst;\nall with `--full`).",
+          "items": {
+            "$ref": "#/$defs/GestureDescriptorLossOut"
+          },
+          "type": "array"
+        },
+        "refined": {
+          "description": "Points added back to meet `--max-loss`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "windows": {
+          "description": "The windows whose judged distance grew most, the worst first (3; all with `--full`).",
+          "items": {
+            "$ref": "#/$defs/GestureWindowLossOut"
+          },
+          "type": "array"
+        },
+        "within": {
+          "description": "Whether every window is within `--max-loss`; null without it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "descriptors",
+        "windows",
+        "refined"
+      ],
+      "type": "object"
+    },
+    "GestureMomentOut": {
+      "additionalProperties": false,
+      "description": "A moment.",
+      "properties": {
+        "distance": {
+          "description": "The judged distance of that setting held still.",
+          "format": "double",
+          "type": "number"
+        },
+        "label": {
+          "description": "Its label (`--at 1.2=closing`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "picked": {
+          "description": "`marked` (`--at`) or `auto`.",
+          "type": "string"
+        },
+        "time_s": {
+          "description": "Seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "values": {
+          "description": "Each control's fitted position there (0-1, in `controls` order).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "why": {
+          "description": "Why an automatic moment was picked: the descriptors that turn most there (each one's departure from the\nstraight line between its neighbours, in its unit).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "time_s",
+        "picked",
+        "values",
+        "distance"
+      ],
+      "type": "object"
+    },
+    "GestureMsegFormOut": {
+      "additionalProperties": false,
+      "description": "The MSEG form.",
+      "properties": {
+        "fits": {
+          "description": "Whether it fits: `yes` (the curve repeats with each note), `no` (it does not), `unknown` (one note).",
+          "type": "string"
+        },
+        "ops": {
+          "description": "The ops that add the MSEGs and their routes (and set a replaced macro's knob to 0): `enth edit --ops`.",
+          "items": true,
+          "type": "array"
+        },
+        "shapes": {
+          "description": "One shape per control.",
+          "items": {
+            "$ref": "#/$defs/GestureMsegShapeOut"
+          },
+          "type": "array"
+        },
+        "skipped": {
+          "description": "Controls left out, and why.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "why": {
+          "description": "Why, in words.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fits",
+        "why",
+        "shapes",
+        "ops",
+        "skipped"
+      ],
+      "type": "object"
+    },
+    "GestureMsegShapeOut": {
+      "additionalProperties": false,
+      "description": "One MSEG shape.",
+      "properties": {
+        "control": {
+          "description": "The control it replaces.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The new MSEG's id.",
+          "type": "string"
+        },
+        "length_s": {
+          "description": "Its length from the note-on, seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "points": {
+          "description": "Its points.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worst_pct": {
+          "description": "The largest difference from the dense curve, in % of the control's range.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "control",
+        "id",
+        "length_s",
+        "points",
+        "worst_pct"
+      ],
+      "type": "object"
+    },
+    "GesturePerfFormOut": {
+      "additionalProperties": false,
+      "description": "The performance form.",
+      "properties": {
+        "fits_when": {
+          "description": "When it fits.",
+          "type": "string"
+        },
+        "moves": {
+          "description": "Moves added.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ops": {
+          "description": "The ops a parameter's carrier needs (its base, the new route, the macro's name), applied to the patch before\nthe performance plays; empty when every control is a macro. Existing routes and assignments are untouched.",
+          "items": true,
+          "type": "array"
+        },
+        "perf_json": {
+          "$ref": "#/$defs/PerfFile",
+          "description": "The performance with the moves merged (exact numbers): every other control's moves as they were."
+        }
+      },
+      "required": [
+        "fits_when",
+        "moves",
+        "perf_json",
+        "ops"
+      ],
+      "type": "object"
+    },
+    "GesturePointOut": {
+      "additionalProperties": false,
+      "description": "A point of a simplified curve.",
+      "properties": {
+        "label": {
+          "description": "The moment's label, when the point is at a moment.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "macro_value": {
+          "description": "The macro position that plays it, 0-1 (the control's own knob, or its carrier's); null when no macro plays\nit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pinned": {
+          "description": "Pinned (`--pin`).",
+          "type": "boolean"
+        },
+        "real": {
+          "description": "What that means in real units, per destination (`spectrum1.morph 42 %`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shape": {
+          "description": "How it is reached: `hold` (the first point, from the start) or `linear` (from the point before).",
+          "type": "string"
+        },
+        "time_s": {
+          "description": "Seconds.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "real",
+        "shape",
+        "pinned"
+      ],
+      "type": "object"
+    },
+    "GestureSettingsOut": {
+      "additionalProperties": false,
+      "description": "The settings.",
+      "properties": {
+        "budget": {
+          "description": "Renders per moment.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "frame_budget": {
+          "description": "Renders per grid frame.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hop_ms": {
+          "description": "The most time between frames of the dense grid, ms (0: the moments and pins only).",
+          "format": "double",
+          "type": "number"
+        },
+        "max_loss": {
+          "description": "The bound on the judged distance (`--max-loss`): points are added back until no window's distance grows by\nmore than this over the dense fit's, if given.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_points": {
+          "description": "The most points per control (`--max-points`), if capped.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "metric": {
+          "description": "The judged distance: `window-logmel-l1/1`, the match metric's log-mel L1 on one window, unnormalised (the\nlevel counts), in natural-log units (0.1 is about 0.9 dB on average over the mel bands).",
+          "type": "string"
+        },
+        "seed": {
+          "description": "The search seed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simplify": {
+          "description": "How curves are simplified.",
+          "type": "string"
+        },
+        "tolerance_pct": {
+          "description": "The simplification's bound: no dense point further than this from the simplified curve, in % of the\ncontrol's range (a macro's knob, a parameter's normalised range).",
+          "format": "double",
+          "type": "number"
+        },
+        "window_ms": {
+          "description": "The window each frame judges, ms.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "metric",
+        "window_ms",
+        "hop_ms",
+        "simplify",
+        "tolerance_pct",
+        "budget",
+        "frame_budget",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "GestureTargetOut": {
+      "additionalProperties": false,
+      "description": "The target.",
+      "properties": {
+        "kind": {
+          "description": "`file` (a sound file's window) or `patch` (a patch played with a performance).",
+          "type": "string"
+        },
+        "perf_from": {
+          "description": "Where the performance came from: `--perf`, `--target-perf`, the file's own (`enth render`'s chunk), or the\ndefault.",
+          "type": "string"
+        },
+        "source": {
+          "description": "The file or patch, as given.",
+          "type": "string"
+        },
+        "start_s": {
+          "description": "Where the window starts in the file, seconds (0 for a patch).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "source",
+        "start_s",
+        "perf_from"
+      ],
+      "type": "object"
+    },
+    "GestureWindowLossOut": {
+      "additionalProperties": false,
+      "description": "One window's loss.",
+      "properties": {
+        "dense": {
+          "description": "The judged distance of the dense version.",
+          "format": "double",
+          "type": "number"
+        },
+        "grew": {
+          "description": "The descriptors that moved furthest from the target there (`harmonic 3 +2.1 dB`), at most 2.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "simplified": {
+          "description": "Of the simplified version.",
+          "format": "double",
+          "type": "number"
+        },
+        "time_s": {
+          "description": "The window's centre, seconds.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "dense",
+        "simplified",
+        "grew"
+      ],
+      "type": "object"
+    },
+    "NoteOut": {
+      "additionalProperties": false,
+      "description": "One note of a reported performance.",
+      "properties": {
+        "note": {
+          "description": "The note name; null when inferred from audio.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "off_s": {
+          "description": "Note-off time in seconds; null when unknown.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "on_s": {
+          "description": "Note-on time in seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "vel": {
+          "description": "MIDI velocity; null when inferred from audio.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "on_s"
+      ],
+      "type": "object"
+    },
+    "NoteRef": {
+      "anyOf": [
+        {
+          "description": "A MIDI key number, 0-127.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "description": "A note name such as `C3`.",
+          "type": "string"
+        }
+      ],
+      "description": "A note name or a MIDI key number."
+    },
+    "PerfFile": {
+      "additionalProperties": false,
+      "description": "`enth.perf/1`: what is played. Given to `--perf` as a file or inline JSON (`schema` may be left out), and stored\nin the `enth` chunk of every WAV that `enth render` writes. The pitch fields (`bend`, `bend_range`, a note's `cents`\nand `pitch`; lane PB) are optional and left out when empty, so a performance without them reads and prints as\nbefore.",
+      "properties": {
+        "bend": {
+          "description": "Pitch bend of every note (MIDI pitch bend on channel 0, which the plugin plays the same): a curve of points in\ncents, linear between points, held before the first and after the last, rounded to the 14-bit MIDI grid of\n`bend_range`. It moves every note, playing or started later, and adds to each note's own `cents` and `pitch`.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "bend_range": {
+          "description": "What a full MIDI bend means, in semitones (default 2, the plugin's default; MPE's per-note convention is 48):\n`bend` must stay within it. Set it to the plugin's bend range to play the same bits as a MIDI bend there.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bpm": {
+          "description": "The tempo in beats per minute, 20 to 999 (lane PRF): what tempo-synced modules follow. `--bpm` wins over it;\nwithout either the tempo is 140.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "controls": {
+          "description": "Timed moves of the eight macros and the mod wheel (lane PRF), in time order per control: what a DAW's macro\nautomation and MIDI CC 1 play. A move sets the control at its time (the engine smooths it over 10 ms); one\nwith `ramp` glides there in a straight line from the control's previous move. Before a control's first move it\nis where the patch leaves it (a macro at its patch value, the mod wheel at 0). The mod wheel is rounded to the\n7-bit MIDI grid (`k / 127`), so a plugin given the same CC 1 plays the same bits.",
+          "items": {
+            "$ref": "#/$defs/ControlMoveFile"
+          },
+          "type": "array"
+        },
+        "dur_s": {
+          "description": "Length of the render in seconds; it should cover the release you want measured.",
+          "format": "double",
+          "type": "number"
+        },
+        "notes": {
+          "description": "The notes, at least one.",
+          "items": {
+            "$ref": "#/$defs/PerfNote"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "description": "`enth.perf/1`; optional on input.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seed": {
+          "description": "The render seed (lane PRF): `--seed` wins over it; without either the seed is the fixed default.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "notes",
+        "dur_s"
+      ],
+      "type": "object"
+    },
+    "PerfNote": {
+      "additionalProperties": false,
+      "description": "One note of a performance.",
+      "properties": {
+        "cents": {
+          "description": "A fixed pitch offset of this note in cents (`38.71` is 1200/31 cents), on top of the bend; up to +-9600.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/NoteRef",
+          "description": "A note name (`C3`, `A#4`, `Db2`; A4 = 440 Hz) or a MIDI key number (60 = C4)."
+        },
+        "off_s": {
+          "description": "Note-off time in seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "on_s": {
+          "default": 0,
+          "description": "Note-on time in seconds (default 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "pitch": {
+          "description": "This note's own pitch curve in cents (CLAP note expression tuning in the plugin): points with times from the\nstart of the clip, linear between, held before the first and after the last, added to `cents` and the bend.\nIt applies from the note-on through the release; another note is never moved by it.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "vel": {
+          "default": 100,
+          "description": "MIDI velocity 1-127 (default 100).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note",
+        "off_s"
+      ],
+      "type": "object"
+    },
+    "PerfOut": {
+      "additionalProperties": false,
+      "description": "The performance a command used, and where it came from.",
+      "properties": {
+        "dur_s": {
+          "description": "Length of the clip in seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "notes": {
+          "description": "The notes (empty when unknown).",
+          "items": {
+            "$ref": "#/$defs/NoteOut"
+          },
+          "type": "array"
+        },
+        "source": {
+          "description": "`flag` (`--perf`, `--note`, `--hold`, `--dur`, `--vel`), `default` (the CLI's default performance), `wav` (the\n`enth` chunk of the WAV), `inferred` (a note-off found in the audio) or `none` (unknown: decay, sustain and\nrelease are null).",
+          "type": "string"
+        },
+        "why_missing": {
+          "description": "Why the performance is unknown, when it is.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "dur_s",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "PitchPointFile": {
+      "additionalProperties": false,
+      "description": "A point of a pitch curve: at `time_s` (seconds from the start of the clip), `cents`.",
+      "properties": {
+        "cents": {
+          "description": "The pitch offset in cents (100 to a semitone).",
+          "format": "double",
+          "type": "number"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "cents"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.gesture/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.gesture/1`: the gesture fitted to a target, simplified, and offered as performance moves or an MSEG.",
+  "properties": {
+    "audition": {
+      "description": "The `enth audition` command that plays the target window, the dense fit and the simplified result side by\nside, when `--out` wrote them; null otherwise.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "controls": {
+      "description": "The controls, each with its simplified curve.",
+      "items": {
+        "$ref": "#/$defs/GestureControlOut"
+      },
+      "type": "array"
+    },
+    "distances": {
+      "$ref": "#/$defs/GestureDistancesOut",
+      "description": "The judged distance to the target, mean over the frames' windows."
+    },
+    "forms": {
+      "$ref": "#/$defs/GestureFormsOut",
+      "description": "The two editable forms."
+    },
+    "frames": {
+      "description": "Every frame (`--full`).",
+      "items": {
+        "$ref": "#/$defs/GestureFrameOut"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "hint": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "kept": {
+      "description": "Moves of other controls in the performance, kept exactly as they were.",
+      "items": {
+        "$ref": "#/$defs/GestureKeptOut"
+      },
+      "type": "array"
+    },
+    "lanes": {
+      "$ref": "#/$defs/GestureLanesOut",
+      "description": "How many points the player keeps."
+    },
+    "loss": {
+      "$ref": "#/$defs/GestureLossOut",
+      "description": "What the simplification lost against the dense fit, in the descriptors' own units."
+    },
+    "moments": {
+      "description": "The moments, marked (`--at`) or picked (`--auto`), in time order.",
+      "items": {
+        "$ref": "#/$defs/GestureMomentOut"
+      },
+      "type": "array"
+    },
+    "patch": {
+      "description": "The patch, as given. Never written: the forms below are what to apply.",
+      "type": "string"
+    },
+    "perf": {
+      "$ref": "#/$defs/PerfOut",
+      "description": "The performance every render plays: its notes, timing and tuning are never changed."
+    },
+    "renders": {
+      "description": "Renders in all (the fit, the played versions, the refinement).",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "rerun": {
+      "description": "The `--at` (and `--pin`) that repeat this fit: edit a time and run again to shift a moment.",
+      "type": "string"
+    },
+    "schema": {
+      "const": "enth.gesture/1",
+      "description": "`enth.gesture/1`.",
+      "type": "string"
+    },
+    "settings": {
+      "$ref": "#/$defs/GestureSettingsOut",
+      "description": "How the fit and the simplification ran."
+    },
+    "target": {
+      "$ref": "#/$defs/GestureTargetOut",
+      "description": "What was imitated."
+    },
+    "wrote": {
+      "description": "Files written (`--out`).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "patch",
+    "target",
+    "perf",
+    "settings",
+    "moments",
+    "controls",
+    "distances",
+    "loss",
+    "lanes",
+    "forms",
+    "kept",
+    "renders",
+    "rerun",
+    "wrote",
+    "hint"
+  ],
+  "title": "GestureOut",
+  "type": "object"
+}
