@@ -95,6 +95,8 @@ For the December 13, 2026 OpenAI Codex REAPER/drum-study handoff, `enth step --n
 ## Privacy
 
 - Never send the owner's email, name or other personal details to any service: not in User-Agent or other headers, URLs or payloads. Use a generic User-Agent (`enth-research/0.1`) where an API asks for contact info.
+- No personal data, owner paths or names of private projects and songs in committed files (code, docs, tests, commit messages). Write `<user>` or `$HOME` for an account or home path, and describe a private project in general words.
+- **Run `scripts/check-private-terms.sh` before every merge.** It reads the owner's local, untracked term list (`ENTH_PRIVATE_TERMS`, else `_local/private-terms.txt`; with no list it prints one line and skips that part) and fails with `path:line` and the term's line number, never the term. Its generic rule also fails any tracked `/home/<name>/` or `C:\Users\<name>` path unless the name is one of the invented ones the tests use. `--self-test` proves it on a throw-away repository. It is not in `scripts/gate.sh`.
 
 ## Working in parallel (Phase 0 lanes and any concurrent agents)
 
