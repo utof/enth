@@ -332,7 +332,10 @@ pub struct GuardsOut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference_level_db: Option<f64>,
     /// With its partials at the target's level, the patch's energy between the partials against the target's there,
-    /// summed over the frames where something else plays (dB; 0 or more drowns it); null with a band focus.
+    /// each summed over the window's frames (dB; a faithful copy stays at or under 0). `drowns` fires at 3 dB or more,
+    /// and with a reference only when it is also 3 dB or more over the reference's own `drown_db`; in a protect window
+    /// (where the reference's render is the target) at its `drown_bound_db` or more. Null with a band focus (its
+    /// `louder` is the guard there), or when either side is silent in the focus or has nothing between the partials.
     pub drown_db: Option<f64>,
     /// The patch's partials against the performance's (cents); null when it is not pitched or the focus is a band.
     pub pitch_offset_cents: Option<f64>,

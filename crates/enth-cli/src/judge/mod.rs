@@ -1963,9 +1963,11 @@ pub struct Reading {
     pub distance: Option<f64>,
     /// The candidate's scored energy over the target's (dB); `None` when either is silent there.
     pub level_db: Option<f64>,
-    /// How much energy the candidate puts between the partials against the target's there (dB, 90th percentile of
-    /// frames where the target has more than its own leakage between them); with a band focus, the band against the
-    /// whole target's.
+    /// How much energy the candidate puts between the partials against the target's there, with its partials at the
+    /// target's level (dB: the two sums over the window's frames, less `level_db`). `None` with a band focus, or when
+    /// either side is silent in the focus or has nothing between the partials. [`verdict`] flags [`Flag::Drowns`] from
+    /// [`DROWN_DB`] up (with a reference, only when it is also that far over the reference's own), and in a protect
+    /// window from its `drown_bound_db` up.
     pub drown_db: Option<f64>,
     /// The candidate's pitch against the performance (a partial focus, a pitched candidate).
     pub pitch: Option<Pitch>,
@@ -2160,7 +2162,8 @@ pub enum Flag {
     /// Its pitch moved more than [`NOTES_CENTS`] from the performance (or the reference), or it gained or lost a
     /// sub-octave.
     NotesChanged,
-    /// It puts as much energy between the partials as the target's other sources have there.
+    /// It puts [`DROWN_DB`] more energy between the partials than the target has there (and than the reference does,
+    /// with one; a protect window: its `drown_bound_db` more than the reference).
     Drowns,
     /// It leaves a protect window's bound.
     ProtectBroken,

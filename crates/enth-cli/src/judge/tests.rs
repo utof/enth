@@ -454,3 +454,44 @@ fn the_bounds_reject_exactly_what_the_verdict_rejects() {
     }
     assert!(seen[0] > 50 && seen[1] > 50, "{seen:?}");
 }
+
+/// F8 (rv3, lane FXJ): the drowning guard's threshold as the schema states it: 3 dB over the target's energy between
+/// the partials, and with a reference 3 dB over the reference's too; a protect window at its `drown_bound_db`.
+#[test]
+fn drowning_starts_at_three_db_and_three_over_the_reference() {
+    let windows = vec![window(Role::Reward, true)];
+    let reading = |drown: f64| Reading {
+        distance: Some(1.0),
+        level_db: Some(0.0),
+        drown_db: Some(drown),
+        pitch: None,
+        missing: Vec::new(),
+        extra: Vec::new(),
+        scored: 1,
+        cells: 1,
+    };
+    let drowns = |r: Reading, rf: Option<Reading>| {
+        let rf = rf.map(|x| vec![x]);
+        verdict(&windows, vec![r], rf.as_deref(), Notes::Kept)
+            .flags
+            .contains(&Flag::Drowns)
+    };
+    // No reference: 2 dB does not drown, 3 dB does.
+    assert!(!drowns(reading(2.0), None));
+    assert!(!drowns(reading(DROWN_DB - 1e-9), None));
+    assert!(drowns(reading(DROWN_DB), None));
+    // A reference at 1 dB: 3.5 dB is only 2.5 over it; 4 dB is 3 over it.
+    assert!(!drowns(reading(3.5), Some(reading(1.0))));
+    assert!(drowns(reading(4.0), Some(reading(1.0))));
+    // A reference that does not drown at all (-5 dB): the target's 3 dB decides.
+    assert!(drowns(reading(3.0), Some(reading(-5.0))));
+    // A protect window: its own bound against the reference's render (default 3 dB, here 1 dB).
+    let mut w = window(Role::Protect, true);
+    w.spec.drown_bound_db = 1.0;
+    let protect = |d: f64| {
+        verdict(std::slice::from_ref(&w), vec![reading(d)], None, Notes::Kept)
+            .flags
+            .contains(&Flag::Drowns)
+    };
+    assert!(!protect(0.9) && protect(1.0));
+}

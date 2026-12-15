@@ -2133,3 +2133,21 @@ fn a_huge_offset_fails_with_past_the_end_not_a_crash() {
         assert_eq!(e.error, "past_the_end", "{offset}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lane FXJ: verdicts the judging review (rv3) found wrong, each reproduced before its fix
+// ---------------------------------------------------------------------------------------------------------------
+
+/// F8 (rv3): the output schema said `drown_db` "0 or more drowns it", while the guard fires at 3 dB (and, with a
+/// reference, 3 dB over the reference's).
+#[test]
+fn the_schema_says_where_drowning_starts() {
+    let o = run(&["schema", "phrase-judge"]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let text = o.stdout.clone();
+    let at = text.find("\"drown_db\"").unwrap_or(0);
+    let near = &text[at..text.len().min(at + 900)];
+    eprintln!("PHRASE: drown_db schema: {near}");
+    assert!(!text.contains("0 or more drowns it"), "{near}");
+    assert!(near.contains("3 dB"), "{near}");
+}
