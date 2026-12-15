@@ -31,14 +31,14 @@
 //! **Errors:** exit 2 `no_reaper`, `bad_template`, `bad_path_map`, `unmapped_path`, `bad_span`, `bad_sources`,
 //! `bad_labels`, `too_many_candidates`, `not_on_a_track`, `out_exists`, `bad_timeout`, `bad_rate`, `which_fx`,
 //! `unknown_fx`, `other_instance`; exit 3 `bad_performance`; exit 3 `bad_rpp`,
-//! `no_instance`, a candidate's own codes; exit 4 `render_failed`, `render_timeout`, `write_failed`, `verify_failed`;
+//! `no_instance`, `in_container`, a candidate's own codes; exit 4 `render_failed`, `render_timeout`, `write_failed`, `verify_failed`;
 //! exit 5 `file_not_found`; `enth audition`'s own.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::rpp::{Project, instance_out, pick, read};
+use super::rpp::{Project, instance_out, pick, read, refuse_in_container};
 use super::{Reply, Res, audition, common};
 use crate::error::{self, CliError};
 use crate::patchio;
@@ -285,8 +285,17 @@ impl Reaper<'_> {
     }
 
     /// The command for one copy, `copy` the copy's path and `config` the `--reaper-config` file as REAPER is to be
-    /// given them ([`PathMap::path`]).
-    fn command(&self, copy: &str, config: Option<&str>) -> Command {
+    /// given them ([`PathMap::path`]). A template runs through `sh -c` with the paths in `sh`'s single quotes, and on
+    /// Windows through `cmd` with the paths in environment variables (`rpp_render::cmd_line`, F13 of the second
+    /// review: built for Windows by construction, not run there).
+    #[cfg_attr(
+        not(windows),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "only the Windows template can fail (a path cmd cannot take)"
+        )
+    )]
+    fn command(&self, copy: &str, config: Option<&str>) -> Result<Command, CliError> {
         match self {
             Reaper::Binary(p) => {
                 let mut c = Command::new(p);
@@ -295,22 +304,33 @@ impl Reaper<'_> {
                 }
                 c.args(["-nosplash", "-newinst", "-renderproject"])
                     .arg(copy);
-                c
+                Ok(c)
             }
+            #[cfg(windows)]
+            Reaper::Template(t) => {
+                use std::os::windows::process::CommandExt as _;
+                let (line, env) = rpp_render::cmd_line(t, copy, config).map_err(|why| {
+                    error::usage(
+                        "unmapped_path",
+                        why,
+                        "cmd cannot be given that path: use --reaper PATH, or another folder",
+                    )
+                })?;
+                let mut c = Command::new("cmd");
+                // As it is: Rust's own quoting of an argument writes \", which cmd does not read as a quote.
+                c.raw_arg(rpp_render::cmd_arguments(&line));
+                c.envs(env);
+                Ok(c)
+            }
+            #[cfg(not(windows))]
             Reaper::Template(t) => {
                 let mut line = rpp_render::command_line(t, copy);
                 if let Some(cfg) = config {
                     line = line.replace("{config}", &rpp_render::sh_quoted(cfg));
                 }
-                if cfg!(windows) {
-                    let mut c = Command::new("cmd");
-                    c.arg("/C").arg(line);
-                    c
-                } else {
-                    let mut c = Command::new("sh");
-                    c.arg("-c").arg(line);
-                    c
-                }
+                let mut c = Command::new("sh");
+                c.arg("-c").arg(line);
+                Ok(c)
             }
         }
     }
@@ -430,7 +450,7 @@ fn launch(
     let err = out
         .try_clone()
         .map_err(|e| error::write_failed(&patchio::show(log), &e))?;
-    let mut command = reaper.command(given.0, given.1);
+    let mut command = reaper.command(given.0, given.1)?;
     command.stdin(Stdio::null()).stdout(out).stderr(err);
     #[cfg(unix)]
     {
@@ -716,6 +736,7 @@ pub fn run(a: &Args) -> Res {
     let original = patchio::read_bytes(&a.project)?;
     let p: Project = read(&a.project)?;
     let k = pick(&p, a.fx.as_deref().or(receipt_guid.as_deref()))?;
+    refuse_in_container(&p, k)?;
     let inst: &Instance = &p.instances[k];
     if inst.chain != "track" && asked.iter().any(|s| *s != Source::Mix) {
         return Err(error::usage(
