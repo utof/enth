@@ -113,11 +113,22 @@ fn appending_a_kind_or_a_source_keeps_the_pin_and_any_other_edit_moves_it() {
         assert_eq!(FROZEN.matches(from).count(), 1, "{from}");
         logic(&FROZEN.replacen(from, to, 1))
     };
-    // The appends a lane makes: a kind after the last one, a source after the last one, a header line.
+    // The appends a lane makes: a kind after the arm's last one (whichever lane appended last), a source after the
+    // last one, a header line.
+    let end = " => Visibility::Observable,";
+    let ladder = FROZEN
+        .find("| ModuleKind::Ladder")
+        .expect("the freeze's last kind");
+    let close = ladder + FROZEN[ladder..].find(end).expect("the arm's end");
+    let last = ladder
+        + FROZEN[ladder..close]
+            .rfind("| ModuleKind::")
+            .expect("the arm's last kind");
+    let last_kind = &FROZEN[last..close];
     assert_eq!(
         edit(
-            "| ModuleKind::Grain => Visibility::Observable,",
-            "| ModuleKind::Grain\n        | ModuleKind::Lag => Visibility::Observable,"
+            &format!("{last_kind}{end}"),
+            &format!("{last_kind}\n        | ModuleKind::Appended{end}")
         ),
         pinned
     );
@@ -136,6 +147,8 @@ fn appending_a_kind_or_a_source_keeps_the_pin_and_any_other_edit_moves_it() {
         pinned
     );
     // Anything else moves it: a rule, a guard, an arm's result, a kind put before the freeze's last one.
+    let arm_last = format!("{last_kind}{end}");
+    let arm_changed = format!("{last_kind} => Visibility::Gauge,");
     for (from, to) in [
         (
             "OscParam::Level if is_first_generator => Visibility::Gauge,",
@@ -145,10 +158,7 @@ fn appending_a_kind_or_a_source_keeps_the_pin_and_any_other_edit_moves_it() {
             "\"keytrack\" if !phrase.has_octave_pair()",
             "\"keytrack\" if !phrase.has_pitch_change()",
         ),
-        (
-            "| ModuleKind::Grain => Visibility::Observable,",
-            "| ModuleKind::Grain => Visibility::Gauge,",
-        ),
+        (arm_last.as_str(), arm_changed.as_str()),
         (
             "LfoParam::Scope if phrase.notes.len() < 2",
             "LfoParam::Scope if phrase.notes.len() < 3",
