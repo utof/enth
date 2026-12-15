@@ -16,8 +16,19 @@
 //! (`enth.journal-entry/1`) or the withdrawal of one (`enth.journal-withdraw/1`). A line is appended once, under an
 //! exclusive file lock and in one write, so two writers do not interleave; nothing is rewritten, and `forget` only
 //! appends a withdrawal. A line that cannot be read (damaged, or a newer schema) is reported and skipped; a file an
-//! entry names that is gone is shown as `missing`, not as an error. Nothing else in the CLI reads the file, and no
-//! field is personal: the reason and tags are the listener's own words.
+//! entry names that is gone is shown as `missing`, not as an error. Nothing else in the CLI reads the file.
+//!
+//! **What an entry stores** (it lives beside the song, which a musician may zip, share or commit): its id and time
+//! (UTC); the reason and tags, in the listener's own words; each take's label, its patch's file path, `fp2:`
+//! fingerprint and `host_params`, and each clip's file path and FNV-1a hash; the passage's project or sound file path,
+//! its start and length; the performance's fingerprint, where it came from and its file path; the manifest's path and
+//! schema. No name, address or machine is recorded, but a path names folders, so **paths are stored relative to the
+//! journal's folder**, with `..` for a file outside it (`../work/v2.wav`): no folder above the journal's (a home
+//! folder) is written (F10 of the second review, 2026-12-15). Only when no relative path exists (another drive or
+//! root, on Windows) is the path stored as typed (made absolute when it was relative). Entries written before
+//! 2026-12-15 hold absolute paths for files outside the journal's folder; they are still read, and `list`, `find` and
+//! `show` compare paths by where they lead, so old and new entries are found alike. The fields' shape is unchanged
+//! (`enth.journal-entry/2`).
 //!
 //! **Fingerprints** are taken here, never typed: a patch's is `rpp::fingerprint` (`fp2:`) over its text; a performance's
 //! is `capture::perf_fingerprint` of its `enth.perf/1` (the receipt's own `fingerprints.perf` for a receipt); a clip's
@@ -318,13 +329,49 @@ fn lexical(p: &Path) -> PathBuf {
     out
 }
 
-/// A path as the journal records it: relative to the journal's folder when under it, else absolute.
+/// A path as the journal records it (F10): relative to the journal's folder `dir`, with `..` for a file outside it;
+/// when no relative path exists (another drive or root), as typed, made absolute when it was relative.
 fn stored(dir: &Path, p: &Path) -> String {
     let abs = lexical(p);
-    match abs.strip_prefix(lexical(dir)) {
-        Ok(r) if !r.as_os_str().is_empty() => r.display().to_string(),
-        _ => abs.display().to_string(),
+    match relative(&lexical(dir), &abs) {
+        Some(r) => r.display().to_string(),
+        None if p.is_absolute() => p.display().to_string(),
+        None => abs.display().to_string(),
     }
+}
+
+/// `to` relative to the folder `from` (both absolute, `.` and `..` folded): `..` for each of `from`'s folders past
+/// the part they share, then the rest of `to` (`.` for `from` itself). `None` when they do not share a root (a drive
+/// or a share on Windows).
+fn relative(from: &Path, to: &Path) -> Option<PathBuf> {
+    fn root(p: &Path) -> Vec<Component<'_>> {
+        p.components()
+            .take_while(|c| matches!(c, Component::Prefix(_) | Component::RootDir))
+            .collect()
+    }
+    if root(from).is_empty() || root(from) != root(to) {
+        return None;
+    }
+    let (f, t): (Vec<Component<'_>>, Vec<Component<'_>>) =
+        (from.components().collect(), to.components().collect());
+    let shared = f.iter().zip(&t).take_while(|(a, b)| a == b).count();
+    let mut out = PathBuf::new();
+    for _ in shared..f.len() {
+        out.push("..");
+    }
+    for c in &t[shared..] {
+        out.push(c.as_os_str());
+    }
+    if out.as_os_str().is_empty() {
+        out.push(".");
+    }
+    Some(out)
+}
+
+/// Whether a recorded path leads where `query` (made absolute and folded, [`lexical`]) does: a relative one from the
+/// journal's folder `dir`, an absolute one (an entry from before 2026-12-15, F10) as it is.
+fn same_place(dir: &Path, recorded: &str, query: &Path) -> bool {
+    lexical(&resolved(dir, recorded)).as_path() == query
 }
 
 /// A recorded path on disk now.
@@ -1216,8 +1263,8 @@ fn list(journal: Option<&Path>, a: &ListArgs) -> Res {
     let dir = journal_dir(&path);
     let tags = tags_of(&a.tag)?;
     let patch = a.patch.as_deref().map(patch_query).transpose()?;
-    let project = a.project.as_deref().map(|p| stored(&dir, p));
-    let file = a.file.as_deref().map(|p| stored(&dir, p));
+    let project = a.project.as_deref().map(lexical);
+    let file = a.file.as_deref().map(lexical);
     let text = a.text.as_deref().map(str::to_lowercase);
     let rows: Vec<JournalRow> = newest_first(&j)
         .into_iter()
@@ -1234,11 +1281,11 @@ fn list(journal: Option<&Path>, a: &ListArgs) -> Res {
                     })
                 })
                 && project.as_deref().is_none_or(|p| {
-                    e.excerpt
-                        .as_ref()
-                        .is_some_and(|x| x.project.as_deref() == Some(p))
+                    e.excerpt.as_ref().is_some_and(|x| {
+                        x.project.as_deref().is_some_and(|r| same_place(&dir, r, p))
+                    })
                 })
-                && file.as_deref().is_none_or(|f| names_file(e, f))
+                && file.as_deref().is_none_or(|f| names_file(e, &dir, f))
                 && text
                     .as_deref()
                     .is_none_or(|t| e.reason.to_lowercase().contains(t));
@@ -1254,14 +1301,15 @@ fn list(journal: Option<&Path>, a: &ListArgs) -> Res {
     Ok(list_out(&path, &j, "list", rows, limit, hint))
 }
 
-/// An entry names `f` (as recorded) in its passage or in any take.
-fn names_file(e: &JournalEntry, f: &str) -> bool {
+/// An entry names the file `f` ([`lexical`]) in its passage or in any take ([`same_place`]).
+fn names_file(e: &JournalEntry, dir: &Path, f: &Path) -> bool {
+    let at = |r: Option<&str>| r.is_some_and(|r| same_place(dir, r, f));
     e.excerpt
         .as_ref()
-        .is_some_and(|x| x.file.as_deref() == Some(f) || x.project.as_deref() == Some(f))
+        .is_some_and(|x| at(x.file.as_deref()) || at(x.project.as_deref()))
         || all_takes(e).any(|(_, t)| {
-            t.patch.as_ref().and_then(|p| p.file.as_deref()) == Some(f)
-                || t.clips.iter().any(|c| c.file == f)
+            at(t.patch.as_ref().and_then(|p| p.file.as_deref()))
+                || t.clips.iter().any(|c| at(Some(c.file.as_str())))
         })
 }
 
@@ -1302,8 +1350,8 @@ fn find(journal: Option<&Path>, a: &FindArgs) -> Res {
         .map(|p| read_performance(p, None))
         .transpose()?
         .map(|p| p.fingerprint);
-    let project = a.project.as_deref().map(|p| stored(&dir, p));
-    let file = a.file.as_deref().map(|p| stored(&dir, p));
+    let project = a.project.as_deref().map(lexical);
+    let file = a.file.as_deref().map(lexical);
     let rows: Vec<JournalRow> = newest_first(&j)
         .into_iter()
         .filter_map(|e| {
@@ -1329,12 +1377,11 @@ fn find(journal: Option<&Path>, a: &FindArgs) -> Res {
                 why.push("same performance".to_owned());
             }
             if let Some(x) = &e.excerpt {
-                let same = project
-                    .as_deref()
-                    .is_some_and(|p| x.project.as_deref() == Some(p))
-                    || file
-                        .as_deref()
-                        .is_some_and(|f| x.file.as_deref() == Some(f));
+                let at = |r: Option<&str>, q: Option<&Path>| {
+                    r.zip(q).is_some_and(|(r, q)| same_place(&dir, r, q))
+                };
+                let same = at(x.project.as_deref(), project.as_deref())
+                    || at(x.file.as_deref(), file.as_deref());
                 if same {
                     let (q0, q1) = match (start, len) {
                         (Some(s), l) => (s, s + l.unwrap_or(0.0)),

@@ -1185,3 +1185,160 @@ fn one_fingerprint_for_a_patch_in_a_project_with_automated_macros() {
     assert_eq!(find(&oj, &edge), [["patch preferred: edge"]]);
     assert_eq!(find(&oj, &exported), [["patch rejected: baseline"]]);
 }
+
+/// F10 (review 2, 2026-12-15): the journal (kept beside the song, which a musician zips or shares) stored absolute
+/// paths, home folder included, for every file outside its own folder, while its doc said no field was personal.
+/// Such paths are stored relative to the journal's folder now (`../work/v2.wav`); entries written before, with
+/// absolute paths, are still found by `list`, `find` and `show`, and so are the new ones.
+#[test]
+fn paths_outside_the_journal_folder_are_stored_relative_and_old_absolute_ones_still_match() {
+    let s = Scratch::new("journal_relative");
+    let song = s.dir.join("song");
+    let work = s.dir.join("work");
+    std::fs::create_dir_all(&song).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    let at = |d: &std::path::Path, f: &str| d.join(f).to_string_lossy().into_owned();
+    let j = at(&song, "enth-journal.jsonl");
+    let v2 = patch(&s, "v2.patch.json", 7);
+    let v1 = patch(&s, "v1.patch.json", 0);
+    std::fs::rename(&v2, work.join("v2.patch.json")).unwrap();
+    std::fs::rename(&v1, work.join("v1.patch.json")).unwrap();
+    let (v2, v1) = (at(&work, "v2.patch.json"), at(&work, "v1.patch.json"));
+    let w2 = at(&work, "v2.wav");
+    std::fs::write(&w2, "second take").unwrap();
+    let take = at(&work, "take.wav");
+    std::fs::write(&take, "the take").unwrap();
+    let proj = at(&work, "other.rpp");
+    std::fs::write(&proj, "a project").unwrap();
+    let o = run(&[
+        "journal",
+        "--journal",
+        &j,
+        "add",
+        "--prefer",
+        &format!("{v2},{w2}"),
+        "--reject",
+        &v1,
+        "--reason",
+        "new",
+        "--file",
+        &take,
+        "--start",
+        "1",
+        "--len",
+        "2",
+        "--at",
+        T1,
+    ]);
+    let new: JournalAddOut = typed(&o);
+    let o = run(&[
+        "journal",
+        "--journal",
+        &j,
+        "add",
+        "--prefer",
+        &v2,
+        "--reason",
+        "by project",
+        "--project",
+        &proj,
+        "--at",
+        T2,
+    ]);
+    let by_project: JournalAddOut = typed(&o);
+    let text = std::fs::read_to_string(&j).unwrap();
+    let root = s.dir.to_string_lossy().into_owned();
+    assert!(
+        !text.contains(&root),
+        "an absolute path in the journal: {text}"
+    );
+    let e = &new.entry;
+    assert_eq!(
+        e.preferred.patch.as_ref().unwrap().file.as_deref(),
+        Some("../work/v2.patch.json")
+    );
+    assert_eq!(e.preferred.clips[0].file, "../work/v2.wav");
+    assert_eq!(
+        e.excerpt.as_ref().unwrap().file.as_deref(),
+        Some("../work/take.wav")
+    );
+    assert_eq!(
+        by_project
+            .entry
+            .excerpt
+            .as_ref()
+            .unwrap()
+            .project
+            .as_deref(),
+        Some("../work/other.rpp")
+    );
+    // An entry written before the fix: the same decision with the absolute paths it stored then.
+    let mut old: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    let old_text = serde_json::to_string(&old)
+        .unwrap()
+        .replace("../work/", &format!("{}/", work.display()));
+    old = serde_json::from_str(&old_text).unwrap();
+    old["id"] = "j-00000000aa".into();
+    old["reason"] = "old".into();
+    old["at"] = T3.into();
+    let mut old_project: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
+    old_project["id"] = "j-00000000bb".into();
+    old_project["reason"] = "old by project".into();
+    old_project["excerpt"]["project"] = proj.clone().into();
+    std::fs::write(
+        &j,
+        format!(
+            "{text}{}\n{}\n",
+            serde_json::to_string(&old).unwrap(),
+            serde_json::to_string(&old_project).unwrap()
+        ),
+    )
+    .unwrap();
+    let reasons = |l: &JournalListOut| -> Vec<String> {
+        let mut r: Vec<String> = l.entries.iter().map(|e| e.reason.clone()).collect();
+        r.sort();
+        r
+    };
+    let listed = |extra: &[&str]| -> JournalListOut {
+        let mut a = vec!["journal", "--journal", &j, "list"];
+        a.extend_from_slice(extra);
+        typed(&run(&a))
+    };
+    let found = |extra: &[&str]| -> JournalListOut {
+        let mut a = vec!["journal", "--journal", &j, "find"];
+        a.extend_from_slice(extra);
+        typed(&run(&a))
+    };
+    assert_eq!(reasons(&listed(&["--file", &take])), ["new", "old"]);
+    assert_eq!(reasons(&listed(&["--file", &w2])), ["new", "old"]);
+    assert_eq!(reasons(&listed(&["--file", &v1])), ["new", "old"]);
+    assert_eq!(
+        reasons(&listed(&["--project", &proj])),
+        ["by project", "old by project"]
+    );
+    assert_eq!(
+        reasons(&found(&["--project", &proj])),
+        ["by project", "old by project"]
+    );
+    assert_eq!(
+        reasons(&found(&["--file", &take, "--start", "1.5", "--len", "1"])),
+        ["new", "old"]
+    );
+    assert_eq!(
+        reasons(&listed(&["--patch", &v2])),
+        ["by project", "new", "old", "old by project"]
+    );
+    // A path typed with `..` in it names the same file.
+    let roundabout = format!("{}/../work/take.wav", song.display());
+    assert_eq!(reasons(&listed(&["--file", &roundabout])), ["new", "old"]);
+    // `show` finds every file of both, old and new.
+    for id in [new.entry.id.as_str(), "j-00000000aa", "j-00000000bb"] {
+        let sh: JournalShowOut = typed(&run(&["journal", "--journal", &j, "show", id]));
+        assert_ne!(sh.files.len(), 0, "{id}: no files");
+        assert!(
+            sh.files.iter().all(|f| f.state == "ok"),
+            "{id}: {:?}",
+            sh.files
+        );
+    }
+}
