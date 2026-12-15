@@ -287,6 +287,7 @@ fn an_entry_is_filled_from_an_audition_manifest() {
 
 // ---- a REAPER passage ---------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 fn project(s: &Scratch) -> String {
     let to = s.path("song/starter.rpp");
     std::fs::create_dir_all(s.path("song")).unwrap();
