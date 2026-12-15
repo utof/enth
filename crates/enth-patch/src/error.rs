@@ -487,7 +487,11 @@ impl PatchError {
         match self {
             PatchError::Addr(e) => e.hint(),
             PatchError::Value(e) => e.hint(),
-            PatchError::UnknownKind(_) => format!("the kinds are {}", kind_keys().join(", ")),
+            PatchError::UnknownKind(_) => format!(
+                "the kinds are {}; this build is engine {}, and a patch from a newer build needs a rebuilt enth",
+                kind_keys().join(", "),
+                crate::file::ENGINE_VERSION
+            ),
             PatchError::UnknownModule { existing, .. } => {
                 if existing.is_empty() {
                     "the patch has no modules".to_owned()

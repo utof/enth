@@ -7,6 +7,7 @@
 --
 -- Load: Actions > Show action list > New action > Load ReaScript, with enth_exchange.lua in the same folder (REAPER 6.71
 -- or later).
+-- Install the five scripts together with `enth rpp scripts --to DIR` (any folder REAPER can open; keep them in one folder).
 local here = ({ reaper.get_action_context() })[2]:match("^(.*)[/\\]")
 local X = dofile(here .. "/enth_exchange.lua")
 -- REAPER 7.03 or later: running the action again while it watches ends the watch and starts the new apply, without

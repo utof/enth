@@ -17,6 +17,7 @@ path = "src/main.rs"
 # Pre-declared by lane S0 so Cargo.lock is resolved before the lanes fan out (L8 may use L0-L5).
 enth-params.workspace = true
 enth-patch.workspace = true
+sha2.workspace = true
 enth-render.workspace = true
 enth-analysis.workspace = true
 enth-solver.workspace = true

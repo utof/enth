@@ -1,0 +1,87 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "ScriptFileOut": {
+      "additionalProperties": false,
+      "description": "One script file.",
+      "properties": {
+        "name": {
+          "description": "The file name.",
+          "type": "string"
+        },
+        "role": {
+          "description": "`action` (load it in REAPER) or `helper` (the actions load it from their own folder).",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The SHA-256 of the file's bytes (hex), as now in `dir`.",
+          "type": "string"
+        },
+        "status": {
+          "description": "`written` (new), `kept` (already identical) or `replaced` (it differed; `--force`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "role",
+        "sha256",
+        "status"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.rpp-scripts/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.rpp-scripts/1`: the folder the five scripts were written to and what happened to each.",
+  "properties": {
+    "actions": {
+      "description": "The three files to load in REAPER as actions (names, in `dir`).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "dir": {
+      "description": "The folder (`--to`).",
+      "type": "string"
+    },
+    "files": {
+      "description": "The five files, actions first.",
+      "items": {
+        "$ref": "#/$defs/ScriptFileOut"
+      },
+      "type": "array"
+    },
+    "hint": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "schema": {
+      "const": "enth.rpp-scripts/1",
+      "description": "`enth.rpp-scripts/1`.",
+      "type": "string"
+    },
+    "steps": {
+      "description": "How to load each action, one line per step.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "dir",
+    "files",
+    "actions",
+    "steps",
+    "hint"
+  ],
+  "title": "RppScriptsOut",
+  "type": "object"
+}

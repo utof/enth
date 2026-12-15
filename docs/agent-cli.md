@@ -76,6 +76,7 @@ The table names every command and subcommand the CLI has, and no other: `tests/d
 | `enth rpp check <AUDITION> [--project P.rpp \| --exchange FX.exchange.json] [--performance RECEIPT.json]` | Whether an audition's clips still stand for the project, clip by clip: fresh, or stale because the patch, the performance (or what the project plays the instance) or the span changed (`enth.rpp-check/2`, lane EXC, ENV; [below](#are-the-clips-still-current-enth-rpp-check)) |
 | `enth rpp audition <PROJECT.rpp> [CANDIDATE…] (--start S --end E\|--performance RECEIPT.json) (--reaper PATH\|--reaper-command 'T {project}') --out DIR [--fx N] [--sources synth,track,mix] [--pre S] [--tail S] [--labels A,B] [--wine] [--path-map POSIX=WINDOWS] [--reaper-config FILE.ini]` | A passage rendered by REAPER itself from copies of the project (never the project), with its patch and up to three candidates, as the synth, its track or the mix, handed to `enth audition` as aligned clips with REAPER's level beside each gain (`enth.rpp-audition/3`, lane CAP; [below](#a-passage-rendered-by-reaper-enth-rpp-audition)) |
 | `enth rpp automate <PROJECT.rpp> <PERF.json> (--performance RECEIPT.json \| --at S --fx N) [--controls …] [--replace] [--from S --to S] [--out P \| --in-place \| --live]` | A performance's timed macro moves (the curve `enth gesture` fits) as the instance's macro envelopes in a copy of the project, or as a plan the "enth: write automation" action writes (`enth.rpp-automate/1`; [below](#macro-moves-into-a-reaper-project-enth-rpp-automate)) |
+| `enth rpp scripts --to DIR [--force]` | The five REAPER scripts (embedded in the binary) written into a folder REAPER can open: files already identical are kept, ones that differ are refused unless `--force` (`enth.rpp-scripts/1`; [below](#reaper-scripts-in-a-folder-reaper-can-open-enth-rpp-scripts)) |
 | `enth spectrum <FILE[@START]> [--window 250ms] [--note C3\|--hz 130.8] [--tolerance 20ct] [--into spectrum1.a] [--partials [ID]] [--decay-at TIME]` | A harmonic snapshot of a short window of a sound: the levels of harmonics 1 to 24 of its pitch (detected or given), whether each tracks the pitch, the noise beside them, the peaks off their grid, a confidence with its reasons, and the list, op and `--set` text that put the levels into a `spectrum` module's A or B (or a `pad`'s); with `--partials`, also the strongest 16 peaks as a `partials` bank (ratios, levels, decays from a second window) and its three lists' ops (`enth.spectrum/1`, lane SNP; [below](#a-spectrum-from-a-sound-enth-spectrum)) |
 | `enth journal add\|list\|find\|show\|forget [--journal FILE]` | An optional, local, append-only record of listening decisions (`enth-journal.jsonl`, JSON Lines): `add` the take chosen, those it was chosen over, the reason, tags, the passage and the fingerprints (`--from` an `enth audition` or `enth rpp audition` manifest, or by hand); `list` newest first by tag, patch fingerprint, project, file or a word of the reason; `find` what was decided before about a patch, a performance or an overlapping passage; `show` one entry and whether its files are still there; `forget` withdraws one by appending a line (`enth.journal-entry/2`, `-withdraw/1`, `-add/2`, `-list/2`, `-show/2`, `-forget/1`, lane JRN; version 2 since lane FIX: one fingerprint per patch in a project with automated macros; [below](#a-record-of-listening-decisions-enth-journal)) |
 | `enth phrase judge <patch> \| rank <patch>… \| refine <patch> --spec SPEC [--target F] [--offset S] [--perf P] [--reference R] [--full] [--workers N]` (judge: `[--listen DIR]`; refine: `[--free …] [--protect …] [--macro-base …] [--macro NAME\|N] [--bounds penalty\|constraints] [--budget 200] [--seed N] [--stop-at D] [--max-seconds S] [--out P]`) | A patch judged over several windows of one played phrase against a target that may be a full mix, listening only where the instrument lives (a band, or narrow bands following the harmonics of the played pitch; mid or side), with reward and protect windows, the target's evidence, other-source warnings and guards against winning by gain, changed notes or drowning; several ranked with why each loses; one refined with the judge as the objective (`enth.phrase-judge/3`, `-rank/3`, `-refine/4`, lanes PHR, JDG, GFT and GFD; [below](#judging-a-patch-in-a-phrase-enth-phrase)) |
@@ -913,6 +914,29 @@ enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{GUID
 | 5 | `file_not_found` | The project, the performance or the receipt is missing |
 
 **Tested.** `crates/enth-cli/src/rpp_env.rs` (the identifiers REAPER wrote, REAPER's values on both sides of a point, moves to points, restricting, joins that keep the outside curve, a curved edge refused) and `crates/enth-cli/tests/rpp_automate.rs` on the project REAPER 7.82 saved for the `song-roundtrip` scenario and its capture's receipt: a gesture-like Edge curve over the window changes only Edge's points inside it (two lines out, six in; CRLF kept; Tide and the lead's Vowel untouched; the same fingerprint), the points read the way the capture reads them give the gesture's moves back, `--at` gives the same copy, a narrower range keeps more; a macro with no envelope gets one (new fingerprint, read back as its moves); `--live` writes the plan and no project; `--in-place` keeps the backup; every guard refuses before anything is written. In REAPER: the `song-roundtrip` scenario, steps 15 and 16 (step 11 of [the round trip](reaper-round-trip.md), with its numbers): the points REAPER reads from the copy are the ones written, REAPER's render of the copy is `enth render` of the gesture's performance (by level and by brightness), a new capture gives the moves back, and the live action writes the same points as one undo point that one undo takes back.
+
+### REAPER scripts in a folder REAPER can open (`enth rpp scripts`)
+
+The three actions ("enth: export patch", "enth: apply patch", "enth: write automation") and the two helpers they load
+(`enth_exchange.lua`, `enth_capture.lua`) are in the binary, so an installed `enth` needs no source checkout:
+
+```sh
+enth rpp scripts --to ~/reaper-scripts/enth
+# dir ~/reaper-scripts/enth; files: enth_export_patch.lua (action), enth_apply_patch.lua (action),
+# enth_write_automation.lua (action), enth_exchange.lua (helper), enth_capture.lua (helper): each with its
+# sha256 and status "written"; actions: the three action files; steps: "In REAPER: Actions > Show action list >
+# New action > Load ReaScript, and pick each of the three actions in the folder (REAPER 6.71 or later)", one line
+# per action naming it, and "keep all five files together in that folder"
+```
+
+**Output: `enth.rpp-scripts/1`** (`enth schema rpp-scripts`): `dir`, `files` (`name`, `role` `action` or `helper`,
+`sha256`, `status`), `actions`, `steps`, `hint`.
+
+- The folder is made if missing. A file already byte-identical is `kept`; a new one is `written`.
+- A file that differs from the embedded one is refused before anything is written (exit 2 `scripts_differ`, naming
+  the files) unless `--force`, which makes it `replaced`.
+- Keep the five together: each action loads its helpers from its own folder. A REAPER in a sandbox reads only the
+  folders exposed to it: [REAPER in a sandbox](reaper-round-trip.md#reaper-in-a-sandbox-wine-bottles-flatpak).
 
 ## A spectrum from a sound (`enth spectrum`)
 

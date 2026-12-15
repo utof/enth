@@ -269,6 +269,11 @@ exit: 0
       "name": "rpp-automation"
     },
     {
+      "describes": "the output of enth rpp scripts (the five REAPER scripts written into a folder: each file's sha256 and whether it was written, kept or replaced, the three actions to load and how)",
+      "id": "enth.rpp-scripts/1",
+      "name": "rpp-scripts"
+    },
+    {
       "describes": "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
       "id": "enth.spectrum/1",
       "name": "spectrum"

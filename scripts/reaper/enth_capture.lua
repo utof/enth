@@ -21,6 +21,7 @@
 --     name now and the lane's own name; parameters driven by REAPER's modulation, links or learn.
 --   - the tempo markers, the instance's saved patch with its fingerprint and its `enth` field (the bend range).
 -- Nothing in the project changes: no edit, no undo point, no selection, cursor or transport move.
+-- Install the five scripts together with `enth rpp scripts --to DIR` (any folder REAPER can open; keep them in one folder).
 
 local M = {}
 

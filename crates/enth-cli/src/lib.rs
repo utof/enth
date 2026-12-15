@@ -45,6 +45,7 @@ pub mod rpp;
 pub mod rpp_env;
 pub mod rpp_played;
 pub mod rpp_render;
+pub mod rpp_scripts;
 pub mod schema;
 mod table;
 mod templates;
