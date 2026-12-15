@@ -135,7 +135,7 @@ enum Scenario {
 }
 
 impl Scenario {
-    const PRODUCT: [Scenario; 21] = [
+    const PRODUCT: [Scenario; 22] = [
         Scenario::State,
         Scenario::PatchRoundtrip,
         Scenario::SlotAutomation,
