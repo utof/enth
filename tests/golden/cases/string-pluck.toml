@@ -1,0 +1,20 @@
+description = "STR: the hidden string plucked by white noise (strike 2 ms, then the 1 ms fade), decay 2 s, damping 30 %, position 18 % (the pick comb), excite 6 kHz (the input filter), gain -6 dB, at A2 (key 45) and, overlapping, E3 (key 52), under a gate envelope (attack 0, decay 0, sustain 100 %, release 0). Pins the pole-exact tuning and loop gain, the loss filter, the pick comb's interpolated read, the input filter and the strike window."
+sample_rate = 48000
+seconds = 1.2
+
+[source]
+kind = "patch"
+notes = [
+    { key = 45, velocity = 1.0, on_s = 0.0, off_s = 1.1 },
+    { key = 52, velocity = 1.0, on_s = 0.4, off_s = 1.1 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [{ id = "noise1", kind = "noise", params = { color = "white" } }]
+voice_fx = [
+    { id = "string1", kind = "string", params = { strike = 2, decay = 2000, damping = 30, position = 18, excite = "6kHz", gain = -6 } },
+]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]

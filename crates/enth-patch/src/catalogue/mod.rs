@@ -68,6 +68,7 @@
 //! | 25 | `partials` (hidden) | `generators` | `partials` | voice | SNP | `semi`, `fine`, `level`, `stretch`, `decay_tilt`, `detune`, `phase_mode`, `phase`, `seed`, then `r1` … `r16`, `l1` … `l16`, `d1` … `d16` |
 //! | 26 | `modal` (hidden) | `voice_fx` | `modal` | voice | RES | `semi`, `keytrack`, `strike`, `structure`, `brightness`, `damping`, `position`, `mix`, `gain`, then `r1` … `r16`, `l1` … `l16`, `d1` … `d16` (`partials`' layout from `r1` on) |
 //! | 27 | `pad` (hidden) | `generators` | `pad` | voice | PAD | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `width`, `phase_mode`, `start`, `seed`, then `a1` … `a24`, `b1` … `b24` (`spectrum`'s, at its indices), then `width_scale`, `spread` |
+//! | 28 | `string` (hidden) | `voice_fx` | `string` | voice | STR | `semi`, `keytrack`, `strike`, `decay`, `damping`, `stiffness`, `position`, `mix`, `gain`, `excite` |
 //!
 //! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
 //! sends start with their effect's own parameter table, spec for spec.
@@ -196,6 +197,8 @@ mod partials;
 mod modal;
 // Lane PAD (2026-12-15): the hidden PADsynth generator.
 mod pad;
+// Lane STR (2026-12-15): the hidden plucked string.
+mod string;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
 pub use builtin::{
@@ -247,6 +250,11 @@ pub use glottis::{GLOTTIS_PARAMS, GlottisParam};
 pub use modal::{
     GAIN_DEFAULT as MODAL_GAIN_DEFAULT, MODAL_BASE, MODAL_MODES, MODAL_OPEN_MS, MODAL_PARAMS,
     ModalParam,
+};
+// Lane STR (2026-12-15).
+pub use string::{
+    GAIN_DEFAULT as STRING_GAIN_DEFAULT, STRING_EXCITE_OPEN_HZ, STRING_OPEN_MS, STRING_PARAMS,
+    StringParam,
 };
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
@@ -446,6 +454,9 @@ pub enum ModuleKind {
     /// A `PADsynth` generator: two harmonic profiles spread into narrow bands with random phases and baked into long
     /// looping tables, one voice sounding like an ensemble (lane PAD, 2026-12-15; hidden).
     Pad = 27,
+    /// A plucked or struck string per voice (an extended Karplus-Strong loop) that the voice's sound excites, with a
+    /// decay time, damping, stiffness and a pick position (lane STR, 2026-12-15; hidden).
+    String = 28,
 }
 
 /// The kinds that play an audio asset ([`ModuleKind::takes_asset`]; lane TEX).
@@ -879,6 +890,22 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         },
         hidden: true,
     },
+    ModuleSpec {
+        kind: ModuleKind::String,
+        key: "string",
+        name: "String",
+        id_prefix: "string",
+        section: Section::VoiceFx,
+        time_based: false,
+        params: &STRING_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A plucked or struck string per voice that the voice's own sound excites: guitar, harp and piano-like notes that ring at the note, with a decay time, damping, stiffness and a pick position.",
+        },
+        // Lane STR (2026-12-15): hidden as `modal` is, until a lesson, an answer-code row and the Add menu's tests
+        // come with it (docs/dsp/string.md).
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -912,6 +939,7 @@ impl ModuleKind {
         ModuleKind::Partials,
         ModuleKind::Modal,
         ModuleKind::Pad,
+        ModuleKind::String,
     ];
 
     /// Lane WID's hidden kinds (2026-12-14), in discriminant order (19–21).
@@ -1020,7 +1048,8 @@ impl ModuleKind {
             | ModuleKind::Glottis
             | ModuleKind::Partials
             | ModuleKind::Modal
-            | ModuleKind::Pad => Rate::Voice,
+            | ModuleKind::Pad
+            | ModuleKind::String => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
             | ModuleKind::Ott
@@ -1287,9 +1316,9 @@ mod tests {
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
         // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22), lane SAF
-        // `safety` (23), lane GLO `glottis` (24), lane SNP `partials` (25), lane RES `modal` (26) and lane PAD `pad`
-        // (27), each hidden until a listing lane lists it.
-        assert_eq!(ModuleKind::ALL.len(), 28);
+        // `safety` (23), lane GLO `glottis` (24), lane SNP `partials` (25), lane RES `modal` (26), lane PAD `pad` (27)
+        // and lane STR `string` (28), each hidden until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 29);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
@@ -1320,6 +1349,11 @@ mod tests {
         assert_eq!(ModuleKind::ALL[27], ModuleKind::Pad);
         assert_eq!(ModuleKind::Pad.section(), Section::Generators);
         assert!(ModuleKind::Pad.is_hidden());
+        assert_eq!(ModuleKind::from_key("string"), Some(ModuleKind::String));
+        assert_eq!(ModuleKind::String as u8, 28);
+        assert_eq!(ModuleKind::ALL[28], ModuleKind::String);
+        assert_eq!(ModuleKind::String.section(), Section::VoiceFx);
+        assert!(ModuleKind::String.is_hidden());
     }
 
     /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
@@ -1366,6 +1400,7 @@ mod tests {
         assert_eq!("spectrum".parse::<ModuleKind>(), Ok(ModuleKind::Spectrum));
         assert_eq!("glottis".parse::<ModuleKind>(), Ok(ModuleKind::Glottis));
         assert_eq!("modal".parse::<ModuleKind>(), Ok(ModuleKind::Modal));
+        assert_eq!("string".parse::<ModuleKind>(), Ok(ModuleKind::String));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(
@@ -1433,6 +1468,13 @@ mod tests {
         let k = ModuleKind::Pad;
         assert_eq!(k.rate(&k.defaults()), Rate::Voice);
         assert_eq!(k.params().len(), 62);
+    }
+
+    #[test]
+    fn string_runs_per_voice() {
+        let k = ModuleKind::String;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 10);
     }
 
     #[test]

@@ -190,6 +190,20 @@ pub fn tanh(x: f64) -> f64 {
     libm::tanh(x)
 }
 
+/// `atan2(y, x)`: the angle of the point `(x, y)`, in `(−π, π]` (lane STR, 2026-12-15).
+#[inline(always)]
+#[must_use]
+pub fn atan2(y: f64, x: f64) -> f64 {
+    libm::atan2(y, x)
+}
+
+/// The real cube root (lane STR, 2026-12-15).
+#[inline(always)]
+#[must_use]
+pub fn cbrt(x: f64) -> f64 {
+    libm::cbrt(x)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Approximations and helpers
 // ---------------------------------------------------------------------------------------------------------------
