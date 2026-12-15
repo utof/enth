@@ -62,6 +62,8 @@ then `enth rpp apply song.rpp p.json --fx N --fingerprint <from export>` writes 
 Candidates in the song, rendered by REAPER itself from copies of the saved project (never the project):
 `enth rpp audition song.rpp c.json --fx N --start 12 --end 18 --reaper PATH --out clips` gives the baseline and
 `c.json` as aligned `synth`, `track` and `mix` clips, each with REAPER's level beside its matching gain.
+The REAPER scripts (three actions and two helpers, kept together) come with the binary: `enth rpp scripts --to DIR`
+writes them where a REAPER (even a sandboxed one) can open them.
 
 ## Moments into automation
 `enth gesture p.json --target t.wav --perf p.perf.json --controls macro1,macro2 --at 0.5=open,1.9=air --out DIR`
