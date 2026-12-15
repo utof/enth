@@ -279,7 +279,7 @@ fn a_routed_pressure_or_timbre_moves_the_sound_and_rest_values_leave_the_bits() 
 #[test]
 fn the_midi_state_machine_drives_the_engine_end_to_end() {
     let mut e = engine(&long_release(), SEED);
-    let mut midi = MidiState::new(2, Zones::OFF);
+    let mut midi = MidiState::new(2.0, Zones::OFF);
     let mut kinds = Vec::new();
     let mut push = |o: Out| kinds.push(o.kind(0));
     // MCM: lower zone with 15 members; member channel 2 bends fully up (±48), the master bends fully down (±2).

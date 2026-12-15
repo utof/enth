@@ -211,8 +211,8 @@ impl Out {
 /// The MIDI expression state of one instance or one imported stream (see the module docs).
 #[derive(Clone, Debug)]
 pub struct MidiState {
-    /// The instance's saved bend range (plain channels without an RPN 0 of their own).
-    default_range: u8,
+    /// The instance's saved bend range, semitones (plain channels without an RPN 0 of their own).
+    default_range: f32,
     /// The instance's saved MPE layout (the layout at reset).
     saved: Zones,
     /// The layout in force.
@@ -245,7 +245,7 @@ impl MidiState {
     /// At reset, for an instance whose saved bend range is `default_range` semitones and saved MPE layout `saved`
     /// ([`Zones::OFF`]: no MPE). The engine is assumed reset too: the next [`MidiState::sync`] tells it the layout.
     #[must_use]
-    pub fn new(default_range: u8, saved: Zones) -> Self {
+    pub fn new(default_range: f32, saved: Zones) -> Self {
         let mut s = Self {
             default_range,
             saved,
@@ -285,7 +285,7 @@ impl MidiState {
     /// The range a channel of role `role` starts with.
     fn role_range(&self, role: Role) -> f32 {
         match role {
-            Role::Plain => f32::from(self.default_range).min(MAX_OFFSET),
+            Role::Plain => self.default_range.clamp(0.0, MAX_OFFSET),
             Role::Master => MASTER_RANGE,
             Role::Member { .. } => MEMBER_RANGE,
         }
@@ -294,12 +294,12 @@ impl MidiState {
     /// Follow the instance's saved settings (call before each block's host events, and once after a reset): a new
     /// saved range reaches the plain channels without an RPN 0 of their own; a new saved layout applies as an MCM for
     /// both zones would; and a reset engine hears the layout again.
-    pub fn sync(&mut self, default_range: u8, saved: Zones, emit: &mut impl FnMut(Out)) {
+    pub fn sync(&mut self, default_range: f32, saved: Zones, emit: &mut impl FnMut(Out)) {
         if saved != self.saved {
             self.saved = saved;
             self.apply_zones(saved, [true, true], emit);
         }
-        if default_range != self.default_range {
+        if default_range.to_bits() != self.default_range.to_bits() {
             self.default_range = default_range;
             for c in 0..CHANNELS {
                 if self.zones.role(c) == Role::Plain && !self.own_range[c] {
@@ -322,7 +322,7 @@ impl MidiState {
         emit(Out::Bend {
             channel: -1,
             raw: BEND_CENTRE,
-            range: f32::from(self.default_range),
+            range: self.default_range,
         });
         emit(Out::Pressure {
             channel: -1,
@@ -659,7 +659,7 @@ mod tests {
 
     #[test]
     fn rpn_0_sets_the_channels_range_in_semitones_and_cents() {
-        let mut s = MidiState::new(2, Zones::OFF);
+        let mut s = MidiState::new(2.0, Zones::OFF);
         // Bend channel 3 fully up at range 2.
         assert_eq!(bends(&feed(&mut s, &[0xE3, 0x7F, 0x7F])), [(3, 2.0)]);
         // RPN 0 = 12 semitones on channel 3: the held bend is re-sent at the new range.
@@ -685,7 +685,7 @@ mod tests {
         // A new saved range moves the plain channels without an RPN 0 of their own.
         let mut out = Vec::new();
         feed(&mut s, &[0xE5, 0x00, 0x00]);
-        s.sync(12, Zones::OFF, &mut |o| out.push(o));
+        s.sync(12.0, Zones::OFF, &mut |o| out.push(o));
         assert_eq!(bends(&out), [(5, -12.0)]);
         assert_eq!((s.range(3), s.range(5)), (96.0, 12.0));
         // A reset returns to the saved range.
@@ -695,7 +695,7 @@ mod tests {
 
     #[test]
     fn the_mcm_sets_zones_ranges_and_stops_notes_on_channels_that_change_role() {
-        let mut s = MidiState::new(2, Zones::OFF);
+        let mut s = MidiState::new(2.0, Zones::OFF);
         feed(&mut s, &[0xE1, 0x00, 0x60]); // channel 2 bent
         // Lower zone with 15 members, the MCM the spec recommends at power-on.
         let out = feed(&mut s, &[0xB0, 101, 0, 0xB0, 100, 6, 0xB0, 6, 15]);
@@ -756,9 +756,9 @@ mod tests {
 
     #[test]
     fn zone_messages_on_members_are_ignored_and_act_on_the_whole_zone_from_the_master() {
-        let mut s = MidiState::new(2, Zones { lower: 3, upper: 0 });
+        let mut s = MidiState::new(2.0, Zones { lower: 3, upper: 0 });
         let mut out = Vec::new();
-        s.sync(2, Zones { lower: 3, upper: 0 }, &mut |o| out.push(o));
+        s.sync(2.0, Zones { lower: 3, upper: 0 }, &mut |o| out.push(o));
         assert_eq!(out, [Out::Zones(Zones { lower: 3, upper: 0 })]);
         // CC 1, 121 and 123 on a member: nothing.
         assert_eq!(feed(&mut s, &[0xB1, 1, 64, 0xB1, 121, 0, 0xB1, 123, 0]), []);
@@ -791,12 +791,12 @@ mod tests {
 
     #[test]
     fn a_saved_layout_change_is_an_mcm_for_both_zones_and_never_exceeds_max_out() {
-        let mut s = MidiState::new(2, Zones::OFF);
+        let mut s = MidiState::new(2.0, Zones::OFF);
         for c in 0..16u8 {
             feed(&mut s, &[0xE0 | c, 0, 0, 0xD0 | c, 9, 0xB0 | c, 74, 1]);
         }
         let mut n = 0;
-        s.sync(7, Zones::LOWER_15, &mut |_| n += 1);
+        s.sync(7.0, Zones::LOWER_15, &mut |_| n += 1);
         assert!(n <= MAX_OUT, "{n}");
         assert_eq!(s.zones(), Zones::LOWER_15);
         assert_eq!(
@@ -805,7 +805,7 @@ mod tests {
             "every channel: notes off, its three values; the zones"
         );
         let mut n = 0;
-        s.sync(9, Zones { lower: 7, upper: 7 }, &mut |_| n += 1);
+        s.sync(9.0, Zones { lower: 7, upper: 7 }, &mut |_| n += 1);
         assert!(n <= MAX_OUT, "{n}");
     }
 }

@@ -314,12 +314,30 @@ pub fn curve_moves(
     sample_rate: u32,
     semitones: impl Fn(f64) -> f32,
 ) -> Vec<(f64, f32)> {
+    let end_s = points.last().map_or(from_s, |p| p.time_s);
+    segment_moves(from_s, until_s, end_s, sample_rate, |t| {
+        semitones((offset_cents + curve_at(points, t)) / 100.0)
+    })
+}
+
+/// The steps that play any curve `value(t)` (lane MPE: pressure and timbre; [`curve_moves`] for pitch): sampled at
+/// `from_s`, then at every 32-frame segment boundary after it up to the first boundary at or after `end_s` (the
+/// curve's last point) and before `until_s`. A sample equal to the previous one, starting from 0, gives no step.
+/// Returns `(time_s, value)` in time order.
+#[must_use]
+pub fn segment_moves(
+    from_s: f64,
+    until_s: f64,
+    end_s: f64,
+    sample_rate: u32,
+    value: impl Fn(f64) -> f32,
+) -> Vec<(f64, f32)> {
     let sr = f64::from(sample_rate);
     let seg = enth_engine::SEG as u64;
     let mut out = Vec::new();
     let mut last = 0.0f32;
     let mut push = |t: f64, out: &mut Vec<(f64, f32)>| {
-        let v = semitones((offset_cents + curve_at(points, t)) / 100.0);
+        let v = value(t);
         if v.to_bits() != last.to_bits() {
             last = v;
             out.push((t, v));
@@ -329,7 +347,6 @@ pub fn curve_moves(
         return out;
     }
     push(from_s, &mut out);
-    let end_s = points.last().map_or(from_s, |p| p.time_s);
     let mut b = ((from_s * sr).round() as u64 / seg + 1) * seg;
     loop {
         let t = b as f64 / sr;
@@ -390,7 +407,10 @@ pub use enth_engine::midi::{pressure_raw, pressure_value, timbre_raw, timbre_val
 
 /// The MIDI expression state machine the plugin runs (lane MPE), for importers that read MIDI the same way, and the
 /// MPE zone layout.
-pub use enth_engine::{expression::Zones, midi};
+pub use enth_engine::{
+    expression::{Role, Zones},
+    midi,
+};
 
 impl Default for Performance {
     fn default() -> Self {

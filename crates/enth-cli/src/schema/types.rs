@@ -115,6 +115,18 @@ pub struct PerfFile {
     /// `bend` must stay within it. Set it to the plugin's bend range to play the same bits as a MIDI bend there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bend_range: Option<f64>,
+    /// Pressure of every note (lane MPE; MIDI channel pressure on channel 0, or an MPE zone's master channel): a curve
+    /// of points from 0 to 1, linear between points, held before the first and after the last, rounded to the 7-bit
+    /// MIDI grid (`k / 127`). It reaches every note, playing, released or started later, and adds to each note's own
+    /// `pressure`; patches hear it through the `pressure` modulation source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pressure: Vec<ValuePointFile>,
+    /// Timbre of every note (lane MPE; MIDI CC 74 on channel 0, or an MPE zone's master channel): a curve of points
+    /// from -1 to 1 (0 at rest, CC 74 = 64), shaped and rounded like `pressure` (the 7-bit grid: CC 74 `k` is
+    /// `(k - 64) / 64` below 64 and `(k - 64) / 63` above). It adds to each note's own `timbre`; patches hear it through
+    /// the `timbre` modulation source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timbre: Vec<ValuePointFile>,
     /// Timed moves of the eight macros and the mod wheel (lane PRF), in time order per control: what a DAW's macro
     /// automation and MIDI CC 1 play. A move sets the control at its time (the engine smooths it over 10 ms); one
     /// with `ramp` glides there in a straight line from the control's previous move. Before a control's first move it
@@ -145,6 +157,16 @@ pub struct ControlMoveFile {
     /// 32-frame segment); otherwise the control jumps at `time_s`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ramp: bool,
+}
+
+/// A point of a pressure or timbre curve (lane MPE): at `time_s` (seconds from the start of the clip), `value`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ValuePointFile {
+    /// Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).
+    pub time_s: f64,
+    /// Pressure 0 to 1, or timbre -1 to 1.
+    pub value: f64,
 }
 
 /// A point of a pitch curve: at `time_s` (seconds from the start of the clip), `cents`.
@@ -179,6 +201,17 @@ pub struct PerfNote {
     /// It applies from the note-on through the release; another note is never moved by it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pitch: Vec<PitchPointFile>,
+    /// This note's own pressure curve, 0 to 1 (lane MPE: CLAP note expression pressure, MIDI polyphonic key pressure,
+    /// or an MPE member channel's pressure): points from the note-on, linear between, held before the first and after
+    /// the last, not rounded (a note expression carries any value), added to the performance's `pressure` (the sum
+    /// clamped to 0..1). It applies from the note-on through the release; another note is never moved by it (an MPE
+    /// member channel's value stops at the note-off: an importer holds the curve from there).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pressure: Vec<ValuePointFile>,
+    /// This note's own timbre curve, -1 to 1 (lane MPE: CLAP note expression brightness, or an MPE member channel's
+    /// CC 74), shaped like its `pressure` (not rounded), added to the performance's `timbre` (clamped to -1..1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timbre: Vec<ValuePointFile>,
 }
 
 fn default_vel() -> u8 {
