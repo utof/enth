@@ -5,6 +5,7 @@ Standard library plus the system ffmpeg; synthetic recordings (no data files). S
 
 from __future__ import annotations
 
+import getpass
 import hashlib
 import json
 import pathlib
@@ -160,7 +161,7 @@ class Record(Case):
     def test_the_record_holds_no_path_of_this_machine(self) -> None:
         _, rec = self.run_chain("a", seed=11, profile="all", layers=self.layers, work_dir=self.dir / "keep")
         text = json.dumps(rec)
-        for needle in (str(self.dir), "/home/", "/tmp/", "vboxuser"):
+        for needle in (str(self.dir), "/home/", "/tmp/", getpass.getuser()):
             self.assertNotIn(needle, text)
 
     def test_every_recorded_file_used_is_listed_once_with_hash_licence_and_use(self) -> None:

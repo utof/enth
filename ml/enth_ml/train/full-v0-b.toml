@@ -1,9 +1,9 @@
 # propose v0, the full run (lane TR2, 2026-10-22), arm B: arm A (full-v0-a.toml) without its riskiest change, the
-# discrete-boosted WTA selection. Same machine (isaac-pc, after A), precision, batch, schedule, initial weights and DATA:
+# discrete-boosted WTA selection. Same machine (the 2080 Ti machine, after A), precision, batch, schedule, initial weights and DATA:
 # replay_from makes epoch e train on exactly the parts A's epoch e had, in A's order, so the arms differ in one key.
 # Data: parts rendered while it trains (python -m enth_ml.train produce); pass the machine's paths:
 #   python -m enth_ml.train run --config enth_ml/train/full-v0-b.toml \
-#     --set 'train_glob="/home/isaac/enth-train/data/train/train-*-f16"' --set 'replay_from="/mnt/e/enth-train/tr2/runs/full-v0-a"' \
+#     --set 'train_glob="/home/<user>/enth-train/data/train/train-*-f16"' --set 'replay_from="/mnt/e/enth-train/tr2/runs/full-v0-a"' \
 #     --set 'dev_dirs=["/mnt/e/enth-train/tr2/data/dev-s1"]' --set 'out="/mnt/e/enth-train/tr2/runs/full-v0-b"'
 # Stop at any point: python -m enth_ml.train stop RUN_DIR; carry on: python -m enth_ml.train resume RUN_DIR.
 seed = 1                 # the same initial weights in both arms

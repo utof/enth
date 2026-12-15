@@ -411,6 +411,57 @@ pub fn sh_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+/// The environment variable a Windows `--reaper-command` line reads the copy's path from ([`cmd_line`]).
+pub const CMD_PROJECT_VAR: &str = "ENTH_RPP_PROJECT";
+/// The environment variable a Windows `--reaper-command` line reads `--reaper-config`'s path from ([`cmd_line`]).
+pub const CMD_CONFIG_VAR: &str = "ENTH_RPP_CONFIG";
+
+/// The environment a [`cmd_line`] needs: each variable and its value.
+pub type CmdEnv = Vec<(&'static str, String)>;
+
+/// A `--reaper-command` template as Windows' `cmd` is to run it, and the environment that line needs (F13 of the
+/// second review, 2026-12-15: the line had `sh`'s single quotes, which `cmd` does not know, so a path with a space
+/// split, and `&`, `%` and `^` in it were `cmd`'s to act on). `{project}` becomes `"%ENTH_RPP_PROJECT%"` and
+/// `{config}` `"%ENTH_RPP_CONFIG%"`, and the paths go into those variables as they are.
+///
+/// Why not the path itself in double quotes: `cmd /C` reads its line as a command line, not a batch file, so it has no
+/// escape for `%` (`%%` stays `%%` there; only a batch file makes it `%`), and a path holding `%NAME%` of a variable
+/// that is set would be expanded. A variable's value is put in once and not looked at again, and inside the quotes
+/// spaces, `&`, `^`, `|`, `<`, `>` and `(` `)` are text, so any path a Windows file can have reaches REAPER whole,
+/// non-ASCII letters included (the line goes to `CreateProcessW` as UTF-16). [`cmd_arguments`] wraps the line for
+/// `cmd`. A path holding `"` (no Windows path can) is refused: it would end the quotes.
+///
+/// # Errors
+/// The path that holds a `"`.
+pub fn cmd_line(
+    template: &str,
+    project: &str,
+    config: Option<&str>,
+) -> Result<(String, CmdEnv), String> {
+    let mut env = Vec::new();
+    let mut line = template.to_owned();
+    for (key, var, path) in [
+        ("{project}", CMD_PROJECT_VAR, Some(project)),
+        ("{config}", CMD_CONFIG_VAR, config),
+    ] {
+        let Some(path) = path else { continue };
+        if path.contains('"') {
+            return Err(format!("{path}: a path holding \" cannot be handed to cmd"));
+        }
+        line = line.replace(key, &format!("\"%{var}%\""));
+        env.push((var, path.to_owned()));
+    }
+    Ok((line, env))
+}
+
+/// `cmd`'s arguments for running `line` ([`cmd_line`]): `/D` (no `AutoRun` commands from the registry), `/V:OFF` (no `!`
+/// expansion, whatever the registry says), `/S /C` and the line in double quotes, which `/S` takes off again whatever
+/// the line holds. They are given to `cmd` as they are (`raw_arg`): Rust's own quoting of an argument writes `\"`,
+/// which `cmd` does not read as a quote.
+pub fn cmd_arguments(line: &str) -> String {
+    format!("/D /V:OFF /S /C \"{line}\"")
+}
+
 /// The Windows path Wine gives this system's root by default: drive `Z:`.
 pub const WINE_ROOT: &str = "Z:\\";
 
@@ -861,6 +912,123 @@ mod tests {
             ),
             r"wine reaper.exe -renderproject 'Z:\s\it'\''s.rpp'"
         );
+    }
+
+    /// What `cmd` runs from a command line, as far as these tests need it: the percent expansion of a command line
+    /// (not a batch file: `%NAME%` of a set variable becomes its value, once, and nothing else changes; `%%` stays
+    /// `%%`), then the words split at spaces outside double quotes (the quotes dropped), and whether a character
+    /// `cmd` acts on (`& | < > ^`) stood outside quotes.
+    fn cmd_runs(line: &str, env: &[(&str, &str)]) -> (Vec<String>, bool) {
+        let mut expanded = String::new();
+        let mut rest = line;
+        while let Some(at) = rest.find('%') {
+            expanded.push_str(&rest[..at]);
+            let after = &rest[at + 1..];
+            if let Some((end, value)) = after.find('%').and_then(|end| {
+                env.iter()
+                    .find(|(k, _)| *k == &after[..end])
+                    .map(|(_, v)| (end, v))
+            }) {
+                expanded.push_str(value);
+                rest = &after[end + 1..];
+            } else {
+                expanded.push('%');
+                rest = after;
+            }
+        }
+        expanded.push_str(rest);
+        let (mut words, mut word, mut quoted, mut special, mut started) =
+            (Vec::new(), String::new(), false, false, false);
+        for c in expanded.chars() {
+            match c {
+                '"' => {
+                    quoted = !quoted;
+                    started = true;
+                }
+                ' ' | '\t' if !quoted => {
+                    if started {
+                        words.push(std::mem::take(&mut word));
+                        started = false;
+                    }
+                }
+                _ => {
+                    special |= !quoted && matches!(c, '&' | '|' | '<' | '>' | '^');
+                    word.push(c);
+                    started = true;
+                }
+            }
+        }
+        if started {
+            words.push(word);
+        }
+        (words, special)
+    }
+
+    /// F13 (review 2, 2026-12-15): on Windows a `--reaper-command` line runs through `cmd`, which does not know
+    /// `sh`'s single quotes: a path with a space split, and `&`, `%` and `^` in it were `cmd`'s to act on.
+    #[test]
+    fn a_command_line_for_cmd_keeps_the_path_whole() {
+        let env_of = |env: &[(&'static str, String)]| -> CmdEnv {
+            let mut e = env.to_vec();
+            // A variable the user has set, named like a folder of the path below.
+            e.push(("USERNAME", "someone".to_owned()));
+            e
+        };
+        let runs = |line: &str, env: &[(&'static str, String)]| {
+            let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            cmd_runs(line, &env)
+        };
+        for path in [
+            r"C:\My Songs\take 1.rpp",
+            r"C:\R&B\mix & master.rpp",
+            r"C:\100% done\%USERNAME%\x.rpp",
+            r"C:\up^down\a^^b (x86).rpp",
+            r"D:\Grüße\Ñandú 日本\song.rpp",
+        ] {
+            let (line, env) = cmd_line("reaper.exe -renderproject {project}", path, None).unwrap();
+            assert_eq!(line, r#"reaper.exe -renderproject "%ENTH_RPP_PROJECT%""#);
+            assert_eq!(env, [(CMD_PROJECT_VAR, path.to_owned())]);
+            let (words, special) = runs(&line, &env_of(&env));
+            assert_eq!(words, ["reaper.exe", "-renderproject", path], "{line}");
+            assert!(!special, "{line}");
+            // `/S` takes the outer quotes off again: the line `cmd` reads is this one.
+            let args = cmd_arguments(&line);
+            let inner = args.strip_prefix("/D /V:OFF /S /C ").unwrap();
+            assert_eq!(
+                inner.strip_prefix('"').and_then(|t| t.strip_suffix('"')),
+                Some(line.as_str())
+            );
+        }
+        // `{config}` the same way, beside a quoted program path in the template.
+        let (line, env) = cmd_line(
+            r#""C:\Program Files\REAPER (x64)\reaper.exe" -cfgfile {config} -newinst -renderproject {project}"#,
+            r"C:\a b\x.rpp",
+            Some(r"C:\c&d 100%\reaper.ini"),
+        )
+        .unwrap();
+        assert_eq!(
+            runs(&line, &env_of(&env)),
+            (
+                vec![
+                    r"C:\Program Files\REAPER (x64)\reaper.exe".to_owned(),
+                    "-cfgfile".to_owned(),
+                    r"C:\c&d 100%\reaper.ini".to_owned(),
+                    "-newinst".to_owned(),
+                    "-renderproject".to_owned(),
+                    r"C:\a b\x.rpp".to_owned(),
+                ],
+                false
+            )
+        );
+        // A `"` would end the quotes: refused (no Windows path holds one).
+        assert!(cmd_line("r {project}", r#"C:\a"b.rpp"#, None).is_err());
+        assert!(cmd_line("r {config} {project}", r"C:\a.rpp", Some(r#"C:\"x.ini"#)).is_err());
+        // What the old line did to the same paths: sh's quotes, which cmd splits.
+        let old = command_line(
+            "reaper.exe -renderproject {project}",
+            r"C:\My Songs\take 1.rpp",
+        );
+        assert_ne!(runs(&old, &[]).0.len(), 3);
     }
 
     #[test]

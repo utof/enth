@@ -126,6 +126,21 @@ def pluck_attack(click_entry):
     return p
 
 
+# Lane SNG (2026-12-15), after the first listening review ("The attack layer on a pluck made a much more obvious
+# click. I'd keep the latter low in a sparse mix."): the same layer at 10 %, a quarter of the heard 40 % (-12 dB), the
+# level docs/dsp/attack.md suggests to start from in a sparse mix. `pluck-attack` stays as the listener heard it.
+LOW_LEVEL = 10
+
+
+def pluck_attack_low(click_entry):
+    p = pluck_attack(click_entry)
+    p["meta"]["name"] = "TEX pluck: after, the layer low"
+    p["meta"]["description"] = ("The same pluck with the attack layer at 10 % (velocity 50 %), a quarter of "
+                                "pluck-attack's level: the starting point for a sparse mix.")
+    p["generators"][-1]["params"]["level"] = LOW_LEVEL
+    return p
+
+
 def pad_before():
     p = template("pad_2osc")
     p["meta"] = {"name": "TEX pad: before", "description": "The pad_2osc template held still: two detuned saws "
@@ -202,6 +217,7 @@ def main():
     patches = {
         "pluck-before": pluck_before(),
         "pluck-attack": pluck_attack(click_entry),
+        "pluck-attack-low": pluck_attack_low(click_entry),
         "pad-before": pad_before(),
         "pad-grain": pad_grain(texture_entry),
     }

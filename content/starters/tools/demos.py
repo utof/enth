@@ -26,16 +26,21 @@ def curve(points, key="value"):
 
 
 DEMOS = {
-    # A sung line: a slurred climb, a scoop into the long note, vibrato that grows on it, a vowel that opens and a
-    # fall at the end; pressure swells the long notes (effort), timbre leans the vowel.
+    # A sung line: an airy pickup into a slurred climb, a tongue closure slurred inside the line (the Closure macro
+    # alone) and one placed between two notes (the macro and a 60 ms gap: the breath comes back first, then the
+    # voicing), a scoop into the long note, vibrato that comes in late on it, a vowel that opens; the last note
+    # softens (Effort down) and ends on its air. Pressure swells the long notes (effort), timbre leans the vowel.
+    # Lane SNG (2026-12-15) added the two closures, the gap before the long note and the softening at the end.
     "sung-lead": {
         "dur_s": 9.0,
-        "notes": [n("G3", 0.0, 1.25, 90), n("C4", 1.15, 2.4, 96), n("D4", 2.3, 3.15, 100), n("E4", 3.1, 5.6, 108),
+        "notes": [n("G3", 0.0, 1.25, 90), n("C4", 1.15, 2.4, 96), n("D4", 2.3, 3.04, 100), n("E4", 3.1, 5.6, 108),
                   n("F4", 5.5, 6.2, 100), n("E4", 6.1, 8.0, 96)],
         "bend": curve([(0, 0), (3.1, -100), (3.28, 0), (7.6, 0), (8.0, -200)], "cents"), "bend_range": 2,
         "controls": ramp("macro1", [(0, 0.2), (2.4, 0.55), (4.6, 0.85), (6.2, 0.4), (8.0, 0.6)])
         + ramp("macro4", [(0, 0.15), (3.7, 0.15), (5.4, 0.75), (5.6, 0.3), (6.8, 0.3), (7.8, 0.6)])
-        + ramp("macro3", [(0, 0.35), (3.1, 0.45), (4.8, 0.75), (6.5, 0.4)]),
+        + ramp("macro3", [(0, 0.35), (3.1, 0.45), (4.8, 0.75), (6.5, 0.4), (8.0, 0.1)])
+        + ramp("macro5", [(0, 0.0), (2.26, 0.0), (2.29, 1.0), (2.33, 1.0), (2.42, 0.0), (2.98, 0.0), (3.04, 1.0),
+                          (3.10, 1.0), (3.18, 0.0)]),
         "pressure": curve([(0, 0.25), (1.2, 0.45), (3.1, 0.4), (4.6, 0.95), (5.6, 0.5), (7.5, 0.7), (8.0, 0.2)]),
         "timbre": curve([(0, -0.3), (3.0, 0.0), (4.8, 0.5), (6.5, -0.2), (8.0, 0.1)]),
     },

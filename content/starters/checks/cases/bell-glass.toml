@@ -32,13 +32,14 @@ schema = 1
 engine = "0.4.0"
 meta = { name = "Bell Glass", description = "A struck bell (modal modes) under a glass of free partials, each partial dying at its own rate.", tags = ["bell", "keys"] }
 voice = { mode = "poly", polyphony = 12, amp_env = "env1" }
-master = { level = -11.2 }
+master = { level = -11.0 }
 generators = [
     { id = "partials1", kind = "partials", params = { phase_mode = "reset", level = 55, detune = 3, seed = 3, r1 = 1.0, r2 = 2.32, r3 = 4.25, r4 = 6.63, r5 = 9.38, l1 = 0.0, l2 = -4.0, l3 = -9.0, l4 = -14.0, l5 = -20.0, l6 = -60.0, l7 = -60.0, l8 = -60.0, l9 = -60.0, l10 = -60.0, l11 = -60.0, l12 = -60.0, l13 = -60.0, l14 = -60.0, l15 = -60.0, l16 = -60.0, d1 = 6000.0, d2 = 3500.0, d3 = 2000.0, d4 = 1200.0, d5 = 800.0 } },
     { id = "noise1", kind = "noise", params = { color = "white", level = 0 } },
 ]
 voice_fx = [
     { id = "filter1", kind = "svf", params = { mode = "lp", cutoff = 1200, resonance = 0 } },
+    { id = "filter2", kind = "svf", params = { mode = "lp", cutoff = 14000, resonance = 0 } },
     { id = "modal1", kind = "modal", params = { strike = 3, gain = -18, mix = 60, structure = 0, brightness = 50, damping = 0, position = 10, keytrack = 100, semi = 0, r1 = 0.5, r2 = 1.0, r3 = 1.2, r4 = 1.5, r5 = 2.0, r6 = 2.5, r7 = 3.0, r8 = 4.0, l1 = -6.0, l2 = 0.0, l3 = -3.0, l4 = -6.0, l5 = -4.0, l6 = -10.0, l7 = -12.0, l8 = -15.0, l9 = -60.0, l10 = -60.0, l11 = -60.0, l12 = -60.0, l13 = -60.0, l14 = -60.0, l15 = -60.0, l16 = -60.0, d1 = 6000.0, d2 = 4000.0, d3 = 3000.0, d4 = 2500.0, d5 = 2000.0, d6 = 1400.0, d7 = 1000.0, d8 = 700.0 } },
 ]
 fx = [
@@ -60,6 +61,7 @@ routes = [
     { src = "macro2", dst = "env1.decay", depth = -40 },
     { src = "macro3", dst = "modal1.structure", depth = -60 },
     { src = "macro4", dst = "modal1.semi", depth = -12.5 },
+    { src = "key", dst = "filter2.cutoff", depth = -100 },
 ]
 macros = [
     { value = 0.5, name = "Hardness" },

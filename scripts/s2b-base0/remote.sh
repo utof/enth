@@ -8,9 +8,9 @@
 #   remote.sh quality [MAX_S]    the next slice of Q48 at the 15-minute budget
 #   remote.sh fetch              print the records as a base64 tar (the runner's log carries them home)
 #
-# Everything is kept under $BASE0_OUT (default /home/isaac/utof/enth-train/base0).
+# Everything is kept under $BASE0_OUT (default $HOME/utof/enth-train/base0; set it to keep the runs elsewhere).
 set -eu
-O=${BASE0_OUT:-/home/isaac/utof/enth-train/base0}
+O=${BASE0_OUT:-$HOME/utof/enth-train/base0}
 COMMIT=fb2ce13
 BANK_SHA=66d5f3808b5b9d6f14a28c049bee6ef65555a840f13e8f0ac58ae9c5e351a72c
 MODEL_SHA=01ad8d68b7bdbdfc7ac89be6f0c35d77c71a4f5b01f0b90b774f357894d00bc0
