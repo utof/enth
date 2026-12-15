@@ -2409,6 +2409,64 @@ fn refine_without_a_reference_says_what_it_judged_against() {
     assert_eq!(r["start_score"], jr["overall"], "{}", o.stdout);
 }
 
+/// F4 (rv3): when no reward window has anything to score (a side focus on a target with L = R, a target that is
+/// silent over the windows), every candidate got score 0 and verdict `ok`, a silent one included. Now an error that
+/// names the windows.
+#[test]
+fn nothing_to_score_is_an_error_not_ok() {
+    let s = Scratch::new("phrase_nothing_to_score");
+    let (bl, _) = render(&bass_patch(700.0, 30.0, "", -6.0, 0.0), BASS_PERF);
+    let mono = s.path("mono.wav");
+    write_wav(&mono, &bl, &bl);
+    let silence = s.path("silence.wav");
+    let zeros = vec![0.0f32; bl.len()];
+    write_wav(&silence, &zeros, &zeros);
+    let perf = s.write("bass.perf.json", BASS_PERF);
+    let saw = s.write("saw.patch.json", &bass_patch(550.0, 22.0, "", -6.0, 0.0));
+    let silent = s.write(
+        "silent.patch.json",
+        &bass_patch(550.0, 22.0, "", -6.0, 0.0).replace(r#""level":80"#, r#""level":0"#),
+    );
+    let side = s.write(
+        "side.phrase.json",
+        &format!(
+            r#"{{"target":"{mono}","perf":"{perf}","windows":[{{"name":"scoop","start_s":0.0,"end_s":1.95,"focus":{{"channel":"side"}}}}]}}"#
+        ),
+    );
+    let quiet = s.write(
+        "quiet.phrase.json",
+        &format!(
+            r#"{{"target":"{silence}","perf":"{perf}","windows":[{{"name":"scoop","start_s":0.0,"end_s":1.95}},{{"name":"fall","start_s":3.5,"end_s":4.9,"focus":{{"kind":"band"}}}}]}}"#
+        ),
+    );
+    let mut wrong = Vec::new();
+    for (tag, spec) in [("side", &side), ("silence", &quiet)] {
+        for p in [&saw, &silent] {
+            let o = run(&["phrase", "judge", p, "--spec", spec]);
+            let v = json(&o);
+            eprintln!(
+                "PHRASE: nothing to score {tag} {}: exit {} {} {} score {} error {} {}",
+                p.rsplit('/').next().unwrap_or(""),
+                o.code,
+                v["overall"]["verdict"],
+                v["overall"]["flags"],
+                v["overall"]["score"],
+                v["error"],
+                v["message"]
+            );
+            let named = v["message"].as_str().is_some_and(|m| m.contains("scoop"));
+            if o.code != 3 || v["error"] != "nothing_to_score" || !named {
+                wrong.push(format!("{tag} {p}: {}", o.stdout));
+            }
+        }
+        let o = run(&["phrase", "rank", &saw, &silent, "--spec", spec]);
+        if o.code != 3 {
+            wrong.push(format!("{tag} rank: {}", o.stdout));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// F8 (rv3): the output schema said `drown_db` "0 or more drowns it", while the guard fires at 3 dB (and, with a
 /// reference, 3 dB over the reference's).
 #[test]

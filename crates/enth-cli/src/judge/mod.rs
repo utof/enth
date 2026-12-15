@@ -1442,6 +1442,27 @@ pub struct Against {
     own_base: Option<Vec<Option<f64>>>,
 }
 
+impl Against {
+    /// Whether any candidate can be scored here: scored cells holding some of the target's energy. [`read`] gives no
+    /// distance (`None`) otherwise, for every candidate alike (lane FXJ, rv3 F4).
+    pub fn scorable(&self) -> bool {
+        self.scored_cells > 0 && self.scored_energy() > 0.0
+    }
+
+    /// The target's energy over the scored cells, summed in [`read`]'s order.
+    fn scored_energy(&self) -> f64 {
+        let mut ea = 0.0;
+        for (f, sc) in self.scored.iter().enumerate() {
+            for (i, s) in sc.iter().enumerate() {
+                if *s {
+                    ea += self.m.excess[f][i];
+                }
+            }
+        }
+        ea
+    }
+}
+
 fn pct(x: f64) -> String {
     format!("{} %", (x * 100.0).round())
 }

@@ -939,6 +939,7 @@ fn sides(l: &Loaded, ev: &Evaluator, reference: Option<&Patch>) -> Result<Sides,
             }
         })
         .collect();
+    nothing_to_score(l, &against)?;
     let reference = ref_audio.map(|audio| {
         let readings = readings(l, &against, &audio);
         (audio, readings)
@@ -948,6 +949,46 @@ fn sides(l: &Loaded, ev: &Evaluator, reference: Option<&Patch>) -> Result<Sides,
         reference,
         ref_tuning,
     })
+}
+
+/// Lane FXJ (rv3 F4): when no reward window has anything to score in the target, every candidate, a silent one too,
+/// would score 0 and be `ok`: an error instead, naming each window and what its focus read.
+fn nothing_to_score(l: &Loaded, against: &[Against]) -> Result<(), CliError> {
+    let rewards: Vec<(&Window, &Against)> = l
+        .windows
+        .iter()
+        .zip(against)
+        .filter(|(w, _)| w.spec.role == Role::Reward)
+        .collect();
+    if rewards.is_empty() || rewards.iter().any(|(_, a)| a.scorable()) {
+        return Ok(());
+    }
+    let what: Vec<String> = rewards
+        .iter()
+        .map(|(w, a)| {
+            format!(
+                "{} ({}): {}",
+                w.spec.name,
+                focus_line(w),
+                if a.scored_cells == 0 {
+                    format!(
+                        "none of its {} cells could be scored ({} masked, {} shared with another family)",
+                        a.cells, a.masked, a.ambiguous
+                    )
+                } else {
+                    "the target is silent there".to_owned()
+                }
+            )
+        })
+        .collect();
+    Err(error::invalid(
+        "nothing_to_score",
+        format!(
+            "no reward window has anything of the target to score, so every patch would score 0 and pass: {}",
+            what.join("; ")
+        ),
+        "check target_offset_s (performance time 0 sits that far into the target), that the target plays in the windows, the focus band, and the channel (a mono target, or one with L = R, has no side)",
+    ))
 }
 
 /// What a candidate's own patch says about its notes against the reference's (lane JDG): kept when its tuning is

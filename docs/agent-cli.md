@@ -1180,6 +1180,7 @@ enth phrase refine v7.patch.json --spec phrase.json --free filter1,env2 --protec
 | 2 | `perf_required`, `target_required`, `reference_required` | No performance; no target; a protect window and no reference |
 | 2 | `too_many_candidates`, `bad_free`, `bad_protect`, `bad_macro_base`, `bad_macro`, `macro_has_moves`, `bad_budget`, `bad_stop_at`, `bad_seconds`, `bad_workers`, `bad_perf` | More than 32 candidates; a refine flag out of range; `--macro` naming a macro the patch lacks or the performance moves |
 | 3 | `past_the_end`, the decoder's codes, the patch codes | The target ends before the last window; a target or patch that does not load |
+| 3 | `nothing_to_score` | No reward window has anything of the target to score (lane FXJ: a `side` focus on a target with L = R, a `target_offset_s` into silence, a band where the target is silent): every patch, a silent one too, would score 0 and pass. The message names each window, its focus and why; a spec with only protect windows is not affected |
 | 4 | `render_failed`, `write_failed`, the solver's codes | A render, the clips or `--out` cannot be made |
 | 5 | `file_not_found` | The spec, target, performance, a patch or the reference is missing |
 
