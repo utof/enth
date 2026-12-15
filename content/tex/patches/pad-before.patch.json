@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "TEX pad: before",
+    "description": "The pad_2osc template held still: two detuned saws through a low-pass at 1.8 kHz (its LFO route removed), a slow swell and some reverb; the master at -14 dB so a three-note chord does not clip.",
+    "tags": [
+      "pad",
+      "tex-kit"
+    ]
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": -14
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "fine": -8
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "fine": 8,
+        "level": 80
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 1800,
+        "resonance": 10
+      }
+    }
+  ],
+  "fx": [
+    {
+      "id": "reverb1",
+      "kind": "reverb",
+      "params": {
+        "wet": -12
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 600,
+        "decay": 800,
+        "sustain": 85,
+        "release": 1500
+      }
+    }
+  ]
+}

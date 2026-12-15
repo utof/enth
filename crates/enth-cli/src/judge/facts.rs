@@ -71,8 +71,9 @@ pub enum How {
     SyncToFirst,
     /// Moves the pitch around its centre (a slow wobble, a per-cycle jitter), as a vibrato route does: no one size.
     Wobble,
-    /// Lane TEX's `attack`, which plays an asset at the asset's own pitch: `track` on plays it at the note's distance
-    /// from `root` (off: every note at the asset's own speed). A change of either moves the pitch, by no one size.
+    /// Lane TEX's `attack` and `grain`, which play an asset at the asset's own pitch: `track` on plays it at the note's
+    /// distance from `root` (off: every note at the asset's own speed). A change of either moves the pitch, by no one
+    /// size.
     FromRoot,
 }
 
@@ -421,6 +422,20 @@ pub static ROWS: &[Facts] = &[
         &["start"],
         Partials::Harmonic,
         "plays its asset once per note at the asset's own pitch plus semi and fine, from the note's distance to root with track on (off: one pitch on every note); a click or breath has none, and the judge counts it as a layer on the note",
+    ),
+    // Lane TEX: the same pitch rule, each grain scattered around it by pitch_spread.
+    generator(
+        ModuleKind::Grain,
+        &[
+            key("semi", How::Offset),
+            key("fine", How::Offset),
+            key("track", How::FromRoot),
+            key("root", How::FromRoot),
+            key("pitch_spread", How::Wobble),
+        ],
+        &["position", "position_spread", "length", "density"],
+        Partials::Harmonic,
+        "reads its asset as a cloud of grains at the asset's own pitch plus semi and fine, from the note's distance to root with track on (off: one pitch on every note); pitch_spread scatters each grain's pitch around it, and short dense grains add sidebands at the density",
     ),
 ];
 

@@ -92,11 +92,9 @@ fn heavy_safety() -> common::Prepared {
     common::prepare(&p, VOICES, SECONDS)
 }
 
-/// `attack` (lane TEX) plays nothing without an asset, so its case gives `attack2` (at its defaults: key tracking off)
-/// a synthesised 2 s noise at 44.1 kHz (a 32-bit LCG): every voice reads it for the whole second at a step of 0.919
-/// frames, as a recorded layer plays. The bank is built in the setup (at compile), outside the count.
-fn attack(kind: ModuleKind) -> common::Prepared {
-    let mut p = common::patch_with(kind);
+/// `p` with a synthesised 2 s noise at 44.1 kHz (a 32-bit LCG) put in and given to `module` (lane TEX's kinds play
+/// nothing without an asset). The bank is built in the setup (at compile), outside the count.
+fn with_noise(mut p: Patch, module: &str) -> Patch {
     let mut x: u32 = 1;
     let noise: Vec<i16> = (0..88_200)
         .map(|_| {
@@ -105,7 +103,7 @@ fn attack(kind: ModuleKind) -> common::Prepared {
         })
         .collect();
     let a = Arc::new(Asset::from_pcm(44_100, noise).expect("a valid asset"));
-    let id = ModuleId::new("attack2").expect("valid id");
+    let id = ModuleId::new(module).expect("valid id");
     for op in [
         Op::SetAsset {
             id: a.id(),
@@ -116,16 +114,59 @@ fn attack(kind: ModuleKind) -> common::Prepared {
             asset: Some(a.id()),
         },
     ] {
-        enth_patch::apply(&mut p, op).expect("attack2 takes the asset");
+        enth_patch::apply(&mut p, op).expect("the module takes the asset");
     }
-    common::prepare(&p, VOICES, SECONDS)
+    p
+}
+
+/// `attack` (lane TEX): `attack2` at its defaults (key tracking off) reads the noise for the whole second at a step of
+/// 0.919 frames, as a recorded layer plays.
+fn attack(kind: ModuleKind) -> common::Prepared {
+    common::prepare(
+        &with_noise(common::patch_with(kind), "attack2"),
+        VOICES,
+        SECONDS,
+    )
+}
+
+/// `grain` (lane TEX): `grain2` at its defaults (20 grains a second of 80 ms: 1.6 sounding on average) reads the
+/// noise.
+fn grain(kind: ModuleKind) -> common::Prepared {
+    common::prepare(
+        &with_noise(common::patch_with(kind), "grain2"),
+        VOICES,
+        SECONDS,
+    )
+}
+
+/// `grain` at its ceiling: 100 grains a second of 500 ms, so all eight of a voice sound all the time (the rest are
+/// skipped), with every spread wide. What a voice can cost at most.
+fn grain_full(kind: ModuleKind) -> common::Prepared {
+    use enth_patch::catalogue::GrainParam;
+    let mut p = common::patch_with(kind);
+    let m = p
+        .generators
+        .iter_mut()
+        .find(|m| m.kind == ModuleKind::Grain)
+        .expect("the grain module");
+    for (k, v) in [
+        (GrainParam::Density, 100.0),
+        (GrainParam::Length, 500.0),
+        (GrainParam::PositionSpread, 100.0),
+        (GrainParam::PitchSpread, 12.0),
+        (GrainParam::StereoSpread, 100.0),
+    ] {
+        m.values[k.index()] = v;
+    }
+    common::prepare(&with_noise(p, "grain2"), VOICES, SECONDS)
 }
 
 // Budgets: measured 2026-12-15 on x86_64 Linux with the pinned toolchain (lane SAF's merge of main 90292ee2), plus
 // 10 %, rounded up to 1,000 (`cargo xtask cost --save` keeps the counts; docs/dsp/cost.md has the table).
 // `glottis`: lane GLO, 2026-12-15, on its merge of main c40de6dd.
 // `pad`: lane PAD, 2026-12-15 (172,512,545; the stereo voice path a `pad` turns on is part of its own cost).
-// `attack`: lane TEX, 2026-12-15 (provisional until measured with the grain kind, before the lane's last commit).
+// `attack`, `grain`, `grain_full`: lane TEX, 2026-12-15, on its merge of main 11c2d095 (130,648,466, 251,704,463 and
+// 1,008,896,430; each with the 2 s noise asset its setup gives it).
 #[library_benchmark]
 #[bench::base_16v(setup = base, config = common::budget(41_271_000))]
 #[bench::init_16v(setup = init, config = common::budget(71_743_000))]
@@ -166,7 +207,9 @@ fn reference(p: common::Prepared) -> f32 {
 #[bench::modal(args = (ModuleKind::Modal,), setup = kind, config = common::budget(141_357_000))]
 #[bench::pad(args = (ModuleKind::Pad,), setup = kind, config = common::budget(189_764_000))]
 #[bench::string(args = (ModuleKind::String,), setup = kind, config = common::budget(116_352_000))]
-#[bench::attack(args = (ModuleKind::Attack,), setup = attack, config = common::budget(150_000_000))]
+#[bench::attack(args = (ModuleKind::Attack,), setup = attack, config = common::budget(143_714_000))]
+#[bench::grain(args = (ModuleKind::Grain,), setup = grain, config = common::budget(276_875_000))]
+#[bench::grain_full(args = (ModuleKind::Grain,), setup = grain_full, config = common::budget(1_109_787_000))]
 fn module_kind(p: common::Prepared) -> f32 {
     common::render(p)
 }

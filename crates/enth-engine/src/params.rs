@@ -122,10 +122,11 @@ use enth_patch::catalogue::StringParam;
 
 param_index!(StringParam);
 
-// Lane TEX (the hidden `attack` kind).
-use enth_patch::catalogue::AttackParam;
+// Lane TEX (the hidden `attack` and `grain` kinds).
+use enth_patch::catalogue::{AttackParam, GrainParam};
 
 param_index!(AttackParam);
+param_index!(GrainParam);
 
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]

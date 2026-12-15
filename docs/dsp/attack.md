@@ -28,13 +28,13 @@ enth params attack                                          # the 9 parameters
 
 Per voice, from the note-on:
 
-- **Once per note.** The read starts at `start` into the sound and runs at a step $ source frames per output sample until the sound's end, or until `length` (in ms of what is heard), then fades out with a raised cosine over `fade`; after that the voice writes zeros and reads nothing, whatever the gate does. `length` at its top (20 s) means the whole sound.
+- **Once per note.** The read starts at `start` into the sound and runs at a step $s$ source frames per output sample until the sound's end, or until `length` (in ms of what is heard), then fades out with a raised cosine over `fade`; after that the voice writes zeros and reads nothing, whatever the gate does. `length` at its top (20 s) means the whole sound.
 - **The step**, per 32-sample segment, from the segment's mean pitch (so bends and glide are followed within a segment):
 
-  651048s = \frac{r_\text{asset}}{f_s}\; 2^{\,(\tau\,(p - \text{root}) + \text{semi} + \text{fine}/100)/12}, \qquad \tau = \begin{cases}1 & \text{track on}\ 0 & \text{off}\end{cases}651048
+  $$s = \frac{r_\text{asset}}{f_s}\; 2^{\,(\tau\,(p - \text{root}) + \text{semi} + \text{fine}/100)/12}, \qquad \tau = \begin{cases}1 & \text{track on}\\ 0 & \text{off}\end{cases}$$
 
   in `f64` through the pinned `libm` (`exp2`), rounded once to 32.32 fixed point. With `track` off every key plays the sound at its own speed (a click, a breath, a hammer); with it on, `root` plays it as recorded and 12 keys up twice as fast.
-- **Level**: `level` (linear %) ramped per segment, times the velocity gain  - v_s + v_s\,v$ ($ = `velocity`, $ the note's velocity) and the envelope, both taken at the segment's ends and ramped between.
+- **Level**: `level` (linear %) ramped per segment, times the velocity gain $1 - v_s + v_s\,v$ ($v_s$ = `velocity`, $v$ the note's velocity) and the envelope, both taken at the segment's ends and ramped between.
 - **Declicks, per sample.** A note that starts inside the sound (`start` > 0) fades in with a raised cosine over 1 ms. A **mono retrigger** (a note-on on a voice that sounds, `voice.mode` mono) restarts the sound while the old read fades out with a raised cosine over 2.5 ms, at the new step. A new note on a free voice starts the sound as recorded (at `start` 0 its first sample is the asset's).
 - **Audio routes out** carry the output before `level` (with the envelope and velocity), as every generator's.
 
@@ -43,11 +43,11 @@ Per voice, from the note-on:
 Prepared once per asset at plan compile (off the audio thread), kept per thread by the asset's id while a plan holds it, shared behind an `Arc` by every module, plan and snapshot that plays it:
 
 1. **A 1 ms raised-cosine fade to exactly 0** on the sound's last millisecond (a sound cut mid-wave never clicks at its end).
-2. **2× upsampling** by a half-band Kaiser FIR designed for 90 dB (pass to 0.225, stop from 0.275 of the doubled rate: flat within 0^{-4}$ to 0.45 of the asset's rate, at most \times10^{-5}$ = −88 dB from 0.55).
-3. **Mip levels**: level $ is level -1$ low-passed (pass 0.1125, stop 0.1375 of its rate, the same Kaiser design) and decimated 2:1, while it keeps 4 samples; at most 8 levels. Every level keeps its filters' tails, so nothing is cut.
+2. **2× upsampling** by a half-band Kaiser FIR designed for 90 dB (pass to 0.225, stop from 0.275 of the doubled rate: flat within $10^{-4}$ to 0.45 of the asset's rate, at most $4\times10^{-5}$ = −88 dB from 0.55).
+3. **Mip levels**: level $k$ is level $k-1$ low-passed (pass 0.1125, stop 0.1375 of its rate, the same Kaiser design) and decimated 2:1, while it keeps 4 samples; at most 8 levels. Every level keeps its filters' tails, so nothing is cut.
 4. **Pre-emphasis**: a 65-tap linear-phase FIR on every level, the inverse of the read polynomial's response (held above 0.25), designed by Simpson integration and a Kaiser window ($\beta$ = 8), normalised at DC.
-5. **The read**: Olli Niemitalo's 6-point, 5th-order polynomial "optimal" for 2× oversampled input (deip.pdf, section 6.13; THIRD_PARTY_NOTICES.md) on level $, at the position \cdot 2^{1-k}$ level samples, the fraction from the 32.32 position's top 24 bits. Everything up to here is `f64` with `libm`, rounded to `f32` once; the read is `f32` (no FMA), so the bits are the same on x86_64, AArch64 and wasm32.
-6. **The level** per segment: the finest $ with  \le 2^k$ (so whatever the level holds lands below 0.45 of the output rate), rising at once and falling only a semitone late (hysteresis), and a change crossfades the two levels' reads linearly over the segment.
+5. **The read**: Olli Niemitalo's 6-point, 5th-order polynomial "optimal" for 2× oversampled input (deip.pdf, section 6.13; THIRD_PARTY_NOTICES.md) on level $k$, at the position $x\cdot 2^{1-k}$ level samples ($x$ in source frames), the fraction from the 32.32 position's top 24 bits. Everything up to here is `f64` with `libm`, rounded to `f32` once; the read is `f32` (no FMA), so the bits are the same on x86_64, AArch64 and wasm32.
+6. **The level** per segment: the finest $k$ with $s \le 2^k$ (so whatever the level holds lands below 0.45 of the output rate), rising at once and falling only a semitone late (hysteresis), and a change crossfades the two levels' reads linearly over the segment.
 
 **Why this resampler.** At 2× oversampling the optimal polynomial's images are about 118 dB down (its modified SNR in the paper is 111.4 dB, against 35 dB for 6-point Lagrange or Hermite of the same order at 2×), so the half-band filter sets the floor. The price is a droop the paper expects a pre-emphasis to fix (section 8): −1.117 dB at 0.1 and −5.762 dB at 0.225 of the level's rate without it, within 0.05 dB to 0.225 with it. Rejected: linear or 4-point Hermite on the raw samples (far higher images and a dull top, by the paper's tables), a windowed sinc per output sample (tens of taps per voice-sample, and the mip levels would still be needed for transposition up), resampling the whole sound per note (allocation and work at note-on, on the audio thread).
 
@@ -57,11 +57,11 @@ From `crates/enth-dsp/src/sample/tests.rs` and `crates/enth-engine/tests/attack.
 
 | What | Measured |
 | --- | --- |
-| A 440 Hz sine read at its own speed (48 kHz into 48 kHz), largest error | .06\times10^{-6}$ of the peak (−119.5 dB) |
+| A 440 Hz sine read at its own speed (48 kHz into 48 kHz), largest error | $1.06\times10^{-6}$ of the peak (−119.5 dB) |
 | The read between samples, 480 Hz … 19.2 kHz at 48 kHz | within 0.29 % (0.05 dB) of the sine |
 | Pass band, polynomial and pre-emphasis together | flat within 0.05 dB to 0.45 of the asset's rate |
 | The polynomial's images (0.775 … 1.225 of the level's rate) | below −117 dB |
-| Every mip level, a 6 kHz tone on levels 3 and up | below /bin/bash.5\times10^{-4}$ |
+| Every mip level, a 6 kHz tone on levels 3 and up | below $5\times10^{-5}$ (80 dB under the tone) |
 | Pitch: track on, key 72 (root 60); a fifth down; root 72; a +2 st bend; track off with semi +12, fine −50 at keys 40 and 90; 22.05 kHz and 96 kHz assets at 48 kHz | within 0.05 ct (0.0000 ct printed) |
 | The end of a 200 ms sound | silent 44 samples after its last frame (the filters' tails) |
 | `length` 50 ms, `fade` 20 ms | silent from sample 3359 (70 ms = 3360) |
@@ -70,7 +70,7 @@ From `crates/enth-dsp/src/sample/tests.rs` and `crates/enth-engine/tests/attack.
 
 **Aliasing**, measured with the repo's harness (`enth_dsp::alias`): a band-limited saw on middle C (harmonics to 21.6 kHz, 0.45 of 48 kHz; 131,072 frames, the asset cap) with `track` on, from two octaves down to three up, in dB of the harmonics. Up to key 78 the harness's own measure (32,768 samples); above, the sound is shorter than that and a short window (8,192, ±4 bins) measures it:
 
-| Key | $ | Alias |
+| Key | $f_0$ | Alias |
 | --- | --- | --- |
 | 36 | 65.4 Hz | −89.6 dB |
 | 48 | 130.8 Hz | −88.8 dB |
@@ -99,7 +99,7 @@ A plan that keeps the asset (any edit but the binding and the data) rebuilds not
 
 ## Cost
 
-The `attack` case of `benches/cost.rs`: `attack2` at its defaults (track off) playing a synthesised 2 s noise at 44.1 kHz, so all 16 voices read for the whole second at a step of 0.919. Measured with the grain kind before the lane's last commit (docs/dsp/cost.md).
+The `attack` case of `benches/cost.rs`: `attack2` at its defaults (track off) playing a synthesised 2 s noise at 44.1 kHz, so all 16 voices read for the whole second at a step of 0.919. Measured 2026-12-15 on the lane's merge of main `11c2d095`: 130,648,466 instructions against `base_16v`'s 37,803,740, so about 1,930 per frame and 121 per voice-sample (the 6-point read of the 2x bank and the envelope's and the level's ramps). The limit in `cost.rs` is 143,714,000 (+10 %). A real attack layer is a few tens of milliseconds long; once its sound has ended a voice skips the read, and only a pitch `exp2` and the level ramp per segment remain (docs/dsp/cost.md).
 
 ## The comparison kit
 

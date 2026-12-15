@@ -1,4 +1,5 @@
-//! Asset bindings on lane TEX's `attack` (the first kind that plays an asset; docs/assets.md): a module's `asset`
+//! Asset bindings on lane TEX's `attack` (the first kind that plays an asset; docs/assets.md; `grain` shares an entry
+//! with it below): a module's `asset`
 //! round-trips through the file, the ops and their inverses (removing the module and putting it back restores it),
 //! the wire form and the diff; the hashes see it, the canonical form follows a relabel and drops a disabled module's
 //! binding; an entry a module plays cannot be removed and its change is heard. Every sound is synthesised here.
@@ -67,10 +68,57 @@ fn with_attack(a: &Arc<Asset>) -> Patch {
 }
 
 #[test]
-fn attack_is_the_kind_that_plays_an_asset() {
-    assert_eq!(ASSET_KINDS, &[ModuleKind::Attack]);
+fn attack_and_grain_are_the_kinds_that_play_an_asset() {
+    assert_eq!(ASSET_KINDS, &[ModuleKind::Attack, ModuleKind::Grain]);
     assert!(ModuleKind::Attack.takes_asset());
+    assert!(ModuleKind::Grain.takes_asset());
     assert!(!ModuleKind::Osc.takes_asset());
+}
+
+#[test]
+fn an_attack_and_a_grain_share_one_entry() {
+    // Lane TEX part 4: one recorded sound as the attack layer and as the grain cloud's source.
+    let a = entry(4_800, 7);
+    let mut p = with_attack(&a);
+    p.generators
+        .push(ModuleInstance::new(m("grain1"), ModuleKind::Grain));
+    apply(
+        &mut p,
+        Op::UseAsset {
+            module: m("grain1"),
+            asset: Some(a.id()),
+        },
+    )
+    .unwrap();
+    validate(&p).unwrap();
+    assert_eq!(p.assets.users(&a.id()), vec![&m("attack1"), &m("grain1")]);
+    let back = load(&p.to_json()).unwrap().patch;
+    assert!(identical(&back, &p));
+    // The entry is in use while either plays it.
+    let remove = Op::SetAsset {
+        id: a.id(),
+        asset: None,
+    };
+    assert!(apply(&mut p.clone(), remove.clone()).is_err());
+    apply(
+        &mut p,
+        Op::UseAsset {
+            module: m("attack1"),
+            asset: None,
+        },
+    )
+    .unwrap();
+    assert!(apply(&mut p.clone(), remove.clone()).is_err());
+    apply(
+        &mut p,
+        Op::UseAsset {
+            module: m("grain1"),
+            asset: None,
+        },
+    )
+    .unwrap();
+    apply(&mut p, remove).unwrap();
+    assert!(p.assets.is_empty());
 }
 
 #[test]

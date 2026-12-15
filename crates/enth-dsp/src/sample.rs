@@ -587,6 +587,36 @@ thread_local! {
     static CACHE: RefCell<Vec<([u8; 32], Weak<Bank>)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Intervals of the [`rise_table`].
+pub const RISE_POINTS: usize = 1024;
+
+/// A raised cosine rising from 0 to 1, `0.5 − 0.5·cos(π·i/1024)` at `i = 0..=1024`, computed in `f64` with the
+/// pinned `libm` and rounded to `f32` once: the edges of a grain's window ([`rise`]). Built on the first call (no
+/// allocation); call it when a module is prepared, never first on the audio thread.
+#[must_use]
+pub fn rise_table() -> &'static [f32; RISE_POINTS + 1] {
+    static TABLE: OnceLock<[f32; RISE_POINTS + 1]> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut t = [0.0f32; RISE_POINTS + 1];
+        for (i, v) in t.iter_mut().enumerate() {
+            *v = (0.5 - 0.5 * libm::cos(core::f64::consts::PI * i as f64 / RISE_POINTS as f64))
+                as f32;
+        }
+        t
+    })
+}
+
+/// The raised cosine at `x` in `[0, 1]` (clamped), read from `table` ([`rise_table`]) with linear interpolation:
+/// within `10⁻⁶` of `0.5 − 0.5·cos(πx)` (the chord error, `π²/(16·1024²)`, plus `f32` rounding).
+#[inline]
+#[must_use]
+pub fn rise(table: &[f32; RISE_POINTS + 1], x: f32) -> f32 {
+    let at = x.clamp(0.0, 1.0) * RISE_POINTS as f32;
+    let i = (at as usize).min(RISE_POINTS - 1);
+    let f = at - i as f32;
+    table[i] + (table[i + 1] - table[i]) * f
+}
+
 /// The bank of the asset `id` (its samples `pcm` at `rate`): the one this thread already holds, else built now.
 #[must_use]
 pub fn shared(id: [u8; 32], rate: u32, pcm: &[i16]) -> Arc<Bank> {

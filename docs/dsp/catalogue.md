@@ -199,8 +199,11 @@ Appended after lane STR's `string` (28) and **hidden** the same way, until a lis
 | Kind | Discriminant | Section | Parameters | At its defaults | Page |
 | --- | --- | --- | --- | --- | --- |
 | `attack` | 29 | generators | 9: `level`, `start`, `track`, `root`, `semi`, `fine`, `length`, `fade`, `velocity` | Its asset played once per note from its start, at its own speed on every key (`track` off), to its end; velocity sets half the level. Silent without an asset | [attack.md](attack.md) (lane TEX, 2026-12-15) |
+| `grain` | 30 | generators (stereo) | 13: `level`, `position`, `position_spread`, `length`, `density`, `track`, `root`, `semi`, `fine`, `pitch_spread`, `shape`, `stereo_spread`, `seed` | 20 grains a second of 80 ms from the middle of its asset (±10 %), at the note's pitch from middle C, half-firm windows, half-wide pans, seed 0. Silent without an asset | [grain.md](grain.md) (lane TEX, 2026-12-15) |
 
 A short sound kept inside the patch, played once at each note's start (a click, a pick, a breath over a synthesised sustain), at its own speed or, with `track`, at the note's pitch from `root`, following bends. The sound is prepared at plan compile (2× upsampled by a half-band filter, mip levels, a pre-emphasis) and read by Niemitalo's 6-point "optimal 2×" polynomial; transposed up three octaves it shows no aliasing above PCM16's own floor. Nothing is structural (the asset is a binding; changing it recompiles the plan and the swap crossfades); `level`, `semi` and `fine` are modulatable.
+
+`grain` reads its sound as a cloud of short grains per voice: regular onsets, each grain with its own seeded start (`position` ± `position_spread`), pitch offset (`pitch_spread`) and constant-power pan (`stereo_spread`), a raised-cosine window (`shape`, edges of at least 1 ms), every sounding grain following the voice's pitch. At most 8 sound at once per voice; the cloud is scaled by $1/\sqrt{\text{overlap}}$ so its level holds as `density` and `length` change. Its draws come from its own `seed`, its id and the note's index (never the render seed), and its whole scheduler is module state, so a resumed render continues the same grains. An enabled `grain` turns the stereo voice path on. Nothing is structural; all but `track`, `root` and `seed` are modulatable (a grain takes its settings when it starts).
 
 ## S2a decisions (lane CAT, F1m)
 

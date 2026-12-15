@@ -1,6 +1,7 @@
 # ADR-0008: Audio assets travel inside the patch, content-addressed, optional and capped
 
-- Status: **Proposed** (lane TEX, 2026-12-15) — confirm when a listener has heard the attack and grain layers
+- Status: **Proposed**, built (lane TEX, 2026-12-15: the model and `enth asset`, imported cycles, the hidden `attack`
+  and `grain`) — accept when a listener has heard the attack and grain layers ([content/tex/](../../content/tex/README.md))
 - Date: 2026-12-15
 
 ## Context
@@ -54,11 +55,13 @@
    history step or a patch clone shares the samples instead of copying them. `ops_between` and the wire form
    (`asset`, `use_asset`) cover both.
 7. **Real time and determinism.** The base64 is decoded and hashed when the patch loads (host main thread in the
-   plugin), the playable buffers (a 2× upsampled level and octave-down mip levels, linear-phase Kaiser FIRs in
-   `f64` with the pinned `libm`) are built when the plan compiles, cached by id and rate and shared; the audio
-   thread reads them with a fixed-cost polynomial (Niemitalo's 6-point 5th-order "optimal 2×", 2001). Grain
-   scheduling draws from a counter-based generator keyed by the voice seed (render seed, module id, note index) and
-   the grain's serial number, never from a parameter value.
+   plugin), the playable buffers (a 2× upsampled level and octave-down mip levels, linear-phase Kaiser FIRs, and a
+   pre-emphasis for the read polynomial's droop, all in `f64` with the pinned `libm`) are built when the plan
+   compiles, cached by id and shared; the audio thread reads them with a fixed-cost polynomial (Niemitalo's 6-point
+   5th-order "optimal 2×", 2001). Grain scheduling draws from a counter-based generator keyed by the module's own
+   `seed` parameter in place of the render seed (as the `seeded` phase mode does), its id, the note index and the
+   grain's serial number, never from a sound-shaping parameter; its whole state is module state, so a resumed render
+   continues the same grains.
 8. **No bundled third-party audio.** Test and example audio is synthesised by enth's own code (ADR-0004).
 
 ## Consequences

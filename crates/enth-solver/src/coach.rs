@@ -276,7 +276,8 @@ impl Aspect {
     /// pitched source too, whose `width` spreads every harmonic into a beating band (noise when wide).
     /// Lane STR's hidden `string` rings at the note's pitch (or its own) as `modal` does; its damping and stiffness set
     /// the brightness and its decay the decay. Lane TEX's hidden `attack` plays a short recorded sound at each note's
-    /// start: it shapes the attack, and its click or breath adds brightness and noise.
+    /// start: it shapes the attack, and its click or breath adds brightness and noise. Its `grain` reads a recorded
+    /// sound as a cloud of grains at the note's pitch: brightness, noise and movement.
     fn involves(self, kind: ModuleKind) -> bool {
         use ModuleKind::{
             Adsr, Chorus, Comb, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Modal,
@@ -314,6 +315,7 @@ impl Aspect {
                     | Pad
                     | ModuleKind::String
                     | ModuleKind::Attack
+                    | ModuleKind::Grain
             ),
             Aspect::Decay => matches!(kind, Adsr | Mseg | Partials | Modal | ModuleKind::String),
             Aspect::Attack => matches!(kind, Adsr | Mseg | ModuleKind::Attack),
@@ -323,7 +325,15 @@ impl Aspect {
             }
             Aspect::Noisiness => matches!(
                 kind,
-                Noise | Osc | Wt | Dist | Vocal | Glottis | Pad | ModuleKind::Attack
+                Noise
+                    | Osc
+                    | Wt
+                    | Dist
+                    | Vocal
+                    | Glottis
+                    | Pad
+                    | ModuleKind::Attack
+                    | ModuleKind::Grain
             ),
             Aspect::Tremolo => matches!(kind, Lfo | Mseg),
             Aspect::Sweep => matches!(
@@ -938,6 +948,7 @@ fn route_involves(
                             | Pad
                             | ModuleKind::String
                             | ModuleKind::Attack
+                            | ModuleKind::Grain
                     )
                 )
         }
@@ -1508,6 +1519,7 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::String => "plucked string",
         // Lane TEX's hidden kind.
         ModuleKind::Attack => "attack layer",
+        ModuleKind::Grain => "grain cloud",
     }
 }
 

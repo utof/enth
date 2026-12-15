@@ -1,7 +1,9 @@
 # Audio assets in a patch (lane TEX)
 
-- **Status (2026-12-15):** Stage 0, the design, with the evidence that it holds; the parts land below it as they are
-  built. The decision is [ADR-0008](adr/0008-patch-assets.md). Nobody has listened to anything an asset plays.
+- **Status (2026-12-15):** built by lane TEX in four parts: the asset model and `enth asset` (part 1), imported
+  cycles as parameters (part 2), the hidden `attack` (part 3) and the hidden `grain` (part 4), with the comparison
+  kit [`content/tex/`](../content/tex/README.md). The decision is [ADR-0008](adr/0008-patch-assets.md). **Nobody has
+  listened to anything an asset plays.**
 - **What for.** The wishlist's "evolving textures" ([sola-recreation-wishlist.md](sola-recreation-wishlist.md)): a short
   attack layered over a synthesised sustain, imported cycles, a short grain source with deterministic position and
   pitch. Single cycles need no asset at all: their harmonics are parameters (`enth spectrum --cycle`, below).
@@ -93,6 +95,18 @@ old read out over 2.5 ms, so neither clicks. Without its asset, or with a missin
 plays. Its page is [dsp/attack.md](dsp/attack.md); its CLI is `enth asset add PATCH SOUND --to attack1` and the
 `use_asset` op ([agent-cli.md](agent-cli.md#audio-assets-in-a-patch-enth-asset)).
 
+## The `grain` kind (part 4)
+
+Kind 30, a hidden stereo generator: its asset read as a cloud of short grains per voice, `density` a second of
+`length` each, at regular onsets from the note-on, each from `position` plus a seeded scatter of `position_spread`,
+at the voice's pitch (`track`, `root`, `semi`, `fine`, bends followed by every sounding grain) plus a seeded offset
+of up to `pitch_spread`, under a raised-cosine window (`shape`) of at least 1 ms an edge, panned by a seeded
+constant-power draw within `stereo_spread`. At most 8 grains sound at once per voice (the rest are skipped), so a
+voice's work is bounded; the sum is scaled by $1/\sqrt{\text{overlap}}$. Every draw comes from the module's `seed`, its
+id and the note's index, never the render seed, and the whole scheduler (its count, next onset and every sounding
+grain's read and window) is in the module's state: an engine snapshot resumes the same grains. A grain that reaches
+the sound's end fades out over 1 ms there. Its page is [dsp/grain.md](dsp/grain.md).
+
 ## Imported cycles (part 2): no asset
 
 A single-cycle wave is one period, so everything it is fits in 24 harmonic levels as long as it is band-limited and
@@ -130,8 +144,9 @@ the caps above) that a new `wt` source reads at compile time into its mip-mapped
    S2a bank (template 1's JSON hash), the answer code's rows and `mask_v1.rs` do not change. The proof is the existing
    pinned tests passing unchanged: `enth-patch`'s `migrate` (fixture texts and `expected/*.hashes.txt`), `pre_f1m`,
    `canon`, the template and bank tests in `enth-solver`, every golden (`cargo xtask golden`, x86_64 and wasm32) and
-   `cli-equal`, plus a property test that a patch round-trips to the same text and hashes with and without the new code
-   path.
+   `cli-equal`; `tests/assets.rs` adds that a patch without assets writes no `asset` text and loads back to the same
+   patch and hashes. As built: `enth-golden --update` reported every existing case `ok` after parts 3 and 4 and
+   created only the five new `attack-*` and `grain-*` cases.
 3. **The plugin.** Decoding happens in `enth_patch::file::load` (the host's main thread on a state load,
    docs/plugin.md); buffers are built in `enth_engine::plan::compile`, which already allocates and runs off the audio
    thread; retired plans go back on the return ring and are dropped off it. Undo holds ops with `Arc<Asset>`, and

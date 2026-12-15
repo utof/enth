@@ -97,6 +97,7 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::String => "String",
         // Lane TEX's hidden kind.
         ModuleKind::Attack => "Attack",
+        ModuleKind::Grain => "Grain",
     }
 }
 
@@ -193,6 +194,15 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("attack", "track", "Track"),
     ("attack", "root", "Root"),
     ("attack", "velocity", "Vel"),
+    ("grain", "position", "Pos"),
+    ("grain", "position_spread", "Scatter"),
+    ("grain", "length", "Length"),
+    ("grain", "density", "Density"),
+    ("grain", "semi", "Semi"),
+    ("grain", "track", "Track"),
+    ("grain", "root", "Root"),
+    ("grain", "pitch_spread", "Detune"),
+    ("grain", "stereo_spread", "Width"),
 ];
 
 /// Short item labels for segments and a stepped knob's value line: (kind, key, item key, label).

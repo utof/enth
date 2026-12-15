@@ -8,7 +8,6 @@
 pub mod asset;
 pub mod audition;
 pub mod capture;
-// Lane TEX (2026-12-15): `enth spectrum --cycle`.
 pub mod create;
 pub mod cycle;
 pub mod duel;
