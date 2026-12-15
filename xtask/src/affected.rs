@@ -28,8 +28,8 @@ struct Member {
 /// Pages (files or directory prefixes) that some crates' tests read, and those crates: a change selects them (and not
 /// their dependants, which do not read the page). Checked before [`INERT`]; a name no workspace member has is skipped.
 const READ_BY: &[(&str, &str)] = &[
-    // `tests/doc_schema_ids.rs` and `tests/commands.rs` read every page and AGENTS.md; `judge/facts.rs` includes
-    // `docs/agent-cli.md`.
+    // `tests/doc_schema_ids.rs` reads every page and AGENTS.md, `tests/doc_commands.rs` the command table, and
+    // `judge/facts.rs` includes `docs/agent-cli.md`.
     ("docs/", "enth-cli"),
     ("AGENTS.md", "enth-cli"),
     // `gr1_report/docs_sync.rs`: the GR1 pages and the page they link to.

@@ -44,6 +44,8 @@ Every error object has `error`, `message`, `exit`, `hint` and `did_you_mean` (po
 
 ## Commands
 
+The table names every command and subcommand the CLI has, and no other: `tests/doc_commands.rs` sets it against `enth --help` and each command's own (lane FIX, 2026-12-15). A row whose purpose holds *Not built* (in italics, written `*Not built`) names commands that do not exist yet; the test leaves them out, and fails once such a command is built.
+
 | Command | Purpose |
 | --- | --- |
 | `enth guide [--topic expect\|ops\|descriptors\|duel\|listen]` | Print the agent workflow guide (one markdown page, at most about 6 KB) |
