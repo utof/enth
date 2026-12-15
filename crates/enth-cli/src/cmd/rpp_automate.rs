@@ -16,8 +16,13 @@
 //! The copy is read back before the command answers (`verified`). `--live` writes the same plan for the running REAPER
 //! instead (`<fx-guid>.automation.json` in the exchange folder): "enth: write automation" applies it as one undo point.
 //!
-//! **Errors:** exit 2 `which_fx`, `unknown_fx`, `other_instance`, `bad_at`, `bad_range`, `envelope_exists`,
-//! `not_a_macro`, `no_moves`, `out_exists`, `same_file`, `no_guid`, `usage`; exit 3 `bad_rpp`, `no_instance`,
+//! Only an instance in a track's or the master's FX chain is written: REAPER plays those envelopes in project time,
+//! the time the points are written in (F7 of the second review, 2026-12-15: a take FX envelope counts from the item's
+//! start, so the curve landed offset by the item's position). Any other chain is refused with `not_on_a_track`, as
+//! `rpp audition` refuses it.
+//!
+//! **Errors:** exit 2 `which_fx`, `unknown_fx`, `other_instance`, `not_on_a_track`, `bad_at`, `bad_range`,
+//! `envelope_exists`, `not_a_macro`, `no_moves`, `out_exists`, `same_file`, `no_guid`, `usage`; exit 3 `bad_rpp`, `no_instance`,
 //! `bad_performance`, `curved_join`, `automation_items`, `no_fxid`, a performance's own codes; exit 4 `write_failed`,
 //! `verify_failed`; exit 5 `file_not_found`.
 
@@ -393,6 +398,23 @@ pub fn run(a: &Args) -> Res {
             .or(receipt.as_ref().map(|r| r.instance.fx_guid.as_str())),
     )?;
     let inst = &p.instances[k];
+    // F7: the points are project times, which only a track's and the master's chain play them in.
+    if !matches!(inst.chain, "track" | "master") {
+        let why = match inst.chain {
+            "take" => {
+                "REAPER counts a take FX envelope's times from the item's start, and automate writes project times"
+            }
+            "chain" => "an FX chain file has no project time to write points in",
+            _ => {
+                "only a track's or the master's FX chain plays envelopes in project time, which automate writes"
+            }
+        };
+        return Err(error::usage(
+            "not_on_a_track",
+            format!("instance {} is in the {} chain: {why}", k + 1, inst.chain),
+            "automate an instance in a track's (or the master's) FX chain: move enth there in REAPER and save; nothing was written",
+        ));
+    }
     let bare = |g: &str| g.trim().trim_matches(['{', '}']).to_ascii_uppercase();
     if let Some(r) = &receipt
         && inst
