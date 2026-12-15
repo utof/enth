@@ -69,7 +69,7 @@ Tested at five settings (crossover 60 Hz to 1 kHz, widths 0 to 200 %, stereoize 
 
 ## Comparison kit
 
-The patches and the performance are in `content/kits/wid/`. **Nobody has listened to them yet.** From the repository root:
+The patches and the performance are in [`content/kits/wid/`](../../content/kits/wid/README.md), with its README, a `make_kit.py` that writes them and a `measure.py` that prints the numbers below (lane FIX, 2026-12-15; re-measured then: the same numbers). **Nobody has listened to them yet.** From the repository root:
 
 ```sh
 enth audition content/kits/wid/width-before.patch.json content/kits/wid/width-after.patch.json \

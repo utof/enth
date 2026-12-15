@@ -78,7 +78,7 @@ Cost ([cost.md](cost.md)): about 76 instructions per frame while it limits (its 
 
 ## Comparison kit (measured; nobody has listened)
 
-Five BEFORE/AFTER pairs, each AFTER being its BEFORE plus `{"add": "safety"}` at the defaults, made from the CLI's templates so anyone can rebuild them. Peaks from `enth render` (both channels; the true peak is its 4× reading), loudness from `enth describe` on the WAV.
+Five BEFORE/AFTER pairs, each AFTER being its BEFORE plus `{"add": "safety"}` at the defaults, made from the CLI's templates so anyone can rebuild them: the kit is [`content/saf/`](../../content/saf/README.md) (lane SAF's, moved into the repository by lane FIX on 2026-12-15; `make_kit.py ENTH` writes the patches, `measure.py ENTH` this table, re-measured on 2026-12-15: the same numbers). Peaks from `enth render` (both channels; the true peak is its 4× reading), loudness from `enth describe` on the WAV.
 
 | Pair | BEFORE | | Sample peak (dBFS) | True peak (dBTP) | Clipped (%) | LUFS-I | Max reduction (dB) | Acting (s / % of the clip) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -96,19 +96,16 @@ Five BEFORE/AFTER pairs, each AFTER being its BEFORE plus `{"add": "safety"}` at
 - `init` as it comes peaks at −3.2 dBFS, above the default knee start (−4 dBFS), so the stage takes 0.04 dB off its loudest moments: **the threshold is `ceiling − knee`, not the ceiling.** A patch that must pass untouched stays under −4 dBFS (or the stage gets a smaller knee).
 - The hot pad is extreme on purpose (23.7 dB of reduction); the bass and the ringing filter are the realistic overshoots (7–10 dB).
 
-To hear it (mono 16-bit 24 kHz clips, level-matched to −20 LUFS; `audition.json` lists each clip's gain):
+To hear it (mono 16-bit 24 kHz clips, level-matched to −20 LUFS; `audition.json` lists each clip's gain), from `content/saf/` (its README has the warm and ring pairs too):
 
 ```sh
-enth new --template pad_2osc --out hot-before.patch.json
-enth apply hot-before.patch.json --set master.level=+12dB
-cp hot-before.patch.json hot-after.patch.json
-enth apply hot-after.patch.json --ops '{"add":"safety"}'
-echo '{"schema":"enth.perf/1","dur_s":4,"notes":[{"note":"C3","vel":110,"on_s":0,"off_s":2.5},{"note":"E3","vel":110,"on_s":0,"off_s":2.5},{"note":"G3","vel":110,"on_s":0,"off_s":2.5},{"note":"B3","vel":110,"on_s":0,"off_s":2.5}]}' > chord.perf.json
 # The stage against the clean float signal (what the limiting does to the sound):
-enth audition hot-before.patch.json hot-after.patch.json --labels before,after --perf chord.perf.json --out clips-hot
+enth audition patches/hot-before.patch.json patches/hot-after.patch.json --labels before,after --perf chord.perf.json --out clips/hot
 # The stage against what an interface plays without it (BEFORE as 24-bit PCM, clipped at full scale):
-enth render hot-before.patch.json --perf chord.perf.json --bits 24 --out hot-before-pcm24.wav
-enth audition hot-before-pcm24.wav hot-after.patch.json --labels clipped,limited --perf chord.perf.json --out clips-hot-clipped
+enth render patches/hot-before.patch.json --perf chord.perf.json --bits 24 --out hot-before-pcm24.wav
+enth audition hot-before-pcm24.wav patches/hot-after.patch.json --labels clipped,limited --perf chord.perf.json --out clips/hot-clipped
 ```
+
+The hot pair is the `pad_2osc` template with `--set master.level=+12dB`, and its AFTER the same with `--ops '{"add":"safety"}'`; `chord.perf.json` is C3 E3 G3 B3 at velocity 110, held 2.5 s of 4.
 
 The first comparison is the honest one for the stage's sound: `audition` level-matches from the float render, so its BEFORE clip is the unclipped signal turned down (−29.5 dB), not what a DAC would play. The second puts the clipped PCM file beside it. What to listen for: pumping after the chord's attack (the 20 ms hold and 200 ms release), distortion on the bass's first cycles (the instant attack soft-clips the first peak), and how the ringing filter's tone changes when 10 dB comes off it.

@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "engine": "0.4.0",
+  "meta": {
+    "name": "Sub bass",
+    "description": "A saw over a sine an octave below through a dark resonant low-pass, with a fast attack and a full sustain. Mono, and notes played legato slide into each other over 40 ms. The master level is -6 dB so the sub does not clip.",
+    "tags": [
+      "bass"
+    ]
+  },
+  "voice": {
+    "mode": "mono",
+    "polyphony": 8.0,
+    "glide": 40.0,
+    "glide_mode": "legato",
+    "pan": 0.0,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": 6.0
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "semi": 0.0,
+        "fine": 0.0,
+        "level": 70.0,
+        "pw": 50.0,
+        "sync": false,
+        "table": "basic",
+        "position": 0.0,
+        "phase_mode": "free",
+        "phase": 0.0,
+        "seed": 0.0
+      }
+    },
+    {
+      "id": "osc2",
+      "kind": "osc",
+      "params": {
+        "wave": "sine",
+        "semi": -12.0,
+        "fine": 0.0,
+        "level": 100.0,
+        "pw": 50.0,
+        "sync": false,
+        "table": "basic",
+        "position": 0.0,
+        "phase_mode": "free",
+        "phase": 0.0,
+        "seed": 0.0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "filter1",
+      "kind": "svf",
+      "params": {
+        "mode": "lp",
+        "cutoff": 500.0,
+        "resonance": 25.0,
+        "keytrack": 0.0,
+        "drive": 0.0
+      }
+    }
+  ],
+  "fx": [],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 2.0,
+        "decay": 300.0,
+        "sustain": 80.0,
+        "release": 120.0,
+        "velocity": 0.0
+      }
+    }
+  ],
+  "routes": [],
+  "macros": [
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    }
+  ],
+  "slots": {}
+}

@@ -1,0 +1,1 @@
+{"schema": "enth.perf/1", "notes": [{"note": "C3", "on_s": 0, "off_s": 3.5}], "dur_s": 4, "controls": [{"control": "macro1", "time_s": 0.25, "value": 0}, {"control": "macro1", "time_s": 3.25, "value": 1, "ramp": true}]}
