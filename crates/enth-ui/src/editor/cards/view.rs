@@ -313,7 +313,8 @@ pub(crate) fn title(kind: ModuleKind, id: &ModuleId) -> String {
     }
 }
 
-/// A modulation source's short name: the module's card title ("Env 2", "LFO 1"), "Vel", "Key", "Wheel", "M3".
+/// A modulation source's short name: the module's card title ("Env 2", "LFO 1"), "Vel", "Key", "Wheel", "M3",
+/// "Press", "Timbre".
 pub fn source_name(patch: &Patch, src: &ModSource) -> String {
     match src {
         ModSource::Module(id) => match patch.find(id) {
@@ -324,6 +325,8 @@ pub fn source_name(patch: &Patch, src: &ModSource) -> String {
         ModSource::Key => "Key".to_owned(),
         ModSource::ModWheel => "Wheel".to_owned(),
         ModSource::Macro(i) => format!("M{}", i.one_based()),
+        ModSource::Pressure => "Press".to_owned(),
+        ModSource::Timbre => "Timbre".to_owned(),
     }
 }
 

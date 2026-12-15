@@ -61,6 +61,7 @@ fn kinds(session: &mut Session) -> Vec<&'static str> {
             ShellRequest::RenameParams => "rename",
             ShellRequest::MonitorBypass(_) => "monitor",
             ShellRequest::BendRange(_) => "bend",
+            ShellRequest::Mpe(_) => "mpe",
             ShellRequest::PatchEdited => "dirty",
         })
         .collect()

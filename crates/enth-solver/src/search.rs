@@ -64,10 +64,13 @@ use std::collections::VecDeque;
 use enth_dsp::util::rng::Rng;
 use enth_patch::Patch;
 
+use enth_params::{Kind, ParamSpec};
+
 use crate::cmaes::{Cmaes, CmaesError, WORST_FITNESS, default_lambda};
 use crate::heuristic::{Heuristic, PRECISE, Suggestion};
+use crate::mixed::{self, CatVar, ContVar, IntVar, Mixed, Space};
 
-pub use free::{Axis, AxisKind, FreeSet, MAX_CATEGORIES, Point};
+pub use free::{Axis, AxisKind, FreeSet, IntervalPlan, MAX_CATEGORIES, Point};
 pub use objective::{FAILED, MetricTarget, MetricWorker, Objective};
 
 /// The most categorical choices probed at once: every combination of the categorical values up to this many, else the
@@ -179,6 +182,13 @@ pub struct SearchCfg {
     pub runs_per_cycle: usize,
     /// Apply the [`Heuristic`] suggestions (when a heuristic is given). Off, every point starts from the start patch.
     pub use_heuristic: bool,
+    /// **Runs with the mixed-variable optimiser** (lane RCH, S2b, step 2; off): each run is a
+    /// [`Mixed`](crate::mixed::Mixed) (`CatCMA` with Margin, lane MIX) over the run's continuous axes, every
+    /// categorical axis (its probabilities peaked at the run's choice), every interval axis and every `Int` axis of
+    /// more than [`MAX_CATEGORIES`] values (as ordered integer variables), instead of CMA-ES on the continuous axes
+    /// alone with the categorical choice fixed. The probe, the expansions and the restarts are as before. Off, the
+    /// search is today's bit for bit.
+    pub mixed: bool,
 }
 
 impl Default for SearchCfg {
@@ -192,6 +202,7 @@ impl Default for SearchCfg {
             stop_at: None,
             runs_per_cycle: 4,
             use_heuristic: true,
+            mixed: false,
         }
     }
 }
@@ -319,6 +330,73 @@ enum Phase {
     Done,
 }
 
+/// The optimiser of the running run: CMA-ES on the continuous axes (today's), or the mixed-variable one
+/// ([`SearchCfg::mixed`]).
+#[derive(Debug)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one runner per search at a time, never in a collection"
+)]
+enum Runner {
+    Cma(Cmaes),
+    Mix(MixRun),
+}
+
+/// Where an integer variable of a mixed run writes its value.
+#[derive(Clone, Debug)]
+enum IntSlot {
+    /// A continuous axis (index into the continuous list) whose parameter is an `Int`: its plain values, in order.
+    Cont {
+        k: usize,
+        spec: &'static ParamSpec,
+        values: Vec<f64>,
+    },
+    /// An interval axis (index into the categorical list): the variable's index is the value's index.
+    Cat { k: usize },
+}
+
+/// A run of the mixed-variable optimiser and how its variables map onto the search's axes.
+#[derive(Debug)]
+struct MixRun {
+    es: Mixed,
+    /// Per continuous variable: the continuous axis it moves (scaled as CMA-ES's axes are: `v = u / scale`).
+    cont: Vec<usize>,
+    /// Per integer variable.
+    int: Vec<IntSlot>,
+    /// Per categorical variable: the categorical axis it moves.
+    cat: Vec<usize>,
+}
+
+impl MixRun {
+    /// Write a mixed point onto a point of the search (the pinned axes and the choice's values already in place).
+    fn place(&self, p: &mixed::MixedPoint, scale: &[f64], cont: &mut [f64], cat: &mut [usize]) {
+        for (&k, v) in self.cont.iter().zip(&p.cont) {
+            cont[k] = (v * scale[k]).clamp(0.0, 1.0);
+        }
+        for (slot, &i) in self.int.iter().zip(&p.int) {
+            match slot {
+                IntSlot::Cont { k, spec, values } => {
+                    cont[*k] = f64::from(spec.to_norm(values[i] as f32));
+                }
+                IntSlot::Cat { k } => cat[*k] = i,
+            }
+        }
+        for (&k, &i) in self.cat.iter().zip(&p.cat) {
+            cat[k] = i;
+        }
+    }
+}
+
+/// The initial step of a mixed run's integer variable, in its values' units: about one neighbour for a warm run,
+/// a quarter of the range for a random restart.
+fn int_step(n_values: usize, random: bool) -> f64 {
+    if random {
+        (n_values as f64 / 4.0).max(1.0)
+    } else {
+        1.0
+    }
+}
+
 /// The ask-tell state machine behind [`search`]. Drive it with [`Search::ask`] and [`Search::tell`] when the
 /// caller wants to interleave searches, show progress or cap wall-clock time itself; otherwise use [`search`].
 #[derive(Debug)]
@@ -331,6 +409,9 @@ pub struct Search {
     /// Where the start patch sits on every axis.
     start_point: Point,
     n_cont: usize,
+    /// Per continuous axis, the first-step scale an axis has before the heuristic speaks (1 = the default step;
+    /// [`Search::set_step_scales`], lane RCH's step 3).
+    step_scale: Vec<f64>,
     phase: Phase,
     choices: Vec<Choice>,
     /// Runs still to do, in order.
@@ -338,7 +419,7 @@ pub struct Search {
     /// Random-restart rounds begun.
     cycle: usize,
     runs: usize,
-    es: Option<Cmaes>,
+    es: Option<Runner>,
     run_choice: usize,
     /// The continuous axes (indices into the continuous list) the running CMA-ES moves: the choice's unpinned ones.
     run_axes: Vec<usize>,
@@ -420,6 +501,7 @@ impl Search {
             rng: Rng::new(enth_dsp::util::rng::derive(cfg.seed, SEARCH_STREAM)),
             start_point: start_point.clone(),
             n_cont,
+            step_scale: vec![1.0; n_cont],
             phase: Phase::Probe,
             choices: Vec::new(),
             todo: VecDeque::new(),
@@ -443,6 +525,150 @@ impl Search {
         })
     }
 
+    /// Set every continuous axis's first-step scale before the heuristic speaks (lane RCH, S2b, step 3: the spread of
+    /// the hypotheses and neighbours): `scales[k]` multiplies the default step on continuous axis `k` (1 = the
+    /// default), clamped to `[0.2, 2]` so it never pins an axis ([`PRECISE`] is the heuristic's) and never more than
+    /// doubles the step. The heuristic's own spreads still replace it on the axes it measures. Call it before the
+    /// first [`ask`](Self::ask); a list of another length is ignored.
+    pub fn set_step_scales(&mut self, scales: &[f64]) {
+        if scales.len() == self.n_cont && self.phase == Phase::Probe && self.choices.is_empty() {
+            self.step_scale = scales
+                .iter()
+                .map(|s| {
+                    if s.is_finite() {
+                        s.clamp(MIN_PRIOR_SCALE, MAX_PRIOR_SCALE)
+                    } else {
+                        1.0
+                    }
+                })
+                .collect();
+        }
+    }
+
+    /// The first-step scales of the continuous axes before the heuristic ([`set_step_scales`](Self::set_step_scales)).
+    #[must_use]
+    pub fn step_scales(&self) -> &[f64] {
+        &self.step_scale
+    }
+
+    /// The choice a mixed run's point belongs to: the one with its categorical values, added (as probed by this
+    /// very point) when there is none and room for one; else the running choice.
+    fn choice_for(&mut self, point: &Point, f: f64) -> usize {
+        if let Some(c) = self.choices.iter().position(|c| c.cat == point.cat) {
+            return c;
+        }
+        if self.choices.len() >= MAX_CHOICES {
+            return self.run_choice;
+        }
+        let (_, scale, _) = self.heuristic_point(&point.cat);
+        self.choices.push(Choice {
+            cat: point.cat.clone(),
+            mean: point.cont.clone(),
+            pinned: scale.iter().map(|s| *s < PRECISE).collect(),
+            scale,
+            probe: f,
+            best: f64::INFINITY,
+            best_cont: point.cont.clone(),
+            expanded: false,
+        });
+        self.choices.len() - 1
+    }
+
+    /// A mixed run for `choice` over the movable continuous `axes` (scaled by `scale`, started at `mean_u`), every
+    /// categorical axis and every interval axis (see [`SearchCfg::mixed`]). `None` when the optimiser refuses it.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the run's setup, as begin_run computes it for CMA-ES"
+    )]
+    fn mixed_run(
+        &self,
+        choice: usize,
+        axes: &[usize],
+        scale: &[f64],
+        mean_u: &[f64],
+        sigma: f64,
+        random: bool,
+        doublings: usize,
+        seed: u64,
+    ) -> Option<MixRun> {
+        let mut space = Space::default();
+        let (mut cont, mut int, mut cat) = (Vec::new(), Vec::new(), Vec::new());
+        for &k in axes {
+            let axis = &self.free.axes()[self.free.continuous()[k]];
+            match axis.spec.kind {
+                Kind::Int { min, max } if axis.addr.param() != "seed" && max > min => {
+                    let values: Vec<f64> = (min..=max).map(f64::from).collect();
+                    let now = libm::round(f64::from(axis.spec.from_norm(mean_u[k] as f32)));
+                    let start = values
+                        .iter()
+                        .position(|v| *v >= now)
+                        .unwrap_or(values.len() - 1);
+                    space.int.push(IntVar {
+                        step: int_step(values.len(), random),
+                        values: values.clone(),
+                        start,
+                    });
+                    int.push(IntSlot::Cont {
+                        k,
+                        spec: axis.spec,
+                        values,
+                    });
+                }
+                _ => {
+                    let upper = 1.0 / scale[k];
+                    space.cont.push(ContVar {
+                        lower: 0.0,
+                        upper,
+                        start: (mean_u[k] / scale[k]).clamp(0.0, upper),
+                        step: sigma,
+                    });
+                    cont.push(k);
+                }
+            }
+        }
+        let at = &self.choices[choice].cat;
+        for (k, &i) in self.free.categorical().iter().enumerate() {
+            let AxisKind::Categorical { values } = &self.free.axes()[i].kind else {
+                continue;
+            };
+            let n = values.len();
+            if n < 2 {
+                continue;
+            }
+            let here = at.get(k).copied().unwrap_or(0).min(n - 1);
+            if self.free.is_interval(k) {
+                space.int.push(IntVar {
+                    values: values.iter().map(|v| f64::from(*v)).collect(),
+                    start: here,
+                    step: int_step(n, random),
+                });
+                int.push(IntSlot::Cat { k });
+            } else {
+                // Warm: the choice the probe ranked keeps half the mass more than a fair share; a restart is fair.
+                let probs = if random {
+                    CatVar::uniform(n).probs
+                } else {
+                    let rest = 0.5 / n as f64;
+                    (0..n)
+                        .map(|v| if v == here { 0.5 + rest } else { rest })
+                        .collect()
+                };
+                space.cat.push(CatVar { probs });
+                cat.push(k);
+            }
+        }
+        if space.dim() == 0 {
+            return None;
+        }
+        let base = if self.cfg.lambda > 0 {
+            self.cfg.lambda
+        } else {
+            mixed::default_lambda(space.dim())
+        };
+        let es = Mixed::new(space, base << doublings, seed).ok()?;
+        Some(MixRun { es, cont, int, cat })
+    }
+
     /// The renders left in the budget.
     fn remaining(&self) -> usize {
         self.cfg.budget.saturating_sub(self.evals)
@@ -461,7 +687,7 @@ impl Search {
             cont: self.start_point.cont.clone(),
             cat: cat.to_vec(),
         };
-        let mut scale = vec![1.0; self.n_cont];
+        let mut scale = self.step_scale.clone();
         let Some(h) = &self.heuristic else {
             return (point, scale, Vec::new());
         };
@@ -503,7 +729,7 @@ impl Search {
                 let cats = all_assignments(&self.free, &start_point.cat, MAX_PROBED_CHOICES)
                     .unwrap_or_else(|| {
                         let mut cats = vec![start_point.cat.clone()];
-                        cats.extend(self.free.neighbours(&start_point.cat));
+                        cats.extend(self.free.probe_neighbours(&start_point.cat));
                         cats.truncate(MAX_PROBED_CHOICES);
                         cats
                     });
@@ -557,22 +783,36 @@ impl Search {
                 let (cat, scale) = (choice.cat.clone(), self.run_scale.clone());
                 let pinned_at = choice.mean.clone();
                 let axes = self.run_axes.clone();
-                let sampled = es.ask();
-                self.pending_full = sampled.len() <= room;
-                points.extend(sampled.into_iter().map(|v| {
-                    // Pinned axes keep the heuristic's value; the others come from the optimiser, un-scaled.
-                    let mut cont = pinned_at.clone();
-                    for (&k, v) in axes.iter().zip(&v) {
-                        cont[k] = (v * scale[k]).clamp(0.0, 1.0);
+                match es {
+                    Runner::Cma(es) => {
+                        let sampled = es.ask();
+                        self.pending_full = sampled.len() <= room;
+                        points.extend(sampled.into_iter().map(|v| {
+                            // Pinned axes keep the heuristic's value; the others come from the optimiser, un-scaled.
+                            let mut cont = pinned_at.clone();
+                            for (&k, v) in axes.iter().zip(&v) {
+                                cont[k] = (v * scale[k]).clamp(0.0, 1.0);
+                            }
+                            (
+                                Point {
+                                    cont,
+                                    cat: cat.clone(),
+                                },
+                                None,
+                            )
+                        }));
                     }
-                    (
-                        Point {
-                            cont,
-                            cat: cat.clone(),
-                        },
-                        None,
-                    )
-                }));
+                    Runner::Mix(run) => {
+                        let sampled = run.es.ask();
+                        self.pending_full = sampled.len() <= room;
+                        points.extend(sampled.into_iter().map(|p| {
+                            let mut cont = pinned_at.clone();
+                            let mut cat = cat.clone();
+                            run.place(&p, &scale, &mut cont, &mut cat);
+                            (Point { cont, cat }, None)
+                        }));
+                    }
+                }
             }
             Phase::Done => return Vec::new(),
         }
@@ -646,7 +886,24 @@ impl Search {
             let mean: Vec<f64> = axes.iter().map(|&k| mean_u[k] / scale[k]).collect();
             let upper: Vec<f64> = axes.iter().map(|&k| 1.0 / scale[k]).collect();
             let seed = self.rng.next_u64();
-            match Cmaes::new(mean, sigma, lambda, vec![0.0; axes.len()], upper, seed) {
+            let runner = if self.cfg.mixed {
+                let random = matches!(job, Job::Random(_));
+                let doublings = if random {
+                    self.cycle.min(MAX_DOUBLINGS)
+                } else {
+                    0
+                };
+                self.mixed_run(
+                    choice, &axes, &scale, &mean_u, sigma, random, doublings, seed,
+                )
+                .map(Runner::Mix)
+                .ok_or(())
+            } else {
+                Cmaes::new(mean, sigma, lambda, vec![0.0; axes.len()], upper, seed)
+                    .map(Runner::Cma)
+                    .map_err(|_| ())
+            };
+            match runner {
                 Ok(es) => {
                     self.es = Some(es);
                     self.run_choice = choice;
@@ -654,7 +911,7 @@ impl Search {
                     self.run_scale = scale;
                     self.runs += 1;
                 }
-                Err(_) => self.phase = Phase::Done,
+                Err(()) => self.phase = Phase::Done,
             }
             return;
         }
@@ -712,21 +969,38 @@ impl Search {
             Phase::Probe => self.finish_probe(&fit),
             Phase::Expand => self.finish_expand(&fit),
             Phase::Runs => {
-                let c = self.run_choice;
-                for ((point, _), &f) in self.pending.iter().zip(&fit) {
+                let mixed = matches!(self.es, Some(Runner::Mix(_)));
+                let pending = std::mem::take(&mut self.pending);
+                for ((point, _), &f) in pending.iter().zip(&fit) {
+                    // A mixed run moves the categorical axes too: its point counts for the choice it landed on.
+                    let c = if mixed {
+                        self.choice_for(point, f)
+                    } else {
+                        self.run_choice
+                    };
                     if f < self.choices[c].best {
                         self.choices[c].best = f;
                         self.choices[c].best_cont.clone_from(&point.cont);
                     }
                 }
+                self.pending = pending;
                 if self.pending_full {
                     let es_fit: Vec<f64> = fit
                         .iter()
                         .map(|f| if *f >= FAILED { WORST_FITNESS } else { *f })
                         .collect();
                     if let Some(es) = self.es.as_mut() {
-                        es.tell(&es_fit)?;
-                        if es.stop_reason().is_some() {
+                        let stop = match es {
+                            Runner::Cma(es) => {
+                                es.tell(&es_fit)?;
+                                es.stop_reason().is_some()
+                            }
+                            // A mixed run that refuses its tell (cannot happen: the generation is whole) ends.
+                            Runner::Mix(run) => {
+                                run.es.tell(&es_fit).is_err() || run.es.stop_reason().is_some()
+                            }
+                        };
+                        if stop {
                             self.es = None;
                             self.schedule();
                         }
@@ -938,6 +1212,11 @@ const PIN_CYCLES: usize = 2;
 
 /// The narrowest scale a suggestion may ask for: a floor so a step never underflows the optimiser's tolerances.
 const MIN_SCALE: f64 = 1e-3;
+
+/// The bounds of a step scale set from outside the heuristic ([`Search::set_step_scales`]): above [`PRECISE`], so it
+/// never pins an axis, and at most twice the default step.
+const MIN_PRIOR_SCALE: f64 = 0.2;
+const MAX_PRIOR_SCALE: f64 = 2.0;
 
 /// The most times the population doubles (`lambda << 4` = 16×): beyond it a budget of thousands of renders never
 /// gets to run.
@@ -1467,5 +1746,118 @@ mod tests {
             set(&mut untouched, a, start.value(&addr(a)).unwrap());
         }
         assert_eq!(untouched, start);
+    }
+
+    /// The semitone axis as an interval axis (lane RCH, step 1): whole semitones from −24 to 24, the octaves probed.
+    fn with_semi_intervals(free: &FreeSet) -> FreeSet {
+        free.with_intervals(&[IntervalPlan {
+            addr: addr("osc1.semi"),
+            values: (-24..=24).map(|v| v as f32).collect(),
+            probe: vec![-12.0, 0.0, 12.0],
+        }])
+    }
+
+    #[test]
+    fn an_interval_axis_is_probed_on_its_intervals_and_expanded_to_every_value() {
+        let start = Patch::init();
+        let free = with_semi_intervals(&free_of(&start, &SMALL));
+        assert_eq!(free.continuous().len(), 2, "fine and pw stay continuous");
+        assert_eq!(free.categorical().len(), 3, "wave, sync and the semitones");
+        assert!(free.is_interval(2) && !free.is_interval(0));
+        // The probe: wave's 4 others, sync's 1 other, the semitones' 2 octaves (not all 48 other values).
+        let start_cat = free.point_of(&start).cat;
+        assert_eq!(free.probe_neighbours(&start_cat).len(), 4 + 1 + 2);
+        assert_eq!(free.neighbours(&start_cat).len(), 4 + 1 + 48);
+        // The target sits at −7 st, which the probe does not try: the expansions walk to it.
+        let mut land = Landscape::new(&free, &hidden_target(false));
+        let cfg = SearchCfg {
+            budget: 3000,
+            stop_at: Some(0.02),
+            ..SearchCfg::default()
+        };
+        let found = search(&start, &free, None, &mut land, &cfg).unwrap();
+        assert_eq!(found.stop, StopCause::Goal, "{found:?}");
+        assert_eq!(found.best.value(&addr("osc1.semi")), Some(-7.0));
+        assert_eq!(found.trace[0].renders, 1 + 4 + 1 + 2);
+    }
+
+    #[test]
+    fn a_mixed_run_moves_the_categorical_axes_and_is_deterministic() {
+        let start = Patch::init();
+        for intervals in [false, true] {
+            let free = free_of(&start, &MANY);
+            let free = if intervals {
+                with_semi_intervals(&free)
+            } else {
+                free
+            };
+            let cfg = SearchCfg {
+                budget: 3000,
+                stop_at: Some(0.02),
+                mixed: true,
+                ..SearchCfg::default()
+            };
+            let mut land = Landscape::new(&free, &hidden_target(true));
+            let found = search(&start, &free, None, &mut land, &cfg).unwrap();
+            assert_eq!(found.stop, StopCause::Goal, "{intervals}: {found:?}");
+            for (a, v) in [("osc1.wave", 3.0), ("osc1.sync", 1.0), ("osc1.table", 3.0)] {
+                assert_eq!(found.best.value(&addr(a)), Some(v), "{intervals}: {a}");
+            }
+            let mut again = Landscape::new(&free, &hidden_target(true));
+            assert_eq!(
+                search(&start, &free, None, &mut again, &cfg).unwrap(),
+                found,
+                "{intervals}"
+            );
+            // Off, the same search with CMA-ES alone is another search.
+            let mut cma = Landscape::new(&free, &hidden_target(true));
+            let plain = search(
+                &start,
+                &free,
+                None,
+                &mut cma,
+                &SearchCfg {
+                    mixed: false,
+                    ..cfg.clone()
+                },
+            )
+            .unwrap();
+            assert_ne!(plain.trace, found.trace, "{intervals}");
+        }
+    }
+
+    #[test]
+    fn step_scales_widen_or_narrow_the_first_step_and_never_pin() {
+        let start = Patch::init();
+        let free = free_of(&start, &SMALL);
+        let mut s = Search::new(&start, &free, None, &SearchCfg::default()).unwrap();
+        assert_eq!(s.step_scales(), &[1.0, 1.0, 1.0]);
+        s.set_step_scales(&[0.01, 5.0, f64::NAN]);
+        assert_eq!(s.step_scales(), &[MIN_PRIOR_SCALE, MAX_PRIOR_SCALE, 1.0]);
+        const { assert!(MIN_PRIOR_SCALE > PRECISE, "a step scale never pins an axis") };
+        // A list of another length changes nothing.
+        s.set_step_scales(&[0.5]);
+        assert_eq!(s.step_scales(), &[MIN_PRIOR_SCALE, MAX_PRIOR_SCALE, 1.0]);
+        // The scales change the runs, not the probe.
+        let mut a = Landscape::new(&free, &hidden_target(false));
+        let mut b = Landscape::new(&free, &hidden_target(false));
+        let cfg = SearchCfg {
+            budget: 200,
+            ..SearchCfg::default()
+        };
+        let plain = search(&start, &free, None, &mut a, &cfg).unwrap();
+        let mut scaled = Search::new(&start, &free, None, &cfg).unwrap();
+        scaled.set_step_scales(&[0.3, 0.3, 0.3]);
+        loop {
+            let batch = scaled.ask();
+            if batch.is_empty() {
+                break;
+            }
+            let d = b.distances(&batch);
+            scaled.tell(&d).unwrap();
+        }
+        let scaled = scaled.result();
+        assert_eq!(plain.trace[0], scaled.trace[0], "the probe is the same");
+        assert_ne!(plain.trace, scaled.trace);
     }
 }

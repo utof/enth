@@ -184,6 +184,53 @@ pub enum EventKind {
         /// The offset in semitones.
         semitones: f32,
     },
+    /// MIDI channel pressure (lane MPE; [`crate::expression`]): MIDI channel `channel` (0–15, or −1 for every
+    /// channel) presses `value` (0–1, clamped; NaN and other channels are ignored). Channel state like
+    /// [`EventKind::Bend`]: it reaches every note on the channel, playing or started later, as the `pressure`
+    /// modulation source, added to each note's own [`EventKind::NotePressure`]. The engine ramps to it (at most 10 ms).
+    ChannelPressure {
+        /// MIDI channel 0–15, or −1 for all.
+        channel: i16,
+        /// Pressure, 0–1.
+        value: f32,
+    },
+    /// A per-note pressure (lane MPE): every playing note `key` matches gets the own pressure `value` (0–1,
+    /// clamped), added to its channel's [`EventKind::ChannelPressure`]. MIDI polyphonic key pressure, CLAP note
+    /// expression pressure, or one note of an offline performance. Like [`EventKind::NotePitch`] it applies to notes
+    /// already playing and starts at 0 when a note lands.
+    NotePressure {
+        /// The notes to press (wildcards allowed).
+        key: NoteKey,
+        /// Pressure, 0–1.
+        value: f32,
+    },
+    /// MIDI CC 74 as a timbre (lane MPE; [`crate::expression`]): MIDI channel `channel` (0–15, or −1 for all) sets
+    /// the `timbre` source to `value` (−1..1, clamped, 0 at rest = CC 74 at 64). Channel state like
+    /// [`EventKind::Bend`], added to each note's own [`EventKind::NoteTimbre`].
+    ChannelTimbre {
+        /// MIDI channel 0–15, or −1 for all.
+        channel: i16,
+        /// Timbre, −1..1.
+        value: f32,
+    },
+    /// A per-note timbre (lane MPE): every playing note `key` matches gets the own timbre `value` (−1..1), added to
+    /// its channel's [`EventKind::ChannelTimbre`]. CLAP note expression brightness, or one note of an offline
+    /// performance.
+    NoteTimbre {
+        /// The notes to move (wildcards allowed).
+        key: NoteKey,
+        /// Timbre, −1..1.
+        value: f32,
+    },
+    /// The MPE zone layout (lane MPE; [`crate::expression::Zones`]): from this segment on, a note on a member channel
+    /// hears its zone's master channel's bend, pressure and timbre plus its own channel's, which stop moving it at its
+    /// note-off. [`crate::expression::Zones::OFF`] (the default, and after a reset) is no MPE. The engine applies the
+    /// layout only; the MIDI meaning (the MPE Configuration Message, ranges, stopping notes on channels that change
+    /// role) is the shell's ([`crate::midi`]).
+    MpeZones {
+        /// The layout.
+        zones: crate::expression::Zones,
+    },
 }
 
 #[cfg(test)]

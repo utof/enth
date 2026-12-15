@@ -3,7 +3,8 @@
 //!
 //! ```text
 //! enth perf from-midi PHRASE.mid [--start T] [--dur T] [--track N|NAME] [--bend-range 2]
-//!                                [--held-notes drop|start] [--out perf.json]
+//!                                [--held-notes drop|start] [--mpe off|lower|upper|lower=N,upper=M]
+//!                                [--out perf.json]
 //! ```
 //!
 //! What it reads (`crate::midi`): SMF formats 0 and 1, every track or the one `--track` names, times through the
@@ -19,11 +20,17 @@
 //!   channel). CC 121 centres its channel's bend, as in the plugin. The bend in effect at the window's start is
 //!   carried (REAPER chases it).
 //! - **CC 1** on any channel becomes a mod-wheel move (`cc / 127`), the value at the window's start included.
+//! - **Pressure and CC 74** (lane MPE): channel pressure and CC 74 are carried like the bend, as the performance's
+//!   `pressure` and `timbre` or each note's own; polyphonic key pressure joins its note's own `pressure`.
+//! - **RPN 0 and MPE** (lane MPE): every controller goes through the plugin's own MIDI state machine
+//!   (`enth_engine::midi`), so an RPN 0 sets its channel's bend range, and an MPE Configuration Message (or `--mpe`,
+//!   the instance's saved mode) sets zones: a member channel's bend, pressure and CC 74 become its notes' own curves,
+//!   frozen at their note-off, and the master's are every note's.
 //! - **The tempo** at the window's start becomes the performance's `bpm`; later tempo changes move the notes'
 //!   times but are not carried (a tempo-synced module follows the first tempo; `tempo_changes` counts them).
 //!
-//! Everything else in the window is listed in `dropped` with a count: other CCs, program changes, channel and key
-//! pressure, system exclusive, meta events, bends on a channel no kept note uses. Printed exactly (no rounding), so
+//! Everything else in the window is listed in `dropped` with a count: other CCs, program changes, system exclusive,
+//! meta events, bends, pressure and CC 74 on a channel no kept note hears. Printed exactly (no rounding), so
 //! `perf` is ready for `--perf`; `--out` writes it as a file.
 //!
 //! **Errors:** exit 2 `bad_window`, `bad_track`, `bad_bend_range`, `too_long`; exit 3 `bad_midi`, `no_notes`; exit 4
@@ -42,6 +49,7 @@ use crate::schema::{
     DroppedOut, MidiCountsOut, MidiTrackOut, MidiWindowOut, PerfFromMidiOut, PerfFromReaperOut,
     ReaperCapture, ids,
 };
+use enth_render::Zones;
 
 /// `enth perf`'s arguments.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
@@ -103,6 +111,11 @@ pub struct FromMidi {
     /// A note held across the window's start: `drop` it (default) or `start` it at 0.
     #[arg(long, value_name = "drop|start")]
     pub held_notes: Option<String>,
+    /// The instance's saved MPE mode (lane MPE): `off` (default), `lower` (the lower zone, 15 member channels),
+    /// `upper`, or `lower=N,upper=M` (member channels per zone). An MPE Configuration Message in the file changes it,
+    /// as in the plugin.
+    #[arg(long, value_name = "off|lower|upper|lower=N,upper=M")]
+    pub mpe: Option<String>,
     /// Write the performance here (`enth.perf/1`) as well.
     #[arg(long, value_name = "PERF.json")]
     pub out: Option<PathBuf>,
@@ -117,6 +130,49 @@ pub fn run(args: &Args) -> Res {
 }
 
 const WINDOW_HINT: &str = "--start and --dur take seconds (12.5, 12.5s, 800ms) or m:ss (1:02.5)";
+
+/// `--mpe`'s zone layout: `off`, `lower`, `upper` or `lower=N,upper=M` (either part alone too), as an MPE
+/// Configuration Message would set it (the newer zone wins an overlap: here the upper one).
+pub fn parse_mpe(text: &str) -> Result<Zones, CliError> {
+    let bad = || {
+        error::usage(
+            "bad_mpe",
+            format!("--mpe {text}: it takes off, lower, upper or lower=N,upper=M"),
+            "lower is the lower zone with 15 member channels (channels 2-16, master 1), upper the upper zone (channels 1-15, master 16); lower=7,upper=7 splits them; N and M run 0 to 15",
+        )
+    };
+    let t = text.trim().to_ascii_lowercase();
+    let mut z = Zones::OFF;
+    match t.as_str() {
+        "off" => return Ok(Zones::OFF),
+        "lower" => return Ok(Zones::LOWER_15),
+        "upper" => {
+            return Ok(Zones {
+                lower: 0,
+                upper: 15,
+            });
+        }
+        _ => {}
+    }
+    for part in t.split(',') {
+        let (zone, n) = part.split_once('=').ok_or_else(bad)?;
+        let n = n
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|n| *n <= 15)
+            .ok_or_else(bad)?;
+        match zone.trim() {
+            "lower" => z.lower = n,
+            "upper" => z.upper = n,
+            _ => return Err(bad()),
+        }
+    }
+    if z.lower + z.upper > 14 {
+        z.lower = 14u8.saturating_sub(z.upper);
+    }
+    Ok(z)
+}
 
 /// Seconds from `parse_time`'s forms or `m:ss[.f]`.
 fn parse_clock(text: &str) -> Result<f64, CliError> {
@@ -206,6 +262,10 @@ fn from_midi(a: &FromMidi) -> Res {
                 )
             })?,
     };
+    let mpe = match a.mpe.as_deref() {
+        None => Zones::OFF,
+        Some(t) => parse_mpe(t)?,
+    };
     let start_held = match a.held_notes.as_deref().map(str::trim) {
         None | Some("drop") => false,
         Some("start") => true,
@@ -250,7 +310,7 @@ fn from_midi(a: &FromMidi) -> Res {
             }),
         );
     }
-    phrase.finish();
+    phrase.finish(bend_range, mpe);
     phrase.last_s = secs(last_tick);
     let built = phrase::build(
         &phrase,
@@ -292,6 +352,9 @@ fn from_midi(a: &FromMidi) -> Res {
     let kept_len = built.kept.len();
     let notes = built.notes;
     let pitch = built.pitch;
+    let expr = built.expr;
+    let expr_changes = built.expr_changes;
+    let mpe_notes = built.mpe;
     let controls = built.wheel;
 
     let bpm = map.bpm_at_seconds(start_s);
@@ -301,6 +364,7 @@ fn from_midi(a: &FromMidi) -> Res {
         dur_s,
         source: Source::Flag,
         pitch,
+        expr,
         controls,
         bpm: bpm_ok.then_some(bpm),
         seed: None,
@@ -347,6 +411,17 @@ fn from_midi(a: &FromMidi) -> Res {
     if bend_kind != "none" {
         notes_out.push(format!(
             "pitch bend read at +-{bend_range} semitones: set the plugin's bend range to the same"
+        ));
+    }
+    if mpe_notes {
+        notes_out.push(
+            "MPE: notes on a zone's member channels carry their own channel's bend, pressure and CC 74 as their own curves, frozen at their note-off; the zone master's are the performance's (the plugin needs the same MPE mode: --mpe here, its instance state there)"
+                .to_owned(),
+        );
+    }
+    if expr_changes > 0 {
+        notes_out.push(format!(
+            "{expr_changes} pressure and CC 74 change(s) carried: a patch hears them through the pressure and timbre sources"
         ));
     }
     let written = match &a.out {

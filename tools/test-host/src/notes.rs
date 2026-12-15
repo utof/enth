@@ -58,6 +58,38 @@ pub enum Kind {
         note_id: u32,
         semitones: f64,
     },
+    /// MIDI channel pressure (`CLAP_EVENT_MIDI`, port 0): `value` 0–127 on `channel` 0–15 (lane MPE).
+    MidiPressure {
+        channel: u8,
+        value: u8,
+    },
+    /// A note-on on MIDI channel `channel` 0–15 (lane MPE: an MPE note on its member channel), port 0.
+    ChannelNoteOn {
+        channel: u8,
+        key: u16,
+        note_id: u32,
+        velocity: f64,
+    },
+    /// A note-off on MIDI channel `channel` 0–15 (lane MPE), port 0.
+    ChannelNoteOff {
+        channel: u8,
+        key: u16,
+        note_id: u32,
+    },
+    /// CLAP note expression pressure (`CLAP_NOTE_EXPRESSION_PRESSURE`, 0–1) for the note `key`/`note_id` on port 0,
+    /// channel 0 (lane MPE; `cli-equal` sends a case's `note_pressure`).
+    NotePressure {
+        key: u16,
+        note_id: u32,
+        value: f64,
+    },
+    /// CLAP note expression brightness (`CLAP_NOTE_EXPRESSION_BRIGHTNESS`, 0–1) for the note `key`/`note_id` on port
+    /// 0, channel 0 (lane MPE; `cli-equal` sends a case's `note_timbre` as `(timbre + 1) / 2`).
+    NoteBrightness {
+        key: u16,
+        note_id: u32,
+        value: f64,
+    },
 }
 
 impl Kind {
@@ -65,10 +97,13 @@ impl Kind {
     pub fn order(&self) -> u8 {
         match self {
             Kind::Reset => 0,
-            Kind::Param { .. } | Kind::MidiCc { .. } | Kind::MidiBend { .. } => 1,
-            Kind::NoteOff { .. } => 2,
-            Kind::NoteOn { .. } => 3,
-            Kind::NoteTuning { .. } => 4,
+            Kind::Param { .. }
+            | Kind::MidiCc { .. }
+            | Kind::MidiBend { .. }
+            | Kind::MidiPressure { .. } => 1,
+            Kind::NoteOff { .. } | Kind::ChannelNoteOff { .. } => 2,
+            Kind::NoteOn { .. } | Kind::ChannelNoteOn { .. } => 3,
+            Kind::NoteTuning { .. } | Kind::NotePressure { .. } | Kind::NoteBrightness { .. } => 4,
         }
     }
 }
@@ -300,6 +335,24 @@ pub fn describe(schedule: &Schedule) -> String {
             Kind::MidiBend { channel, value } => write!(s, "{}:bend({channel}={value}) ", e.frame),
             Kind::NoteTuning { key, semitones, .. } => {
                 write!(s, "{}:tune({key}={semitones}) ", e.frame)
+            }
+            Kind::MidiPressure { channel, value } => {
+                write!(s, "{}:pressure({channel}={value}) ", e.frame)
+            }
+            Kind::ChannelNoteOn {
+                channel,
+                key,
+                velocity,
+                ..
+            } => write!(s, "{}:on({channel}:{key},{velocity}) ", e.frame),
+            Kind::ChannelNoteOff { channel, key, .. } => {
+                write!(s, "{}:off({channel}:{key}) ", e.frame)
+            }
+            Kind::NotePressure { key, value, .. } => {
+                write!(s, "{}:press({key}={value}) ", e.frame)
+            }
+            Kind::NoteBrightness { key, value, .. } => {
+                write!(s, "{}:bright({key}={value}) ", e.frame)
             }
             Kind::Reset => write!(s, "{}:reset ", e.frame),
         };

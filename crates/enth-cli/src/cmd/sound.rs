@@ -592,6 +592,7 @@ pub fn bench(patch: Option<&Path>, voices: u32, seconds: f64) -> Res {
         dur_s: seconds,
         source: crate::perf::Source::Flag,
         pitch: crate::perf::PerfPitch::default(),
+        expr: crate::perf::PerfExpr::default(),
         controls: Vec::new(),
         bpm: None,
         seed: None,

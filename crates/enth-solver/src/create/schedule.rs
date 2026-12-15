@@ -88,6 +88,7 @@ use super::candidate::{
     StartOutcome,
 };
 use super::portfolio::{Portfolio, Start};
+use super::reach;
 use super::record::{DroppedRecord, ModelRecord, hex};
 use super::{Analysis, CreateCfg, CreateError, Target, TargetPerf, free_set};
 use crate::heuristic::Heuristic;
@@ -337,6 +338,23 @@ impl CreateJob {
     }
 
     fn make_branches(&mut self, kept: &[usize]) -> Result<(), CreateError> {
+        let reach = self.cfg.reach;
+        // Step 3's evidence: the target-conditioned starts (the k-NN neighbours and the model's hypotheses).
+        let conditioned: Vec<Patch> = if reach.spread {
+            self.starts
+                .iter()
+                .filter(|s| {
+                    matches!(
+                        s.provenance,
+                        Provenance::Knn { .. } | Provenance::Model { .. }
+                    )
+                })
+                .map(|s| s.patch.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let conditioned: Vec<&Patch> = conditioned.iter().collect();
         for (b, &si) in kept.iter().enumerate() {
             let patch = &self.starts[si].patch;
             let scfg = SearchCfg {
@@ -344,12 +362,21 @@ impl CreateJob {
                 budget: UNCAPPED,
                 lambda: self.cfg.lambda,
                 stop_at: self.cfg.stop_at,
+                mixed: reach.mixed,
                 ..SearchCfg::default()
             };
             let mut banded = None;
             let search = match free_set(patch, &self.perf) {
                 Ok(free) => {
-                    let s = Search::new(patch, &free, self.heuristic.as_ref(), &scfg)?;
+                    let free = if reach.intervals {
+                        free.with_intervals(&reach::interval_plans(patch, &free))
+                    } else {
+                        free
+                    };
+                    let mut s = Search::new(patch, &free, self.heuristic.as_ref(), &scfg)?;
+                    if reach.spread {
+                        s.set_step_scales(&reach::spread_scales(&free, &conditioned));
+                    }
                     if self.cfg.tie_band.is_on() {
                         let start = free.point_of(patch);
                         banded = Some(Banded {

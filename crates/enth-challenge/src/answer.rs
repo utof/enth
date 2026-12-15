@@ -1054,6 +1054,9 @@ fn put_source(w: &mut Bits, p: &Patch, src: &ModSource) -> Result<(), ResultErro
             w.put(4, SOURCE_BITS);
             w.put(i.get() as u64, MACRO_BITS);
         }
+        // Lane MPE (appended: an older reader answers `AnswerTooNew`).
+        ModSource::Pressure => w.put(5, SOURCE_BITS),
+        ModSource::Timbre => w.put(6, SOURCE_BITS),
     }
     Ok(())
 }
@@ -1352,6 +1355,8 @@ fn take_source(r: &mut Reader<'_>, p: &Patch) -> Result<ModSource, ResultError> 
                 .map(ModSource::Macro)
                 .ok_or(bad("macro", i))
         }
+        5 => Ok(ModSource::Pressure),
+        6 => Ok(ModSource::Timbre),
         tag => Err(ResultError::AnswerTooNew {
             what: "source",
             value: tag,

@@ -19,7 +19,14 @@
 //!    `bends` (lane PB: 14-bit values) go over as MIDI pitch bend on channel 0, after the controls, and its
 //!    `note_pitch` as CLAP note expression tuning (the exact `f64` of the case's `f32` semitones) for the note's id,
 //!    after the notes: the engine's order. The plugin reads bends with its instance's range, 2 semitones in a
-//!    state without a `midi` object, so a case with another `bend_range` is skipped.
+//!    state without a `midi` object, so a case with another `bend_range` is skipped. A case's `pressure` and
+//!    `timbre` (lane MPE) go over as MIDI channel pressure and CC 74 on channel 0 after the bends, and its
+//!    `note_pressure` and `note_timbre` as CLAP note expression pressure and brightness (`(timbre + 1) / 2`) after
+//!    the note pitch; a value MIDI or the plugin's brightness mapping cannot carry exactly skips the case. A case
+//!    with `mpe = true` is played as MPE instead: an MPE Configuration Message on channel 1 first (the lower zone,
+//!    15 member channels), note `i` on member channel `i + 1`, and each note's own pitch, pressure and timbre as its
+//!    member channel's pitch bend (at MPE's 48 semitones), channel pressure and CC 74 (the engine's own values for
+//!    the case are its offline form: the same bits, `enth_engine::expression`).
 //! 3. It renders `round(seconds * sample_rate)` frames at each host block size (default 1, 64, 100 and 4096: a
 //!    block of 1 and one that does not divide the length are where block-quantised event handling shows), dropping
 //!    the part of the last block past the end.
@@ -88,6 +95,21 @@ pub struct CaseNotePitch {
     pub semitones: f32,
 }
 
+/// A channel pressure (0–1) or timbre (−1..1) of channel 0 (lane MPE).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaseValue {
+    pub time_s: f64,
+    pub value: f32,
+}
+
+/// A note's own pressure or timbre (lane MPE): note `note` (its index) to `value`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaseNoteValue {
+    pub time_s: f64,
+    pub note: usize,
+    pub value: f32,
+}
+
 /// A macro or mod-wheel move (`source` is `macro1`…`macro8` or `modwheel`; value 0–1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CaseControl {
@@ -97,6 +119,10 @@ pub struct CaseControl {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one per case file, read once; the patch's expression lists make it the larger"
+)]
 pub enum Source {
     Patch {
         seed: Option<u64>,
@@ -108,6 +134,14 @@ pub enum Source {
         bend_range: f64,
         /// Note pitch moves (lane PB).
         note_pitch: Vec<CaseNotePitch>,
+        /// Channel pressure and timbre of channel 0 (lane MPE).
+        pressure: Vec<CaseValue>,
+        timbre: Vec<CaseValue>,
+        /// Each note's own pressure and timbre (lane MPE).
+        note_pressure: Vec<CaseNoteValue>,
+        note_timbre: Vec<CaseNoteValue>,
+        /// Play the case as MPE (lane MPE).
+        mpe: bool,
         /// The `[source.patch]` table as JSON.
         patch: Value,
     },
@@ -234,6 +268,42 @@ pub fn parse_case(name: &str, text: &str) -> Result<Case, String> {
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        let values = |what: &str| -> Result<Vec<CaseValue>, String> {
+            source[what]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    Ok(CaseValue {
+                        time_s: number(&v["time_s"], &format!("{what} {i}: `time_s`"))?,
+                        value: number(&v["value"], &format!("{what} {i}: `value`"))? as f32,
+                    })
+                })
+                .collect()
+        };
+        let note_values = |what: &str| -> Result<Vec<CaseNoteValue>, String> {
+            source[what]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    Ok(CaseNoteValue {
+                        time_s: number(&v["time_s"], &format!("{what} {i}: `time_s`"))?,
+                        note: v["note"]
+                            .as_u64()
+                            .and_then(|n| usize::try_from(n).ok())
+                            .filter(|n| *n < notes.len())
+                            .ok_or_else(|| format!("{what} {i}: `note` is not a note index"))?,
+                        value: number(&v["value"], &format!("{what} {i}: `value`"))? as f32,
+                    })
+                })
+                .collect()
+        };
+        let (pressure, timbre) = (values("pressure")?, values("timbre")?);
+        let (note_pressure, note_timbre) =
+            (note_values("note_pressure")?, note_values("note_timbre")?);
         Source::Patch {
             seed: source["seed"].as_u64(),
             notes,
@@ -246,6 +316,11 @@ pub fn parse_case(name: &str, text: &str) -> Result<Case, String> {
                 number(&source["bend_range"], "`source.bend_range`")?
             },
             note_pitch,
+            pressure,
+            timbre,
+            note_pressure,
+            note_timbre,
+            mpe: source["mpe"].as_bool().unwrap_or(false),
             patch: source["patch"].clone(),
         }
     } else {
@@ -509,6 +584,164 @@ pub fn pitch_as_host_events(
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok((bends, tuning))
+}
+
+/// `enth_engine::bend_semitones` (the plugin's 14-bit mapping), for the test host's own exactness checks.
+pub fn bend_semitones(value: u16, range: f32) -> f32 {
+    let v = value.min(16_383);
+    let d = f32::from(v) - 8192.0;
+    if v < 8192 {
+        d / 8192.0 * range
+    } else {
+        d / 8191.0 * range
+    }
+}
+
+/// `enth_engine::midi::pressure_value`: a 7-bit pressure as the engine's 0–1.
+pub fn pressure_value(raw: u8) -> f32 {
+    f32::from(raw.min(127)) / 127.0
+}
+
+/// `enth_engine::midi::timbre_value`: a 7-bit CC 74 as the engine's −1..1.
+pub fn timbre_value(raw: u8) -> f32 {
+    let r = raw.min(127);
+    if r >= 64 {
+        f32::from(r - 64) / 63.0
+    } else {
+        (f32::from(r) - 64.0) / 64.0
+    }
+}
+
+/// The 7-bit value `map` takes exactly to `value`, if there is one.
+fn exact_7bit(value: f32, map: fn(u8) -> f32) -> Option<u8> {
+    (0..=127u8).find(|&k| map(k).to_bits() == value.to_bits())
+}
+
+/// A case's MPE dimensions as host events (see the module docs): `(channel, per_note)`, the channel pressure and
+/// CC 74 of channel 0 (sent after the bends) and each note's own values (after the note pitch). As MPE, each note's
+/// own pitch, pressure and timbre are its member channel's (`note + 1`); otherwise CLAP note expressions, the pitch
+/// staying with [`pitch_as_host_events`]. `Err` names why the case cannot go through the plugin (a skip).
+pub fn expression_as_host_events(
+    source: (&[CaseValue], &[CaseValue]),
+    own: (&[CaseNotePitch], &[CaseNoteValue], &[CaseNoteValue]),
+    notes: &[CaseNote],
+    mpe: bool,
+    sample_rate: u32,
+) -> Result<(Vec<Scheduled>, Vec<Scheduled>), String> {
+    let sr = f64::from(sample_rate);
+    let (pressure, timbre) = source;
+    let (note_pitch, note_pressure, note_timbre) = own;
+    let raw = |v: f32, map: fn(u8) -> f32, what: &str| {
+        exact_7bit(v, map).ok_or_else(|| format!("{what} {v} is no 7-bit MIDI value exactly"))
+    };
+    let mut channel = Vec::new();
+    for p in pressure {
+        channel.push(Scheduled {
+            frame: seconds_to_frame(p.time_s, sr)?,
+            kind: Kind::MidiPressure {
+                channel: 0,
+                value: raw(p.value, pressure_value, "pressure")?,
+            },
+        });
+    }
+    for t in timbre {
+        channel.push(Scheduled {
+            frame: seconds_to_frame(t.time_s, sr)?,
+            kind: Kind::MidiCc {
+                channel: 0,
+                cc: 74,
+                value: raw(t.value, timbre_value, "timbre")?,
+            },
+        });
+    }
+    let mut per_note = Vec::new();
+    let id = |note: usize| u32::try_from(note).unwrap_or(u32::MAX);
+    let member = |note: usize| -> Result<u8, String> {
+        u8::try_from(note + 1)
+            .ok()
+            .filter(|c| *c <= 15)
+            .ok_or_else(|| format!("note {note}: MPE has 15 member channels"))
+    };
+    if mpe {
+        for p in note_pitch {
+            let value = (0..=16_383u16)
+                .find(|&v| bend_semitones(v, 48.0).to_bits() == p.semitones.to_bits())
+                .ok_or_else(|| {
+                    format!(
+                        "note pitch {}: no 14-bit bend at 48 semitones gives it exactly",
+                        p.semitones
+                    )
+                })?;
+            per_note.push(Scheduled {
+                frame: seconds_to_frame(p.time_s, sr)?,
+                kind: Kind::MidiBend {
+                    channel: member(p.note)?,
+                    value,
+                },
+            });
+        }
+    }
+    for p in note_pressure {
+        let frame = seconds_to_frame(p.time_s, sr)?;
+        per_note.push(Scheduled {
+            frame,
+            kind: if mpe {
+                Kind::MidiPressure {
+                    channel: member(p.note)?,
+                    value: raw(p.value, pressure_value, "note pressure")?,
+                }
+            } else {
+                Kind::NotePressure {
+                    key: u16::from(notes[p.note].key),
+                    note_id: id(p.note),
+                    value: f64::from(p.value),
+                }
+            },
+        });
+    }
+    for t in note_timbre {
+        let frame = seconds_to_frame(t.time_s, sr)?;
+        per_note.push(Scheduled {
+            frame,
+            kind: if mpe {
+                Kind::MidiCc {
+                    channel: member(t.note)?,
+                    cc: 74,
+                    value: raw(t.value, timbre_value, "note timbre")?,
+                }
+            } else {
+                // The plugin reads brightness `b` (an f32) as `2 b − 1`.
+                let b = f64::midpoint(f64::from(t.value), 1.0);
+                if 2.0 * (b as f32) - 1.0 != t.value {
+                    return Err(format!(
+                        "note timbre {}: brightness cannot carry it exactly",
+                        t.value
+                    ));
+                }
+                Kind::NoteBrightness {
+                    key: u16::from(notes[t.note].key),
+                    note_id: id(t.note),
+                    value: b,
+                }
+            },
+        });
+    }
+    Ok((channel, per_note))
+}
+
+/// The MPE Configuration Message for the lower zone with 15 member channels (RPN 6 on channel 1), at frame 0.
+pub fn mpe_configuration() -> Vec<Scheduled> {
+    [(101, 0), (100, 6), (6, 15)]
+        .into_iter()
+        .map(|(cc, value)| Scheduled {
+            frame: 0,
+            kind: Kind::MidiCc {
+                channel: 0,
+                cc,
+                value,
+            },
+        })
+        .collect()
 }
 
 /// A fault the host makes on purpose, so a run can show that the check is able to fail.
@@ -805,6 +1038,11 @@ fn run_one(
         bends,
         bend_range,
         note_pitch,
+        pressure,
+        timbre,
+        note_pressure,
+        note_timbre,
+        mpe,
         patch,
     } = &case.source
     else {
@@ -857,12 +1095,28 @@ fn run_one(
         Err(reason) => return CaseReport::skipped(name, reason),
     };
     // Lane PB: the bends follow the controls, the tuning follows the notes (the engine's order on one frame).
-    let (bends, tuning) =
+    let (bends, mut tuning) =
         match pitch_as_host_events(bends, *bend_range, note_pitch, notes, case.sample_rate) {
             Ok(p) => p,
             Err(reason) => return CaseReport::skipped(name, reason),
         };
+    let (channel_values, own_values) = match expression_as_host_events(
+        (pressure, timbre),
+        (note_pitch, note_pressure, note_timbre),
+        notes,
+        *mpe,
+        case.sample_rate,
+    ) {
+        Ok(p) => p,
+        Err(reason) => return CaseReport::skipped(name, reason),
+    };
+    if *mpe {
+        // The MCM before everything; each note's own pitch goes as its member channel's bend instead.
+        controls.splice(0..0, mpe_configuration());
+        tuning.clear();
+    }
     controls.extend(bends);
+    controls.extend(channel_values);
     let mut events = schedule(
         notes,
         &host_automation,
@@ -870,9 +1124,35 @@ fn run_one(
         case.sample_rate,
         frames as u64,
     );
-    events
-        .events
-        .extend(tuning.into_iter().filter(|e| e.frame < frames as u64));
+    if *mpe {
+        // Note `i` on member channel `i + 1`.
+        for e in &mut events.events {
+            e.kind = match e.kind {
+                Kind::NoteOn {
+                    key,
+                    note_id,
+                    velocity,
+                } => Kind::ChannelNoteOn {
+                    channel: (note_id + 1) as u8,
+                    key,
+                    note_id,
+                    velocity,
+                },
+                Kind::NoteOff { key, note_id } => Kind::ChannelNoteOff {
+                    channel: (note_id + 1) as u8,
+                    key,
+                    note_id,
+                },
+                ref other => other.clone(),
+            };
+        }
+    }
+    events.events.extend(
+        tuning
+            .into_iter()
+            .chain(own_values)
+            .filter(|e| e.frame < frames as u64),
+    );
     events.events.sort_by_key(|e| e.frame);
     let patch_text = patch.to_string();
     let state_bytes = match state::wrap_patch(&patch_text, &opts.state_field, version) {
@@ -1017,6 +1297,111 @@ voice = { amp_env = "env1" }
         )
         .unwrap();
         assert_eq!(sine.source, Source::Other("sine".to_owned()));
+    }
+
+    #[test]
+    fn mpe_dimensions_go_over_as_member_channel_midi_or_note_expressions() {
+        let case = parse_case(
+            "m",
+            r#"
+sample_rate = 48000
+seconds = 1
+[source]
+kind = "patch"
+mpe = true
+notes = [ { key = 48, on_s = 0.0, off_s = 0.5 }, { key = 55, on_s = 0.0, off_s = 0.5 } ]
+pressure = [ { time_s = 0.25, value = 1.0 } ]
+timbre = [ { time_s = 0.25, value = -1.0 } ]
+note_pitch = [ { time_s = 0.1, note = 1, semitones = -0.375 } ]
+note_pressure = [ { time_s = 0.1, note = 0, value = 0.0 } ]
+note_timbre = [ { time_s = 0.1, note = 1, value = 0.0 } ]
+[source.patch]
+voice = { amp_env = "env1" }
+"#,
+        )
+        .unwrap();
+        let Source::Patch {
+            notes,
+            note_pitch,
+            pressure,
+            timbre,
+            note_pressure,
+            note_timbre,
+            mpe,
+            ..
+        } = &case.source
+        else {
+            panic!("a patch source");
+        };
+        assert!(*mpe);
+        let (channel, own) = expression_as_host_events(
+            (pressure, timbre),
+            (note_pitch, note_pressure, note_timbre),
+            notes,
+            true,
+            48_000,
+        )
+        .unwrap();
+        let kinds = |v: &[Scheduled]| v.iter().map(|e| e.kind.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            kinds(&channel),
+            [
+                Kind::MidiPressure {
+                    channel: 0,
+                    value: 127
+                },
+                Kind::MidiCc {
+                    channel: 0,
+                    cc: 74,
+                    value: 0
+                }
+            ]
+        );
+        // -0.375 semitones is 14-bit 8128 at MPE's 48; note 0 on channel 2, note 1 on channel 3.
+        assert_eq!(
+            kinds(&own),
+            [
+                Kind::MidiBend {
+                    channel: 2,
+                    value: 8128
+                },
+                Kind::MidiPressure {
+                    channel: 1,
+                    value: 0
+                },
+                Kind::MidiCc {
+                    channel: 2,
+                    cc: 74,
+                    value: 64
+                }
+            ]
+        );
+        // Without MPE: CLAP note expressions (brightness (t + 1) / 2); a value MIDI cannot carry skips.
+        let (_, own) = expression_as_host_events(
+            (pressure, timbre),
+            (note_pitch, note_pressure, note_timbre),
+            notes,
+            false,
+            48_000,
+        )
+        .unwrap();
+        assert!(
+            matches!(own[1].kind, Kind::NoteBrightness { key: 55, note_id: 1, value } if value == 0.5)
+        );
+        let odd = [CaseValue {
+            time_s: 0.0,
+            value: 0.3,
+        }];
+        assert!(
+            expression_as_host_events((&odd, &[]), (&[], &[], &[]), notes, false, 48_000).is_err()
+        );
+        assert_eq!(mpe_configuration().len(), 3);
+        // The mappings mirror the engine's.
+        assert_eq!(
+            (timbre_value(0), timbre_value(64), timbre_value(127)),
+            (-1.0, 0.0, 1.0)
+        );
+        assert_eq!(bend_semitones(7680, 48.0), -3.0);
     }
 
     #[test]

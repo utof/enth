@@ -44,10 +44,10 @@ pub enum Kind {
     Bend { channel: u8, value: u16 },
     /// A program change.
     Program { channel: u8 },
-    /// Channel pressure (aftertouch).
-    ChannelPressure { channel: u8 },
-    /// Polyphonic key pressure.
-    KeyPressure { channel: u8 },
+    /// Channel pressure (aftertouch), 7-bit.
+    ChannelPressure { channel: u8, value: u8 },
+    /// Polyphonic key pressure on `key`, 7-bit.
+    KeyPressure { channel: u8, key: u8, value: u8 },
     /// A tempo meta event: microseconds per quarter note.
     Tempo(u32),
     /// A meta event other than the tempo, the track name and the end of track (its type byte).
@@ -284,14 +284,18 @@ fn channel_kind(status: u8, d1: u8, d2: u8) -> Kind {
                 vel,
             },
         },
-        0xa0 => Kind::KeyPressure { channel },
+        0xa0 => Kind::KeyPressure {
+            channel,
+            key: d1,
+            value: d2,
+        },
         0xb0 => Kind::Cc {
             channel,
             cc: d1,
             value: d2,
         },
         0xc0 => Kind::Program { channel },
-        0xd0 => Kind::ChannelPressure { channel },
+        0xd0 => Kind::ChannelPressure { channel, value: d1 },
         _ => Kind::Bend {
             channel,
             value: u16::from(d1) | (u16::from(d2) << 7),

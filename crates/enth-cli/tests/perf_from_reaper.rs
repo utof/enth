@@ -413,7 +413,6 @@ fn what_the_performance_cannot_carry_is_listed() {
         [
             "audio_send",
             "dropped_events",
-            "dropped_events",
             "fx_after",
             "fx_before",
             "inactive_envelope",
@@ -425,9 +424,17 @@ fn what_the_performance_cannot_carry_is_listed() {
     );
     assert_eq!((t.bend_range, t.bend_range_from.as_str()), (12.0, "state"));
     assert_eq!(t.tempo.bpm, 120.0);
+    let perf = t.perf.unwrap();
     assert!(
-        t.perf.unwrap().controls.is_empty(),
+        perf.controls.is_empty(),
         "a slot and an inactive envelope are not carried"
+    );
+    // Channel pressure is carried (lane MPE): the performance's pressure, from 1.6 s (1.1 s after the first note).
+    let p: Vec<(f64, f64)> = perf.pressure.iter().map(|p| (p.time_s, p.value)).collect();
+    assert_eq!(
+        p.last().map(|x| x.1),
+        Some(f64::from(50.0f32 / 127.0)),
+        "{p:?}"
     );
 }
 

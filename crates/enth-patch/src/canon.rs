@@ -180,6 +180,8 @@ fn encode_src(e: &mut Enc, src: &ModSource) {
             e.u8(4);
             e.u8(i.get() as u8);
         }
+        ModSource::Pressure => e.u8(5),
+        ModSource::Timbre => e.u8(6),
     }
 }
 
@@ -298,6 +300,8 @@ enum Src {
     Key,
     ModWheel,
     Macro(u8),
+    Pressure,
+    Timbre,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -432,6 +436,8 @@ impl<'a> Graph<'a> {
                 ModSource::Key => Src::Key,
                 ModSource::ModWheel => Src::ModWheel,
                 ModSource::Macro(i) => Src::Macro(i.get() as u8),
+                ModSource::Pressure => Src::Pressure,
+                ModSource::Timbre => Src::Timbre,
             };
             let dst = match r.dst.target() {
                 Target::Module(id) => match index.get(id) {
@@ -463,6 +469,8 @@ impl<'a> Graph<'a> {
                 Src::Key => End::Const(0x5C0_0002),
                 Src::ModWheel => End::Const(0x5C0_0003),
                 Src::Macro(i) => End::Const(0x5C0_0100 + u64::from(i)),
+                Src::Pressure => End::Const(0x5C0_0004),
+                Src::Timbre => End::Const(0x5C0_0005),
             };
             if let Src::Node(n) = e.src {
                 out[n].push((label, dst_end));
@@ -663,6 +671,8 @@ fn build(g: &Graph<'_>, orders: &[Vec<usize>; 4]) -> (Patch, Vec<u8>) {
                     Src::Macro(i) => ModSource::Macro(
                         crate::addr::MacroIndex::new(usize::from(i)).expect("a macro index"),
                     ),
+                    Src::Pressure => ModSource::Pressure,
+                    Src::Timbre => ModSource::Timbre,
                 },
                 dst: ParamAddr::new(target, e.param).expect("the key came from an address"),
                 depth: f32::from_bits(e.depth_bits),
