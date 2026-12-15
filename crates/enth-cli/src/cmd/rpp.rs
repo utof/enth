@@ -19,7 +19,8 @@
 //! `apply` reads the candidate as every command does (validated and migrated), writes it as `Patch::to_json()` (what
 //! the plugin saves, so the next export gives the same text) into one instance, and writes the result to a copy
 //! (`PROJECT.enth.rpp` beside the project unless `--out`); `--in-place` writes the project itself, its old bytes kept
-//! in `PROJECT.rpp.enth-backup`. Only that instance's state lines change. The fingerprint `export` printed must still
+//! in `PROJECT.rpp.enth-backup`, or the first free `PROJECT.rpp.enth-backup-2`, `-3`, … when that exists (a backup
+//! is never overwritten: [`write_backup`]). Only that instance's state lines change. The fingerprint `export` printed must still
 //! be the project's (else `stale_fingerprint`: the owner changed the sound in REAPER since), unless `--force`. The
 //! copy is read back before the command answers (`verified`).
 //!
@@ -28,6 +29,7 @@
 //! `bad_rpp`, `no_instance`, `stale_fingerprint`, a candidate patch's own codes; exit 4 `write_failed`,
 //! `verify_failed`; exit 5 `file_not_found`.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::{Reply, Res};
@@ -93,7 +95,8 @@ pub enum Sub {
         /// Replace an existing copy at `--out` (or the default copy).
         #[arg(long)]
         overwrite: bool,
-        /// Write the project itself (close it in REAPER first); its old bytes go to `PROJECT.rpp.enth-backup`.
+        /// Write the project itself (close it in REAPER first); its old bytes go to `PROJECT.rpp.enth-backup`, or to
+        /// the first free `…-2`, `-3`, … when that exists (a backup is never overwritten).
         #[arg(long)]
         in_place: bool,
     },
@@ -386,6 +389,48 @@ fn default_copy(project: &Path) -> PathBuf {
     project.with_file_name(format!("{stem}.enth.{ext}"))
 }
 
+/// The most numbered backups looked for before giving up.
+const MAX_BACKUPS: usize = 999;
+
+/// `bytes` written to the first free backup name of `project`: `PROJECT.rpp.enth-backup`, then
+/// `PROJECT.rpp.enth-backup-2`, `-3`, … (F4 of the second review, 2026-12-15: a second `--in-place` wrote over the
+/// backup, the only copy of the project from before enth first touched it). Each name is created new (`create_new`),
+/// so a file or link that is there, or that appears meanwhile, is never written over. The name written is returned.
+pub(super) fn write_backup(project: &Path, bytes: &[u8]) -> Result<PathBuf, CliError> {
+    let mut base = project.as_os_str().to_owned();
+    base.push(".enth-backup");
+    for n in 1..=MAX_BACKUPS {
+        let mut name = base.clone();
+        if n > 1 {
+            name.push(format!("-{n}"));
+        }
+        let path = PathBuf::from(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                f.write_all(bytes)
+                    .and_then(|()| f.flush())
+                    .map_err(|e| error::write_failed(&patchio::show(&path), &e))?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(error::write_failed(&patchio::show(&path), &e)),
+        }
+    }
+    Err(error::failed(
+        "write_failed",
+        format!(
+            "{} and {} numbered backups after it all exist",
+            patchio::show(Path::new(&base)),
+            MAX_BACKUPS - 1
+        ),
+        "move the old backups somewhere else; nothing was written",
+    ))
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(x), Ok(y)) => x == y,
@@ -439,14 +484,8 @@ fn apply(a: &Apply<'_>) -> Res {
     };
     let (patch, mut notes) = patchio::load(a.candidate)?;
     let text = patch.to_json();
-    let (out, backup) = if a.in_place {
-        (
-            a.project.to_path_buf(),
-            Some(PathBuf::from(format!(
-                "{}.enth-backup",
-                a.project.display()
-            ))),
-        )
+    let out = if a.in_place {
+        a.project.to_path_buf()
     } else {
         let out = a
             .out
@@ -465,7 +504,7 @@ fn apply(a: &Apply<'_>) -> Res {
                 "give another --out, or --overwrite to replace it",
             ));
         }
-        (out, None)
+        out
     };
     let written = rpp::write_patch(&p.text, inst, &text).map_err(|e| {
         error::invalid(
@@ -503,10 +542,11 @@ fn apply(a: &Apply<'_>) -> Res {
     if !kept || !others || again.len() != p.instances.len() {
         return Err(verify_failed("other lines changed".to_owned()));
     }
-    if let Some(b) = &backup {
-        std::fs::write(b, p.text.as_bytes())
-            .map_err(|e| error::write_failed(&patchio::show(b), &e))?;
-    }
+    let backup = if a.in_place {
+        Some(write_backup(a.project, p.text.as_bytes())?)
+    } else {
+        None
+    };
     std::fs::write(&out, written.as_bytes())
         .map_err(|e| error::write_failed(&patchio::show(&out), &e))?;
     // And from the disk.

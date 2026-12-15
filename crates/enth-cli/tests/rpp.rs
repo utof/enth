@@ -501,3 +501,77 @@ fn export_never_writes_over_the_project_or_another_file() {
     assert_eq!(e.out.as_deref(), Some(fresh.as_str()));
     assert_eq!(std::fs::read(&p).unwrap(), original);
 }
+
+/// F4 (review 2, 2026-12-15): a second `--in-place` wrote over `PROJECT.rpp.enth-backup`, the only copy of the
+/// project from before the first. A backup is never overwritten: the next one goes to the first free
+/// `PROJECT.rpp.enth-backup-2`, `-3`, ….
+#[test]
+fn in_place_never_writes_over_a_backup() {
+    let s = Scratch::new("rpp_backups");
+    let cand = candidate(&s);
+    let other = s.new_patch("init", "other.patch.json");
+    let p = project(&s, "roundtrip-clap.rpp");
+    let original = std::fs::read(&p).unwrap();
+    let fp = rpp::instances(std::str::from_utf8(&original).unwrap()).unwrap()[0].fingerprint();
+    let a: RppApplyOut = ok(&[
+        "rpp",
+        "apply",
+        &p,
+        &cand,
+        "--fingerprint",
+        &fp,
+        "--in-place",
+    ]);
+    let first = format!("{p}.enth-backup");
+    assert_eq!(a.backup.as_deref(), Some(first.as_str()));
+    assert_eq!(std::fs::read(&first).unwrap(), original);
+    let after_first = std::fs::read(&p).unwrap();
+    let b: RppApplyOut = ok(&[
+        "rpp",
+        "apply",
+        &p,
+        &other,
+        "--fingerprint",
+        &a.fingerprint,
+        "--in-place",
+    ]);
+    // The first backup is still the project as it was before enth touched it, byte for byte.
+    assert_eq!(std::fs::read(&first).unwrap(), original);
+    let second = format!("{p}.enth-backup-2");
+    assert_eq!(b.backup.as_deref(), Some(second.as_str()));
+    assert_eq!(std::fs::read(&second).unwrap(), after_first);
+    let after_second = std::fs::read(&p).unwrap();
+    let c: RppApplyOut = ok(&[
+        "rpp",
+        "apply",
+        &p,
+        &cand,
+        "--fingerprint",
+        &b.fingerprint,
+        "--in-place",
+    ]);
+    let third = format!("{p}.enth-backup-3");
+    assert_eq!(c.backup.as_deref(), Some(third.as_str()));
+    assert_eq!(std::fs::read(&third).unwrap(), after_second);
+    // `rpp automate --in-place` keeps them too.
+    let after_third = std::fs::read(&p).unwrap();
+    let perf = s.write(
+        "m1.perf.json",
+        r#"{"schema":"enth.perf/1","notes":[{"note":"A3","on_s":0,"off_s":1}],"dur_s":2,"controls":[{"control":"macro1","time_s":0.5,"value":0.9}]}"#,
+    );
+    let d = json(&run(&[
+        "rpp",
+        "automate",
+        &p,
+        &perf,
+        "--at",
+        "0",
+        "--in-place",
+    ]));
+    let fourth = format!("{p}.enth-backup-4");
+    assert_eq!(d["backup"].as_str(), Some(fourth.as_str()), "{d}");
+    assert_eq!(std::fs::read(&fourth).unwrap(), after_third);
+    assert_eq!(std::fs::read(&first).unwrap(), original);
+    assert_eq!(std::fs::read(&second).unwrap(), after_first);
+    assert_eq!(std::fs::read(&third).unwrap(), after_second);
+}

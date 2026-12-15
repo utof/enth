@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use enth_patch::{MacroIndex, ModSource, Patch};
 use enth_render::Controller;
 
-use super::rpp::{instance_out, pick, read};
+use super::rpp::{instance_out, pick, read, write_backup};
 use super::{Reply, Res};
 use crate::error::{self, CliError};
 use crate::patchio;
@@ -82,7 +82,8 @@ pub struct Args {
     /// Replace an existing copy at `--out` (or the default copy).
     #[arg(long, conflicts_with = "live")]
     pub overwrite: bool,
-    /// Write the project itself (close it in REAPER first); its old bytes go to `PROJECT.rpp.enth-backup`.
+    /// Write the project itself (close it in REAPER first); its old bytes go to `PROJECT.rpp.enth-backup`, or to the
+    /// first free `…-2`, `-3`, … when that exists (a backup is never overwritten).
     #[arg(long, conflicts_with = "live")]
     pub in_place: bool,
     /// For the running REAPER: write the plan (`<fx-guid>.automation.json`) to the exchange folder instead of a copy;
@@ -638,14 +639,8 @@ pub fn run(a: &Args) -> Res {
             .map_err(|e| error::write_failed(&patchio::show(&path), &e))?;
         (None, None, Some(patchio::show(&path)))
     } else {
-        let (out, backup) = if a.in_place {
-            (
-                a.project.clone(),
-                Some(PathBuf::from(format!(
-                    "{}.enth-backup",
-                    a.project.display()
-                ))),
-            )
+        let out = if a.in_place {
+            a.project.clone()
         } else {
             let out = a.out.clone().unwrap_or_else(|| default_copy(&a.project));
             if same_file(&out, &a.project) {
@@ -662,12 +657,13 @@ pub fn run(a: &Args) -> Res {
                     "give another --out, or --overwrite to replace it",
                 ));
             }
-            (out, None)
+            out
         };
-        if let Some(b) = &backup {
-            std::fs::write(b, p.text.as_bytes())
-                .map_err(|e| error::write_failed(&patchio::show(b), &e))?;
-        }
+        let backup = if a.in_place {
+            Some(write_backup(&a.project, p.text.as_bytes())?)
+        } else {
+            None
+        };
         std::fs::write(&out, written.as_bytes())
             .map_err(|e| error::write_failed(&patchio::show(&out), &e))?;
         let on_disk = std::fs::read_to_string(&out)
