@@ -186,6 +186,7 @@ pub(super) fn run(
     );
     report.add(&scope, "cli-render", code == 0, format!("exit {code}"));
     cursor_checks(sb, report, format, &bin, &log, &b);
+    automate_checks(sb, report, format, &bin, &project)?;
 
     run_script(
         sb,
@@ -307,6 +308,97 @@ fn cursor_checks(
             get("cursor-push-s")
         ),
     );
+}
+
+/// Lane FXA (review F6): two plans for the instance, as a musician following the sandbox guide gets them. Plan 1
+/// (`perf-1.json`) goes into the folder the `ExtState` names (`--exchange-dir`), plan 2 (`perf-2.json`), made later
+/// without the flag, beside the project. `exchange.lua`'s `automate` phase runs "enth: write automation" there with the
+/// `ExtState` set. Here: what `rpp automate --live` tells the musician about where the plan went and where the action
+/// looks.
+fn automate_checks(
+    sb: &Sandbox,
+    report: &mut Report,
+    format: Format,
+    bin: &Path,
+    saved: &Path,
+) -> Result<(), String> {
+    let tag = format.tag();
+    let scope = format!("{tag}/patch-exchange");
+    let dir = sb.out.join(format!("exchange-{tag}-auto"));
+    let ext = sb.out.join(format!("exchange-{tag}-ext"));
+    for d in [&dir, &ext] {
+        let _ = std::fs::remove_dir_all(d);
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    let project = dir.join("song.rpp");
+    std::fs::copy(saved, &project).map_err(|e| format!("{}: {e}", saved.display()))?;
+    // Macro 2 (no envelope in the project) moved by each performance; `--replace`, so a plan used twice would be
+    // written twice.
+    for (name, moves) in [
+        ("perf-1.json", [(0.0, 0.2), (1.0, 0.8)]),
+        ("perf-2.json", [(0.0, 0.6), (1.0, 0.1)]),
+    ] {
+        let perf = serde_json::json!({
+            "schema": "enth.perf/1",
+            "dur_s": 2.0,
+            "notes": [{ "note": "A3", "vel": 100, "on_s": 0.0, "off_s": 0.5 }],
+            "controls": moves.iter().map(|(t, v)| serde_json::json!({ "control": "macro2", "time_s": t, "value": v })).collect::<Vec<_>>(),
+        });
+        std::fs::write(dir.join(name), perf.to_string()).map_err(|e| format!("{name}: {e}"))?;
+    }
+    let automate = |perf: &str, more: &[&str]| {
+        let mut args = vec![
+            "rpp".to_owned(),
+            "automate".to_owned(),
+            show(&project),
+            show(&dir.join(perf)),
+            "--at".to_owned(),
+            "0".to_owned(),
+            "--controls".to_owned(),
+            "macro2".to_owned(),
+            "--replace".to_owned(),
+            "--live".to_owned(),
+        ];
+        args.extend(more.iter().map(|s| (*s).to_owned()));
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        enth(bin, &refs)
+    };
+    let (c1, v1) = automate("perf-1.json", &["--exchange-dir", &show(&ext)]);
+    let (c2, v2) = automate("perf-2.json", &[]);
+    let plan2 = v2["plan"].as_str().unwrap_or_default().to_owned();
+    report.add(
+        &scope,
+        "f6-two-plans-written",
+        c1 == 0
+            && c2 == 0
+            && v1["plan"]
+                .as_str()
+                .is_some_and(|p| p.starts_with(&show(&ext)))
+            && plan2.starts_with(&show(&dir.join("enth-exchange"))),
+        format!("exit {c1} {}, exit {c2} {plan2}", v1["plan"]),
+    );
+    // The CLI says where it wrote the plan and where the action will look for it (the ExtState first).
+    let said = format!("{} {}", v2["notes"], v2["hint"]);
+    report.add(
+        &scope,
+        "f6-cli-says-where-the-action-looks",
+        said.contains("exchange_dir") && said.contains(&show(&dir.join("enth-exchange"))),
+        said,
+    );
+    let extra = vec![
+        ("ENTH_AUTO_PROJECT", show(&project)),
+        ("ENTH_AUTO_EXT", show(&ext)),
+    ];
+    run_script(
+        sb,
+        report,
+        format,
+        "patch-exchange",
+        "exchange",
+        "automate",
+        &extra,
+    );
+    Ok(())
 }
 
 fn checks(out: &Path, report: &mut Report, format: Format, predicted: &Path) {

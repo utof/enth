@@ -18,6 +18,8 @@
 --           Lane FXA, after the shipped actions: F1 (a musician's move after an apply refuses the next apply; an
 --           export and a candidate rebuilt from it go in) and F2 (a candidate with a module kind the plugin does not
 --           know is reported as not loaded, the state and the record say so, one undo restores A).
+--   automate (lane FXA, F6): "enth: write automation" with two plans in two folders: it names the one it used, its
+--           age and performance, and the other; a plan is used once; a plan for a changed patch is refused.
 --   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
 --           wrote (exchange-<tag>-cli.rpp), with its MIDI.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
@@ -403,5 +405,52 @@ local function reopen()
   finish()
 end
 
-local phases = { build = build, reopen = reopen }
+-- Lane FXA (review F6): "enth: write automation" and the plans `enth rpp automate --live` wrote. The xtask copied the
+-- build phase's project into a folder of its own (ENTH_AUTO_PROJECT) and wrote plan 1 (perf-1) into the folder the
+-- ExtState names (ENTH_AUTO_EXT: the sandbox guide's setting), then plan 2 (perf-2) without --exchange-dir, beside the
+-- project. The action reads the ExtState folder. It must say which plan it used, how old it is and the performance it
+-- came from; a plan it wrote is used up (a second run says so); a plan made for another patch is refused.
+local MACRO_3 = 2
+local function automate()
+  local project, ext = os.getenv("ENTH_AUTO_PROJECT"), os.getenv("ENTH_AUTO_EXT")
+  reaper.SetExtState("enth", "exchange_dir", ext, false)
+  reaper.Main_openProject("noprompt:" .. project)
+  local track = reaper.GetTrack(0, 0)
+  if not track then
+    check("f6-project", false, project)
+    return finish()
+  end
+  reaper.SetOnlyTrackSelected(track)
+  wait_until(function() return X.read(track, 0) ~= nil end, 6, 0.1, function()
+    local id = X.id(track, 0)
+    local plan1 = ext .. "/" .. id .. ".automation.json"
+    local kept = slurp(plan1)
+    local before = X.read(track, 0)
+    local function run(label)
+      local w = (table.concat(run_entry("enth_write_automation.lua")):gsub("\n", " | "))
+      data("f6-said-" .. label, w)
+      return w
+    end
+    local w1 = run("1")
+    check("f6-names-the-plan", w1:find("written", 1, true) ~= nil and w1:find(plan1, 1, true) ~= nil
+      and w1:find("perf-1.json", 1, true) ~= nil and w1:find(" ago", 1, true) ~= nil, w1)
+    check("f6-names-the-other-plan", w1:find("perf-2.json", 1, true) ~= nil
+      or w1:find(project:match("^(.*)[/\\]") .. "/enth-exchange", 1, true) ~= nil, w1)
+    local w2 = run("2")
+    check("f6-plan-used-once", w2:find("written:", 1, true) == nil and w2:find("refused", 1, true) ~= nil, w2)
+    -- Undo the write; then the same plan again (an older copy of it) over a patch the musician changed since.
+    reaper.Undo_DoUndo2(0)
+    assert(io.open(plan1, "wb")):write(kept):close()
+    reaper.TrackFX_SetParamNormalized(track, 0, MACRO_3, 0.5)
+    reaper.Undo_OnStateChange("enth test: macro 3 moved")
+    wait_until(function() return X.read(track, 0).fingerprint ~= before.fingerprint end, 4, 0.1, function(changed)
+      local w3 = run("3")
+      check("f6-stale-plan-refused", changed and w3:find("written:", 1, true) == nil
+        and w3:find("refused", 1, true) ~= nil and w3:find("changed", 1, true) ~= nil, w3)
+      finish()
+    end)
+  end)
+end
+
+local phases = { build = build, reopen = reopen, automate = automate }
 safe(phases[phase])()

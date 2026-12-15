@@ -265,7 +265,7 @@ exit: 0
     },
     {
       "describes": "what enth rpp automate --live writes for REAPER's \"enth: write automation\" action (<fx-guid>.automation.json: the range and the new points per macro)",
-      "id": "enth.rpp-automation/1",
+      "id": "enth.rpp-automation/2",
       "name": "rpp-automation"
     },
     {

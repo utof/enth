@@ -244,7 +244,8 @@ fn format_utc(secs: i64) -> String {
     )
 }
 
-fn now_utc() -> String {
+/// Now, UTC, to the second (`2026-12-15T09:30:00Z`).
+pub(crate) fn now_utc() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

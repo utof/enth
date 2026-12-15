@@ -40,11 +40,15 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.rpp-automation/1",
+  "$id": "enth.rpp-automation/2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.rpp-automation/1`: what the live action \"enth: write automation\" writes into the running project's instance\n(`<fx-guid>.automation.json` in the exchange folder). It cuts the live envelopes at the edges itself, by the same\nrules, so an edit made in REAPER since the save is joined and not lost.",
+  "description": "`enth.rpp-automation/2`: what the live action \"enth: write automation\" writes into the running project's instance\n(`<fx-guid>.automation.json` in the exchange folder). It cuts the live envelopes at the edges itself, by the same\nrules, so an edit made in REAPER since the save is joined and not lost. Version 2 (lane FXA, 2026-12-15) adds\n`base` and `written_at`: the action refuses a plan made for another patch than the instance has, says how old the\nplan is, and renames a plan it wrote to `<fx-guid>.automation.done.json`; it refuses a version 1 plan.",
   "properties": {
+    "base": {
+      "description": "The instance's patch fingerprint in the saved project the plan was made from (`fp2:`, the output's\n`fingerprint_before`): the action refuses the plan when the running instance has another (its patch changed in\nREAPER since that save).",
+      "type": "string"
+    },
     "envelopes": {
       "description": "The envelopes, in parameter order.",
       "items": {
@@ -74,19 +78,25 @@ expression: v
       "type": "boolean"
     },
     "schema": {
-      "const": "enth.rpp-automation/1",
-      "description": "`enth.rpp-automation/1`.",
+      "const": "enth.rpp-automation/2",
+      "description": "`enth.rpp-automation/2`.",
       "type": "string"
     },
     "to_s": {
       "description": "The range's end: points from here on are kept.",
       "format": "double",
       "type": "number"
+    },
+    "written_at": {
+      "description": "When the plan was written (UTC, `2026-12-15T09:30:00Z`): the action says how old it is.",
+      "type": "string"
     }
   },
   "required": [
     "schema",
     "fx_guid",
+    "base",
+    "written_at",
     "performance",
     "perf_fingerprint",
     "from_s",

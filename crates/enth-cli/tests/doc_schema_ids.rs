@@ -24,6 +24,8 @@ const HISTORICAL: &[(&str, &str)] = &[
     // `step --no-wav` arrived within `/2` and stayed in `/3`; an old record of `rpp audition` is still read.
     ("docs/agent-cli.md", "enth.step/2"),
     ("docs/agent-cli.md", "enth.rpp-audition/2"),
+    // Lane FXA: "enth: write automation" refuses a plan of version 1 (no base, no time), and the page says so.
+    ("docs/agent-cli.md", "enth.rpp-automation/1"),
     // The December 14 entry records what the CLI printed then.
     ("docs/agent-feedback-backlog.md", "enth.audition/1"),
     ("docs/agent-feedback-backlog.md", "enth.step/2"),
