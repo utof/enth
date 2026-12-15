@@ -74,20 +74,39 @@ local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local B64_INDEX = {}
 for i = 1, #B64 do B64_INDEX[B64:byte(i)] = i - 1 end
 
-function M.b64_decode(text)
-  local out, bits, count = {}, 0, 0
-  for i = 1, #text do
-    local v = B64_INDEX[text:byte(i)]
-    if v then
-      bits = (bits << 6) | v
-      count = count + 6
-      if count >= 8 then
-        count = count - 8
-        out[#out + 1] = string.char((bits >> count) & 255)
-        bits = bits & ((1 << count) - 1)
-      end
+-- Lane FXA (review F12): four characters at a time into a byte buffer that becomes a string every few thousand
+-- bytes; the state of a patch with a stored sound is half a megabyte of base64, which a byte-at-a-time decode took
+-- a quarter of a second for. Only the alphabet counts: padding and anything else is skipped.
+-- `pause` (optional) is called every few thousand bytes: the watch's decode spreads over several deferred calls.
+function M.b64_decode(text, pause)
+  if text:find("[^%w%+/]") then text = text:gsub("[^%w%+/]", "") end
+  local V, byte, char, unpack = B64_INDEX, string.byte, string.char, table.unpack
+  local n = #text
+  local full = n - n % 4
+  local out, buf, k = {}, {}, 0
+  for i = 1, full, 4 do
+    local a, b, c, d = byte(text, i, i + 3)
+    local x = (V[a] << 18) | (V[b] << 12) | (V[c] << 6) | V[d]
+    buf[k + 1], buf[k + 2], buf[k + 3] = x >> 16, (x >> 8) & 255, x & 255
+    k = k + 3
+    if k >= 3000 then
+      out[#out + 1] = char(unpack(buf, 1, k))
+      k = 0
+      if pause then pause() end
     end
   end
+  local r = n - full
+  if r >= 2 then
+    local a, b, c = byte(text, full + 1, full + 3)
+    local x = (V[a] << 18) | (V[b] << 12) | ((c and V[c] or 0) << 6)
+    buf[k + 1] = x >> 16
+    k = k + 1
+    if r == 3 then
+      buf[k + 1] = (x >> 8) & 255
+      k = k + 1
+    end
+  end
+  if k > 0 then out[#out + 1] = char(unpack(buf, 1, k)) end
   return table.concat(out)
 end
 
@@ -110,11 +129,27 @@ M.FP2 = "fp2:"
 M.HOST_PARAMS = 72
 M.MACROS = 8
 
-local function fnv(text)
-  local h = 0xcbf29ce484222325
-  for i = 1, #text do
-    h = h ~ text:byte(i)
-    h = h * 0x100000001b3
+local function fnv(text, pause)
+  local h, P, byte = 0xcbf29ce484222325, 0x100000001b3, string.byte
+  local n = #text
+  local i = 1
+  -- Eight bytes per call into C (lane FXA, review F12): the same hash, a third of the time.
+  while i + 7 <= n do
+    if pause and i & 16383 == 1 then pause() end
+    local a, b, c, d, e, f, g, k = byte(text, i, i + 7)
+    h = (h ~ a) * P
+    h = (h ~ b) * P
+    h = (h ~ c) * P
+    h = (h ~ d) * P
+    h = (h ~ e) * P
+    h = (h ~ f) * P
+    h = (h ~ g) * P
+    h = (h ~ k) * P
+    i = i + 8
+  end
+  while i <= n do
+    h = (h ~ byte(text, i)) * P
+    i = i + 1
   end
   return h
 end
@@ -138,9 +173,10 @@ end
 local function skip_string(s, i)
   i = i + 1
   while true do
-    local c = s:byte(i)
-    if c == nil then error("bad JSON: an open string") end
-    if c == 92 then i = i + 2 elseif c == 34 then return i + 1 else i = i + 1 end
+    -- To the next quote or backslash in one call (lane FXA, review F12: a stored sound is one long string).
+    local j = s:find('["\\]', i)
+    if not j then error("bad JSON: an open string") end
+    if s:byte(j) == 92 then i = j + 2 else return j + 1 end
   end
 end
 
@@ -175,6 +211,8 @@ local function skip_value(s, i)
   end
 end
 
+local SIMPLE_ESCAPES = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+
 function M.json_unescape(s)
   local out, i = {}, 1
   while i <= #s do
@@ -185,7 +223,7 @@ function M.json_unescape(s)
       i = j
     else
       local e = s:sub(i + 1, i + 1)
-      local simple = ({ ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" })[e]
+      local simple = SIMPLE_ESCAPES[e]
       if simple then
         out[#out + 1] = simple
         i = i + 2
@@ -336,8 +374,10 @@ function M.host_normalised(patch, driven)
 end
 
 -- The patch fingerprint, scheme 2: `fp2:` and FNV-1a 64 of the normalised text, 16 hex digits.
-function M.fingerprint(patch, driven)
-  return string.format("%s%016x", M.FP2, fnv(M.host_normalised(patch, driven)))
+function M.fingerprint(patch, driven, pause)
+  local text = M.host_normalised(patch, driven)
+  if pause then pause() end
+  return string.format("%s%016x", M.FP2, fnv(text, pause))
 end
 
 -- 2 for `fp2:` and 16 hex digits, 1 for `fnv1a64:` and 16, else nil.
@@ -425,7 +465,9 @@ function M.decode(format, key, b64, driven, pause)
   if not okf or not fs then return nil, "the state has no fields" end
   local ps, pe = member(json, fs, "patch")
   if not ps or json:byte(ps) ~= 34 then return nil, "the state has no patch" end
+  pause()
   local patch = M.json_unescape(json:sub(ps + 1, pe - 2))
+  pause()
   -- The `enth` field (the instance's own settings: its bend range is in its `midi` object), for the capture.
   local es, ee = member(json, fs, "enth")
   local enth = (es and json:byte(es) == 34) and M.json_unescape(json:sub(es + 1, ee - 2)) or ""
@@ -652,45 +694,116 @@ function M.finish_apply(track, fx, applied)
   return true, st.fingerprint, st.fingerprint == applied.wrote, st.unloaded
 end
 
--- After `finish_apply` (lane ENV, 2026-12-15): keeps the record true while the project stays open. Each time REAPER's
--- project state changes (an undo, a redo, an edit: `GetProjectStateChangeCount`), the instance (found again by its
--- GUID) is read; when its fingerprint is no longer the one the record has, the record is rewritten: `undone` when it
--- is the fingerprint from before the apply, `apply` when it is the applied one again, else `changed`. It stops when
--- the project or the instance is gone, or a newer export or apply of the instance takes over (ExtState
--- "enth"/"watch:<guid>"). `base` stays the apply's. An edit REAPER makes no state change for (a change inside the plugin's own window that the
--- plugin does not report) is seen at the next state change, not before.
+-- The watch's schedule (lane FXA, review F12). After a project change the instance is read `WATCH_READS[1]` seconds
+-- later and, only when that read found the instance as it was (the plugin takes an undo's state a moment after
+-- REAPER counts it), again at `WATCH_READS[2]`; while changes keep coming, at most once per `WATCH_EVERY` seconds. A
+-- read asks REAPER for the state and compares it with the last one; only a state that differs is decoded, and the
+-- decode is spread over deferred calls of at most about `WATCH_SLICE` seconds of work each.
+M.WATCH_READS = { 0.3, 2.0 }
+M.WATCH_EVERY = 2.0
+M.WATCH_SLICE = 0.008
+
+-- A `pause` for `M.decode` inside a coroutine: it yields once `slice` seconds of work have passed since the last
+-- resume.
+local function pacer(slice)
+  local t = reaper.time_precise()
+  return function()
+    if reaper.time_precise() - t >= slice then
+      coroutine.yield()
+      t = reaper.time_precise()
+    end
+  end
+end
+
+-- The record's event for a state the watch read.
+local function event_of(st, applied)
+  if st.unloaded then return "not_loaded" end
+  if st.fingerprint == applied.after then return "apply" end
+  if st.fingerprint == applied.before then return "undone" end
+  return "changed"
+end
+
+-- After `finish_apply` (lane ENV, 2026-12-15): keeps the record true while the project stays open. After each change
+-- of REAPER's project state (an undo, a redo, an edit: `GetProjectStateChangeCount`), the instance (found again by
+-- its GUID) is read on the schedule above; when its fingerprint (or whether its plugin loaded the patch) is no longer
+-- what the record has, the record is rewritten: `undone` when it is the fingerprint from before the apply, `apply`
+-- when it is the applied one again, `not_loaded` when the plugin holds a patch it could not load, else `changed`.
+-- `base` stays the apply's. It stops when the project or the instance is gone, or a newer export or apply of the
+-- instance takes over (ExtState "enth"/"watch:<guid>"; running "enth: apply patch" again stops it, see that script).
+-- An edit REAPER makes no state change for (a change inside the plugin's own window that the plugin does not report)
+-- is seen at the next state change, not before.
 function M.watch(track, fx, applied)
   local id, guid = M.id(track, fx)
   local token = string.format("%.6f", reaper.time_precise())
   reaper.SetExtState("enth", "watch:" .. id, token, false)
   local proj = reaper.EnumProjects(-1)
   local count = reaper.GetProjectStateChangeCount(proj)
-  local last = applied.after
-  -- The plugin takes an undo's state a moment after REAPER counts it: the instance is read for 2 s after each change.
-  local settle = 0
+  local last = applied.last or {}
+  last.fingerprint = applied.after
+  local at = fx
+  local due, waiting, last_read = {}, nil, 0
+  local job -- the decode in progress (a coroutine)
+  -- One read: false when the instance is gone; "same" when REAPER hands out the state it did last time.
+  local function read()
+    if reaper.TrackFX_GetFXGUID(track, at) ~= guid then
+      at = nil
+      for i = 0, reaper.TrackFX_GetCount(track) - 1 do
+        if reaper.TrackFX_GetFXGUID(track, i) == guid then
+          at = i
+          break
+        end
+      end
+      if not at then return false end
+    end
+    local format, key, b64 = M.chunk(track, at, applied.format)
+    if not format then return true end
+    local driven = M.driven(track, at)
+    local dk = table.concat(driven, ",")
+    -- The cheap check: the same state and the same automation is the same record.
+    if b64 == last.b64 and dk == last.driven then return "same" end
+    last.b64, last.driven = b64, dk
+    local where = at
+    job = coroutine.create(function()
+      local st = M.decode(format, key, b64, driven, pacer(M.WATCH_SLICE))
+      if not st then return end
+      local event = event_of(st, applied)
+      if st.fingerprint ~= last.fingerprint or event ~= last.event then
+        last.fingerprint, last.event = st.fingerprint, event
+        write(applied.base .. ".exchange.json", record(track, where, st, event, applied.facts, applied.made))
+      end
+    end)
+    return true
+  end
   local function tick()
     if reaper.GetExtState("enth", "watch:" .. id) ~= token then return end
     if not reaper.ValidatePtr(proj, "ReaProject*") or not reaper.ValidatePtr2(proj, track, "MediaTrack*") then return end
-    local now = reaper.GetProjectStateChangeCount(proj)
-    if now ~= count then
-      count = now
-      settle = reaper.time_precise() + 2
+    if job then
+      -- The decode goes on: one slice per deferred call.
+      local ok = coroutine.resume(job)
+      if not ok or coroutine.status(job) == "dead" then job = nil end
+      reaper.defer(tick)
+      return
     end
-    if reaper.time_precise() < settle then
-      local at
-      for i = 0, reaper.TrackFX_GetCount(track) - 1 do
-        if reaper.TrackFX_GetFXGUID(track, i) == guid then at = i end
-      end
-      if not at then return end
-      local st = M.read(track, at)
-      if st and st.fingerprint ~= last then
-        last = st.fingerprint
-        local event = "changed"
-        if st.fingerprint == applied.after then event = "apply" elseif st.fingerprint == applied.before then
-          event = "undone"
-        end
-        write(applied.base .. ".exchange.json", record(track, at, st, event, applied.facts, applied.made))
-      end
+    local now = reaper.time_precise()
+    local c = reaper.GetProjectStateChangeCount(proj)
+    if c ~= count then
+      count = c
+      due = { now + M.WATCH_READS[1], now + M.WATCH_READS[2] }
+      waiting = waiting or now
+    end
+    local go = false
+    if due[1] and now >= due[1] then
+      table.remove(due, 1)
+      go = true
+    end
+    -- A stream of changes keeps moving the reads on: one read per WATCH_EVERY all the same.
+    if waiting and now - waiting >= M.WATCH_EVERY and now - last_read >= M.WATCH_EVERY then go = true end
+    if go then
+      waiting, last_read = nil, now
+      local seen = read()
+      if not seen then return end
+      -- A read that found a new state needs no second one.
+      if seen ~= "same" then due = {} end
     end
     reaper.defer(tick)
   end

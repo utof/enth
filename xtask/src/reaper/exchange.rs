@@ -187,6 +187,7 @@ pub(super) fn run(
     report.add(&scope, "cli-render", code == 0, format!("exit {code}"));
     cursor_checks(sb, report, format, &bin, &log, &b);
     automate_checks(sb, report, format, &bin, &project)?;
+    watch_checks(sb, report, format)?;
 
     run_script(
         sb,
@@ -400,6 +401,124 @@ fn automate_checks(
     );
     Ok(())
 }
+
+/// The largest patch the plugin takes for `watch` (review F12): A with an `attack` module playing 131,072 frames of
+/// stored sound (the asset cap, `enth_patch::asset::MAX_FRAMES`: 2.7 s at 48 kHz; a 30 s sound is over the cap at
+/// any rate), in the plugin's own serialisation. Noise from a fixed LCG, so the base64 does not compress.
+fn watch_patch() -> Result<String, String> {
+    let frames = enth_patch::asset::MAX_FRAMES as usize;
+    let mut x: u32 = 0x0E17_5EED;
+    let samples: Vec<i16> = (0..frames)
+        .map(|_| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (x >> 16) as u16 as i16
+        })
+        .collect();
+    let asset = enth_patch::asset::Asset::from_pcm(48_000, samples).map_err(|e| e.to_string())?;
+    let id = asset.id().to_hex();
+    let mut v: serde_json::Value =
+        serde_json::from_str(PATCH_A).map_err(|e| format!("patch A: {e}"))?;
+    v["meta"]["name"] = "reaper-test watch (asset cap)".into();
+    v["generators"]
+        .as_array_mut()
+        .ok_or("patch A has no generators")?
+        .push(serde_json::json!({ "id": "attack1", "kind": "attack", "asset": id, "params": { "level": 0.0 } }));
+    v["assets"] = serde_json::json!([{
+        "id": id, "rate": 48_000, "frames": frames, "name": "noise", "source": "synthesised: LCG noise, cargo xtask reaper-test",
+        "licence": "CC0-1.0", "pcm16": asset.pcm16().unwrap_or_default(),
+    }]);
+    let loaded = enth_patch::file::load(&v.to_string()).map_err(|e| format!("watch patch: {e}"))?;
+    Ok(loaded.patch.to_json())
+}
+
+/// Lane FXA (review F12): the watch's cost per edit on the largest patch (`exchange.lua`'s `watch` phase), against
+/// [`WATCH_LUA_MS`], [`WATCH_SLICE_MS`] and [`WATCH_READS`].
+fn watch_checks(sb: &Sandbox, report: &mut Report, format: Format) -> Result<(), String> {
+    let tag = format.tag();
+    let scope = format!("{tag}/patch-exchange");
+    let patch = watch_patch()?;
+    let path = sb.out.join(format!("watch-{tag}.patch.json"));
+    std::fs::write(&path, &patch).map_err(|e| format!("{}: {e}", path.display()))?;
+    let chunk = super::chunk::write_state_chunk(&sb.out, "watch", format, &patch)?;
+    let mut extra = chunk_env(Some(&chunk), None);
+    extra.push(("ENTH_WATCH_PATCH", show(&path)));
+    let log = run_script(
+        sb,
+        report,
+        format,
+        "patch-exchange",
+        "exchange",
+        "watch",
+        &extra,
+    );
+    let get = |k: &str| log.data.get(k).cloned().unwrap_or_default();
+    // Per edit: ms in the watch's calls, the longest call, calls, ms REAPER spent handing the state out, how often,
+    // ms of the watch's own Lua work, its longest stretch in one call.
+    let edits: Vec<[f64; 7]> = (1..=20)
+        .filter_map(|k| {
+            let v = get(&format!("watch-edit-{k}"));
+            let w: Vec<f64> = v
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            <[f64; 7]>::try_from(w).ok()
+        })
+        .collect();
+    let col = |i: usize| -> Vec<f64> {
+        let mut v: Vec<f64> = edits.iter().map(|e| e[i]).collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    let median = |v: &[f64]| v.get(v.len() / 2).copied().unwrap_or(f64::NAN);
+    let max = |v: &[f64]| v.last().copied().unwrap_or(f64::NAN);
+    let (spent, longest, host, fetches, lua, lua_longest) =
+        (col(0), col(1), col(3), col(4), col(5), col(6));
+    let detail = format!(
+        "{} edits of a {}-byte patch ({} bytes of state as REAPER hands it out; one whole read {} ms, of which REAPER and the plugin handing the state out {} ms). Per edit, median (max): the watch's calls {:.1} ({:.1}) ms, the longest call {:.1} ({:.1}) ms; REAPER handing out {:.1} ({:.1}) ms in {} ({}) hand-outs; the watch's own Lua work {:.1} ({:.1}) ms, its longest stretch {:.1} ({:.1}) ms. Quiet gap after: {} (ms, longest ms, calls, hand-out ms, hand-outs, Lua ms, longest Lua ms)",
+        edits.len(),
+        get("watch-patch-bytes"),
+        get("watch-state-b64-bytes"),
+        get("watch-read-ms"),
+        get("watch-chunk-ms"),
+        median(&spent),
+        max(&spent),
+        median(&longest),
+        max(&longest),
+        median(&host),
+        max(&host),
+        median(&fetches),
+        max(&fetches),
+        median(&lua),
+        max(&lua),
+        median(&lua_longest),
+        max(&lua_longest),
+        get("watch-quiet"),
+    );
+    report.info(&scope, "watch-cost", detail.clone());
+    report.add(
+        &scope,
+        "watch-within-budget",
+        edits.len() == 20
+            && median(&lua) <= WATCH_LUA_MS
+            && median(&lua_longest) <= WATCH_SLICE_MS
+            && max(&fetches) <= WATCH_READS,
+        format!(
+            "budget per edit: the watch's own Lua work {WATCH_LUA_MS} ms (median), no stretch of it over {WATCH_SLICE_MS} ms (median of each edit's longest), at most {WATCH_READS} hand-outs of the state (every edit); {detail}"
+        ),
+    );
+    Ok(())
+}
+
+/// The watch's budget per project change on the largest patch (review F12), for what the watch decides: its own Lua
+/// work in all its deferred calls (ms, the median of 20 edits: a laptop shared with builds stretches single edits;
+/// one decode of this patch measured about 80 ms alone, of which base64 about 58), the longest stretch of it in one
+/// call (ms, the median of each edit's longest: one frame of REAPER's 30 Hz UI), and the hand-outs of the state it
+/// asks REAPER for (every edit). What one hand-out costs is REAPER's and the plugin's (the plugin serialises its
+/// state), measured and reported beside it, not budgeted here: the debug bundle the scenarios run takes several times
+/// a release one's. Before lane FXA the watch spent about 2.2 s per edit here, its longest call 316-463 ms.
+const WATCH_LUA_MS: f64 = 150.0;
+const WATCH_SLICE_MS: f64 = 33.0;
+const WATCH_READS: f64 = 3.0;
 
 fn checks(out: &Path, report: &mut Report, format: Format, predicted: &Path) {
     let tag = format.tag();

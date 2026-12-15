@@ -20,6 +20,7 @@
 --           know is reported as not loaded, the state and the record say so, one undo restores A).
 --   automate (lane FXA, F6): "enth: write automation" with two plans in two folders: it names the one it used, its
 --           age and performance, and the other; a plan is used once; a plan for a changed patch is refused.
+--   watch (lane FXA, F12): what the apply action's watch costs per edit on the largest patch the plugin takes.
 --   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
 --           wrote (exchange-<tag>-cli.rpp), with its MIDI.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
@@ -452,5 +453,131 @@ local function automate()
   end)
 end
 
-local phases = { build = build, reopen = reopen, automate = automate }
+-- Lane FXA (review F12): what the apply action's watch costs REAPER's UI thread. The instance holds the largest patch
+-- the plugin takes (ENTH_STATE_CHUNK_FILE: A with an `attack` module playing 131,072 frames of stored sound, the
+-- asset cap; ENTH_WATCH_PATCH its text), macro 1 automated as in `build`. After an apply (export, apply, then the
+-- watch the action starts; the candidate is the big patch a fifth up), 20 edits, 2.3 s apart: each a hand move of macro 3 with an undo point. Every deferred call
+-- of the watch is timed (`reaper.defer` wrapped); the phase's own waits use the real one, so only the watch is timed.
+local EDITS, EDIT_GAP = 20, 2.3
+local function watch()
+  local track, fx = new_project_with_fx()
+  if fx < 0 then return finish() end
+  inject_state(track, fx)
+  local big = slurp(os.getenv("ENTH_WATCH_PATCH"))
+  local env = reaper.GetFXEnvelope(track, fx, MACRO_1, true)
+  for _, p in ipairs({ { 0, 0 }, { 2, 0 }, { 2.5, 1 } }) do reaper.InsertEnvelopePoint(env, p[1], p[2], 0, 0, false, true) end
+  reaper.Envelope_SortPoints(env)
+  local dir = OUT .. "/watch-" .. tag
+  reaper.RecursiveCreateDirectory(dir, 0)
+  local real_defer = reaper.defer
+  local now = reaper.time_precise
+  -- After `sec` seconds, fn (polled with the real defer: never timed).
+  local function after(sec, fn)
+    local t0 = now()
+    local function p() if now() - t0 < sec then real_defer(p) else safe(fn)() end end
+    real_defer(p)
+  end
+  local function until_true(pred, timeout, fn)
+    local t0 = now()
+    local function p()
+      local ok, yes = pcall(pred)
+      if ok and yes then return safe(fn)(true) end
+      if now() - t0 >= timeout then return safe(fn)(false) end
+      real_defer(p)
+    end
+    real_defer(p)
+  end
+  until_true(function() local s = X.read(track, fx); return s and s.patch == big end, 10, function(loaded)
+    check("watch-big-patch-loaded", loaded, #big .. " bytes of patch text")
+    if not loaded then return finish() end
+    data("watch-patch-bytes", #big)
+    data("watch-state-b64-bytes", #state_chunk(track, fx))
+    local t0 = now()
+    for _ = 1, 5 do X.read(track, fx) end
+    data("watch-read-ms", string.format("%.1f", (now() - t0) * 1000 / 5))
+    -- Of which REAPER and the plugin handing the state out (no decode): what a read costs when nothing changed.
+    t0 = now()
+    for _ = 1, 5 do X.chunk(track, fx) end
+    data("watch-chunk-ms", string.format("%.1f", (now() - t0) * 1000 / 5))
+    -- The decode's stages, 5 times each (ms per run): base64, the whole decode, the fingerprint of the patch text.
+    local format, key, b64 = X.chunk(track, fx)
+    local driven = X.driven(track, fx)
+    local st = X.decode(format, key, b64, driven)
+    local function ms(f)
+      local t = now()
+      for _ = 1, 5 do f() end
+      return (now() - t) * 1000 / 5
+    end
+    data("watch-stages-ms", string.format("b64 %.1f decode %.1f fingerprint %.1f unescape %.1f",
+      ms(function() X.b64_decode(b64) end), ms(function() X.decode(format, key, b64, driven) end),
+      ms(function() X.fingerprint(st.patch, driven) end),
+      ms(function() X.json_unescape(st.json:sub(st.ps + 1, st.pe - 2)) end)))
+    local exported = X.export_to(dir, track, fx)
+    -- The agent's candidate: the big patch a fifth up.
+    assert(io.open(exported.patch_file, "wb")):write((big:gsub('"semi":0%.0', '"semi":7.0', 1))):close()
+    local applied, why = X.apply_from(dir, track, fx, false)
+    check("watch-applied", applied ~= nil, "the big patch a fifth up, applied as the action does: " .. tostring(why))
+    if not applied then return finish() end
+    until_true(function() return X.finish_apply(track, fx, applied) end, 6, function()
+      -- Per edit: the time in the watch's deferred calls, the longest call, the calls; of that time, REAPER and the
+      -- plugin handing the state out (`clap_chunk` / `vst_chunk`, timed by wrapping the API) and how often; the rest
+      -- is the watch's own Lua work, with its longest stretch in one call.
+      local spent, longest, calls, host, fetches, lua_longest = 0, 0, 0, 0, 0, 0
+      local in_call = 0
+      local real_get = reaper.TrackFX_GetNamedConfigParm
+      reaper.TrackFX_GetNamedConfigParm = function(tr, f, key, ...)
+        if key ~= "clap_chunk" and key ~= "vst_chunk" then return real_get(tr, f, key, ...) end
+        local t = now()
+        local a, b = real_get(tr, f, key, ...)
+        local dt = now() - t
+        host, fetches, in_call = host + dt, fetches + 1, in_call + dt
+        return a, b
+      end
+      reaper.defer = function(f)
+        return real_defer(function()
+          in_call = 0
+          local t = now()
+          f()
+          local dt = now() - t
+          spent, calls = spent + dt, calls + 1
+          if dt > longest then longest = dt end
+          if dt - in_call > lua_longest then lua_longest = dt - in_call end
+        end)
+      end
+      local function reset() spent, longest, calls, host, fetches, lua_longest = 0, 0, 0, 0, 0, 0 end
+      local function measured()
+        return string.format("%.2f %.2f %d %.2f %d %.2f %.2f", spent * 1000, longest * 1000, calls, host * 1000, fetches,
+          (spent - host) * 1000, lua_longest * 1000)
+      end
+      X.watch(track, fx, applied)
+      local k = 0
+      local function edit()
+        k = k + 1
+        reset()
+        reaper.TrackFX_SetParamNormalized(track, fx, MACRO_3, k % 2 == 1 and 0.6 or 0.3)
+        reaper.Undo_OnStateChange("enth test: macro 3 move " .. k)
+        after(EDIT_GAP, function()
+          data("watch-edit-" .. k, measured())
+          if k < EDITS then return edit() end
+          -- Between edits: one more quiet gap with no change.
+          reset()
+          after(EDIT_GAP, function()
+            data("watch-quiet", measured())
+            reaper.TrackFX_GetNamedConfigParm = real_get
+            local rec = slurp(dir .. "/" .. X.id(track, fx) .. ".exchange.json")
+            data("watch-record", (rec:gsub("\n", "")))
+            check("watch-record-follows", rec:find('"fingerprint":"' .. X.read(track, fx).fingerprint .. '"', 1, true) ~= nil,
+              "the record holds the instance's fingerprint after the last edit")
+            reaper.defer = real_defer
+            reaper.SetExtState("enth", "watch:" .. X.id(track, fx), "", false)
+            finish()
+          end)
+        end)
+      end
+      edit()
+    end)
+  end)
+end
+
+local phases = { build = build, reopen = reopen, automate = automate, watch = watch }
 safe(phases[phase])()
