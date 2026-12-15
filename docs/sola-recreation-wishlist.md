@@ -15,6 +15,8 @@ These are requests and listening experiments. The examples describe desired beha
 
 ## In order of usefulness
 
+*Note, December 15, 2026 (lane DOG):* items 1 to 4 walked end to end, in the order a musician's agent takes them, on a song-like project in the headless harness (a bass fed only by a MIDI send with two macro curves and effects after it, a `glottis` lead, a synthesised singer and drums, a limiter): [a round trip through REAPER](reaper-round-trip.md), with real outputs, the time of each step and the places where the pieces do not fit yet. Not tried on Sola, under Wine or by ear.
+
 ### 1. Capture the selected passage and its dependencies
 
 Extend the existing export action. Let REAPER resolve takes, tempo, sends, loops and automation. Start with one instrument, one direct MIDI send, pitch bends and macro envelopes. Save the existing patch, an `enth.perf/1` performance and a short receipt saying which track supplied the notes, the time span, bend range, source FX, tempo, seed when known, and anything that could not be represented. Include the starting controller values and enough lead-in to replay a held note. A fresh attack halfway through a sustained chord changes the comparison.
@@ -78,7 +80,9 @@ Try a voiced source with controllable pulse shape, spectral tilt, air leakage an
 ## Later, when a real sound calls for it
 
 - **Impacts, mallets and strings.** Try a tunable bank of ringing modes excited by a short noise burst or a user-supplied transient. Separate each mode's pitch ratio and decay. Compare with the existing comb and a REAPER sampler first.
+  - **2026-12-15 (lane RES): the bank is built, not yet heard.** A hidden voice effect, `modal` ([docs/dsp/modal.md](dsp/modal.md)): 16 modes, each with its own ratio, level and decay (the lists of `partials`, so `enth spectrum --partials modal1` fills it from a recording), struck by whatever the voice's generators make for `strike` ms (or held), with Rings' stiffness, brightness, damping and strike position. `content/res/` compares a marimba-like bar, a free-free bar, a small bell and a struck membrane against a key-tracked `comb` and a `partials` bank on the same strike; the REAPER sampler comparison is not done, and the extended Karplus-Strong string is designed, not built ([docs/dsp/string.md](dsp/string.md)). The levels a noise strike gives differ from the lists by up to about 15 dB per mode (the strike's spectrum: ratios and decays ring as listed); a click exciter is open.
 - **Evolving textures.** Try a small portable attack layer, imported cycles or a short grain source with deterministic position and pitch. Make missing assets recoverable. Keep samples optional so a synthesized patch still travels on its own.
 - **Repeated sessions.** Keep an optional local record of the preferred take, rejected alternative, reason, excerpt and patch/performance fingerprints. “More edge in the gap, less under the singer” is more useful next time than one aggregate distance score.
+  - **2026-12-15, lane JRN: built (`enth journal`), nobody has used it in a session yet.** `add` records the take chosen, those it beat, the reason, tags, the passage and the fingerprints (patch `fp2:`, performance, clip hashes), by hand or from an `enth audition` or `enth rpp audition` manifest; `list`, `find` (by fingerprint or overlapping passage), `show` and `forget` read it back, in one local JSON Lines file nothing else reads ([agent-cli.md](agent-cli.md#a-record-of-listening-decisions-enth-journal)). No scoring, no sync.
 
 The first practical milestone is a successful round trip from a time selection to two audible choices and back to one editable patch, with the musician's last change intact.

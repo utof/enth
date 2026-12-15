@@ -1,0 +1,155 @@
+# A round trip through REAPER: from a time selection to a kept patch
+
+Lane DOG (2026-12-15) walked the whole path a musician's agent takes, with released commands only: a passage selected
+in a REAPER project, captured, judged and refined offline, heard in the song, and one patch applied back with the
+musician's last change intact. The `song-roundtrip` REAPER scenario ([docs/plugin.md](plugin.md#reaper-scenarios))
+runs every step below in this order, on both formats, and checks each result. Outputs here are real, trimmed, from
+that scenario (CLAP, release CLI).
+
+**What this was tried on, and what not.** Native REAPER 7.82 on Linux, headless under `xvfb-run`, on the harness's
+own copy, with a project the scenario builds: a bass instance with no items fed by a MIDI send (a held note bent
+from before the selection, two automated macros, a JS gain stage and a JS saturator after it), a lead instance on
+the hidden `glottis` into `vocal` with its own items and macro curve, a "singer" and a drum track from synthesised
+audio, and a JS limiter on the master. Not tried: a Windows REAPER under Wine, the owner's projects, real
+recordings, and listening: nobody has heard any clip of this walk.
+
+## The path
+
+**1. Capture.** In REAPER, select the passage (1.5-6.0 s), select the bass track, run "enth: export patch". The
+console says:
+
+```text
+enth: exported enth-exchange/{guid}.patch.json (CLAP)
+  fingerprint fp2:aa9818e4afa405cd
+enth: captured 1.500-6.000 s
+  performance enth-exchange/{guid}.perf.json
+  receipt enth-exchange/{guid}.receipt.json
+```
+
+The receipt names both note sources (`own`, `send 1 -> 2`), the lead-in (1.0 s: the E2 held into the span replays
+from its own note-on), both macro curves, and the two JS effects after the instance as `fx_after` (a render of the
+patch does not pass through them). See [the passage an instance played](agent-cli.md#the-passage-an-instance-played-enth-perf-from-reaper).
+
+**2. What the project holds, and the passage offline.**
+
+```sh
+enth rpp list song.rpp                     # bass fp2:aa9818e4afa405cd, host_driven macro1, macro2; lead fp2:68bc24c2cb576b32
+enth render enth-exchange/{guid}.patch.json --perf enth-exchange/{guid}.perf.json --out passage.wav   # 0.06 s
+```
+
+**3. The song as REAPER plays it, from the receipt.** The receipt gives the instance, the span and the lead-in, so
+the window starts where the performance does:
+
+```sh
+enth rpp audition song.rpp --performance enth-exchange/{guid}.receipt.json \
+    --reaper-command 'xvfb-run -a reaper -nosplash -newinst -renderproject {project}' --out target
+# window 0.5-7.5 s (pre 1.0 s = the lead-in); note: "the performance's time 0 (0.5 s in the project, 1 s before the
+# span) is 0 s into every render: give it to enth phrase as target_offset_s, or to enth gesture as --target RENDER.wav@0"
+```
+
+REAPER's `synth` render and `passage.wav` agree to 0.000 dB (median of 22 windows of 250 ms; largest 0.15 dB). The
+`mix` render (`target/renders/03-baseline-mix/render.wav`) is the target below.
+
+**4. The patch and two candidates.** One with more edge on the harmonics (the filter's drive, its level kept), one
+that only plays louder:
+
+```sh
+enth rpp export song.rpp --fx {GUID} --out bass.patch.json          # fp2:aa9818e4afa405cd, as in the receipt
+enth apply bass.patch.json --set filter1.drive=2dB --set master.level=-4dB --out edge.patch.json
+enth apply bass.patch.json --set master.level=0dB --out loud.patch.json
+```
+
+**5. Judged against the mix over windows from the capture** (the performance's notes: the held, bent E2 from the
+span's start, G2 to A2; the low end protected over the whole span):
+
+```json
+{"schema": "enth.phrase-spec/1", "target": "target/renders/03-baseline-mix/render.wav", "target_offset_s": 0,
+ "target_signal": "mix", "perf": "enth-exchange/{guid}.perf.json", "reference": "bass.patch.json",
+ "windows": [{"name": "held-bend", "start_s": 1.0, "end_s": 2.5}, {"name": "g2-a2", "start_s": 2.7, "end_s": 4.7},
+             {"name": "low-end", "start_s": 1.0, "end_s": 5.5, "role": "protect", "focus": {"kind": "band", "band": [30, 120]}}]}
+```
+
+```sh
+enth phrase judge edge.patch.json --spec phrase.json      # 1.693 against the baseline's 1.739
+enth phrase rank loud.patch.json edge.patch.json --spec phrase.json
+# edge first; loud: flags gain_only, protect_broken (rejected)
+enth phrase refine edge.patch.json --spec phrase.json --free filter1,osc1.level,osc2.level --out refined.patch.json
+# 1.693 -> 1.633 in 1.9 s; filter1.cutoff pinned: "macro (macro1 drives it)"
+```
+
+**6. A macro curve fitted to the bass as REAPER plays it** (its track render), merged into the performance:
+
+```sh
+enth gesture refined.patch.json --target target/renders/02-baseline-track/render.wav@0 \
+    --perf enth-exchange/{guid}.perf.json --controls Edge --replace --out g
+# distance 0.947 unmoved -> 0.287; 1 lane, 8 points to keep (the dense fit had 110); macro2's 462 moves kept
+enth phrase judge refined.patch.json --spec phrase.json --perf g/gesture.perf.json
+```
+
+**7. Heard in the song.** The baseline and three candidates as the synth, its track and the mix, at matched level,
+with REAPER's own level beside each:
+
+```sh
+enth rpp audition song.rpp edge.patch.json loud.patch.json refined.patch.json --labels edge,loud,refined \
+    --performance enth-exchange/{guid}.receipt.json --reaper-command '…' --out clips
+# 12 clips in 21 s; the gain-only candidate is +6.0 LU dry, +4.1 on its track, +1.8 in the mix
+enth rpp check clips --performance enth-exchange/{guid}.receipt.json        # 12 fresh
+```
+
+**8. The musician's last change.** Meanwhile the musician moves one point of the Edge curve (0.7 to 0.55 at 4 s),
+saves, and runs "enth: export patch" again over the same selection. The patch fingerprint stays `fp2:aa9818e4afa405cd`;
+the performance's changes:
+
+```sh
+enth rpp check clips --performance enth-exchange/{guid}.receipt.json        # 12 stale, why: ["performance_changed"]
+```
+
+**9. Kept.** To a copy, with the export's fingerprint:
+
+```sh
+enth rpp apply song.rpp edge.patch.json --fx {GUID} --fingerprint fp2:aa9818e4afa405cd
+# song.enth.rpp, verified, fp2:2ec6916bcce711d5; "automation on 0:…, 1:… keeps playing over the new patch"
+```
+
+Reopened in REAPER: the instance holds `fp2:2ec6916bcce711d5`, the moved point is still at 0.55, and the lead, the
+audio items, the sends, both JS stages and the master are as they were. Live instead: put `edge.patch.json` in place
+of `enth-exchange/{guid}.patch.json` and run "enth: apply patch": one undo point, and one undo restores
+`fp2:aa9818e4afa405cd` with the curve untouched.
+
+**10. The lead, the short way.** `enth rpp export --fx {LEAD-GUID}`, `enth render` of its capture (equal to REAPER's
+render within 0.005 dB per 250 ms), `enth apply lead.patch.json --set glottis1.rd=0.6 --set vocal1.resonance=70`,
+`enth rpp audition song.rpp lead-pressed.patch.json --performance enth-exchange/{lead-guid}.receipt.json` (no FX
+after it: the synth is the track, rendered once), `enth rpp apply` on the copy: both candidates in.
+
+## Timing
+
+This laptop, release CLI, CLAP (VST3 within 1.7 s of each). REAPER's renders dominate.
+
+| Step | Time |
+| --- | --- |
+| `rpp audition`, 3 candidates x synth, track, mix (12 renders) | 23.0 s |
+| `gesture`, one macro on a 5.5 s passage | 12.2 s |
+| `rpp audition`, lead: 1 candidate, track and mix (4 renders) | 8.2 s |
+| `rpp audition`, baseline: synth, track, mix | 4.5 s |
+| `phrase refine`, 200 renders | 1.9 s |
+| `render` of the lead's capture | 0.32 s |
+| `phrase judge` / `rank` (2 patches) | 0.15 / 0.19 s |
+| `render` of the bass's capture | 0.06 s |
+| `rpp list`, `export`, `apply`, `check`, `enth apply` | under 0.01 s each |
+
+## Where the pieces do not fit yet
+
+- **A fitted curve cannot go back into REAPER.** `enth gesture` merges its curve into a performance file; writing it
+  as an envelope is not built ([what it would take](agent-cli.md#gestures-from-moments-enth-gesture)). The musician
+  redraws the 8 points by hand.
+- **`rpp check` sees an envelope change only through a new capture.** Given the receipt from before the change, the
+  same check says all 12 clips fresh: it compares fingerprints, not the project's envelopes. Capture again first.
+- **An undo in REAPER is not in the exchange record.** After "enth: apply patch" and Edit > Undo,
+  `enth rpp check clips --exchange enth-exchange/{guid}.exchange.json` still says the edge clips are the
+  instance's sound now. Run "enth: export patch" again after an undo.
+- **The track render is a poor phrase target for this bass.** Against REAPER's track render (after the saturator),
+  most cells are `ambiguous` (844 of 880 in G2-A2): the judge reads the saturator's products as another harmonic
+  family. The mix render works. With the focus narrowed to 160-4000 Hz, a drive of 4 dB or more is rejected as
+  `notes_changed` (`sub_octave`), which looks like a false alarm.
+- **Refine cannot touch what a macro drives**, by design: here that is the cutoff, the obvious "edge" knob, so the
+  edge has to come from the drive and the oscillator levels.

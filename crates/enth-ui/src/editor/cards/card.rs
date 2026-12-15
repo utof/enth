@@ -284,6 +284,7 @@ fn has_picture(kind: ModuleKind) -> bool {
             | ModuleKind::Safety
             | ModuleKind::Glottis
             | ModuleKind::Partials
+            | ModuleKind::Modal
     )
 }
 
@@ -374,7 +375,8 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
         | ModuleKind::Spectrum
         | ModuleKind::Safety
         | ModuleKind::Glottis
-        | ModuleKind::Partials => {}
+        | ModuleKind::Partials
+        | ModuleKind::Modal => {}
     }
 }
 

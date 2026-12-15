@@ -1,0 +1,39 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$id": "enth.journal-withdraw/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The line that withdraws an entry (`enth.journal-withdraw/1`): the entry stays in the file.",
+  "properties": {
+    "at": {
+      "description": "When (UTC).",
+      "type": "string"
+    },
+    "id": {
+      "description": "The entry withdrawn.",
+      "type": "string"
+    },
+    "reason": {
+      "description": "Why, if said.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema": {
+      "const": "enth.journal-withdraw/1",
+      "description": "`enth.journal-withdraw/1`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "at"
+  ],
+  "title": "JournalWithdraw",
+  "type": "object"
+}

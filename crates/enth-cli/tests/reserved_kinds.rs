@@ -32,9 +32,10 @@ fn modules_lists_every_kind_and_no_hidden_one() {
             "spectrum",
             "safety",
             "glottis",
-            "partials"
+            "partials",
+            "modal"
         ],
-        "S2a's kinds are listed since INT-S2a; lanes VOX's, WID's, SPC's, SAF's, GLO's and SNP's are hidden"
+        "S2a's kinds are listed since INT-S2a; lanes VOX's, WID's, SPC's, SAF's, GLO's, SNP's and RES's are hidden"
     );
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();

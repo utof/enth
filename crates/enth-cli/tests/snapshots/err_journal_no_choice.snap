@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "go(&[\"add\", \"--reason\", \"x\"], 2, \"no_choice\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "no_choice",
+  "exit": 2,
+  "hint": "name the take you chose: --prefer LABEL (with --from MANIFEST) or --prefer v2.patch.json,v2.wav",
+  "message": "no take chosen",
+  "schema": "enth.error/1"
+}
+--- stderr

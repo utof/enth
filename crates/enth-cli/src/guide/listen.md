@@ -70,6 +70,11 @@ fits the controls at those moments and between them, simplifies each curve to a 
 controls' moves kept). Its `audition` is the command that plays the target, the dense fit and the simplified
 result side by side; `loss` says which harmonic or the breath the simplification moved away from the target.
 
+## Keeping the choice
+`enth journal add --from clips --prefer "B: v2.json" --reason "more edge in the gap" --tag edge` records the take
+chosen, the rest, the reason and the fingerprints in `enth-journal.jsonl`; later `enth journal find --patch p.json`
+(or `--file take.wav --start 2:42 --len 4`) says what was decided about that patch or passage before.
+
 ## A phrase in a mix
 `enth phrase judge v7.json --spec phrase.json --full --listen z` judges a patch over windows of one played
 phrase against a full mix, only where the instrument lives (the played notes' harmonics, a band, mid or side):

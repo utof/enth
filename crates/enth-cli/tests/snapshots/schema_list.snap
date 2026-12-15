@@ -264,6 +264,36 @@ exit: 0
       "name": "spectrum"
     },
     {
+      "describes": "a line of the journal file enth journal keeps (one listening decision: the preferred take, the rejected ones, the reason, the excerpt and the fingerprints)",
+      "id": "enth.journal-entry/1",
+      "name": "journal-entry"
+    },
+    {
+      "describes": "a line of the journal file that withdraws an earlier entry",
+      "id": "enth.journal-withdraw/1",
+      "name": "journal-withdraw"
+    },
+    {
+      "describes": "the output of enth journal add (the entry appended)",
+      "id": "enth.journal-add/1",
+      "name": "journal-add"
+    },
+    {
+      "describes": "the output of enth journal list and find (entries newest first, with why each matches)",
+      "id": "enth.journal-list/1",
+      "name": "journal-list"
+    },
+    {
+      "describes": "the output of enth journal show (one entry and the state of the files it names)",
+      "id": "enth.journal-show/1",
+      "name": "journal-show"
+    },
+    {
+      "describes": "the output of enth journal forget (the withdrawal appended)",
+      "id": "enth.journal-forget/1",
+      "name": "journal-forget"
+    },
+    {
       "describes": "what enth phrase reads (a target that may be a full mix, the performance, the current patch, and windows with a role and a focus)",
       "id": "enth.phrase-spec/1",
       "name": "phrase-spec"
