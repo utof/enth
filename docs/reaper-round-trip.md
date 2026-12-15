@@ -166,8 +166,9 @@ enth rpp check clips --performance enth-exchange/{guid}.receipt.json        # af
 ```
 
 The audition recorded what the saved project plays the instance over the window (`played`), and the check reads it
-again from the project. Without `--performance` it also prints "no --performance given now: whether the playing
-changed is not checked", which the next note and the clips contradict (reported as a bug on 2026-12-15). Reference:
+again from the project, so it needs no new capture. Without `--performance` it also notes that the playing was
+checked from the saved project alone (until lane FIX, 2026-12-15, that note said the playing was not checked, which
+the next note and the clips contradicted). Reference:
 [are the clips still current?](agent-cli.md#are-the-clips-still-current-enth-rpp-check)
 
 ## 10. Kept
