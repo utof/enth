@@ -26,6 +26,7 @@ use super::cards::{CardKey, Intent, Intents, ids};
 use super::describe;
 use super::layout::{Density, Layout, LayoutError, LayoutSpec, Part, Placed, Region};
 use super::live::{Fingerprint, Live};
+use super::midi::MidiView;
 use super::modulate::{self, SourceDrag};
 use super::overlay::{self, NoOverlay, Overlay};
 use super::regions::{
@@ -72,6 +73,8 @@ pub struct Editor {
     dense_layout: Layout,
     /// Whether a patch of S2a's kinds is drawn in the dense layout (see [`Editor::set_auto_dense`]).
     auto_dense: bool,
+    /// Whether the header shows the MIDI menu (see [`Editor::set_midi_settings`]).
+    midi_settings: bool,
     /// The gesture a drag opened, until its `End` (or the pointer's release anywhere).
     gesture: Option<GestureId>,
     /// Cards whose "More" disclosure is open.
@@ -154,6 +157,7 @@ impl Editor {
             dense_theme: theme.dense(),
             dense_layout: dense_layout(theme),
             auto_dense: false,
+            midi_settings: false,
             gesture: None,
             more: BTreeSet::new(),
             overlay: Box::new(NoOverlay),
@@ -196,6 +200,13 @@ impl Editor {
         self.layout = Layout::new(spec, theme)?;
         theme.clone_into(&mut self.resolved_for);
         Ok(())
+    }
+
+    /// Whether the header shows the MIDI menu (lane PLG: the instance's bend range and MPE mode, see
+    /// [`super::midi`]). Off by default, so the editor's snapshots and the REAPER click points keep their header; the
+    /// plugin turns it on.
+    pub fn set_midi_settings(&mut self, on: bool) {
+        self.midi_settings = on;
     }
 
     /// Whether a patch with a module of S2a's kinds (see [`holds_s2a`]) is drawn in the built-in `dense` layout while
@@ -800,6 +811,8 @@ impl Editor {
                             // Lane SKE (F2e): available once the shell hands the editor an ear read model.
                             #[cfg(feature = "ear")]
                             ear: self.ear.header(),
+                            // Lane PLG: the MIDI menu, once the shell turns it on.
+                            midi: self.midi_settings.then(|| MidiView::of(session.instance())),
                         };
                         let knobs: Vec<CardView> = layout
                             .parts_in(Region::Header)
@@ -1053,6 +1066,8 @@ impl Editor {
                         self.more.remove(card);
                     }
                 }
+                Intent::BendRange(range) => session.set_bend_range(*range),
+                Intent::Mpe(zones) => session.set_mpe(*zones),
                 Intent::Undo => {
                     let _ = session.undo();
                 }

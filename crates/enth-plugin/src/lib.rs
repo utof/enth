@@ -351,7 +351,7 @@ impl Shared {
                     }
                 }
                 ShellRequest::Host(_) => host.push(request),
-                ShellRequest::PatchEdited => dirty = true,
+                ShellRequest::PatchEdited | ShellRequest::InstanceEdited => dirty = true,
                 // `ShowPatch` was shown under the lock (`show_patch`); nothing to ask the host. After a CLAP host
                 // state load nice-plug asks for `rescan(VALUES)` itself (`Task::StateChanged`), and a VST3 host
                 // re-reads the values after `setState`. After an editor load (a preset, its undo and redo, a Recreate

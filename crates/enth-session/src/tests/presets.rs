@@ -65,6 +65,7 @@ fn kinds(session: &mut Session) -> Vec<&'static str> {
             ShellRequest::Mpe(_) => "mpe",
             ShellRequest::PatchEdited => "dirty",
             ShellRequest::ShowPatch => "show",
+            ShellRequest::InstanceEdited => "instance",
         })
         .collect()
 }

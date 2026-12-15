@@ -46,6 +46,9 @@ pub struct HeaderView {
     /// says the ear games are available.
     #[cfg(feature = "ear")]
     pub ear: crate::editor::ear::HeaderEar,
+    /// The MIDI menu's view (lane PLG): `None`, drawn as nothing, until the shell turns the menu on
+    /// (`Editor::set_midi_settings`).
+    pub midi: Option<crate::editor::midi::MidiView>,
 }
 
 /// The header band.
@@ -169,5 +172,12 @@ impl<'a> Header<'a> {
         // Lane S0e (R4): the Ear entry joins the same row, left of Create. Inert until lane EUI fills it.
         #[cfg(feature = "ear")]
         crate::editor::ear::header::header(&mut buttons, t, inner, self.view, out);
+        // Lane PLG: the instance's MIDI settings, last, so they sit at the row's left end and move no other button. In
+        // Recreate mode the challenge bar takes the header's free span, so the button steps aside, as Learn does.
+        if let Some(midi) = self.view.midi
+            && presets
+        {
+            crate::editor::midi::header(&mut buttons, t, midi, out);
+        }
     }
 }
