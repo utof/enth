@@ -672,6 +672,11 @@ impl Editor {
         }
         let t = theme;
         self.live.refresh(&*session);
+        // Lane UIA: in Recreate mode and during a lesson, no hidden module kind is offered and no starting patch is
+        // listed or loaded, whatever the instance's "Experimental modules" switch says.
+        let restricted = self.restricted(&*session);
+        self.presets.set_restricted(restricted);
+        let experimental = (!restricted).then(|| session.instance().ui.experimental);
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         let dt = self.last_time.map_or(0.0, |last| (now - last) as f32);
@@ -816,7 +821,7 @@ impl Editor {
                             can_redo: history.can_redo(),
                             undo: history.next_undo().map(|e| describe::entry(patch, e)),
                             redo: history.next_redo().map(|e| describe::entry(patch, e)),
-                            room: Room::all(patch),
+                            room: Room::all(patch).with_experimental(experimental),
                             #[cfg(feature = "recreate")]
                             recreate: self.recreate.view(),
                             // Lane S0l (R2): lessons are not available until lane LUI hands the editor a Learn state.
@@ -850,7 +855,8 @@ impl Editor {
                             .parts_in(placed.region)
                             .flat_map(|part| self.cards(patch, part, drag, layout.density()))
                             .collect();
-                        let room = Room::of_parts(patch, layout.parts_in(placed.region));
+                        let room = Room::of_parts(patch, layout.parts_in(placed.region))
+                            .with_experimental(experimental);
                         // A dense layout draws its cards with the dense sizes (lane EDS).
                         let card_theme = match layout.density() {
                             Density::Normal => t,
@@ -1099,6 +1105,13 @@ impl Editor {
                 }
                 Intent::BendRange(range) => session.set_bend_range(*range),
                 Intent::Mpe(zones) => session.set_mpe(*zones),
+                Intent::Experimental(on) => {
+                    let ui = enth_session::UiState {
+                        experimental: *on,
+                        ..session.instance().ui.clone()
+                    };
+                    session.set_ui(ui);
+                }
                 Intent::Undo => {
                     self.release_held(session);
                     let _ = session.undo();
@@ -1129,6 +1142,23 @@ impl Editor {
             self.gesture = None;
         }
         self.presets.settle(session, pointer_down);
+    }
+
+    /// Recreate mode (a round, a duel, or the mode entered with no round yet) or a live lesson (lane UIA): the editor
+    /// then offers no hidden module kind and no starting patch. Read from the instance (a round or a lesson the
+    /// session holds) and from the editor's own Recreate and Learn state.
+    fn restricted(&self, session: &dyn SessionEdit) -> bool {
+        let instance = session.instance();
+        let round = instance.game.as_ref().is_some_and(|g| g.round.is_some());
+        let lesson = instance
+            .learn
+            .as_ref()
+            .is_some_and(enth_session::learn::LearnState::is_live);
+        #[cfg(feature = "recreate")]
+        let round = round || self.recreate.in_mode();
+        #[cfg(feature = "learn")]
+        let lesson = lesson || self.learn.view().is_some();
+        round || lesson
     }
 
     /// Close any drag's gesture: at every open of the window (`build()`) and when it closes.

@@ -1,7 +1,7 @@
 //! Component snapshots of the preset browser (lane PBU), rendered on lavapipe only (tests/common): the header's
 //! "◀ Name ▶ Browse Save" with an edited preset, the browse panel and the Save dialog over the body at the default
-//! window, 1200 × 800. One PNG each; the interactions are asserted on the session in `tests/browser.rs`, never on
-//! these pixels.
+//! window, 1200 × 800, and (lane UIA) the Starters tab. One PNG each; the interactions are asserted on the session in
+//! `tests/browser.rs`, never on these pixels.
 //!
 //! Update after a deliberate change, then look at every changed PNG:
 //! `UPDATE_SNAPSHOTS=1 cargo test -p enth-ui --test browser_snapshots`.
@@ -71,12 +71,105 @@ fn store() -> MemStore {
     store
 }
 
+/// A fixture starter: file name, name, tags, macro names, description.
+type FixtureStarter = (
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    [&'static str; 4],
+    &'static str,
+);
+
+/// The starting patches as of 2026-12-15 (name, tags, macro names, and the README's "For" line as the description),
+/// as a fixture: the Starters tab's snapshot shows these, so a later change to the real files or the README
+/// (`content/starters`, lanes VIA and SNG) changes no picture here. Their keys are not the real ones, so the rows show
+/// the fixture's own descriptions (the browser's fallback for a starter the README does not list).
+const STARTERS: [FixtureStarter; 7] = [
+    (
+        "fixture-bell-glass",
+        "Bell Glass",
+        &["bell", "keys"],
+        ["Hardness", "Damping", "Inharmonic", "Size"],
+        "Struck bells under a glass of free partials (modal, partials)",
+    ),
+    (
+        "fixture-bent-bass",
+        "Bent Bass",
+        &["bass"],
+        ["Edge", "Sub", "Pluck", "Tone"],
+        "A bass for scoops and bends: saw, sine sub, filter, then drive",
+    ),
+    (
+        "fixture-choir-pad",
+        "Choir Pad",
+        &["pad", "vocal"],
+        ["Vowel", "Ensemble", "Brightness", "Swell"],
+        "Slow choir chords: one pad (PADsynth) voice per note",
+    ),
+    (
+        "fixture-mallet",
+        "Mallet",
+        &["pluck", "keys"],
+        ["Position", "Damping", "Stiffness", "Body"],
+        "A mallet on a free-free bar (modal) over a tuned tube (comb)",
+    ),
+    (
+        "fixture-morph-lead",
+        "Morph Lead",
+        &["lead"],
+        ["Morph", "Tone", "Edge", "Attack"],
+        "A lead moving between two measured spectra (spectrum)",
+    ),
+    (
+        "fixture-plucked-string",
+        "Plucked String",
+        &["pluck", "guitar"],
+        ["Position", "Damping", "Stiffness", "Body"],
+        "A plucked string (string) with a body of fixed low resonances (modal)",
+    ),
+    (
+        "fixture-sung-lead",
+        "Sung Lead",
+        &["lead", "vocal"],
+        ["Vowel", "Breath", "Effort", "Vibrato"],
+        "A sung line: glottis into a vocal formant filter",
+    ),
+];
+
+/// The fixture starters, as files of the `starter:` source.
+fn starters() -> Vec<RawPreset> {
+    STARTERS
+        .iter()
+        .map(|(path, name, tags, macros, description)| {
+            let mut patch = preset(name, tags, "enth", description);
+            for (m, macro_name) in patch.macros.iter_mut().zip(macros) {
+                m.name = Some((*macro_name).to_owned());
+            }
+            RawPreset {
+                key: PresetKey::starter(*path),
+                text: patch.to_json(),
+            }
+        })
+        .collect()
+}
+
 /// The whole editor at the default window with a preset loaded and then edited, after `intents` were applied.
 fn editor_snapshot(results: &mut SnapshotResults, name: &str, intents: Vec<PresetIntent>) {
+    editor_snapshot_of(results, name, store(), intents, None);
+}
+
+/// [`editor_snapshot`] over `store`, then a click on the control labelled `click` (a tab) when one is given.
+fn editor_snapshot_of(
+    results: &mut SnapshotResults,
+    name: &str,
+    store: MemStore,
+    intents: Vec<PresetIntent>,
+    click: Option<&str>,
+) {
     let theme = Theme::dark();
     let t = theme.clone();
     let mut editor = Editor::new(&theme);
-    editor.presets_mut().set_store(Box::new(store()));
+    editor.presets_mut().set_store(Box::new(store));
     let mut session = Session::new(Patch::init());
     let apply = |editor: &mut Editor, session: &mut Session, intents: Vec<PresetIntent>| {
         editor.apply(
@@ -121,6 +214,10 @@ fn editor_snapshot(results: &mut SnapshotResults, name: &str, intents: Vec<Prese
         (editor, session),
     );
     h.run();
+    if let Some(label) = click {
+        egui_kittest::kittest::Queryable::get_by_label(&h, label).click();
+        h.run();
+    }
     h.snapshot(name);
     results.extend_harness(&mut h);
 }
@@ -173,5 +270,13 @@ fn browser_snapshots() {
         vec![PresetIntent::Browse(true)],
     );
     editor_snapshot(&mut results, "browser_save", vec![PresetIntent::OpenSave]);
+    // Lane UIA: the Starters tab, a row per starter with its macros and its line.
+    editor_snapshot_of(
+        &mut results,
+        "browser_starters",
+        store().with_starters(starters()),
+        vec![PresetIntent::Browse(true)],
+        Some("Starters"),
+    );
     results.unwrap();
 }

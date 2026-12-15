@@ -481,7 +481,9 @@ pub trait SessionEdit: SessionView {
     fn undo(&mut self) -> Result<bool, SessionError>;
     /// Redo one step and deliver it. `Ok(false)` if there was nothing to redo. Ends any open gesture.
     fn redo(&mut self) -> Result<bool, SessionError>;
-    /// Replace the editor preferences.
+    /// Replace the editor preferences. [`Session`]'s, when they changed, also pushes
+    /// [`ShellRequest::InstanceEdited`] so the host project is marked dirty (lane UIA: the editor's "Experimental
+    /// modules" switch, like the MIDI menu, is the user's change to what the project saves). Not an undo step.
     fn set_ui(&mut self, ui: UiState);
     /// Turn the monitor FX bypass on or off.
     fn set_monitor_bypass(&mut self, on: bool);
@@ -576,7 +578,11 @@ impl SessionEdit for Session {
     }
 
     fn set_ui(&mut self, ui: UiState) {
+        let changed = self.instance.ui != ui;
         Session::set_ui(self, ui);
+        if changed {
+            self.instance_edited();
+        }
     }
 
     fn set_monitor_bypass(&mut self, on: bool) {

@@ -1168,3 +1168,92 @@ fn a_silent_target_is_dealt_again_with_a_fresh_seed() {
     assert!(h.state().log.is_empty(), "{:?}", h.state().log);
     assert!(h.state().seeds.is_empty());
 }
+
+/// Every node of the accessibility tree, in tree order: role, label, value, and whether it is disabled.
+fn tree(h: &Harness<'_, App>) -> Vec<String> {
+    h.query_all_by(|_| true)
+        .map(|n| {
+            let n = n.accesskit_node();
+            format!(
+                "{:?} {:?} {:?} {}",
+                n.role(),
+                n.label(),
+                n.value(),
+                n.is_disabled()
+            )
+        })
+        .collect()
+}
+
+/// Lane UIA: the instance's "Experimental modules" switch changes nothing in Recreate. With it on, Recreate mode's
+/// and a round's Add menus are the regular one (no switch, no "Experimental" submenu, no hidden kind: the whole
+/// accessibility tree with the menu open is the one the switch off gives), the browser keeps the starters out, and
+/// the round itself is the same byte for byte: its challenge code, the start patch the generator dealt, the score,
+/// and the round log with its result code.
+#[test]
+fn the_experimental_switch_changes_nothing_in_recreate() {
+    use enth_ui::editor::experimental;
+    let play = |on: bool| {
+        let mut app = app(common::patches::p1_default(), true);
+        if on {
+            app.session.set_ui(enth_session::UiState {
+                experimental: true,
+                ..enth_session::UiState::default()
+            });
+        }
+        let mut h = harness_with(app, false);
+        h.run_steps(2);
+        // The Synth editor: the submenu is there while the switch is on.
+        click(&mut h, "+ Add");
+        assert_eq!(
+            h.query_all_by_label(experimental::HEADING).next().is_some(),
+            on,
+            "the Synth editor's menu, switch {on}"
+        );
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        click(&mut h, "Recreate");
+        assert!(h.state().editor.presets().restricted(), "Recreate mode");
+        click(&mut h, "+ Add");
+        let mode = tree(&h);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        click(&mut h, "Level 2");
+        click(&mut h, "Start");
+        h.run_steps(2);
+        assert_eq!(phase(&h), Some(Phase::Playing));
+        let dealt = h.state().session.patch().to_json();
+        click(&mut h, "+ Add");
+        let playing = tree(&h);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        submit(&mut h, Some(3));
+        let view = format!("{:?}", round(&h).unwrap());
+        let log = format!("{:?}", h.state().log);
+        (mode, playing, dealt, view, log)
+    };
+    let off = play(false);
+    let on = play(true);
+    for (menu, what) in [(&on.0, "Recreate mode"), (&on.1, "a round")] {
+        for word in [experimental::HEADING, experimental::SWITCH] {
+            assert!(
+                !menu.iter().any(|n| n.contains(&format!("{word:?}"))),
+                "{what}: {word:?} is shown"
+            );
+        }
+        for kind in enth_patch::ModuleKind::ALL.iter().filter(|k| k.is_hidden()) {
+            let label = format!("{:?}", kind.spec().name);
+            assert!(
+                !menu
+                    .iter()
+                    .any(|n| n.starts_with("Button") && n.contains(&label)),
+                "{what}: {kind} is offered"
+            );
+        }
+    }
+    assert_eq!(on.0, off.0, "Recreate mode's Add menu, switch on and off");
+    assert_eq!(on.1, off.1, "a round's Add menu, switch on and off");
+    assert_eq!(on.2, off.2, "the patch the generator dealt");
+    assert_eq!(on.3, off.3, "the round: code, score, everything");
+    assert_eq!(on.4, off.4, "the round log and its result code");
+}
