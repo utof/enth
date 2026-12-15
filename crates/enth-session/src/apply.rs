@@ -171,6 +171,7 @@ impl Session {
             return Ok(Applied::default());
         }
         self.learn_refuse(&ops)?; // a lesson step's locks refuse the whole transaction (lane SL, crate::learn)
+        self.frozen_refuse_ops(&ops)?; // no hidden kind is added in a round or a lesson (lane FXC, crate::frozen)
         let before = self.patch.clone();
         let delivered = ops.clone();
         self.history

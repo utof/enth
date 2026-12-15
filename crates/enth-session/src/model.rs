@@ -673,6 +673,12 @@ pub enum SessionError {
         /// What was called.
         what: &'static str,
     },
+    /// Refused while a Recreate round or a lesson is live (lane FXC, [`crate::frozen`]): the patch or the edit holds
+    /// a hidden ("experimental") module kind, which frozen rounds, duels and lessons never use. Nothing changed.
+    Experimental {
+        /// The hidden kinds, in catalogue order, each once.
+        kinds: Vec<enth_patch::ModuleKind>,
+    },
     /// Not implemented yet: a P1b stub that a later lane fills in.
     Unsupported {
         /// What was called.
@@ -695,6 +701,7 @@ impl SessionError {
             SessionError::Offline => "offline",
             SessionError::Locked { .. } => "locked",
             SessionError::LessonLive { .. } => "lesson_live",
+            SessionError::Experimental { .. } => "experimental_refused",
             SessionError::Unsupported { .. } => "unsupported",
         }
     }
@@ -717,6 +724,7 @@ impl SessionError {
                 "a lesson is in progress: end it first (Restore brings your own patch back, Keep keeps the lesson's)"
                     .to_owned()
             }
+            SessionError::Experimental { kinds } => crate::frozen::hint(kinds),
             SessionError::Unsupported { lane, .. } => format!("not built yet (lane {lane})"),
         }
     }
@@ -741,6 +749,7 @@ impl std::fmt::Display for SessionError {
             SessionError::LessonLive { what } => {
                 write!(f, "{what} is refused while a lesson is live")
             }
+            SessionError::Experimental { kinds } => f.write_str(&crate::frozen::message(kinds)),
             SessionError::Unsupported { what, lane } => {
                 write!(f, "{what} is not implemented yet (lane {lane})")
             }

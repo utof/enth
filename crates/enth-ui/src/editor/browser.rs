@@ -24,7 +24,9 @@
 //! shown when the store has any. Their rows show each one's macro names and the starters README's line on what it is
 //! for ([`starters`]), and the search finds them by a macro's name too. They load like any preset (one undo step). In
 //! Recreate mode and while a lesson is live ([`Presets::set_restricted`]) the browser lists none and refuses to load
-//! one, so a round or a lesson never meets their hidden module kinds.
+//! one, so a round or a lesson never meets their hidden module kinds; nor does it load any other preset that holds
+//! one (a user preset saved from a starter; lane FXC), which the session also refuses on its own while a round or a
+//! lesson is live (`enth_session::frozen`).
 
 mod crash;
 #[cfg(feature = "presets")]
@@ -464,8 +466,10 @@ impl Presets {
         self.set_sheet(Sheet::Browse);
     }
 
-    /// Load `key` through the session (one undo step); a refusal becomes the message. A starting patch is refused
-    /// while [restricted](Presets::set_restricted).
+    /// Load `key` through the session (one undo step); a refusal becomes the message. A starting patch, and any preset
+    /// holding a hidden module kind, is refused while [restricted](Presets::set_restricted): Recreate mode before a
+    /// round too, which the session does not know of (in a round or a lesson the session refuses it as well, with
+    /// the same message; lane FXC, `enth_session::frozen`).
     fn load(&mut self, session: &mut dyn SessionEdit, key: &PresetKey) -> bool {
         if self.restricted && key.source == Source::Starter {
             self.message = Some(Message {
@@ -475,13 +479,29 @@ impl Presets {
             });
             return false;
         }
-        match core::load_from(session, &*self.store, key) {
+        let read = self
+            .store
+            .read_text(key)
+            .and_then(|text| core::parse_preset(key, &text));
+        let patch = match read {
+            Ok(patch) => patch,
+            Err(e) => {
+                self.message = Some(Message::preset(&e));
+                return false;
+            }
+        };
+        let kinds = enth_session::frozen::hidden_kinds(&patch);
+        if self.restricted && !kinds.is_empty() {
+            self.message = Some(Message::session(&SessionError::Experimental { kinds }));
+            return false;
+        }
+        match session.load_preset(&patch, Some(key)) {
             Ok(_) => {
                 self.message = None;
                 true
             }
             Err(e) => {
-                self.message = Some(Message::preset(&e));
+                self.message = Some(Message::session(&e));
                 false
             }
         }

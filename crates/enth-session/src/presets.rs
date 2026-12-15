@@ -1314,6 +1314,8 @@ impl Session {
             self.last_error = Some(err.clone());
             return Err(err);
         }
+        // No hidden module kind reaches a Recreate round (lane FXC, crate::frozen).
+        self.frozen_refuse_patch(preset)?;
         self.end_gesture();
         self.pump();
         let loaded = self.load_preset_steps(preset, key)?;

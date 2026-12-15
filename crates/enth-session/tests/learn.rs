@@ -1185,6 +1185,46 @@ fn a_host_load_of_the_same_lesson_goes_on_and_any_other_ends_it() {
     assert!(!drain_learn(&mut s).contains(&LearnRequest::Dirty));
 }
 
+/// Lane FXC (review 2 F8): a host state that keeps the live lesson but brings a patch with a `pad` (a hidden kind,
+/// which no lesson's checks know) is refused like a patch this build cannot seat: the step's patch plays on, the
+/// player is told nothing, and the host's text is kept for the next save. A preset is refused already
+/// (`a_preset_load_and_a_game_round_wait_for_the_lesson_to_end`), and so is adding a `pad` by an edit.
+#[test]
+fn f8_a_hidden_kind_never_reaches_a_live_lesson() {
+    let (mut s, log) = started(three_steps());
+    s.edit(vec![set(CUTOFF, 1800.0)], None).unwrap();
+    let step = s.patch().to_json();
+    let edits = log.lock().unwrap().edits.len();
+    let pad = Op::AddModule {
+        at: at(Section::Generators, s.patch().generators.len()),
+        module: ModuleInstance::new(id("pad1"), ModuleKind::Pad),
+    };
+    let mut host = s.save(None);
+    let mut with_pad = s.patch().clone();
+    apply_all(&mut with_pad, std::slice::from_ref(&pad)).unwrap();
+    host.patch = with_pad.to_json();
+    let report = s.load(&host);
+    assert_eq!(s.patch().to_json(), step, "the step's patch plays on");
+    assert_eq!(
+        report
+            .errors
+            .iter()
+            .map(enth_session::StateError::code)
+            .collect::<Vec<_>>(),
+        ["experimental_refused"]
+    );
+    assert!(s.lesson().is_some(), "the lesson goes on");
+    assert_eq!(
+        log.lock().unwrap().edits.len(),
+        edits,
+        "the player saw no load"
+    );
+    assert_eq!(s.save_patch(None), host.patch, "the host's text is kept");
+    let err = s.edit(vec![pad], None).expect_err("refused in a lesson");
+    assert_eq!(err.code(), "experimental_refused");
+    assert_eq!(s.patch().to_json(), step);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The saved state
 // ---------------------------------------------------------------------------------------------------------------

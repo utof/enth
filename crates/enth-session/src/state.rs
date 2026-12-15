@@ -457,6 +457,12 @@ pub enum StateError {
     },
     /// The patch did not load (its own errors, each with a path, a code and a hint).
     Patch(Invalid),
+    /// The patch reads, but holds hidden ("experimental") module kinds while a Recreate round or a lesson is live:
+    /// the session kept its own and the text (lane FXC, [`crate::frozen`]).
+    Experimental {
+        /// The hidden kinds, in catalogue order, each once.
+        kinds: Vec<enth_patch::ModuleKind>,
+    },
 }
 
 impl StateError {
@@ -471,6 +477,7 @@ impl StateError {
             StateError::MigrationFailed { .. } => "migration_failed",
             StateError::BadInstance { .. } => "bad_instance",
             StateError::Patch(_) => "bad_patch",
+            StateError::Experimental { .. } => "experimental_refused",
         }
     }
 
@@ -496,6 +503,7 @@ impl StateError {
                 .0
                 .first()
                 .map_or_else(String::new, |v| v.error.hint()),
+            StateError::Experimental { kinds } => crate::frozen::hint(kinds),
         }
     }
 }
@@ -523,6 +531,7 @@ impl std::fmt::Display for StateError {
             }
             StateError::BadInstance { message } => write!(f, "bad instance state: {message}"),
             StateError::Patch(invalid) => write!(f, "bad patch: {invalid}"),
+            StateError::Experimental { kinds } => f.write_str(&crate::frozen::message(kinds)),
         }
     }
 }
@@ -676,6 +685,10 @@ impl Session {
     /// **Host main thread** for a host state load (nice-plug's field `set`), or the GUI thread for an editor preset
     /// load, under the session lock; never the audio thread.
     pub fn load_patch(&mut self, text: &str) -> LoadReport {
+        // A hidden module kind during a Recreate round or a lesson: refused, the host's text kept (lane FXC).
+        if let Some(refused) = self.frozen_refuse_load(text) {
+            return refused;
+        }
         let mut report = LoadReport::default();
         let loaded = match decode_patch(text) {
             Ok(loaded) => {
