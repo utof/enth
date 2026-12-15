@@ -18,7 +18,7 @@
 //! the pitch estimate only decides for a candidate whose own patch moves them. The layers also explain a harmonic
 //! family under the played notes: a sub layer an octave under makes one at half the notes' pitch.
 
-use enth_patch::catalogue::{ModuleKind, VoiceParam};
+use enth_patch::catalogue::{ModuleKind, VoiceMode, VoiceParam};
 use enth_patch::{ModSource, ModuleInstance, Patch, Section};
 
 use super::facts::{self, Facts, How, Role};
@@ -128,6 +128,10 @@ pub struct Tuning {
     excited: bool,
     /// Heard generators with no pitch (noise), by id.
     unpitched: Vec<String>,
+    /// How many notes it plays at once: 1 in mono or legato, else its polyphony (lane FXJ, rv3 F5).
+    capacity: usize,
+    /// The voice setting that decides it, in words: `voice mode mono`, `polyphony 4`.
+    voice: String,
 }
 
 /// Whether a module's sound can be heard: enabled, and its `heard` parameter (a generator's `level`, an effect's
@@ -190,6 +194,12 @@ fn ringing(p: &Patch, m: &ModuleInstance, f: &Facts) -> bool {
 impl Tuning {
     /// Read `p`'s tuning.
     pub fn of(p: &Patch) -> Tuning {
+        let mode = VoiceMode::from_value(p.voice.get(VoiceParam::Mode)).unwrap_or(VoiceMode::Poly);
+        let polyphony = p.voice.get(VoiceParam::Polyphony).round().max(1.0) as usize;
+        let (capacity, voice) = match mode {
+            VoiceMode::Poly => (polyphony, format!("polyphony {polyphony}")),
+            m => (1, format!("voice mode {}", m.key())),
+        };
         let mut t = Tuning {
             layers: Vec::new(),
             values: Vec::new(),
@@ -197,6 +207,8 @@ impl Tuning {
             unknown: Vec::new(),
             excited: false,
             unpitched: Vec::new(),
+            capacity,
+            voice,
         };
         // The first enabled `osc` is the sync master: a later one with `sync` on plays at its pitch.
         let master = p
@@ -560,6 +572,12 @@ impl Tuning {
         acc
     }
 
+    /// How many notes it plays at once (1 in mono or legato, else its polyphony) and the setting that decides it in
+    /// words (`voice mode mono`, `polyphony 4`).
+    pub fn voices(&self) -> (usize, &str) {
+        (self.capacity, &self.voice)
+    }
+
     /// The layers under the note (a sub an octave under), as `osc3 (-1200 cents)`.
     pub fn under(&self) -> Vec<String> {
         self.layers
@@ -622,6 +640,34 @@ impl Tuning {
         self.common_fundamental()
             .map(|(p, q)| f64::from(p) / f64::from(q))
     }
+}
+
+/// The notes (`(on, off)` in seconds) that a voice playing `capacity` notes at once drops (lane FXJ, rv3 F5): a note
+/// that a later one cuts within the first half of its length, as the engine steals the oldest held note when every
+/// voice is taken (in mono or legato the one sounding). A legato line whose notes overlap by a little keeps its
+/// notes; a chord played on one voice keeps one of them.
+pub fn dropped(capacity: usize, notes: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut order: Vec<(f64, f64)> = notes.to_vec();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut held: Vec<(f64, f64)> = Vec::new();
+    let mut out = Vec::new();
+    for n in order {
+        held.retain(|h| h.1 > n.0);
+        while held.len() >= capacity.max(1) {
+            // The oldest held note gives up its voice now.
+            let (i, _) = held
+                .iter()
+                .enumerate()
+                .min_by(|a, b| a.1.0.total_cmp(&b.1.0))
+                .unwrap_or_else(|| unreachable!("held is not empty"));
+            let v = held.remove(i);
+            if n.0 - v.0 < 0.5 * (v.1 - v.0) {
+                out.push(v);
+            }
+        }
+        held.push(n);
+    }
+    out
 }
 
 /// The one size every value has (within a hundredth of a cent); `None` for none or for sizes that differ.
@@ -715,6 +761,19 @@ fn ratio_gcd(a: (u32, u32), b: (u32, u32)) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lane FXJ (rv3 F5): a chord on one voice drops all but one of its notes; a legato line that overlaps a little
+    /// drops none; enough polyphony drops none.
+    #[test]
+    fn a_voice_too_few_drops_the_notes_a_chord_plays() {
+        let chords = [(0.0, 1.0), (0.0, 1.0), (1.0, 2.0), (1.0, 2.0)];
+        assert_eq!(dropped(1, &chords).len(), 2);
+        assert_eq!(dropped(2, &chords), Vec::<(f64, f64)>::new());
+        let legato = [(0.0, 0.53), (0.5, 1.03), (1.0, 1.5)];
+        assert!(dropped(1, &legato).is_empty());
+        // Three notes at once on two voices: the first is cut at once.
+        assert_eq!(dropped(2, &[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)]), [(0.0, 1.0)]);
+    }
 
     #[test]
     fn ratios_snap_and_combine() {

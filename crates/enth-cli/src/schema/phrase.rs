@@ -456,9 +456,9 @@ pub struct PhraseScoreOut {
     /// The other guards are not in it: they reject (`verdict`) and are counted in `guard_penalty`.
     pub penalty: f64,
     /// What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine
-    /// `/4`): half a point per cent the notes move past 20, 10 for a sub-octave, 2 per dB of drowning plus 2, 40 for
-    /// silence, 10 for a broken protect window (beside its share of `penalty`). 0 exactly when the verdict is not
-    /// `rejected`.
+    /// `/4`): half a point per cent the notes move past 20, 10 for a sub-octave or an octave up, 10 for notes its
+    /// voice drops (lane FXJ), 2 per dB of drowning plus 2, 40 for silence, 10 for a broken protect window (beside its
+    /// share of `penalty`); per window. 0 exactly when the verdict is not `rejected`.
     pub guard_penalty: f64,
     /// `score + guard_penalty` (lane GFD, with `guard_penalty`): refine's objective, the value it minimises with
     /// `--bounds penalty` (its `objective` and `start_objective` are this field of `score` and `start_score`).
@@ -469,14 +469,18 @@ pub struct PhraseScoreOut {
     pub flags: Vec<String>,
     /// What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as
     /// written, so `notes_changed` never fires), `exact` (`/4`, lane FXJ: its own tuning sizes how far every note
-    /// moved, `notes_cents`, whatever the estimate reads) or `estimate` (the pitch read from its sound).
+    /// moved, `notes_cents`, whatever the estimate reads) or `estimate` (the pitch read from its sound). A voice that
+    /// drops notes the performance plays (mono, legato or too little polyphony for the notes held at once, and not
+    /// as the reference does) is never `kept`: `tuning_differs` says so first and `notes_changed` fires in the windows
+    /// those notes sound in (lane FXJ).
     pub notes: String,
     /// With `notes` `exact`: how far its own tuning moves every note, cents (from the reference's, or without one
     /// from the performance's; an octave up is +1200). `notes_changed` fires past 20; the guard adds half a point per
     /// cent past 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes_cents: Option<f64>,
-    /// What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does.
+    /// What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does; first, the notes its
+    /// voice drops (`polyphony 8 -> voice mode mono: it drops 3 of the performance's notes …`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tuning_differs: Vec<String>,
 }
@@ -689,7 +693,8 @@ pub struct PhraseRefineSettingsOut {
 pub struct BrokenBoundOut {
     /// The window.
     pub window: String,
-    /// Which bound: `silent`, `protect_distance`, `protect_level`, `notes_cents`, `notes_octave` or `drowns`.
+    /// Which bound: `silent`, `protect_distance`, `protect_level`, `notes_cents`, `notes_octave`, `drowns` or
+    /// `notes_dropped` (lane FXJ).
     pub bound: String,
     /// What the patch reads.
     pub value: f64,

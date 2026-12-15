@@ -43,7 +43,7 @@ use crate::error::{self, CliError};
 use crate::eval::Evaluator;
 use crate::judge::facts::{self, How};
 use crate::judge::model::Model;
-use crate::judge::tuning::Tuning;
+use crate::judge::tuning::{self, Tuning};
 use crate::judge::{
     self, Against, Channel, Flag, Focus, Judgement, Knowledge, Notes, Partials, Read, Reading,
     Role, Stereo, Verdict, Voice, Window, WindowSpec, zoom,
@@ -899,6 +899,9 @@ struct Sides {
     reference: Option<(Stereo, Vec<Reading>)>,
     /// The reference's tuning: what a candidate's notes are compared with before any estimate.
     ref_tuning: Option<Tuning>,
+    /// The performance's notes, `(on, off)` in seconds (an unknown note-off: the performance's end): what a voice
+    /// that plays too few notes at once drops (lane FXJ).
+    held: Vec<(f64, f64)>,
 }
 
 fn sides(l: &Loaded, ev: &Evaluator, reference: Option<&Patch>) -> Result<Sides, CliError> {
@@ -944,10 +947,17 @@ fn sides(l: &Loaded, ev: &Evaluator, reference: Option<&Patch>) -> Result<Sides,
         let readings = readings(l, &against, &audio);
         (audio, readings)
     });
+    let held = l
+        .perf
+        .notes
+        .iter()
+        .map(|n| (n.on_s, n.off_s.unwrap_or(l.perf.dur_s).max(n.on_s)))
+        .collect();
     Ok(Sides {
         against,
         reference,
         ref_tuning,
+        held,
     })
 }
 
@@ -993,31 +1003,76 @@ fn nothing_to_score(l: &Loaded, against: &[Against]) -> Result<(), CliError> {
 
 /// What a candidate's own patch says about its notes against the reference's (lane JDG): kept when its tuning is
 /// the reference's (or, without one, it plays the notes as written), else the estimate decides, with what differs.
-fn notes_of(s: &Sides, patch: &Patch) -> Notes {
+fn notes_of(s: &Sides, patch: &Patch) -> (Notes, Vec<(f64, f64)>) {
     let t = Tuning::of(patch);
+    // Lane FXJ (rv3 F5): a voice that plays too few notes at once drops some of the performance's notes, unless the
+    // reference drops the same ones.
+    let (cap, voice) = t.voices();
+    let dropped = tuning::dropped(cap, &s.held);
+    let theirs = s
+        .ref_tuning
+        .as_ref()
+        .map(|r| (r.voices(), tuning::dropped(r.voices().0, &s.held)));
+    let drops = if dropped.is_empty() || theirs.as_ref().is_some_and(|(_, d)| *d == dropped) {
+        Vec::new()
+    } else {
+        dropped
+    };
+    let voice_words = (!drops.is_empty()).then(|| {
+        let first = drops.iter().map(|d| d.0).fold(f64::INFINITY, f64::min);
+        let what = format!(
+            "{} of the performance's notes cut by a later one within their first half, the first at {} s",
+            drops.len(),
+            crate::out::round4(first)
+        );
+        match &theirs {
+            Some(((_, rv), rd)) if rd.is_empty() => format!("{rv} -> {voice}: it drops {what}"),
+            Some(((_, rv), rd)) => format!(
+                "{rv} -> {voice}: it drops {what} (the reference drops {})",
+                rd.len()
+            ),
+            None => format!("{voice} drops {what}"),
+        }
+    });
     // Lane FXJ (rv3 F1): when its own parameters size the move exactly, that size decides (the estimate cannot see an
     // octave up); otherwise the estimate.
-    let (differs, exact) = match &s.ref_tuning {
+    let pitch = match &s.ref_tuning {
         Some(r) => {
             let differs = t.differences(r);
-            if differs.is_empty() {
-                return Notes::Kept;
-            }
-            (differs, t.exact_move(r))
+            (!differs.is_empty()).then(|| {
+                let exact = t.exact_move(r);
+                (differs, exact)
+            })
         }
-        None if t.plays_the_notes() => return Notes::Kept,
-        None => (
+        None if t.plays_the_notes() => None,
+        None => Some((
             vec![format!(
                 "no reference, and its own tuning does not play the notes as written: {}",
                 t.why_not_as_written().join("; ")
             )],
             t.exact_from_the_notes(),
-        ),
+        )),
     };
-    match exact {
-        Some(cents) => Notes::Exact { differs, cents },
-        None => Notes::Estimate { differs },
-    }
+    let notes = match (pitch, voice_words) {
+        (None, None) => Notes::Kept,
+        (None, Some(v)) => Notes::Estimate {
+            differs: vec![if s.ref_tuning.is_some() {
+                v
+            } else {
+                format!("no reference, and its voice does not play the notes as written: {v}")
+            }],
+        },
+        (Some((mut differs, exact)), v) => {
+            if let Some(v) = v {
+                differs.insert(0, v);
+            }
+            match exact {
+                Some(cents) => Notes::Exact { differs, cents },
+                None => Notes::Estimate { differs },
+            }
+        }
+    };
+    (notes, drops)
 }
 
 /// Render `patch` over the phrase and judge it.
@@ -1028,7 +1083,8 @@ fn judge_patch(
     patch: &Patch,
 ) -> Result<Judgement, CliError> {
     let audio = render(l, ev, patch)?;
-    Ok(judgement(l, s, &audio, notes_of(s, patch)))
+    let (notes, dropped) = notes_of(s, patch);
+    Ok(judgement(l, s, &audio, notes, &dropped))
 }
 
 fn readings(l: &Loaded, against: &[Against], audio: &Stereo) -> Vec<Reading> {
@@ -1039,13 +1095,20 @@ fn readings(l: &Loaded, against: &[Against], audio: &Stereo) -> Vec<Reading> {
         .collect()
 }
 
-fn judgement(l: &Loaded, s: &Sides, audio: &Stereo, notes: Notes) -> Judgement {
+fn judgement(
+    l: &Loaded,
+    s: &Sides,
+    audio: &Stereo,
+    notes: Notes,
+    dropped: &[(f64, f64)],
+) -> Judgement {
     let r = readings(l, &s.against, audio);
-    judge::verdict(
+    judge::verdict_dropping(
         &l.windows,
         r,
         s.reference.as_ref().map(|(_, r)| r.as_slice()),
         notes,
+        dropped,
     )
 }
 
@@ -1296,7 +1359,8 @@ fn judge_cmd(a: &JudgeArgs, stdin: &str) -> Res {
     let (s, audio, j) = game::with_workers(a.common.workers, || -> Result<_, CliError> {
         let s = sides(&l, &ev, l.reference.as_ref().map(|(_, p)| p))?;
         let audio = render(&l, &ev, &patch)?;
-        let j = judgement(&l, &s, &audio, notes_of(&s, &patch));
+        let (notes, dropped) = notes_of(&s, &patch);
+        let j = judgement(&l, &s, &audio, notes, &dropped);
         Ok((s, audio, j))
     })??;
     let mut notes = l.notes.clone();
@@ -1307,7 +1371,7 @@ fn judge_cmd(a: &JudgeArgs, stdin: &str) -> Res {
     let ref_score = s
         .reference
         .as_ref()
-        .map(|(ra, _)| score_out(&judgement(&l, &s, ra, Notes::Kept)));
+        .map(|(ra, _)| score_out(&judgement(&l, &s, ra, Notes::Kept, &[])));
     let mut windows: Vec<PhraseWindowOut> = l
         .windows
         .iter()
@@ -1605,7 +1669,7 @@ fn rank_cmd(a: &RankArgs, stdin: &str) -> Res {
     })??;
     let judged: Vec<Judgement> = judged.into_iter().collect::<Result<_, _>>()?;
     let ref_score = s.reference.as_ref().map(|(ra, _)| {
-        let j = judgement(&l, &s, ra, Notes::Kept);
+        let j = judgement(&l, &s, ra, Notes::Kept, &[]);
         (score_out(&j), j)
     });
     // Not rejected before rejected, then by score to 0.01 dB, a flagged one after an unflagged one of that score,
@@ -1731,6 +1795,23 @@ fn reasons(
         let rd = &v.reading;
         for f in &v.flags {
             let text = match f {
+                Flag::NotesChanged
+                    if !v.bounds.iter().any(|b| {
+                        matches!(b.kind, judge::BoundKind::NotesCents | judge::BoundKind::NotesOctave)
+                            && b.broken()
+                    }) =>
+                {
+                    // Lane FXJ (rv3 F5): only its voice dropped notes here.
+                    format!(
+                        "rejected: it drops notes the performance plays in {name} ({})",
+                        match &j.notes {
+                            judge::Notes::Exact { differs, .. } | judge::Notes::Estimate { differs } => {
+                                differs.first().cloned().unwrap_or_default()
+                            }
+                            judge::Notes::Kept => String::new(),
+                        }
+                    )
+                }
                 Flag::NotesChanged => match &j.notes {
                     judge::Notes::Exact { differs, cents } => format!(
                         "rejected: its notes moved in {name} (its own tuning moves every note {:+} cents{}{})",

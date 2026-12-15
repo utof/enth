@@ -2467,6 +2467,40 @@ fn nothing_to_score_is_an_error_not_ok() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// F5 (rv3): voice mode and polyphony are not part of the tuning, so a mono candidate against a poly reference on
+/// the bass kit's power chords (it drops one note of each pair) comes back `notes: kept`.
+#[test]
+fn a_mono_voice_on_chords_changes_the_notes() {
+    let s = Scratch::new("phrase_mono_chords");
+    let k = kit(&s);
+    let spec = s.write("bass.phrase.json", &bass_spec(&k));
+    let bare = s.write(
+        "bare.phrase.json",
+        &bass_spec(&k).replace(&format!(r#""reference":"{}","#, k.start), ""),
+    );
+    let voice = |v: &str| {
+        bass_patch(550.0, 22.0, "", -6.0, 0.0)
+            .replace(r#""voice":{"amp_env":"env1"}"#, &format!(r#""voice":{{"amp_env":"env1",{v}}}"#))
+    };
+    let mono = s.write("mono.patch.json", &voice(r#""mode":"mono""#));
+    let legato = s.write("legato.patch.json", &voice(r#""mode":"legato""#));
+    let one = s.write("one.patch.json", &voice(r#""polyphony":1"#));
+    let four = s.write("four.patch.json", &voice(r#""polyphony":4"#));
+    let mut wrong = Vec::new();
+    for (tag, spec) in [("reference", &spec), ("bare", &bare)] {
+        let r = rank_of(spec, &[&mono, &legato, &one, &four, &k.saw]);
+        for (p, drops) in [(&mono, true), (&legato, true), (&one, true), (&four, false), (&k.saw, false)] {
+            let x = by_patch(&r, p);
+            let name = p.rsplit('/').next().unwrap_or("");
+            eprintln!("{}", verdict_line(&format!("voice {tag} {name}"), &x.overall, &[]));
+            if has_flag(x, "notes_changed") != drops || (drops && x.overall.verdict != "rejected") {
+                wrong.push(format!("{tag} {name}: {:?}", x.overall));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// F8 (rv3): the output schema said `drown_db` "0 or more drowns it", while the guard fires at 3 dB (and, with a
 /// reference, 3 dB over the reference's).
 #[test]

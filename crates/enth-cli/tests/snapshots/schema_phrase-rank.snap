@@ -462,12 +462,12 @@ expression: v
           "type": "array"
         },
         "guard_penalty": {
-          "description": "What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine\n`/4`): half a point per cent the notes move past 20, 10 for a sub-octave, 2 per dB of drowning plus 2, 40 for\nsilence, 10 for a broken protect window (beside its share of `penalty`). 0 exactly when the verdict is not\n`rejected`.",
+          "description": "What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine\n`/4`): half a point per cent the notes move past 20, 10 for a sub-octave or an octave up, 10 for notes its\nvoice drops (lane FXJ), 2 per dB of drowning plus 2, 40 for silence, 10 for a broken protect window (beside its\nshare of `penalty`); per window. 0 exactly when the verdict is not `rejected`.",
           "format": "double",
           "type": "number"
         },
         "notes": {
-          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires), `exact` (`/4`, lane FXJ: its own tuning sizes how far every note\nmoved, `notes_cents`, whatever the estimate reads) or `estimate` (the pitch read from its sound).",
+          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires), `exact` (`/4`, lane FXJ: its own tuning sizes how far every note\nmoved, `notes_cents`, whatever the estimate reads) or `estimate` (the pitch read from its sound). A voice that\ndrops notes the performance plays (mono, legato or too little polyphony for the notes held at once, and not\nas the reference does) is never `kept`: `tuning_differs` says so first and `notes_changed` fires in the windows\nthose notes sound in (lane FXJ).",
           "type": "string"
         },
         "notes_cents": {
@@ -502,7 +502,7 @@ expression: v
           "type": "number"
         },
         "tuning_differs": {
-          "description": "What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does.",
+          "description": "What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does; first, the notes its\nvoice drops (`polyphony 8 -> voice mode mono: it drops 3 of the performance's notes …`).",
           "items": {
             "type": "string"
           },

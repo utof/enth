@@ -2208,7 +2208,8 @@ pub enum Flag {
     /// The same sound as the reference in every reward window, only at another level.
     GainOnly,
     /// Its pitch moved more than [`NOTES_CENTS`] from the performance (or the reference), or it gained or lost a
-    /// sub-octave or an octave up: by its own tuning's exact size ([`Notes::Exact`]), or else by the estimate.
+    /// sub-octave or an octave up: by its own tuning's exact size ([`Notes::Exact`]), or else by the estimate. Or its
+    /// voice drops notes the performance plays ([`verdict_dropping`]).
     NotesChanged,
     /// It puts [`DROWN_DB`] more energy between the partials than the target has there (and than the reference does,
     /// with one; a protect window: its `drown_bound_db` more than the reference).
@@ -2319,17 +2320,21 @@ pub enum BoundKind {
     NotesOctave,
     /// How far the focus drowns past its allowance, dB, below 0 (`drowns`: 0 or more rejects).
     Drowns,
+    /// 1 when its voice drops a note the performance plays in the window (mono, legato or too little polyphony for
+    /// the notes held at once) and the reference's does not drop the same, at most 0 (`notes_changed`; lane FXJ).
+    NotesDropped,
 }
 
 impl BoundKind {
     /// Every kind, in the order [`constraint_components`] lays them out per window.
-    pub const ALL: [BoundKind; 6] = [
+    pub const ALL: [BoundKind; 7] = [
         BoundKind::Silent,
         BoundKind::ProtectDistance,
         BoundKind::ProtectLevel,
         BoundKind::NotesCents,
         BoundKind::NotesOctave,
         BoundKind::Drowns,
+        BoundKind::NotesDropped,
     ];
 
     /// Its name in the output.
@@ -2342,6 +2347,7 @@ impl BoundKind {
             BoundKind::NotesCents => "notes_cents",
             BoundKind::NotesOctave => "notes_octave",
             BoundKind::Drowns => "drowns",
+            BoundKind::NotesDropped => "notes_dropped",
         }
     }
 
@@ -2349,7 +2355,7 @@ impl BoundKind {
     #[must_use]
     pub const fn unit(self) -> &'static str {
         match self {
-            BoundKind::Silent | BoundKind::NotesOctave => "flag",
+            BoundKind::Silent | BoundKind::NotesOctave | BoundKind::NotesDropped => "flag",
             BoundKind::ProtectDistance | BoundKind::ProtectLevel | BoundKind::Drowns => "dB",
             BoundKind::NotesCents => "cents",
         }
@@ -2365,7 +2371,7 @@ impl BoundKind {
             BoundKind::Silent => CAP_DB,
             BoundKind::ProtectDistance | BoundKind::ProtectLevel => PROTECT_SLOPE,
             BoundKind::NotesCents => 0.5,
-            BoundKind::NotesOctave => 10.0,
+            BoundKind::NotesOctave | BoundKind::NotesDropped => 10.0,
             BoundKind::Drowns => 2.0,
         }
     }
@@ -2374,7 +2380,7 @@ impl BoundKind {
     /// guard does not apply.
     fn limit(self, w: &Window) -> f64 {
         match self {
-            BoundKind::Silent | BoundKind::NotesOctave => 0.0,
+            BoundKind::Silent | BoundKind::NotesOctave | BoundKind::NotesDropped => 0.0,
             BoundKind::ProtectDistance => w.spec.bound_db,
             BoundKind::ProtectLevel => w.spec.level_bound_db,
             BoundKind::NotesCents => NOTES_CENTS,
@@ -2462,6 +2468,19 @@ pub fn verdict(
     reference: Option<&[Reading]>,
     notes: Notes,
 ) -> Judgement {
+    verdict_dropping(windows, readings, reference, notes, &[])
+}
+
+/// [`verdict`], with the performance's notes (`(on, off)`, seconds) that the candidate's voice drops and the
+/// reference's does not (lane FXJ, rv3 F5; [`tuning::dropped`]): a window with a pitch reading that one of them
+/// overlaps changes the notes (bound [`BoundKind::NotesDropped`], `notes_changed`, 10 for the search).
+pub fn verdict_dropping(
+    windows: &[Window],
+    readings: Vec<Reading>,
+    reference: Option<&[Reading]>,
+    notes: Notes,
+    dropped: &[(f64, f64)],
+) -> Judgement {
     let mut out = Vec::with_capacity(readings.len());
     let (mut wsum, mut dsum, mut penalty, mut guard) = (0.0, 0.0, 0.0, 0.0);
     for (i, (w, r)) in windows.iter().zip(readings).enumerate() {
@@ -2548,6 +2567,22 @@ pub fn verdict(
                     flags.push(Flag::NotesChanged);
                 }
                 guard += 0.5 * (moved - NOTES_CENTS).max(0.0) + if octaves { 10.0 } else { 0.0 };
+            }
+        }
+        if r.pitch.is_some() {
+            let drops = dropped
+                .iter()
+                .any(|(on, off)| *on < w.spec.end_s && *off > w.spec.start_s);
+            bounds.push(Bound {
+                kind: BoundKind::NotesDropped,
+                value: if drops { 1.0 } else { 0.0 },
+                limit: 0.0,
+            });
+            if drops {
+                if !flags.contains(&Flag::NotesChanged) {
+                    flags.push(Flag::NotesChanged);
+                }
+                guard += 10.0;
             }
         }
         // Relative to the reference too when there is one: a patch is not drowning the mix by doing what the
