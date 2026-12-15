@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! enth rpp list    PROJECT.rpp
-//! enth rpp export  PROJECT.rpp [--fx N|{GUID}] [--out p.patch.json]
+//! enth rpp export  PROJECT.rpp [--fx N|{GUID}] [--out p.patch.json [--overwrite]]
 //! enth rpp apply   PROJECT.rpp CANDIDATE.patch.json [--fx N|{GUID}] (--fingerprint fp2:… | --force)
 //!                  [--out COPY.rpp [--overwrite] | --in-place]
 //! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] (--start S --end E | --performance RECEIPT.json)
@@ -61,9 +61,13 @@ pub enum Sub {
         /// Which instance: its number in `list` (from 1) or its FX GUID (`{…}`). Needed when there are several.
         #[arg(long, value_name = "N|{GUID}")]
         fx: Option<String>,
-        /// Write the patch here (else it is printed as `patch`).
+        /// Write the patch here (else it is printed as `patch`). Never the project itself, and not a file that
+        /// exists unless `--overwrite`.
         #[arg(long, value_name = "p.patch.json")]
         out: Option<PathBuf>,
+        /// Replace an existing file at `--out`.
+        #[arg(long, requires = "out")]
+        overwrite: bool,
     },
     /// Write a patch into one instance, in a copy of the project: only that instance's state changes (MIDI,
     /// envelopes, slots and every other line stay), and a stale fingerprint is refused.
@@ -116,7 +120,12 @@ pub fn run(args: &Args) -> Res {
         Sub::Check(a) => super::rpp_check::run(a),
         Sub::Automate(a) => super::rpp_automate::run(a),
         Sub::Scripts(a) => super::rpp_scripts::run(a),
-        Sub::Export { project, fx, out } => export(project, fx.as_deref(), out.as_deref()),
+        Sub::Export {
+            project,
+            fx,
+            out,
+            overwrite,
+        } => export(project, fx.as_deref(), out.as_deref(), *overwrite),
         Sub::Apply {
             project,
             candidate,
@@ -281,12 +290,27 @@ fn list(path: &Path) -> Res {
     }))
 }
 
-fn export(path: &Path, fx: Option<&str>, out: Option<&Path>) -> Res {
+fn export(path: &Path, fx: Option<&str>, out: Option<&Path>, overwrite: bool) -> Res {
     let p = read(path)?;
     let k = pick(&p, fx)?;
     let inst = &p.instances[k];
     let written = match out {
         Some(o) => {
+            // F5 (review 2): `--out song.rpp`, a slip of the arguments, replaced the project with the patch.
+            if same_file(o, path) {
+                return Err(error::usage(
+                    "same_file",
+                    format!("--out {} is the project itself", patchio::show(o)),
+                    "export writes the patch to its own file: give another --out (p.patch.json)",
+                ));
+            }
+            if o.exists() && !overwrite {
+                return Err(error::usage(
+                    "out_exists",
+                    format!("{} exists", patchio::show(o)),
+                    "give another --out, or --overwrite to replace it",
+                ));
+            }
             std::fs::write(o, &inst.patch)
                 .map_err(|e| error::write_failed(&patchio::show(o), &e))?;
             Some(patchio::show(o))

@@ -461,3 +461,43 @@ fn lf_projects_and_fx_chains_work_too() {
     let a: RppApplyOut = ok(&["rpp", "apply", &c, &cand, "--force"]);
     assert!(a.out.ends_with("enth.enth.RfxChain"), "{}", a.out);
 }
+
+/// F5 (review 2, 2026-12-15): `export --out` wrote over any file, the project itself included (`--out song.rpp`, a
+/// slip of the arguments, replaced the project with the patch). It refuses the project (`same_file`) and any file
+/// that exists unless `--overwrite`, as `apply` does (`out_exists`).
+#[test]
+fn export_never_writes_over_the_project_or_another_file() {
+    let s = Scratch::new("rpp_export_out");
+    let p = project(&s, "roundtrip-clap.rpp");
+    let original = std::fs::read(&p).unwrap();
+    let patch = rpp::instances(std::str::from_utf8(&original).unwrap()).unwrap()[0]
+        .patch
+        .clone();
+    fails(&["rpp", "export", &p, "--out", &p], 2, "same_file");
+    assert_eq!(
+        std::fs::read(&p).unwrap(),
+        original,
+        "the project is untouched"
+    );
+    // The same file by another name, and with --overwrite: still the project.
+    let again = format!("{}/./roundtrip-clap.rpp", s.dir.display());
+    fails(&["rpp", "export", &p, "--out", &again], 2, "same_file");
+    fails(
+        &["rpp", "export", &p, "--out", &p, "--overwrite"],
+        2,
+        "same_file",
+    );
+    assert_eq!(std::fs::read(&p).unwrap(), original);
+    // Any other file that exists: refused unless --overwrite.
+    let out = s.write("kept.patch.json", "mine");
+    fails(&["rpp", "export", &p, "--out", &out], 2, "out_exists");
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "mine");
+    let e: RppExportOut = ok(&["rpp", "export", &p, "--out", &out, "--overwrite"]);
+    assert_eq!(e.out.as_deref(), Some(out.as_str()));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), patch);
+    // A new file needs no flag.
+    let fresh = s.path("fresh.patch.json");
+    let e: RppExportOut = ok(&["rpp", "export", &p, "--out", &fresh]);
+    assert_eq!(e.out.as_deref(), Some(fresh.as_str()));
+    assert_eq!(std::fs::read(&p).unwrap(), original);
+}
