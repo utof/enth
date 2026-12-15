@@ -9,7 +9,8 @@
 //! Then, for a package with a `crates/<package>/tests/cli-equal.profile.toml` (enth-plugin), **CLI = plugin**: the
 //! engine's own golden cases (`tests/golden`) rendered through the plugin at host blocks 1, 64, 100 and 4096 must give
 //! the engine's hashes (`enth-test-host cli-equal --min-compared 60`; P1b lane INT wired it here, so `gate.sh full`
-//! and CI's `host-render` job check it on every plugin change instead of only by hand).
+//! and CI's `host-render` job check it on every plugin change instead of only by hand). Since lane PLG the starting
+//! patches' checks (`content/starters/checks`) run the same way, all seven compared.
 //!
 //! Linux only: the bundle layout (a bare `.clap` file) and the CI job are Linux's.
 
@@ -169,6 +170,10 @@ pub fn host_render(args: &[String]) -> Result<(), String> {
         if profile_file.exists() {
             cli_equal(&host, &clap, &root, &profile_file)?;
         }
+        let starters = root.join("content").join("starters").join("checks");
+        if package == "enth-plugin" && starters.join("cases").is_dir() {
+            starter_checks(&host, &clap, &root, &starters)?;
+        }
         Ok(())
     } else {
         Err(format!(
@@ -221,6 +226,58 @@ fn cli_equal(host: &Path, clap: &Path, root: &Path, profile: &Path) -> Result<()
         ))
     }
 }
+
+/// The starting patches' checks (`content/starters/checks`, lane PST): each starter's performance, with a jump of every
+/// macro, the mod wheel, a bend, channel pressure and CC 74, through the plugin at every host block size must give the
+/// hash of `enth render`'s WAV of it (lane PLG wired it here, so a change that makes the plugin play a starter unlike
+/// the CLI fails `host-render`).
+fn starter_checks(host: &Path, clap: &Path, root: &Path, checks: &Path) -> Result<(), String> {
+    let output = Command::new(host)
+        .current_dir(root)
+        .arg("cli-equal")
+        .arg(clap)
+        .arg("--cases")
+        .arg(checks.join("cases"))
+        .arg("--expected")
+        .arg(checks.join("expected"))
+        .args(["--min-compared", STARTER_CHECKS_MIN_COMPARED])
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .map_err(|e| format!("cannot run {}: {e}", host.display()))?;
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    let count = |key: &str| {
+        report[key]
+            .as_u64()
+            .map_or("?".to_owned(), |n| n.to_string())
+    };
+    let summary = format!(
+        "{} compared, {} equal, {} differ, {} skipped",
+        count("compared"),
+        count("equal"),
+        count("differs"),
+        count("skipped")
+    );
+    if output.status.success() {
+        println!(
+            "host-render: starter checks ok ({summary}; content/starters/checks through the plugin)"
+        );
+        Ok(())
+    } else {
+        Err(format!(
+            "host-render: starter checks failed ({}; {summary}): the plugin no longer plays the starting patches like \
+             the CLI. Rerun: enth-test-host cli-equal {} --cases {} --expected {} --min-compared {STARTER_CHECKS_MIN_COMPARED}\n{}",
+            output.status,
+            clap.display(),
+            checks.join("cases").display(),
+            checks.join("expected").display(),
+            String::from_utf8_lossy(&output.stderr)
+        ))
+    }
+}
+
+/// All seven starters (lane PST).
+const STARTER_CHECKS_MIN_COMPARED: &str = "7";
 
 fn render_case(
     host: &Path,
