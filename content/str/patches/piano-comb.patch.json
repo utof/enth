@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "piano: comb (before)",
+    "description": "BEFORE: a 3 ms white-noise burst into a key-tracked comb (99 % feedback, damping 2500Hz), the visible kinds' nearest to a piano-like struck string: a 3 ms burst through a soft (felt) colour, struck an eighth of the way along, stiff, ringing about 6 s. Lane STR kit."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "noise1",
+      "kind": "noise",
+      "params": {
+        "color": "white",
+        "level": 0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "comb1",
+      "kind": "comb",
+      "params": {
+        "feedback": 99,
+        "damping": "2500Hz"
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 0,
+        "sustain": 100,
+        "release": 3000
+      }
+    },
+    {
+      "id": "env2",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 3,
+        "sustain": 0,
+        "release": 0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "env2",
+      "dst": "noise1.level",
+      "depth": 100
+    }
+  ]
+}

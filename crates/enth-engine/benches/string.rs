@@ -94,15 +94,15 @@ fn render(p: common::Prepared) -> f32 {
     common::render(p)
 }
 
-const BUDGET_SKELETON_16V: u64 = 1_000_000_000;
-const BUDGET_PLAIN_1V: u64 = 1_000_000_000;
-const BUDGET_PLAIN_16V: u64 = 1_000_000_000;
-const BUDGET_PICKED_16V: u64 = 1_000_000_000;
-const BUDGET_VIBRATO_16V: u64 = 1_000_000_000;
-const BUDGET_DAMPING_16V: u64 = 1_000_000_000;
-const BUDGET_STIFF_VIBRATO_16V: u64 = 1_000_000_000;
-const BUDGET_COMB_16V: u64 = 1_000_000_000;
-const BUDGET_MODAL_16V: u64 = 1_000_000_000;
+const BUDGET_SKELETON_16V: u64 = 41_458_000;
+const BUDGET_PLAIN_1V: u64 = 9_277_000;
+const BUDGET_PLAIN_16V: u64 = 116_352_000;
+const BUDGET_PICKED_16V: u64 = 147_056_000;
+const BUDGET_VIBRATO_16V: u64 = 227_459_000;
+const BUDGET_DAMPING_16V: u64 = 227_218_000;
+const BUDGET_STIFF_VIBRATO_16V: u64 = 293_942_000;
+const BUDGET_COMB_16V: u64 = 87_120_000;
+const BUDGET_MODAL_16V: u64 = 141_547_000;
 
 library_benchmark_group!(name = string, benchmarks = [render]);
 main!(library_benchmark_groups = string);

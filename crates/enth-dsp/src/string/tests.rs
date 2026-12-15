@@ -132,11 +132,19 @@ fn the_budget_clamps_never_act_in_range() {
             for &t60 in &[0.01f32, 0.2, 3.0, 60.0] {
                 for &damping in &[0.0f32, 0.3, 1.0] {
                     for (i, &stiff) in [0.63f32, 0.8, 1.0].iter().enumerate() {
-                        let d = design(note_hz(note) as f32, t60, damping, inharmonicity(stiff), sr);
-                        let at = format!("{sr} Hz, note {note}, {t60} s, damping {damping}, stiffness {stiff}");
+                        let d =
+                            design(note_hz(note) as f32, t60, damping, inharmonicity(stiff), sr);
+                        let at = format!(
+                            "{sr} Hz, note {note}, {t60} s, damping {damping}, stiffness {stiff}"
+                        );
                         assert!(!d.loss_clamped, "{at}");
                         if d.stiff_clamped {
-                            assert_eq!(d.stiff.to_bits(), STIFF_MIN.to_bits(), "{at}: a = {}", d.stiff);
+                            assert_eq!(
+                                d.stiff.to_bits(),
+                                STIFF_MIN.to_bits(),
+                                "{at}: a = {}",
+                                d.stiff
+                            );
                             highest[i] = highest[i].max(note);
                         }
                     }
@@ -149,7 +157,10 @@ fn the_budget_clamps_never_act_in_range() {
             "{sr} Hz: a at its stiffest up to note {} / {} / {} at stiffness 63 / 80 / 100 %",
             highest[0], highest[1], highest[2]
         );
-        assert!(highest[2] < if sr > 50_000.0 { 36.0 } else { 24.0 }, "{report}");
+        assert!(
+            highest[2] < if sr > 50_000.0 { 36.0 } else { 24.0 },
+            "{report}"
+        );
     }
     let top = design(note_hz(108.0) as f32, 2.0, 0.0, inharmonicity(1.0), SR);
     let _ = writeln!(report, "C8 at stiffness 100 %: a = {:.3}", top.stiff);

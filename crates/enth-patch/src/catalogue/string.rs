@@ -19,7 +19,8 @@
 //!   partials ring longer than that, never shorter.
 //! - **`stiffness`** sharpens the upper partials as a stiff (piano) string's: the inharmonicity `B = 0.004·s³` (`s`
 //!   the fraction), partial `k` at `k·f₀·√((1 + B k²)/(1 + B))`, exact at the 7th and within a few cents at the
-//!   others up to 63 % (17 ct at 100 %). It is limited per note where the period is too short to hold it.
+//!   others up to 63 % (17 ct at 100 %), from C1 to C5 (above C5 up to about 27 ct off it). Below about C1 the
+//!   higher settings ask for more stretch than the loop can make, and the upper partials fall short of the law.
 //! - **`position`** is where the string is plucked, from the end (0 %, every partial) to the middle (50 %, the
 //!   even-numbered partials silent): a comb on the input, fading in over the first 5 % so it never jumps.
 //! - **`excite`** colours the pluck: a one-pole low-pass on the input (a soft finger or felt at the bottom, a pick at

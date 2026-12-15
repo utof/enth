@@ -182,6 +182,16 @@ Appended after lane RES's `modal` (26) and **hidden** the same way as `spectrum`
 
 A PADsynth generator: each harmonic of the profile becomes a narrow band of frequencies with random phases, baked at plan-compile time into long looping tables (2^18 samples, up to 5 band-limited zones, A, B and a half-way table for a level-flat `morph`), so one voice per note sounds like an ensemble. Its profiles, `width`, `width_scale` and `seed` are structural (a change rebuilds the tables: 30–90 ms per module per compile, cached by content); `morph`, `spread`, `semi`, `fine` and `level` are modulatable. It plays in stereo (the right channel a quadrature mix of the same table), so an enabled `pad` turns the plan's stereo voice path on. Its profiles are set and read as lists in the CLI exactly like `spectrum`'s (`pad1.a`, `pad1.b`), and `enth spectrum FILE@START --into pad1.a` fills one from a sound. Its 62 parameters leave 1 of the answer code's 63 free.
 
+## Lane STR's hidden kind (2026-12-15)
+
+Appended after lane PAD's `pad` (27) and **hidden** the same way, until a listener has judged its comparison kit (`content/str/`) and a listing lane gives it an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `string` | 28 | voice_fx | 10: `semi`, `keytrack`, `strike`, `decay`, `damping`, `stiffness`, `position`, `mix`, `gain`, `excite` | A harmonic string plucked by the voice's first millisecond, ringing 3 s at every pitch, the upper partials dying faster (`damping` 30 %), at −10 dB | [string.md](string.md) (lane STR, 2026-12-15) |
+
+An extended Karplus-Strong string per voice (Jaffe and Smith; a delay with a Thiran allpass solved exactly at the note, four stiffness allpasses, a one-pole loss filter and a gain from the fundamental's T60) that the voice's own sound plucks through `modal`'s strike window, with a pick-position comb and a one-pole `excite` filter on the input. Nothing is structural; the eight controls except `keytrack` and `strike` are modulatable, and bends, glide and modulation move the loop without a click. **Rule 3 exception**, as `modal`'s: the input enters the loop unscaled, so the level is bounded by `gain`, the `strike` window and `modal`'s soft ceiling on the wet signal.
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.
