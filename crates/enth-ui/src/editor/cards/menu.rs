@@ -52,14 +52,7 @@ pub(super) fn attach(
     response.context_menu(|ui| {
         ui.set_min_width(t.size.editor.entry_width);
         if ui.button("Type value…").clicked() {
-            let entry = Entry {
-                addr: p.addr.clone(),
-                text: value_text(p.spec, p.value),
-                error: None,
-                focused: false,
-                frame: ui.ctx().cumulative_frame_nr(),
-            };
-            ui.ctx().data_mut(|d| d.insert_temp(ids::entry(), entry));
+            open_entry(ui.ctx(), p);
             ui.close();
         }
         let default = value_text(p.spec, p.spec.default);
@@ -76,6 +69,18 @@ pub(super) fn attach(
         automate(ui, t, kind, p, out);
         unroute(ui, p, out);
     });
+}
+
+/// Opens the "Type value…" field on `p`: the menu item, and a double-click on a cell of a partial table (lane UIB).
+pub(super) fn open_entry(ctx: &egui::Context, p: &ParamView) {
+    let entry = Entry {
+        addr: p.addr.clone(),
+        text: value_text(p.spec, p.value),
+        error: None,
+        focused: false,
+        frame: ctx.cumulative_frame_nr(),
+    };
+    ctx.data_mut(|d| d.insert_temp(ids::entry(), entry));
 }
 
 /// One "Remove … modulation" item per route into the parameter, newest last (lane ED2); "Remove … audio route" for an

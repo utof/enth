@@ -19,10 +19,20 @@
 //! entry names that is gone is shown as `missing`, not as an error. Nothing else in the CLI reads the file, and no
 //! field is personal: the reason and tags are the listener's own words.
 //!
-//! **Fingerprints** are taken here, never typed: a patch's is `rpp::fingerprint` over its text with nothing driven
-//! (`fp2:`, what `enth rpp audition` records for a candidate); a performance's is `capture::perf_fingerprint` of its
-//! `enth.perf/1` (the receipt's own `fingerprints.perf` for a receipt); a clip's is FNV-1a 64 of its bytes.
-//! An `enth.audition/2` or `enth.rpp-audition/2` (or /3) manifest fills the takes, clips, performance and excerpt.
+//! **Fingerprints** are taken here, never typed: a patch's is `rpp::fingerprint` (`fp2:`) over its text; a performance's
+//! is `capture::perf_fingerprint` of its `enth.perf/1` (the receipt's own `fingerprints.perf` for a receipt); a clip's
+//! is FNV-1a 64 of its bytes. An `enth.audition/2` or `enth.rpp-audition/2` (or /3) manifest fills the takes, clips,
+//! performance and excerpt.
+//!
+//! **One fingerprint per patch** (lane FIX, 2026-12-15). `enth rpp`'s fingerprint leaves out the values of the host
+//! parameters automation drives in the instance (REAPER puts the envelope's value at the edit cursor there), so a
+//! patch heard in such an instance has the fingerprint `rpp list`, `rpp export`, the receipt, `rpp audition`'s record,
+//! `rpp check` and the live actions' exchange record all give it, and a patch file on its own (nothing driven) has its
+//! own. An entry from an `enth rpp audition` manifest keeps the record's fingerprints and the parameters they leave
+//! out (`host_params`, `enth.journal-entry/2`), and a lookup by patch FILE takes the file's fingerprint in each take's
+//! context, as `rpp check` does. Before, the lookup took the file's own and missed the take (lane DOC's finding). An
+//! entry of version 1 from such a manifest has no `host_params`: they come from its manifest's instance, else from
+//! the instances of its project, so it is still found.
 //!
 //! **Errors:** exit 2 `usage`, `no_choice`, `empty_reason`, `bad_tag`, `bad_at`, `bad_excerpt`, `bad_time`, `same_take`,
 //! `nothing_to_find`, `bad_limit`, `duplicate_entry`, `already_withdrawn`; exit 3 `unknown_label`, `unknown_entry`,
@@ -339,12 +349,6 @@ fn file_hash(bytes: &[u8]) -> String {
     format!("{}{:016x}", rpp::FNV1A64, rpp::fnv1a64_of(bytes))
 }
 
-/// A patch file's `fp2:` fingerprint, or why it has none.
-fn patch_fingerprint(path: &Path) -> Result<String, CliError> {
-    let (patch, _) = patchio::load(path)?;
-    Ok(rpp::fingerprint(&patch.to_json(), &[]))
-}
-
 /// The same, quietly: none when the file is missing or not a patch.
 fn soft_fingerprint(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
@@ -401,13 +405,15 @@ fn read_journal(path: &Path) -> Result<Journal, CliError> {
             }
         };
         match v.get("schema").and_then(serde_json::Value::as_str) {
-            Some(ids::JOURNAL_ENTRY) => match serde_json::from_value::<JournalEntry>(v) {
-                Ok(e) if entries.iter().any(|x| x.id == e.id) => {
-                    bad(n, format!("a second entry with the id {}", e.id));
+            Some(ids::JOURNAL_ENTRY | ids::JOURNAL_ENTRY_1) => {
+                match serde_json::from_value::<JournalEntry>(v) {
+                    Ok(e) if entries.iter().any(|x| x.id == e.id) => {
+                        bad(n, format!("a second entry with the id {}", e.id));
+                    }
+                    Ok(e) => entries.push(e),
+                    Err(e) => bad(n, format!("not a journal entry: {e}")),
                 }
-                Ok(e) => entries.push(e),
-                Err(e) => bad(n, format!("not a journal entry: {e}")),
-            },
+            }
             Some(ids::JOURNAL_WITHDRAW) => match serde_json::from_value::<JournalWithdraw>(v) {
                 Ok(w) => {
                     withdrawn.entry(w.id.clone()).or_insert(w);
@@ -587,6 +593,7 @@ fn read_manifest(path: &Path, dir: &Path, notes: &mut Vec<String>) -> Result<Man
                     JournalPatch {
                         file: on_disk.as_deref().map(|p| stored(dir, p)),
                         fingerprint,
+                        host_params: Vec::new(),
                     }
                 });
                 if performance.is_none()
@@ -627,6 +634,8 @@ fn read_manifest(path: &Path, dir: &Path, notes: &mut Vec<String>) -> Result<Man
         }
         ids::RPP_AUDITION | ids::RPP_AUDITION_2 => {
             let a: RppAuditionOut = serde_json::from_value(v).map_err(|e| bad(e.to_string()))?;
+            // The record's fingerprints are the instance's: they leave out what its automation drives.
+            let host_params = rpp::driven_from_names(&a.instance.host_driven);
             let takes = a
                 .patches
                 .iter()
@@ -638,6 +647,7 @@ fn read_manifest(path: &Path, dir: &Path, notes: &mut Vec<String>) -> Result<Man
                             .as_deref()
                             .map(|f| stored(dir, &resolved_in(&base, f))),
                         fingerprint: Some(p.fingerprint.clone()),
+                        host_params: host_params.clone(),
                     }),
                     clips: a
                         .clips
@@ -738,6 +748,7 @@ fn hand_take(dir: &Path, spec: &str) -> Result<JournalTake, CliError> {
             patch = Some(JournalPatch {
                 file: Some(stored(dir, p)),
                 fingerprint: Some(rpp::fingerprint(&parsed.to_json(), &[])),
+                host_params: Vec::new(),
             });
         } else {
             clips.push(JournalClip {
@@ -1048,8 +1059,17 @@ fn all_takes(e: &JournalEntry) -> impl Iterator<Item = (bool, &JournalTake)> {
     std::iter::once((true, &e.preferred)).chain(e.rejected.iter().map(|t| (false, t)))
 }
 
-/// A `--patch` argument as a fingerprint (or the start of one: 8 digits or more), or a patch file's.
-fn patch_query(arg: &str) -> Result<String, CliError> {
+/// A `--patch` argument: a fingerprint (or the start of one), or a patch file, whose fingerprint is taken in each
+/// take's own context (the host parameters its fingerprint left out).
+struct PatchQuery {
+    /// The fingerprint given, or the file's own (nothing driven).
+    fp: String,
+    /// The file's patch text (`Patch::to_json`), when a file was given.
+    text: Option<String>,
+}
+
+/// A `--patch` argument as a fingerprint (or the start of one: 8 digits or more), or a patch file.
+fn patch_query(arg: &str) -> Result<PatchQuery, CliError> {
     if arg.starts_with(rpp::FP2) || rpp::fingerprint_scheme(arg).is_some() {
         if rpp::fingerprint_scheme(arg).is_none() && arg.len() < rpp::FP2.len() + 8 {
             return Err(error::usage(
@@ -1058,14 +1078,80 @@ fn patch_query(arg: &str) -> Result<String, CliError> {
                 "give the whole fingerprint, or its first 8 digits or more: fp2:85944171",
             ));
         }
-        Ok(arg.to_owned())
+        Ok(PatchQuery {
+            fp: arg.to_owned(),
+            text: None,
+        })
     } else {
-        patch_fingerprint(Path::new(arg))
+        let (patch, _) = patchio::load(Path::new(arg))?;
+        let text = patch.to_json();
+        Ok(PatchQuery {
+            fp: rpp::fingerprint(&text, &[]),
+            text: Some(text),
+        })
     }
 }
 
-fn fp_matches(have: Option<&str>, want: &str) -> bool {
-    have.is_some_and(|h| h.starts_with(want))
+/// The host-parameter sets a take's fingerprint may leave out: its own `host_params`; for one without, nothing, and
+/// for a version 1 entry, also `legacy`'s.
+fn contexts(p: &JournalPatch, legacy: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    if p.host_params.is_empty() {
+        std::iter::once(Vec::new())
+            .chain(legacy.iter().cloned())
+            .collect()
+    } else {
+        vec![p.host_params.clone()]
+    }
+}
+
+/// For an entry of version 1 filled from an `enth rpp audition` manifest (which recorded the instance's fingerprints but
+/// not what they leave out): the host parameters its manifest's instance had driven, else, with the manifest gone,
+/// those of each instance of its project now. Nothing for any other entry.
+fn legacy_contexts(e: &JournalEntry, dir: &Path) -> Vec<Vec<usize>> {
+    let Some(src) = e.source.as_ref().filter(|s| {
+        e.schema == ids::JOURNAL_ENTRY_1
+            && matches!(s.schema.as_str(), ids::RPP_AUDITION | ids::RPP_AUDITION_2)
+    }) else {
+        return Vec::new();
+    };
+    if let Ok(bytes) = std::fs::read(resolved(dir, &src.manifest))
+        && let Ok(a) = serde_json::from_slice::<RppAuditionOut>(&bytes)
+    {
+        return vec![rpp::driven_from_names(&a.instance.host_driven)];
+    }
+    let mut sets: Vec<Vec<usize>> = e
+        .excerpt
+        .as_ref()
+        .and_then(|x| x.project.as_deref())
+        .and_then(|p| super::rpp::read(&resolved(dir, p)).ok())
+        .map(|p| p.instances.into_iter().map(|i| i.driven).collect())
+        .unwrap_or_default();
+    sets.sort();
+    sets.dedup();
+    sets
+}
+
+/// Whether a take's patch is the one asked for: its fingerprint starts with the one given, or it is the file's
+/// fingerprint in one of the take's contexts.
+fn patch_matches(q: &PatchQuery, p: &JournalPatch, legacy: &[Vec<usize>]) -> bool {
+    let Some(have) = p.fingerprint.as_deref() else {
+        return false;
+    };
+    have.starts_with(&q.fp)
+        || q.text.as_deref().is_some_and(|t| {
+            contexts(p, legacy)
+                .iter()
+                .any(|d| !d.is_empty() && rpp::fingerprint(t, d) == have)
+        })
+}
+
+/// [`legacy_contexts`] when a patch FILE is looked up (a fingerprint given needs none).
+fn legacy_for(q: Option<&PatchQuery>, e: &JournalEntry, dir: &Path) -> Vec<Vec<usize>> {
+    if q.is_some_and(|q| q.text.is_some()) {
+        legacy_contexts(e, dir)
+    } else {
+        Vec::new()
+    }
 }
 
 fn limit_of(n: Option<usize>) -> Result<usize, CliError> {
@@ -1131,11 +1217,12 @@ fn list(journal: Option<&Path>, a: &ListArgs) -> Res {
             let withdrawn = j.withdrawn.contains_key(&e.id);
             let keep = (a.withdrawn || !withdrawn)
                 && tags.iter().all(|t| e.tags.contains(t))
-                && patch.as_deref().is_none_or(|p| {
+                && patch.as_ref().is_none_or(|q| {
+                    let legacy = legacy_for(Some(q), e, &dir);
                     all_takes(e).any(|(_, t)| {
                         t.patch
                             .as_ref()
-                            .is_some_and(|x| fp_matches(x.fingerprint.as_deref(), p))
+                            .is_some_and(|x| patch_matches(q, x, &legacy))
                     })
                 })
                 && project.as_deref().is_none_or(|p| {
@@ -1213,11 +1300,12 @@ fn find(journal: Option<&Path>, a: &FindArgs) -> Res {
         .into_iter()
         .filter_map(|e| {
             let mut why = Vec::new();
-            if let Some(p) = &patch {
+            if let Some(q) = &patch {
+                let legacy = legacy_for(Some(q), e, &dir);
                 for (preferred, t) in all_takes(e) {
                     if t.patch
                         .as_ref()
-                        .is_some_and(|x| fp_matches(x.fingerprint.as_deref(), p))
+                        .is_some_and(|x| patch_matches(q, x, &legacy))
                     {
                         why.push(if preferred {
                             format!("patch preferred: {}", t.label)
@@ -1297,12 +1385,14 @@ fn entry_by_id<'a>(j: &'a Journal, id: &str) -> Result<&'a JournalEntry, CliErro
     }
 }
 
+/// A file's state now. `patch` holds the host-parameter sets a patch's fingerprint may leave out ([`contexts`]); `None`
+/// for a clip or another file (its content hash).
 fn file_state(
     dir: &Path,
     role: &str,
     file: &str,
     recorded: Option<&str>,
-    patch: bool,
+    patch: Option<&[Vec<usize>]>,
 ) -> JournalFileOut {
     let on_disk = resolved(dir, file);
     let state = match std::fs::read(&on_disk) {
@@ -1310,18 +1400,14 @@ fn file_state(
         Ok(bytes) => match recorded {
             None => "unchecked",
             Some(want) => {
-                let now = if patch {
-                    patchio::parse(&bytes, file)
-                        .ok()
-                        .map(|(p, _)| rpp::fingerprint(&p.to_json(), &[]))
-                } else {
-                    Some(file_hash(&bytes))
+                let same = match patch {
+                    Some(sets) => patchio::parse(&bytes, file).is_ok_and(|(p, _)| {
+                        let text = p.to_json();
+                        sets.iter().any(|d| rpp::fingerprint(&text, d) == want)
+                    }),
+                    None => file_hash(&bytes) == want,
                 };
-                if now.as_deref() == Some(want) {
-                    "ok"
-                } else {
-                    "changed"
-                }
+                if same { "ok" } else { "changed" }
             }
         },
     };
@@ -1337,6 +1423,7 @@ fn show(journal: Option<&Path>, id: &str) -> Res {
     let j = read_journal(&path)?;
     let dir = journal_dir(&path);
     let e = entry_by_id(&j, id)?;
+    let legacy = legacy_contexts(e, &dir);
     let mut files = Vec::new();
     for (preferred, t) in all_takes(e) {
         let who = if preferred {
@@ -1352,7 +1439,7 @@ fn show(journal: Option<&Path>, id: &str) -> Res {
                 &format!("{who} patch"),
                 f,
                 p.fingerprint.as_deref(),
-                true,
+                Some(&contexts(p, &legacy)),
             ));
         }
         for c in &t.clips {
@@ -1361,14 +1448,14 @@ fn show(journal: Option<&Path>, id: &str) -> Res {
                 &format!("{who} clip"),
                 &c.file,
                 c.hash.as_deref(),
-                false,
+                None,
             ));
         }
     }
     if let Some(x) = &e.excerpt {
         for (role, f) in [("project", &x.project), ("file", &x.file)] {
             if let Some(f) = f {
-                files.push(file_state(&dir, role, f, None, false));
+                files.push(file_state(&dir, role, f, None, None));
             }
         }
     }

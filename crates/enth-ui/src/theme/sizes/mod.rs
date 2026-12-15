@@ -2,12 +2,14 @@
 //! the dimensions of its own area in its own file: `bar`, `card`, `cards` (UI-C), `display`, `editor` (ED1), `handle`,
 //! `knob`, `matrix`, `modulation` (ED2), `output` (ED2), `pane`, `tile`, `window`, `dense` (EDS: the sizes of the dense layout's cards). A brand-new area is a new file plus its field here.
 //! R1/S1 (lane S0r) pre-declared three empty areas: `recreate` (RUI), `browser` (PBU) and `add_module` (AM); R2 (lane S0l) one:
-//! `learn` (LUI); R3 (lane S0s) one: `create` (PUI); R4 and R5 (lane S0e) two: `ear` (EUI) and `duel` (DUI).
+//! `learn` (LUI); R3 (lane S0s) one: `create` (PUI); R4 and R5 (lane S0e) two: `ear` (EUI) and `duel` (DUI). Lane UIB
+//! added `bodies` (the purpose-made card bodies: harmonic bars, the partial table).
 
 use serde::{Deserialize, Serialize};
 
 mod add_module;
 mod bar;
+mod bodies;
 mod browser;
 mod card;
 mod cards;
@@ -30,6 +32,7 @@ mod window;
 
 pub use add_module::AddModuleSizes;
 pub use bar::BarSizes;
+pub use bodies::BodiesSizes;
 pub use browser::BrowserSizes;
 pub use card::CardSizes;
 pub use cards::CardsSizes;
@@ -101,6 +104,9 @@ pub struct Sizes {
     /// (lane EDS; `Theme::dense`).
     #[serde(default)]
     pub dense: DenseSizes,
+    /// The purpose-made card bodies: the harmonic bar editor, the partial and mode table (lane UIB).
+    #[serde(default)]
+    pub bodies: BodiesSizes,
     /// Height of single-line controls: buttons, segmented controls, number fields.
     pub control_height: f32,
 }
@@ -130,6 +136,7 @@ impl Sizes {
             ear: EarSizes::dark(),
             duel: DuelSizes::dark(),
             dense: DenseSizes::dark(),
+            bodies: BodiesSizes::dark(),
             control_height: 24.0,
         }
     }

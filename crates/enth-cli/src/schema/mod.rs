@@ -155,16 +155,19 @@ pub mod ids {
     pub const RPP_AUTOMATION: &str = "enth.rpp-automation/1";
     /// `enth spectrum` (lane SNP).
     pub const SPECTRUM: &str = "enth.spectrum/1";
-    /// `enth journal` (lane JRN): one decision, a line of the journal file.
-    pub const JOURNAL_ENTRY: &str = "enth.journal-entry/1";
+    /// `enth journal` (lane JRN): one decision, a line of the journal file. Version 2 (lane FIX, 2026-12-15): a patch
+    /// keeps the host parameters its fingerprint leaves out (`host_params`).
+    pub const JOURNAL_ENTRY: &str = "enth.journal-entry/2";
+    /// Version 1 (still read): no `host_params`.
+    pub const JOURNAL_ENTRY_1: &str = "enth.journal-entry/1";
     /// `enth journal`: the line that withdraws an entry.
     pub const JOURNAL_WITHDRAW: &str = "enth.journal-withdraw/1";
     /// `enth journal add`.
-    pub const JOURNAL_ADD: &str = "enth.journal-add/1";
+    pub const JOURNAL_ADD: &str = "enth.journal-add/2";
     /// `enth journal list` and `find`.
-    pub const JOURNAL_LIST: &str = "enth.journal-list/1";
+    pub const JOURNAL_LIST: &str = "enth.journal-list/2";
     /// `enth journal show`.
-    pub const JOURNAL_SHOW: &str = "enth.journal-show/1";
+    pub const JOURNAL_SHOW: &str = "enth.journal-show/2";
     /// `enth journal forget`.
     pub const JOURNAL_FORGET: &str = "enth.journal-forget/1";
     /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).

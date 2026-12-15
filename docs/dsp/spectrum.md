@@ -2,6 +2,7 @@
 
 - **Status: implemented and hidden (lane SPC, 2026-12-14).** Nobody has listened to it yet: every claim below is a measurement.
 - Kind `spectrum`, discriminant 22 (appended after S2a's kinds, lane VOX's `vocal` (18) and lane WID's three (19-21)), section `generators`, id prefix `spectrum` (spectrum1, spectrum2…), rate voice, 60 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page.
+- **The editor** (lane UIB): its card draws A's and B's 24 levels as bars to paint with the pointer (one stroke is one undo step), the morphed result beside them, and the morph and the macros as knobs (docs/editor.md, "Card bodies").
 - An oscillator that plays one of two editable harmonic spectra, A and B (24 harmonics each, levels in dB), or any point between them, chosen by one smooth, modulatable `morph`. The morph keeps the loudness: every harmonic fades along an equal-power law, so a harmonic handing over to another does not dip the level.
 - The table is built by the spectral compiler ([spectral.md](spectral.md)) when the plan compiles; the voice that plays it is `wt`'s ([wt.md](wt.md)): mip level by pitch, 4-point Hermite read, linear cross-fade between neighbouring frames.
 - Sources: none ported. The equal-power law is the usual constant-power cross-fade applied per harmonic; the soft phases are Newman's low-crest phases (M. R. Schroeder, "Synthesis of low-peak-factor signals and binary sequences with low autocorrelation", IEEE Trans. Inf. Theory 16(1), 1970, discusses Newman's `π (k − 1)² / N`). The research behind the work is `_local/research/2026-12-14-18-additive-spectral-and-wavetable.md` (local, not in the repo).
@@ -103,13 +104,13 @@ The harmonics of the renders (a 4,096-sample Blackman window every 0.25 s, dB ag
 
 One straight lane on two linear levels hands harmonic 3 to harmonic 4 with a 6 dB hole in their sum and a 1.1 dB dip in the whole tone. Today's modules can hide the dip, but it takes two lanes of seven points each, drawn as a cosine and a sine; the spectrum does it with one straight lane on one route, and its harmonics 5 … 24 are there for the asking, where the generator section stops the stack at four oscillators. The two equal-power versions move differently on the way (the morph's law is `√(1 − m)` and `√m`, the hand-drawn one `cos` and `sin`), and both cross at −3 dB each. Harmonics 1 and 2 stay at 0 and −6 dB in every version. CPU is the same either way (the callgrind table above, with MSEGs in place of the macro lanes: +3 % for the spectrum).
 
-The kit lives in the lane's scratch folder (`kit/make2.sh`, `kit/analyze.py`; not in the repo). It builds the three patches with the ops of the CLI section above, writes the performances, renders each at both pitches and makes level-matched listening clips (`enth.audition/2`) from the renders, one call per pitch:
+The kit is [`content/spc/`](../../content/spc/README.md) (lane SPC's, moved into the repository by lane FIX on 2026-12-15): `make_kit.py ENTH` builds the three patches with the ops of the CLI section above and writes the performances; `measure.py ENTH` renders each at both pitches and prints the tables above (re-measured with the build of 2026-12-15: the same numbers). The versions play different performances, so the listening clips are level-matched from renders, one call per pitch (`enth.audition/2`):
 
 ```sh
-enth render after.patch.json --perf line-C3.perf.json --out after-C3.wav     # likewise before1 (line), before2 (ep)
+enth render patches/after.patch.json --perf line-C3.perf.json --out after-C3.wav     # likewise before1 (line), before2 (ep)
 enth audition before1-C3.wav before2-C3.wav after-C3.wav \
   --labels "BEFORE 4 sines + 1 macro lane (linear),BEFORE 4 sines + 2 macro lanes (equal power by hand),AFTER spectrum + 1 macro lane" \
-  --out clips-C3
+  --out clips/C3
 ```
 
 `line-C3.perf.json` is `{"notes": [{"note": "C3", "on_s": 0, "off_s": 3.5}], "dur_s": 4, "controls": [{"control": "macro1", "time_s": 0.25, "value": 0}, {"control": "macro1", "time_s": 3.25, "value": 1, "ramp": true}]}`. Nobody has listened to the clips.
@@ -134,7 +135,7 @@ enth apply p.patch.json --set 'spectrum1.a=-2 -6.7 0 -17 -25.7 -30 -34 -38' --se
 
 **A rendered spectrum comes back.** A `spectrum` with 20 harmonics set between 0 and $-55$ dB, rendered at C3 and at G4 and snapshotted, gives the same list (the levels within 0.001 dB before the 0.1 dB rounding).
 
-**The pass test** (the wishlist's: a third harmonic fading while the fourth emerges, a breath on its own timing, at two pitches; the kit is in the lane's scratch folder, `kit1/make.sh`). The ORIGINAL is synthetic: 8 harmonics through a formant bump (+20 dB, a quarter octave wide) gliding from harmonic 3 to harmonic 4 between 0.5 and 3.5 s, and a breath (white noise band-passed 1.5 to 5 kHz) swelling from 0.8 s to a peak at 2.0 s and gone at 3.0 s, at C3 and G4. Compared over time with `enth spectrum` itself (150 ms windows every 0.25 s, H1 to H8 against H1):
+**The pass test** (the wishlist's: a third harmonic fading while the fourth emerges, a breath on its own timing, at two pitches; the kit is part 1 of [`content/snp/`](../../content/snp/README.md), with its `make_kit.py` and `measure.py`; re-measured on 2026-12-15 by lane FIX: the same numbers). The ORIGINAL is synthetic: 8 harmonics through a formant bump (+20 dB, a quarter octave wide) gliding from harmonic 3 to harmonic 4 between 0.5 and 3.5 s, and a breath (white noise band-passed 1.5 to 5 kHz) swelling from 0.8 s to a peak at 2.0 s and gone at 3.0 s, at C3 and G4. Compared over time with `enth spectrum` itself (150 ms windows every 0.25 s, H1 to H8 against H1):
 
 | Version | Lanes (points) | RMS error H1-H4 | Worst H1-H4 | RMS error H1-H8 | Breath band |
 | --- | --- | --- | --- | --- | --- |

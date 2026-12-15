@@ -13,10 +13,14 @@
 //!   the editor (lane ED1) turns them into ops through the session at the end of the frame.
 //! - `menu`: every control's right-click menu ("Type value…" with units, "Reset to default", "Automate") and its
 //!   text field (lane ED1).
+//! - [`bodies`]: the registry of purpose-made card bodies (lane UIB): a kind listed there draws its own body (the
+//!   harmonic bars of `spectrum` and `pad`, the partial table of `partials` and `modal`) in place of the generic
+//!   display and knob cells.
 //! - [`ids`]: the stable widget ids.
 //!
 //! Colours, sizes and fonts come from `theme` tokens; the displays' shapes are content (`shapes`).
 
+pub mod bodies;
 mod card;
 mod envelope;
 pub mod format;
@@ -51,6 +55,11 @@ pub mod ids {
     /// The control of one parameter (knob, segmented control or toggle).
     pub fn param(addr: &ParamAddr) -> Id {
         Id::unique(("enth.param", addr))
+    }
+
+    /// A purpose-made body's own state (lane UIB, [`bodies`](super::bodies)): a paint stroke over its bars.
+    pub fn body(module: &ModuleId) -> Id {
+        Id::unique(("enth.body", module))
     }
 
     /// The handles on a module's display; handle `i` is `handles(id).with(i)`.

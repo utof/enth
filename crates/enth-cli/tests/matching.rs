@@ -494,3 +494,33 @@ fn snapshots() {
         insta::assert_snapshot!("err_match_bad_budget", gamekit::record(&s, &o, &[], &[]));
     });
 }
+
+/// Lane FIX (2026-12-15): a run the `--max-seconds` cap stopped says how to repeat it, and that repeats it: the same
+/// flags with `--budget N` (the renders it made) in place of the cap give the same best patch on any machine. (The
+/// cap is checked after each batch, and a run capped by its budget asks exactly the first candidates of a longer
+/// one.)
+#[test]
+fn a_capped_run_says_how_to_repeat_it() {
+    let s = Scratch::new("match_capped");
+    let (start, target) = pluck_and_target(&s);
+    let base = [
+        "match", "--target", &target, "--start", &start, "--free", FREE, "--budget", "200",
+    ];
+    let mut capped = base.to_vec();
+    capped.extend(["--max-seconds", "0.000001"]);
+    let o = run(&capped);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let a: MatchOut = round_trip(&o);
+    assert_eq!(a.stop, "time");
+    let repeat = format!("--budget {} in place of --max-seconds", a.renders);
+    assert!(o.stderr.contains(&repeat), "{}", o.stderr);
+    assert!(a.hint.contains(&repeat), "{}", a.hint);
+    let n = a.renders.to_string();
+    let mut again = base.to_vec();
+    *again.last_mut().unwrap() = &n;
+    let b: MatchOut = round_trip(&run(&again));
+    assert_eq!(
+        (b.renders, &b.ops, b.distance),
+        (a.renders, &a.ops, a.distance)
+    );
+}

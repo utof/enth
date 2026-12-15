@@ -1131,7 +1131,7 @@ expression: v
       "type": "integer"
     },
     "rerun": {
-      "description": "The `--at` (and `--pin`) that repeat this fit: edit a time and run again to shift a moment.",
+      "description": "The flags that repeat this run after the same inputs (`PATCH`, `--target`, `--target-perf` and the performance\nflags), quoted for `sh`: the moments as `--at` (picked ones too) and every setting given other than its default\n(`--controls`, `--pin`, `--fit held`, `--sweeps`, `--max-points`, …; lane FIX, 2026-12-15: before, only `--at` and\n`--pin`). Edit a time and run again to shift a moment.",
       "type": "string"
     },
     "schema": {

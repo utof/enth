@@ -334,8 +334,17 @@ fn every_label_and_value_of_a_dense_knob_cell_fits_its_cell() {
     let mut cut = Vec::new();
     for (ck, params) in dense_cards() {
         let key = present::kind_key(ck);
+        // A kind with a purpose-made body (lane UIB) draws its other parameters as knob cells, the advanced ones behind
+        // "More" too; its bars and table cells are checked in tests/bodies.rs.
+        let body = enth_ui::editor::cards::bodies::of(ck).is_some();
         for spec in params {
-            if spec.learn.tier == enth_params::Tier::Advanced && !spec.flags.audio {
+            let bar_or_row = spec.key.len() > 1
+                && matches!(spec.key.as_bytes()[0], b'a' | b'b' | b'r' | b'l' | b'd')
+                && spec.key[1..].parse::<usize>().is_ok();
+            if body && bar_or_row {
+                continue;
+            }
+            if spec.learn.tier == enth_params::Tier::Advanced && !spec.flags.audio && !body {
                 continue;
             }
             let label = present::label_in(ck, spec, true);
@@ -355,6 +364,8 @@ fn every_label_and_value_of_a_dense_knob_cell_fits_its_cell() {
                 // three significant digits ("0.108 Hz", "0.143 ms") and can pass the cell by a few px; the status
                 // line reads it in full.
                 Kind::Float { .. } => vec![spec.min(), spec.default, spec.max()],
+                // A body's seed (0 … 65,535): its ends and its default.
+                Kind::Int { .. } if body => vec![spec.min(), spec.default, spec.max()],
                 _ => (spec.min() as i32..=spec.max() as i32)
                     .map(|v| v as f32)
                     .collect(),
