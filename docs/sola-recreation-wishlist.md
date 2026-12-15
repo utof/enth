@@ -2,6 +2,30 @@
 
 December 14, 2026 · OpenAI Codex listening notes after Sola V4 · Follow-up to the [agent feedback backlog](agent-feedback-backlog.md)
 
+## Status (2026-12-15)
+
+*Added by lane DOC on December 15, 2026, from main `38a3632c`; the wishes and the dated notes below are unchanged.*
+Each wish of this list and of the [backlog](agent-feedback-backlog.md)'s December 14 entry against what exists now.
+"Tested" names the checks that ran; "harness" is the repository's headless REAPER 7.82 on Linux (`cargo xtask
+reaper-test`) on projects built from synthesised material. Nothing here was tried under Wine, in the owner's REAPER
+or on real recordings. Start with [the round trip](reaper-round-trip.md), which runs the first four wishes in order.
+
+| Wish | What exists now (lanes) | Doc | Tested how | Heard by |
+| --- | --- | --- | --- | --- |
+| 1. Capture the selected passage | The "enth: export patch" action with a time selection writes a capture; `enth perf from-reaper` turns it into a performance and a receipt (CAP) | [agent-cli](agent-cli.md#the-passage-an-instance-played-enth-perf-from-reaper) | Harness `capture` and `song-roundtrip`, both formats; `tests/perf_from_reaper.rs` on REAPER 7.82's own captures | nobody |
+| 2. Compare one layer in the song | `enth rpp audition` (CAP; `--wine`, `--path-map`, `--reaper-config`: EXC), `enth rpp check` (EXC, ENV), the live "enth: apply patch" with its exchange record (EXC, ENV) | [agent-cli](agent-cli.md#a-passage-rendered-by-reaper-enth-rpp-audition) | Harness `rpp-audition`, `patch-exchange`, `song-roundtrip`; `tests/rpp_audition.rs` with a stand-in renderer; `--wine` only with a stand-in that accepts Windows paths | nobody |
+| 3. Search that follows a phrase | `enth phrase judge\|rank\|refine` (PHR, JDG, JDT, GFT, GFD): reward and protect windows, partial focus, guards, `--listen`, `--macro`, `--macro-base`, `--bounds constraints` | [agent-cli](agent-cli.md#judging-a-patch-in-a-phrase-enth-phrase), [dsp/match.md](dsp/match.md) | `tests/phrase.rs` on synthesised kits; harness `song-roundtrip` on REAPER's renders | nobody (the `--listen` clips neither) |
+| 4. Moments into editable automation | `enth gesture` (MOM; HOK; causal by default: GFT, GFD), `enth spectrum` with `--into`, `--partials`, `--cycle` (SNP, TEX), the hidden `spectrum`, `partials`, `pad` (SPC, SNP, PAD), `enth rpp automate` (ENV) | [agent-cli](agent-cli.md#gestures-from-moments-enth-gesture), [spectrum](dsp/spectrum.md), [partials](dsp/partials.md), [pad](dsp/pad.md) | `tests/gesture.rs`, `spectrum.rs`, `rpp_automate.rs`; harness `song-roundtrip` (the curve written and read back by REAPER); `content/pad/` measured | nobody |
+| 5. A more expressive vocal source | The hidden `vocal` (VOX) and `glottis` (GLO) | [vocal](dsp/vocal.md), [glottis](dsp/glottis.md) | Engine tests `vox.rs`, `glottis.rs`; `content/vox/` and `content/glo/` measured (rerun by lane DOC: the same numbers) | `vocal`: this list's author, on `content/vox/` (item 5); `glottis`: nobody |
+| Later: impacts, mallets, strings | The hidden `modal` (RES) and `string` (STR) | [modal](dsp/modal.md), [string](dsp/string.md) | Engine tests `modal.rs`, `string.rs`; `content/res/`, `content/str/` measured | nobody; the REAPER sampler comparison is not done |
+| Later: evolving textures | Audio assets in a patch and `enth asset`, imported cycles (`enth spectrum --cycle`), the hidden `attack` and `grain` (TEX) | [assets.md](assets.md), [attack](dsp/attack.md), [grain](dsp/grain.md) | `tests/asset.rs`, `attack.rs`, `grain.rs`, `cycle.rs`; `content/tex/` measured | nobody |
+| Later: repeated sessions | `enth journal` (JRN) | [agent-cli](agent-cli.md#a-record-of-listening-decisions-enth-journal) | `tests/journal.rs`; run on the harness's clips ([the round trip](reaper-round-trip.md#12-what-was-chosen-for-next-time)) | not used in a session |
+| Backlog 1. The actual pitch curves | Bend, a note's `cents` and `pitch` curve (PB); MPE, `pressure` and `timbre` (MPE) | [plugin.md](plugin.md#pitch-bend-and-note-tuning-lane-pb) | `tests/pitch.rs` (YIN); harness `pitch-bend`, `mpe`; `cli-equal` | nobody (MPE) |
+| Backlog 2-5. Performance, ranges, late windows, `--no-wav` | Timed `controls` and `enth perf from-midi` (PRF); `ranges` in `apply` and `step`, windowed reads, `step --no-wav` (CLQ) | [agent-cli](agent-cli.md) | CLI tests; agent-cli's examples rerun on 2026-12-15 | not a sound |
+| Backlog: vowel, breath and consonant | The hidden `vocal` (VOX) | [vocal](dsp/vocal.md) | as wish 5 | as wish 5 |
+| Backlog: morphing harmonic spectra | The hidden `spectrum` (SPC), `partials` (SNP), `pad` (PAD) | [spectrum](dsp/spectrum.md), [partials](dsp/partials.md), [pad](dsp/pad.md) | Engine tests; `content/pad/`; the `spectrum` and `partials` kits are in their lanes' scratch folders, not in the repo | nobody |
+| Backlog: a centred bass under a wide texture | The hidden `width`, `reverb_send`, `delay_send` (WID) | [width](dsp/width.md), [send](dsp/send.md) | Engine tests `width.rs`, `send.rs`; `content/kits/wid/` (no README: its commands are in the two pages) | nobody |
+
 **First choice: capture what the selected ENTH instance actually played.** In Sola, track 10 has a patch and two animated macros but zero MIDI items. Its notes and bends arrive from track 4. An agent handed only track 10's patch has to reconstruct the performance before it can even judge a knob change. A musician should be able to select a passage, ask for more edge on the bass, and get two immediately comparable, editable choices.
 
 These are requests and listening experiments. The examples describe desired behavior. They are not new commands or commitments to build a service.
@@ -47,7 +71,7 @@ Keep the first response small. A label, changed controls, time range, gain, peak
 
 ### 3. Make the search follow a phrase and ignore unrelated sounds
 
-Keep [`match --free`](agent-cli.md) as the starting point for focused edits. [`create`](agent-cli.md#creating-patches-from-a-sound) currently works from one inferred or overridden note. After proposing a sound, rank finalists over several windows of a supplied performance. Pin the player's tuning, timing, macro meanings and protected controls. Let one window reward a change and another protect a sound the player likes.
+Keep [`match --free`](agent-cli.md) as the starting point for focused edits. [`create`](agent-cli.md#creating-patches-from-a-sound-enth-create) currently works from one inferred or overridden note. After proposing a sound, rank finalists over several windows of a supplied performance. Pin the player's tuning, timing, macro meanings and protected controls. Let one window reward a change and another protect a sound the player likes.
 
 For a stereo song, accept an optional pitch contour, time range, frequency region and mid/side emphasis. Compare energy around the chosen partials and report collisions or weak evidence. Give a clear warning when the strongest apparent match could come from a different instrument. Let an agent hear the emphasized region alongside the original. Preserve uncertainty about which source produced a peak.
 
