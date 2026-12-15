@@ -185,7 +185,11 @@ Built as decided above; what the code does, where:
   offers only global ones) and "Not scaled"; one undo step (`tests/modulation.rs`).
 - **Cost** (callgrind, `enth render`, 16 voices held 2 s, 8 routes into per-voice parameters): 370,638,530
   instructions without vias, 375,819,138 with a via on all 8 routes, +1.4 %: about 13 instructions per route with a via
-  per voice per 32-frame segment. A patch without vias runs the code it ran before (its goldens are bit-identical).
+  per voice per 32-frame segment. A patch without vias computes what it computed before (its goldens are
+  bit-identical) and pays the flag test: `cargo xtask cost` on this branch against main 18b337a1, same machine,
+  every case at 16 voices: the kinds' cases and `base_16v` / `init_16v` -120 instructions (-0.0003 %), `g1_16v`
+  +0.20 %, `heavy_16v` +0.08 %, `heavy_safety_16v` +0.03 % (their routed destinations), `pad` +0.10 % (no routes; code
+  layout). Every case stays far inside its hard limit (measured + 10 %).
 - **Clicks:** a macro and a mod-wheel jump 0 → 1 → 0 through a via (a held envelope at 1 as the source, the control
   as the via) render the same samples, bit for bit, as the same jump on a direct route from the control: the largest
   sample step after either jump equals the steady sine's (0.0102 at 220 Hz, -6 dB); the controls' own smoothing
