@@ -107,6 +107,11 @@ use enth_patch::catalogue::PartialsParam;
 
 param_index!(PartialsParam);
 
+// Lane RES (the hidden `modal` kind).
+use enth_patch::catalogue::ModalParam;
+
+param_index!(ModalParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {

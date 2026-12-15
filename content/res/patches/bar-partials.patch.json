@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "bar: partials (before)",
+    "description": "BEFORE: the hidden partials bank playing a free-free uniform bar (untuned, as a glockenspiel bar): 1, 2.756, 5.404, 8.933, 13.344 as sines, every partial in sine phase (no strike). Lane RES kit."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "partials1",
+      "kind": "partials",
+      "params": {
+        "phase_mode": "reset",
+        "r1": 1,
+        "l1": 0,
+        "d1": 3000,
+        "r2": 2.756,
+        "l2": -6,
+        "d2": 1500,
+        "r3": 5.404,
+        "l3": -10,
+        "d3": 800,
+        "r4": 8.933,
+        "l4": -14,
+        "d4": 400,
+        "r5": 13.344,
+        "l5": -18,
+        "d5": 250,
+        "r6": 6,
+        "l6": -60,
+        "d6": 60000,
+        "r7": 7,
+        "l7": -60,
+        "d7": 60000,
+        "r8": 8,
+        "l8": -60,
+        "d8": 60000,
+        "r9": 9,
+        "l9": -60,
+        "d9": 60000,
+        "r10": 10,
+        "l10": -60,
+        "d10": 60000,
+        "r11": 11,
+        "l11": -60,
+        "d11": 60000,
+        "r12": 12,
+        "l12": -60,
+        "d12": 60000,
+        "r13": 13,
+        "l13": -60,
+        "d13": 60000,
+        "r14": 14,
+        "l14": -60,
+        "d14": 60000,
+        "r15": 15,
+        "l15": -60,
+        "d15": 60000,
+        "r16": 16,
+        "l16": -60,
+        "d16": 60000
+      }
+    }
+  ],
+  "voice_fx": [],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 0,
+        "sustain": 100,
+        "release": 3000
+      }
+    }
+  ]
+}

@@ -132,5 +132,9 @@ harness = false
 name = "partials"  # lane SNP: the hidden partial bank, beside `spectrum` and `wt` in the same run
 harness = false
 
+[[bench]]
+name = "modal"  # lane RES: the hidden modal resonator, beside `comb` and `partials` in the same run
+harness = false
+
 [lints]
 workspace = true
