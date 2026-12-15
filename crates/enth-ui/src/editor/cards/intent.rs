@@ -30,6 +30,9 @@ pub enum Grip {
     Macro(MacroIndex),
     /// A cell of the modulation matrix.
     Route(RouteAddr),
+    /// A stroke over a purpose-made body (lane UIB): the harmonic bars one press paints, one gesture over every bar
+    /// it crosses.
+    Body(ModuleId),
 }
 
 /// One thing a control asks for.

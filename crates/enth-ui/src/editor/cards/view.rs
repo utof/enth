@@ -224,7 +224,11 @@ impl CardView {
     }
 
     /// Whether `p` shows before "More": its tier is visible, or it is an audio input and [`audio_shown`](Self::audio_shown).
+    /// A kind with a purpose-made body (lane UIB, [`bodies`](super::bodies)) says it for itself.
     fn is_shown(&self, p: &ParamView) -> bool {
+        if let Some(body) = super::bodies::of(self.kind) {
+            return (body.shown)(self, p);
+        }
         p.spec.learn.tier <= self.visible || (self.audio_shown && p.spec.flags.audio)
     }
 

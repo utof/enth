@@ -12,7 +12,7 @@ use super::format::{signed_percent, value_text};
 use super::intent::{Grip, Hovered, Intent, Intents};
 use super::present::{self, Control};
 use super::view::{CardKey, CardKind, CardView, ParamView};
-use super::{envelope, ids, menu, shapes};
+use super::{bodies, envelope, ids, menu, shapes};
 use crate::Theme;
 use crate::editor::modulate::SourceDrag;
 use crate::editor::overlay::Emphasis;
@@ -121,9 +121,17 @@ impl<'a> Card<'a> {
             };
             // The width a strip's rows of cells have (lane PLG: a row wraps before a control that would cross it).
             let room = ui.available_width() - strip_fixed_width(t);
-            card = match self.shape {
-                CardShape::Strip => card.rows(strip_rows(ui, t, view, row_cells, room)),
-                CardShape::Stacked => card.stacked(display_height(t, view)),
+            // A kind with a purpose-made body (lane UIB) draws it in place of the display and the knob cells.
+            let body = bodies::of(view.kind);
+            card = match (self.shape, body) {
+                (CardShape::Strip, Some(body)) => card.body((body.height)(
+                    ui,
+                    t,
+                    view,
+                    strip_body_width(t, ui.available_width()),
+                )),
+                (CardShape::Strip, None) => card.rows(strip_rows(ui, t, view, row_cells, room)),
+                (CardShape::Stacked, _) => card.stacked(display_height(t, view)),
             };
             let mut display_out = Intents::default();
             let mut params_out = Intents::default();
@@ -131,7 +139,10 @@ impl<'a> Card<'a> {
             let response = card.show(
                 ui,
                 |ui, rect| display(ui, t, view, rect, &mut display_out),
-                |ui| params(ui, t, view, shape, row_cells, room, &mut params_out),
+                |ui| match body {
+                    Some(body) => (body.show)(ui, t, view, shape, &mut params_out),
+                    None => params(ui, t, view, shape, row_cells, room, &mut params_out),
+                },
             );
             out.extend(display_out);
             out.extend(params_out);
@@ -464,6 +475,12 @@ fn strip_fixed_width(t: &Theme) -> f32 {
     t.stroke.thick + 2.0 * t.space.gap + t.size.card.display_width + t.space.pad
 }
 
+/// The width of a strip's body (lane UIB: a purpose-made body takes it whole): the strip's width less its stripe and
+/// its padding.
+fn strip_body_width(t: &Theme, width: f32) -> f32 {
+    width - t.stroke.thick - 2.0 * t.space.gap
+}
+
 /// The narrowest a strip can be drawn whole: its display and one knob cell to a row. A region narrower than this
 /// cuts its strips, and says so in its overflow (lane UIL).
 pub fn strip_min_width(t: &Theme) -> f32 {
@@ -488,7 +505,7 @@ fn strip_rows(ui: &Ui, t: &Theme, view: &CardView, row_cells: usize, room: f32) 
 /// than a knob cell (its track or its label), so a row of knobs and switches lays out exactly as before; a group with a
 /// wide segmented control in a full row (a `spectrum`'s "More" in layout 1, whose fourth cell crossed the region's
 /// edge with no way to scroll to it) takes one more row instead.
-fn strip_group_rows<'v>(
+pub(super) fn strip_group_rows<'v>(
     ui: &Ui,
     t: &Theme,
     view: &CardView,
@@ -540,7 +557,13 @@ fn cell_width(ui: &Ui, t: &Theme, view: &CardView, p: &ParamView) -> f32 {
 }
 
 /// One group of a lane card: its segmented enums as rows, then its cells spread over rows.
-fn lane_group(ui: &mut Ui, t: &Theme, view: &CardView, group: &[&ParamView], out: &mut Intents) {
+pub(super) fn lane_group(
+    ui: &mut Ui,
+    t: &Theme,
+    view: &CardView,
+    group: &[&ParamView],
+    out: &mut Intents,
+) {
     let width = ui.available_width();
     let (rows, cells): (Vec<&ParamView>, Vec<&ParamView>) = group
         .iter()
@@ -569,7 +592,7 @@ fn lane_group(ui: &mut Ui, t: &Theme, view: &CardView, group: &[&ParamView], out
 }
 
 /// The thin rule between a lane card's shown and advanced controls.
-fn rule(ui: &mut Ui, t: &Theme) {
+pub(super) fn rule(ui: &mut Ui, t: &Theme) {
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), t.space.tight),
         egui::Sense::hover(),
@@ -794,7 +817,7 @@ fn knob(
 
 /// The status line's reading of a control: its path, its value, the routes into it with their depths, and the
 /// automation slots that drive it.
-fn hovered(view: &CardView, p: &ParamView) -> Hovered {
+pub(super) fn hovered(view: &CardView, p: &ParamView) -> Hovered {
     // An audio input's routes are generators' audio, a share of each output (lane SKS).
     let audio = p.spec.flags.audio;
     let mut modulation: Vec<String> = p

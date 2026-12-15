@@ -15,6 +15,11 @@
 //! title row (the catalogue cards' "More" disclosure). A strip can hold more than one row of
 //! knobs ([`ModuleCard::rows`]); the parameter closure starts each new row with `ui.end_row()`. A card can end its
 //! title row with a "…" [`menu`](ModuleCard::menu) button (lane AM: the module menu), right of the action.
+//!
+//! A strip can also hold a purpose-made **body** instead of the display and the knob cells
+//! ([`ModuleCard::body`], lane UIB): the strip is then its title row and a body of the height the caller measured, and
+//! the parameter closure gets the whole body (no display slot). A lane card needs nothing new for a body: its
+//! parameter closure already gets the card's width, and the card is as tall as what it draws.
 
 use egui::{
     Align, Align2, CornerRadius, Id, IdSalt, Layout, Rect, Response, Role, Sense, Ui, UiBuilder,
@@ -49,6 +54,8 @@ pub struct ModuleCard<'a> {
     /// The id of a ⊕ handle left of the action: a generator's audio output, dragged onto an audio input (lane EDS).
     source: Option<Id>,
     rows: usize,
+    /// A strip's purpose-made body (lane UIB): its height under the title row; no display slot.
+    body: Option<f32>,
 }
 
 pub struct CardResponse {
@@ -90,6 +97,7 @@ impl<'a> ModuleCard<'a> {
             menu: false,
             source: None,
             rows: 1,
+            body: None,
         }
     }
 
@@ -138,6 +146,14 @@ impl<'a> ModuleCard<'a> {
     #[must_use]
     pub fn rows(mut self, rows: usize) -> Self {
         self.rows = rows.max(1);
+        self
+    }
+
+    /// A strip whose body is `height` tall under its title row and holds no display slot (lane UIB): the parameter
+    /// closure gets the whole body, from the stripe's padding to the right edge. [`rows`](Self::rows) does not apply.
+    #[must_use]
+    pub fn body(mut self, height: f32) -> Self {
+        self.body = Some(height);
         self
     }
 
@@ -191,9 +207,14 @@ impl<'a> ModuleCard<'a> {
         params: impl FnOnce(&mut Ui),
     ) -> CardResponse {
         let t = self.theme;
-        let extra_rows = (self.rows - 1) as f32;
-        let height = t.size.card.generator_height
-            + extra_rows * (super::Knob::cell_size(t, ui).y + t.space.tight);
+        // A body (lane UIB): the title row, the body, and the tight gap the strip keeps at its bottom.
+        let height = if let Some(body) = self.body {
+            t.size.card.collapsed_height + body + t.space.tight
+        } else {
+            let extra_rows = (self.rows - 1) as f32;
+            t.size.card.generator_height
+                + extra_rows * (super::Knob::cell_size(t, ui).y + t.space.tight)
+        };
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let stripe = t.stroke.thick;
         let r = t.radius.medium as u8;
@@ -218,11 +239,17 @@ impl<'a> ModuleCard<'a> {
         );
         self.title(&content, header_rect);
         let body = Rect::from_min_max(pos2(inner.left(), header_rect.bottom()), inner.max);
-        let display_rect =
-            Rect::from_min_size(body.min, vec2(t.size.card.display_width, body.height()));
-        display(&mut content, display_rect);
+        // A purpose-made body (lane UIB) takes the whole body: no display slot, no gap after it.
+        let (display_width, display_gap) = match self.body {
+            Some(_) => (0.0, 0.0),
+            None => (t.size.card.display_width, t.space.pad),
+        };
+        let display_rect = Rect::from_min_size(body.min, vec2(display_width, body.height()));
+        if self.body.is_none() {
+            display(&mut content, display_rect);
+        }
         let knobs = Rect::from_min_max(
-            pos2(display_rect.right() + t.space.pad, body.top()),
+            pos2(display_rect.right() + display_gap, body.top()),
             body.max,
         );
         let mut child = content.new_child(
