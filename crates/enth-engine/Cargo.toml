@@ -132,5 +132,9 @@ harness = false
 name = "partials"  # lane SNP: the hidden partial bank, beside `spectrum` and `wt` in the same run
 harness = false
 
+[[bench]]
+name = "pad"  # lane PAD: the hidden PADsynth generator against the unison it replaces, on a 4-note chord
+harness = false
+
 [lints]
 workspace = true

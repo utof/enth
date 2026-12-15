@@ -148,6 +148,8 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Glottis => "Glottis 1",
         // Hidden (lane SNP), likewise.
         ModuleKind::Partials => "Partials 1",
+        // Hidden (lane PAD), likewise.
+        ModuleKind::Pad => "Pad 1",
     }
 }
 

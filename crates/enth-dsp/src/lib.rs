@@ -24,6 +24,8 @@ pub mod mseg;
 pub mod noise;
 pub mod osc;
 pub mod ott;
+// Lane PAD (2026-12-15): PADsynth long tables and their voice (the hidden `pad` generator).
+pub mod pad;
 pub mod phaser;
 pub mod resample;
 pub mod reverb;

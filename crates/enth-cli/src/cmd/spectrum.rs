@@ -172,7 +172,7 @@ fn into(text: &str) -> Result<(String, char), CliError> {
         error::usage(
             "bad_into",
             format!("--into {text}: not a spectrum's A or B"),
-            "name a spectrum module's spectrum: spectrum1.a or spectrum1.b (the module id, a dot, a or b)",
+            "name a spectrum module's spectrum: spectrum1.a or spectrum1.b (the module id, a dot, a or b; a pad's profiles alike: pad1.a)",
         )
     };
     let (id, key) = text.trim().rsplit_once('.').ok_or_else(bad)?;
@@ -752,8 +752,14 @@ fn output(
     };
     let (note, cents_dev) = nearest_note(s.f0_hz);
     let other_side = if which == 'a' { 'b' } else { 'a' };
+    // Lane PAD: a `pad` takes the same lists; an id that reads as one (`pad1`) is added as one.
+    let kind = if id.trim_end_matches(|c: char| c.is_ascii_digit()) == "pad" {
+        "pad"
+    } else {
+        "spectrum"
+    };
     let hint = format!(
-        "set it: enth apply PATCH --set '{into}={list}' (a patch without the module adds it first: {{\"add\": \"spectrum\", \"id\": \"{id}\"}}); a second snapshot later in the sound with --into {id}.{other_side} fills the other spectrum, and one lane moves between them: {{\"route\": \"macro1 -> {id}.morph\", \"depth\": \"100%\"}}"
+        "set it: enth apply PATCH --set '{into}={list}' (a patch without the module adds it first: {{\"add\": \"{kind}\", \"id\": \"{id}\"}}); a second snapshot later in the sound with --into {id}.{other_side} fills the other spectrum, and one lane moves between them: {{\"route\": \"macro1 -> {id}.morph\", \"depth\": \"100%\"}}"
     );
     SpectrumSnapshotOut {
         schema: ids::SPECTRUM.to_owned(),

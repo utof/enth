@@ -1,0 +1,21 @@
+description = "PAD: the hidden pad generator on a three-note chord (C3, E3, G3), two modules: pad1 an 'ah' to 'oo' pair of profiles at morph 50 % (the half-way table alone), width 30 cents, spread 70 %, free starts; pad2 an octave up at morph 30 % (all three tables), width 12 cents at width_scale 0.5, seed 3, reset starts at 40 % of the loop, spread 0 (equal channels), level 25 % each, under a gate envelope (attack 0, decay 0, sustain 100 %, release 0). Pins the tables (bands, seeded phases, the inverse FFT, the half-way table), the zones, the 6-point read, the morph weights and the quadrature spread."
+sample_rate = 48000
+seconds = 0.6
+
+[source]
+kind = "patch"
+notes = [
+    { key = 48, velocity = 1.0, on_s = 0.0, off_s = 0.5 },
+    { key = 52, velocity = 1.0, on_s = 0.0, off_s = 0.5 },
+    { key = 55, velocity = 1.0, on_s = 0.05, off_s = 0.5 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [
+    { id = "pad1", kind = "pad", params = { morph = 50, width = 30, spread = 70, level = 25, a1 = 0, a2 = -4, a3 = -6, a4 = -5, a5 = 0, a6 = -6, a7 = -10, a8 = -8, a9 = -3, a10 = -12, a11 = -18, a12 = -20, a13 = -22, a14 = -24, a15 = -26, a16 = -28, a17 = -30, a18 = -32, a19 = -30, a20 = -34, a21 = -40, a22 = -46, a23 = -52, a24 = -60, b1 = 0, b2 = -2, b3 = -8, b4 = -16, b5 = -20, b6 = -24, b7 = -28, b8 = -32, b9 = -36, b10 = -40, b11 = -44, b12 = -48, b13 = -52, b14 = -56, b15 = -60, b16 = -60, b17 = -60, b18 = -60, b19 = -60, b20 = -60, b21 = -60, b22 = -60, b23 = -60, b24 = -60 } },
+    { id = "pad2", kind = "pad", params = { morph = 30, semi = 12, width = 12, width_scale = 0.5, seed = 3, phase_mode = "reset", start = 40, spread = 0, level = 25, a1 = 0, a2 = -4, a3 = -6, a4 = -5, a5 = 0, a6 = -6, a7 = -10, a8 = -8, a9 = -3, a10 = -12, a11 = -18, a12 = -20, a13 = -22, a14 = -24, a15 = -26, a16 = -28, a17 = -30, a18 = -32, a19 = -30, a20 = -34, a21 = -40, a22 = -46, a23 = -52, a24 = -60, b1 = 0, b2 = -2, b3 = -8, b4 = -16, b5 = -20, b6 = -24, b7 = -28, b8 = -32, b9 = -36, b10 = -40, b11 = -44, b12 = -48, b13 = -52, b14 = -56, b15 = -60, b16 = -60, b17 = -60, b18 = -60, b19 = -60, b20 = -60, b21 = -60, b22 = -60, b23 = -60, b24 = -60 } },
+]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]

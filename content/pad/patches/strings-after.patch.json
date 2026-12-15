@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "engine": "0.4.0",
+  "meta": {
+    "name": "strings pad, after",
+    "description": "String pad (lane PAD's kit): one pad per note: every harmonic spread into a band with random phases.",
+    "tags": [
+      "pad",
+      "kit"
+    ]
+  },
+  "voice": {
+    "mode": "poly",
+    "polyphony": 8.0,
+    "glide": 0.0,
+    "glide_mode": "always",
+    "pan": 0.0,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": 0.0
+  },
+  "generators": [
+    {
+      "id": "pad1",
+      "kind": "pad",
+      "params": {
+        "morph": 0.0,
+        "semi": 0.0,
+        "fine": 0.0,
+        "level": 100.0,
+        "tilt": 0.0,
+        "odd_even": 0.0,
+        "formant": 6.0,
+        "formant_gain": 0.0,
+        "width": 14.0,
+        "phase_mode": "free",
+        "start": 0.0,
+        "seed": 0.0,
+        "a1": 0.0,
+        "a2": -8.0,
+        "a3": -12.7,
+        "a4": -16.0,
+        "a5": -18.6,
+        "a6": -20.7,
+        "a7": -22.5,
+        "a8": -24.1,
+        "a9": -25.4,
+        "a10": -26.6,
+        "a11": -27.7,
+        "a12": -28.8,
+        "a13": -29.7,
+        "a14": -30.5,
+        "a15": -31.3,
+        "a16": -32.1,
+        "a17": -32.8,
+        "a18": -33.4,
+        "a19": -34.1,
+        "a20": -34.7,
+        "a21": -35.2,
+        "a22": -35.8,
+        "a23": -36.3,
+        "a24": -36.8,
+        "b1": 0.0,
+        "b2": -8.0,
+        "b3": -12.7,
+        "b4": -16.0,
+        "b5": -18.6,
+        "b6": -20.7,
+        "b7": -22.5,
+        "b8": -24.1,
+        "b9": -25.4,
+        "b10": -26.6,
+        "b11": -27.7,
+        "b12": -28.8,
+        "b13": -29.7,
+        "b14": -30.5,
+        "b15": -31.3,
+        "b16": -32.1,
+        "b17": -32.8,
+        "b18": -33.4,
+        "b19": -34.1,
+        "b20": -34.7,
+        "b21": -35.2,
+        "b22": -35.8,
+        "b23": -36.3,
+        "b24": -36.8,
+        "width_scale": 1.0,
+        "spread": 100.0
+      }
+    }
+  ],
+  "voice_fx": [],
+  "fx": [],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 250.0,
+        "decay": 300.0,
+        "sustain": 100.0,
+        "release": 700.0,
+        "velocity": 0.0
+      }
+    }
+  ],
+  "routes": [],
+  "macros": [
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    }
+  ],
+  "slots": {}
+}

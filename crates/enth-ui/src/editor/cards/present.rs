@@ -89,6 +89,8 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Glottis => "Glottis",
         // Lane SNP's hidden kind.
         ModuleKind::Partials => "Partials",
+        // Lane PAD's hidden kind.
+        ModuleKind::Pad => "Pad",
     }
 }
 
@@ -165,6 +167,12 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("partials", "semi", "Semi"),
     ("partials", "decay_tilt", "Tilt"),
     ("partials", "phase_mode", "Start"),
+    // Lane PAD's hidden `pad` (no card of its own yet; the same).
+    ("pad", "semi", "Semi"),
+    ("pad", "formant_gain", "F gain"),
+    ("pad", "odd_even", "Odd/ev"),
+    ("pad", "phase_mode", "Mode"),
+    ("pad", "width_scale", "Scale"),
 ];
 
 /// Short item labels for segments and a stepped knob's value line: (kind, key, item key, label).

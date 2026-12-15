@@ -1,9 +1,10 @@
 //! S2a's kinds (lane S0d, freeze F0m) in the CLI. They were reserved and hidden until lane INT-S2a listed them
 //! (2026-11-29, engine 0.4.0): `enth modules` now lists all eighteen kinds, a near miss suggests an S2a kind, and a
 //! kind that is hidden (lane VOX's `vocal`, lane WID's `width`, `reverb_send` and `delay_send`, lane SPC's
-//! `spectrum` and lane SAF's `safety`, since 2026-12-14; lane GLO's `glottis` and lane SNP's `partials`, since
-//! 2026-12-15) is left out of both (docs/phase-s2.md, rule 6) while every op still takes it by key (`tests/spectrum.rs`
-//! for `spectrum`, `tests/glottis.rs` for `glottis`, `tests/partials.rs` for `partials`).
+//! `spectrum` and lane SAF's `safety`, since 2026-12-14; lane GLO's `glottis`, lane SNP's `partials` and lane PAD's
+//! `pad`, since 2026-12-15) is left out of both (docs/phase-s2.md, rule 6) while every op still takes it by key
+//! (`tests/spectrum.rs` for `spectrum`, `tests/glottis.rs` for `glottis`, `tests/partials.rs` for `partials`,
+//! `tests/pad.rs` for `pad`).
 
 mod common;
 
@@ -32,9 +33,10 @@ fn modules_lists_every_kind_and_no_hidden_one() {
             "spectrum",
             "safety",
             "glottis",
-            "partials"
+            "partials",
+            "pad"
         ],
-        "S2a's kinds are listed since INT-S2a; lanes VOX's, WID's, SPC's, SAF's, GLO's and SNP's are hidden"
+        "S2a's kinds are listed since INT-S2a; lanes VOX's, WID's, SPC's, SAF's, GLO's, SNP's and PAD's are hidden"
     );
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();

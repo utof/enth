@@ -559,7 +559,9 @@ fn module_visibility(
         | ModuleKind::Safety
         | ModuleKind::Glottis
         // Lane SNP's hidden `partials`: the same placeholder.
-        | ModuleKind::Partials => Visibility::Observable,
+        | ModuleKind::Partials
+        // Lane PAD's hidden `pad`: the same placeholder.
+        | ModuleKind::Pad => Visibility::Observable,
     }
 }
 

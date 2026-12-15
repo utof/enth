@@ -162,6 +162,16 @@ Appended after lane GLO's `glottis` (24) and **hidden** the same way as `spectru
 
 A bank of 16 sine partials per voice (complex rotators, renormalised per segment), each with a free ratio, a level and a decay: inharmonic tones (a glass, a bell) that a single-cycle table cannot hold. Nothing is structural; `semi`, `fine` and `level` are modulatable. Its ratios, levels and decays are set and read as lists in the CLI (`partials1.ratios`, `.levels`, `.decays`), and `enth spectrum FILE@START --partials` reads them from a sound ([agent-cli.md](../agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)).
 
+## Lane PAD's hidden kind (2026-12-15)
+
+Appended after lane SNP's `partials` (25) and **hidden** the same way as `spectrum`, until a listener has judged its comparison kit (`content/pad/`) and a listing lane gives it an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `pad` | 26 | generators | 62: `morph`, `semi`, `fine`, `level`, the macros (`tilt`, `odd_even`, `formant`, `formant_gain`) and the 48 levels of profiles A and B at `spectrum`'s indices; `width`, `phase_mode`, `start`, `seed` where `spectrum` has `phases`, `phase_mode`, `phase`, `seed`; then `width_scale` and `spread` | A saw's harmonics (B a square's) at morph 0, each spread into a 25-cent band with random phases; free starts, spread 50 % | [pad.md](pad.md) (lane PAD, 2026-12-15) |
+
+A PADsynth generator: each harmonic of the profile becomes a narrow band of frequencies with random phases, baked at plan-compile time into long looping tables (2^18 samples, up to 5 band-limited zones, A, B and a half-way table for a level-flat `morph`), so one voice per note sounds like an ensemble. Its profiles, `width`, `width_scale` and `seed` are structural (a change rebuilds the tables: 30–90 ms per module per compile, cached by content); `morph`, `spread`, `semi`, `fine` and `level` are modulatable. It plays in stereo (the right channel a quadrature mix of the same table), so an enabled `pad` turns the plan's stereo voice path on. Its profiles are set and read as lists in the CLI exactly like `spectrum`'s (`pad1.a`, `pad1.b`), and `enth spectrum FILE@START --into pad1.a` fills one from a sound. Its 62 parameters leave 1 of the answer code's 63 free.
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.
