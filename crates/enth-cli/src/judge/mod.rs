@@ -2013,9 +2013,9 @@ pub struct Reading {
     pub level_db: Option<f64>,
     /// How much energy the candidate puts between the partials against the target's there, with its partials at the
     /// target's level (dB: the two sums over the window's frames, less `level_db`). `None` with a band focus, or when
-    /// either side is silent in the focus or has nothing between the partials. [`verdict`] flags [`Flag::Drowns`] from
-    /// [`DROWN_DB`] up (with a reference, only when it is also that far over the reference's own), and in a protect
-    /// window from its `drown_bound_db` up.
+    /// either side is silent in the focus or has nothing between the partials. [`verdict_dropping`] flags
+    /// [`Flag::Drowns`] from [`DROWN_DB`] up (with a reference, only when it is also that far over the reference's
+    /// own), and in a protect window from its `drown_bound_db` up.
     pub drown_db: Option<f64>,
     /// The candidate's pitch against the performance (a partial focus, a pitched candidate).
     pub pitch: Option<Pitch>,
@@ -2460,8 +2460,8 @@ pub enum Notes {
     },
 }
 
-/// Judge a candidate's readings. `reference` holds the reference's own readings on the same windows (guards are
-/// relative to it when given); `notes` is what the candidate's own patch says about its notes.
+/// [`verdict_dropping`] with no dropped notes (the unit tests' entry).
+#[cfg(test)]
 pub fn verdict(
     windows: &[Window],
     readings: Vec<Reading>,
@@ -2471,9 +2471,11 @@ pub fn verdict(
     verdict_dropping(windows, readings, reference, notes, &[])
 }
 
-/// [`verdict`], with the performance's notes (`(on, off)`, seconds) that the candidate's voice drops and the
-/// reference's does not (lane FXJ, rv3 F5; [`tuning::dropped`]): a window with a pitch reading that one of them
-/// overlaps changes the notes (bound [`BoundKind::NotesDropped`], `notes_changed`, 10 for the search).
+/// Judge a candidate's readings. `reference` holds the reference's own readings on the same windows (guards are
+/// relative to it when given); `notes` is what the candidate's own patch says about its notes; `dropped` holds the
+/// performance's notes (`(on, off)`, seconds) that the candidate's voice drops and the reference's does not (lane
+/// FXJ, rv3 F5; [`tuning::dropped`]): a window with a pitch reading that one of them overlaps changes the notes
+/// (bound [`BoundKind::NotesDropped`], `notes_changed`, 10 for the search).
 pub fn verdict_dropping(
     windows: &[Window],
     readings: Vec<Reading>,
@@ -2546,10 +2548,13 @@ pub fn verdict_dropping(
                 Notes::Kept => (None, false),
                 Notes::Exact { cents, .. } => (Some(cents.abs()), false),
                 Notes::Estimate { .. } => {
-                    let (ro, rs, ru) = rf
-                        .and_then(|x| x.pitch)
-                        .map_or((0.0, false, false), |x| (x.offset_cents, x.sub_octave, x.octave_up));
-                    (Some((p.offset_cents - ro).abs()), p.sub_octave != rs || p.octave_up != ru)
+                    let (ro, rs, ru) = rf.and_then(|x| x.pitch).map_or((0.0, false, false), |x| {
+                        (x.offset_cents, x.sub_octave, x.octave_up)
+                    });
+                    (
+                        Some((p.offset_cents - ro).abs()),
+                        p.sub_octave != rs || p.octave_up != ru,
+                    )
                 }
             };
             if let Some(moved) = moved {

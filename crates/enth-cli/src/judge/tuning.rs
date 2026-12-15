@@ -261,11 +261,10 @@ impl Tuning {
                     },
                     // The master ignores its own sync.
                     How::SyncToFirst if master.is_some_and(|x| x.id == m.id) => continue,
-                    How::SyncToFirst => Size::InLayer,
                     // `root` moves the layer 100 cents down per key with `track` on (nothing with it off); `track`
                     // decides whether it follows the note at all (its keytrack).
                     How::FromRoot if k.key == "root" && track => Size::Cents(-100.0),
-                    How::FromRoot => Size::InLayer,
+                    How::SyncToFirst | How::FromRoot => Size::InLayer,
                     How::Wobble => {
                         if on && v != 0.0 {
                             wobbles.push(format!(
@@ -658,7 +657,11 @@ impl Tuning {
         }
         let sized = |a: &Tuning, b: &Tuning| {
             a.values.iter().all(|v| {
-                v.size != Size::Plain || b.values.iter().find(|w| w.addr == v.addr).is_none_or(|w| v.same(w))
+                v.size != Size::Plain
+                    || b.values
+                        .iter()
+                        .find(|w| w.addr == v.addr)
+                        .is_none_or(|w| v.same(w))
             })
         };
         if !sized(self, other) || !sized(other, self) {
@@ -670,7 +673,14 @@ impl Tuning {
                 .iter()
                 .zip(&other.layers)
                 .all(|(a, b)| a.id == b.id && a.keytrack == b.keytrack && a.rings == b.rings);
-        if same && let Some(d) = one_size(self.layers.iter().zip(&other.layers).map(|(a, b)| a.cents - b.cents)) {
+        if same
+            && let Some(d) = one_size(
+                self.layers
+                    .iter()
+                    .zip(&other.layers)
+                    .map(|(a, b)| a.cents - b.cents),
+            )
+        {
             return Some(d);
         }
         let (a, b) = (self.fundamental()?, other.fundamental()?);
@@ -699,7 +709,10 @@ impl Tuning {
     /// and snaps to a ratio ([`Tuning::common_fundamental`] with none left out); `None` without layers.
     fn fundamental(&self) -> Option<f64> {
         if self.layers.is_empty()
-            || !self.layers.iter().all(|l| !l.asset && l.follows() && snap(l.cents).is_some())
+            || !self
+                .layers
+                .iter()
+                .all(|l| !l.asset && l.follows() && snap(l.cents).is_some())
         {
             return None;
         }
@@ -836,9 +849,12 @@ mod tests {
         assert_eq!(dropped(1, &chords).len(), 2);
         assert_eq!(dropped(2, &chords), Vec::<(f64, f64)>::new());
         let legato = [(0.0, 0.53), (0.5, 1.03), (1.0, 1.5)];
-        assert!(dropped(1, &legato).is_empty());
+        assert_eq!(dropped(1, &legato), Vec::<(f64, f64)>::new());
         // Three notes at once on two voices: the first is cut at once.
-        assert_eq!(dropped(2, &[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)]), [(0.0, 1.0)]);
+        assert_eq!(
+            dropped(2, &[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)]),
+            [(0.0, 1.0)]
+        );
     }
 
     #[test]
@@ -1046,7 +1062,10 @@ mod tests {
         };
         let off = attack(r#""track":false"#);
         assert_eq!(off.layers[0].keytrack, 0.0);
-        assert!(off.why_not_as_written()[0].contains("one pitch on every note"), "{off:?}");
+        assert!(
+            off.why_not_as_written()[0].contains("one pitch on every note"),
+            "{off:?}"
+        );
         let on = attack(r#""track":true,"root":60"#);
         assert_eq!((on.layers[0].keytrack, on.layers[0].cents), (1.0, 0.0));
         assert!(!on.plays_the_notes() && on.exact_from_the_notes().is_none());

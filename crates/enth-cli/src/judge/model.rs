@@ -356,7 +356,12 @@ mod tests {
         };
         assert_eq!(osc(r#""fine":-32"#), Placement::Model);
         assert_eq!(osc(r#""semi":7"#), Placement::Model);
-        for on in [r#""fine":-7"#, r#""fine":15"#, r#""semi":-12"#, r#""semi":12,"fine":10"#] {
+        for on in [
+            r#""fine":-7"#,
+            r#""fine":15"#,
+            r#""semi":-12"#,
+            r#""semi":12,"fine":10"#,
+        ] {
             assert_eq!(osc(on), Placement::Harmonic, "{on}");
         }
     }

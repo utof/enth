@@ -155,15 +155,27 @@ fn an_octave_up_reads_as_one() {
     let w = window(Role::Reward, true);
     let x = tone(F0, saw);
     let a = against(&w, &x, rich());
-    let right = read(&w, &a, &x).pitch.unwrap_or_else(|| unreachable!("pitched"));
+    let right = read(&w, &a, &x)
+        .pitch
+        .unwrap_or_else(|| unreachable!("pitched"));
     assert!(!right.octave_up, "{right:?}");
     let up = read(&w, &a, &tone(F0 * 2.0, saw));
     let p = up.pitch.unwrap_or_else(|| unreachable!("pitched"));
-    assert!(p.offset_cents.abs() < 3.0 && !p.sub_octave && p.octave_up, "{p:?}");
+    assert!(
+        p.offset_cents.abs() < 3.0 && !p.sub_octave && p.octave_up,
+        "{p:?}"
+    );
     let j = verdict(std::slice::from_ref(&w), vec![up.clone()], None, estimate());
     assert!(j.flags.contains(&Flag::NotesChanged), "{:?}", j.flags);
-    let octave = j.windows[0].bounds.iter().find(|b| b.kind == BoundKind::NotesOctave);
-    assert!(octave.is_some_and(|b| b.value == 1.0), "{:?}", j.windows[0].bounds);
+    let octave = j.windows[0]
+        .bounds
+        .iter()
+        .find(|b| b.kind == BoundKind::NotesOctave);
+    assert!(
+        octave.is_some_and(|b| b.value == 1.0),
+        "{:?}",
+        j.windows[0].bounds
+    );
     // A saw and its octave together keep the note's odd harmonics: not an octave up.
     let both = read(&w, &a, &mix(&x, &tone(F0 * 2.0, saw), 1.0))
         .pitch
@@ -180,8 +192,15 @@ fn an_octave_up_reads_as_one() {
         },
     );
     assert!(j.flags.contains(&Flag::NotesChanged), "{:?}", j.flags);
-    let cents = j.windows[0].bounds.iter().find(|b| b.kind == BoundKind::NotesCents);
-    assert!(cents.is_some_and(|b| b.value == 1200.0), "{:?}", j.windows[0].bounds);
+    let cents = j.windows[0]
+        .bounds
+        .iter()
+        .find(|b| b.kind == BoundKind::NotesCents);
+    assert!(
+        cents.is_some_and(|b| b.value == 1200.0),
+        "{:?}",
+        j.windows[0].bounds
+    );
     let j = verdict(
         std::slice::from_ref(&w),
         vec![up],
@@ -491,7 +510,13 @@ fn the_bounds_reject_exactly_what_the_verdict_rejects() {
                             differs: Vec::new(),
                             cents,
                         };
-                        for notes in [Notes::Kept, estimate(), exact(0.0), exact(-1200.0), exact(25.0)] {
+                        for notes in [
+                            Notes::Kept,
+                            estimate(),
+                            exact(0.0),
+                            exact(-1200.0),
+                            exact(25.0),
+                        ] {
                             let j = verdict(&windows, rs.clone(), rf.as_deref(), notes);
                             let rejected = j.verdict == Verdict::Rejected;
                             let broken =
@@ -549,9 +574,14 @@ fn drowning_starts_at_three_db_and_three_over_the_reference() {
     let mut w = window(Role::Protect, true);
     w.spec.drown_bound_db = 1.0;
     let protect = |d: f64| {
-        verdict(std::slice::from_ref(&w), vec![reading(d)], None, Notes::Kept)
-            .flags
-            .contains(&Flag::Drowns)
+        verdict(
+            std::slice::from_ref(&w),
+            vec![reading(d)],
+            None,
+            Notes::Kept,
+        )
+        .flags
+        .contains(&Flag::Drowns)
     };
     assert!(!protect(0.9) && protect(1.0));
 }

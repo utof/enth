@@ -53,8 +53,8 @@ use crate::patchio;
 use crate::perf::{MAX_DUR_S, Perf, PerfArgs, note_name};
 use crate::schema::{
     BrokenBoundOut, CollisionOut, EvidenceOut, FamilyOut, FocusFile, FreeOut, GuardsOut,
-    MacroBaseOut, MacroSweepOut, OtherOut, OwnOut, PerfRefFile, PhraseFocusOut, PhraseFreeOut,
-    PhraseAsJudgedOut, PhraseJudgeOut, PhrasePerfOut, PhraseRankOut, PhraseRankedOut, PhraseRefineOut,
+    MacroBaseOut, MacroSweepOut, OtherOut, OwnOut, PerfRefFile, PhraseAsJudgedOut, PhraseFocusOut,
+    PhraseFreeOut, PhraseJudgeOut, PhrasePerfOut, PhraseRankOut, PhraseRankedOut, PhraseRefineOut,
     PhraseRefineSettingsOut, PhraseScoreOut, PhraseSpecFile, PhraseTargetOut, PhraseWindowHeadOut,
     PhraseWindowOut, PinnedOut, ProtectOut, RefineMacroOut, RefineWindowOut, RenderSettingsOut,
     WindowBestOut, WindowDetailOut, WindowListenOut, ids,
@@ -1797,15 +1797,18 @@ fn reasons(
             let text = match f {
                 Flag::NotesChanged
                     if !v.bounds.iter().any(|b| {
-                        matches!(b.kind, judge::BoundKind::NotesCents | judge::BoundKind::NotesOctave)
-                            && b.broken()
+                        matches!(
+                            b.kind,
+                            judge::BoundKind::NotesCents | judge::BoundKind::NotesOctave
+                        ) && b.broken()
                     }) =>
                 {
                     // Lane FXJ (rv3 F5): only its voice dropped notes here.
                     format!(
                         "rejected: it drops notes the performance plays in {name} ({})",
                         match &j.notes {
-                            judge::Notes::Exact { differs, .. } | judge::Notes::Estimate { differs } => {
+                            judge::Notes::Exact { differs, .. }
+                            | judge::Notes::Estimate { differs } => {
                                 differs.first().cloned().unwrap_or_default()
                             }
                             judge::Notes::Kept => String::new(),
@@ -1820,7 +1823,11 @@ fn reasons(
                             format!(
                                 ", {} octave{} {}",
                                 (cents.abs() / 1200.0).round(),
-                                if (cents.abs() / 1200.0).round() == 1.0 { "" } else { "s" },
+                                if (cents.abs() / 1200.0).round() == 1.0 {
+                                    ""
+                                } else {
+                                    "s"
+                                },
                                 if *cents > 0.0 { "up" } else { "down" }
                             )
                         } else {
@@ -2402,7 +2409,11 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
         l.notes.extend(placed);
         (start_name.clone(), start.clone())
     };
-    let reference_from = if bare_windows.is_some() { "start" } else { "spec" };
+    let reference_from = if bare_windows.is_some() {
+        "start"
+    } else {
+        "spec"
+    };
     let ev = Evaluator::new(
         &cut_perf(&l),
         l.seed,

@@ -1676,7 +1676,10 @@ fn a_comb_rings_noise_at_its_pitch() {
     eprintln!("PHRASE: comb up differs {:?}", x.overall.tuning_differs);
     assert_eq!(x.overall.tuning_differs, ["comb1.semi 0 -> 2 (+200 cents)"]);
     // Lane FXJ: one size for its one layer, so it decides.
-    assert_eq!((x.overall.notes.as_str(), x.overall.notes_cents), ("exact", Some(200.0)));
+    assert_eq!(
+        (x.overall.notes.as_str(), x.overall.notes_cents),
+        ("exact", Some(200.0))
+    );
     assert!(has_flag(x, "notes_changed"), "{x:?}");
     assert_eq!(x.overall.verdict, "rejected");
 }
@@ -1807,7 +1810,10 @@ fn a_bell_and_a_stiff_string_are_heard_on_their_own_partials() {
         j.overall.tuning_differs,
         ["modal1.semi 0 -> 1 (+100 cents)"]
     );
-    assert_eq!((j.overall.notes.as_str(), j.overall.notes_cents), ("exact", Some(100.0)));
+    assert_eq!(
+        (j.overall.notes.as_str(), j.overall.notes_cents),
+        ("exact", Some(100.0))
+    );
     assert_eq!(j.overall.verdict, "rejected");
     // The ear zoom follows the model too.
     let zoom = s.path("zoom");
@@ -2168,7 +2174,9 @@ fn saw_with(gens: &str, routes: &str, macros: &str, voice: &str) -> String {
 
 /// A saw oscillator `id` at `semi` and `level`.
 fn saw_osc(id: &str, semi: f64, level: f64) -> String {
-    format!(r#"{{"id":"{id}","kind":"osc","params":{{"wave":"saw","semi":{semi},"level":{level}}}}}"#)
+    format!(
+        r#"{{"id":"{id}","kind":"osc","params":{{"wave":"saw","semi":{semi},"level":{level}}}}}"#
+    )
 }
 
 /// One saw on the note.
@@ -2224,7 +2232,10 @@ fn an_octave_up_changes_the_notes() {
             .iter()
             .map(|w| w.detail.as_ref().and_then(|d| d.guards.pitch_offset_cents))
             .collect();
-        eprintln!("{}", verdict_line(&format!("octave-up {tag}"), &j.overall, &pitch));
+        eprintln!(
+            "{}",
+            verdict_line(&format!("octave-up {tag}"), &j.overall, &pitch)
+        );
         if reference.is_some() {
             assert!(
                 j.overall
@@ -2266,7 +2277,11 @@ fn the_octaves_neighbours_and_its_mirror() {
         "",
         "",
     );
-    let octave_layer = format!("{},{}", saw_osc("osc1", 0.0, 80.0), saw_osc("osc2", 12.0, 80.0));
+    let octave_layer = format!(
+        "{},{}",
+        saw_osc("osc1", 0.0, 80.0),
+        saw_osc("osc2", 12.0, 80.0)
+    );
     let added = saw_with(&octave_layer, "", "", "");
     let added_vibrato = saw_with(
         &octave_layer,
@@ -2282,7 +2297,11 @@ fn the_octaves_neighbours_and_its_mirror() {
         ("macro-up", w("macro-up", &macro_up), true),
         ("env-up", w("env-up", &env_up), true),
         ("octave-layer", w("octave-layer", &added), false),
-        ("octave-layer-vibrato", w("octave-layer-vibrato", &added_vibrato), false),
+        (
+            "octave-layer-vibrato",
+            w("octave-layer-vibrato", &added_vibrato),
+            false,
+        ),
     ];
     let mut wrong = Vec::new();
     let mut check = |tag: &str, x: &enth_cli::schema::PhraseRankedOut, rejected: bool| {
@@ -2293,17 +2312,20 @@ fn the_octaves_neighbours_and_its_mirror() {
             .map(|w| w.detail.as_ref().and_then(|d| d.guards.pitch_offset_cents))
             .collect();
         eprintln!("{}", verdict_line(tag, &x.overall, &pitch));
-        if (x.overall.verdict == "rejected") != rejected
-            || has_flag(x, "notes_changed") != rejected
+        if (x.overall.verdict == "rejected") != rejected || has_flag(x, "notes_changed") != rejected
         {
-            wrong.push(format!("{tag}: {} {:?}", x.overall.verdict, x.overall.flags));
+            wrong.push(format!(
+                "{tag}: {} {:?}",
+                x.overall.verdict, x.overall.flags
+            ));
         }
     };
     let with_ref = s.write(
         "ref.phrase.json",
-        &std::fs::read_to_string(&k.bare)
-            .unwrap()
-            .replace(r#""perf":"#, &format!(r#""reference":"{}","perf":"#, k.reference)),
+        &std::fs::read_to_string(&k.bare).unwrap().replace(
+            r#""perf":"#,
+            &format!(r#""reference":"{}","perf":"#, k.reference),
+        ),
     );
     let paths: Vec<&str> = cases.iter().map(|c| c.1.as_str()).collect();
     for (tag, spec) in [("reference", &with_ref), ("bare", &k.bare)] {
@@ -2317,7 +2339,11 @@ fn the_octaves_neighbours_and_its_mirror() {
     let two = w(
         "two",
         &saw_with(
-            &format!("{},{}", saw_osc("osc1", 0.0, 80.0), saw_osc("osc2", 0.0, 60.0)),
+            &format!(
+                "{},{}",
+                saw_osc("osc1", 0.0, 80.0),
+                saw_osc("osc2", 0.0, 60.0)
+            ),
             "",
             "",
             "",
@@ -2326,7 +2352,11 @@ fn the_octaves_neighbours_and_its_mirror() {
     let part = w(
         "part",
         &saw_with(
-            &format!("{},{}", saw_osc("osc1", 0.0, 80.0), saw_osc("osc2", 12.0, 60.0)),
+            &format!(
+                "{},{}",
+                saw_osc("osc1", 0.0, 80.0),
+                saw_osc("osc2", 12.0, 60.0)
+            ),
             "",
             "",
             "",
@@ -2335,7 +2365,11 @@ fn the_octaves_neighbours_and_its_mirror() {
     let both = w(
         "both",
         &saw_with(
-            &format!("{},{}", saw_osc("osc1", 12.0, 80.0), saw_osc("osc2", 12.0, 60.0)),
+            &format!(
+                "{},{}",
+                saw_osc("osc1", 12.0, 80.0),
+                saw_osc("osc2", 12.0, 60.0)
+            ),
             "",
             "",
             "",
@@ -2381,7 +2415,15 @@ fn refine_without_a_reference_says_what_it_judged_against() {
     );
     assert_eq!(j["overall"]["verdict"], "rejected");
     let o = run(&[
-        "phrase", "refine", &k.notes, "--spec", &bare, "--free", "filter1.cutoff", "--budget", "2",
+        "phrase",
+        "refine",
+        &k.notes,
+        "--spec",
+        &bare,
+        "--free",
+        "filter1.cutoff",
+        "--budget",
+        "2",
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let r = json(&o);
@@ -2398,12 +2440,17 @@ fn refine_without_a_reference_says_what_it_judged_against() {
     // says of the start.
     let same = r["start_objective"] == j["overall"]["objective"]
         && r["start_score"]["verdict"] == j["overall"]["verdict"];
-    let said = r["reference_from"] == "start"
-        && r["as_judged"]["start_score"] == j["overall"];
+    let said = r["reference_from"] == "start" && r["as_judged"]["start_score"] == j["overall"];
     assert!(same || said, "{}", o.stdout);
     // Against the start as the reference, the start's numbers are judge's with --reference START.
     let o = run(&[
-        "phrase", "judge", &k.notes, "--spec", &bare, "--reference", &k.notes,
+        "phrase",
+        "judge",
+        &k.notes,
+        "--spec",
+        &bare,
+        "--reference",
+        &k.notes,
     ]);
     let jr = json(&o);
     assert_eq!(r["start_score"], jr["overall"], "{}", o.stdout);
@@ -2479,8 +2526,10 @@ fn a_mono_voice_on_chords_changes_the_notes() {
         &bass_spec(&k).replace(&format!(r#""reference":"{}","#, k.start), ""),
     );
     let voice = |v: &str| {
-        bass_patch(550.0, 22.0, "", -6.0, 0.0)
-            .replace(r#""voice":{"amp_env":"env1"}"#, &format!(r#""voice":{{"amp_env":"env1",{v}}}"#))
+        bass_patch(550.0, 22.0, "", -6.0, 0.0).replace(
+            r#""voice":{"amp_env":"env1"}"#,
+            &format!(r#""voice":{{"amp_env":"env1",{v}}}"#),
+        )
     };
     let mono = s.write("mono.patch.json", &voice(r#""mode":"mono""#));
     let legato = s.write("legato.patch.json", &voice(r#""mode":"legato""#));
@@ -2489,10 +2538,19 @@ fn a_mono_voice_on_chords_changes_the_notes() {
     let mut wrong = Vec::new();
     for (tag, spec) in [("reference", &spec), ("bare", &bare)] {
         let r = rank_of(spec, &[&mono, &legato, &one, &four, &k.saw]);
-        for (p, drops) in [(&mono, true), (&legato, true), (&one, true), (&four, false), (&k.saw, false)] {
+        for (p, drops) in [
+            (&mono, true),
+            (&legato, true),
+            (&one, true),
+            (&four, false),
+            (&k.saw, false),
+        ] {
             let x = by_patch(&r, p);
             let name = p.rsplit('/').next().unwrap_or("");
-            eprintln!("{}", verdict_line(&format!("voice {tag} {name}"), &x.overall, &[]));
+            eprintln!(
+                "{}",
+                verdict_line(&format!("voice {tag} {name}"), &x.overall, &[])
+            );
             if has_flag(x, "notes_changed") != drops || (drops && x.overall.verdict != "rejected") {
                 wrong.push(format!("{tag} {name}: {:?}", x.overall));
             }
@@ -2564,8 +2622,15 @@ fn an_asset_layer_is_not_taken_to_play_the_notes() {
     for p in [&off, &on] {
         let x = by_patch(&r, p);
         let name = p.rsplit('/').next().unwrap_or("");
-        eprintln!("{}", verdict_line(&format!("asset bare {name}"), &x.overall, &[]));
-        let says = x.overall.tuning_differs.iter().any(|d| d.contains("attack1"));
+        eprintln!(
+            "{}",
+            verdict_line(&format!("asset bare {name}"), &x.overall, &[])
+        );
+        let says = x
+            .overall
+            .tuning_differs
+            .iter()
+            .any(|d| d.contains("attack1"));
         if x.overall.notes == "kept" || !says {
             wrong.push(format!("{name}: {:?}", x.overall));
         }
@@ -2582,7 +2647,12 @@ fn refine_never_moves_an_asset_layer_an_octave_unseen() {
     let s = Scratch::new("phrase_refine_root");
     let k = saw_kit(&s);
     let alone = attack_patch(&s, "alone.patch.json", r#""track":true,"root":60"#, false);
-    let alone_up = attack_patch(&s, "alone-up.patch.json", r#""track":true,"root":48"#, false);
+    let alone_up = attack_patch(
+        &s,
+        "alone-up.patch.json",
+        r#""track":true,"root":48"#,
+        false,
+    );
     let j = judge_full(&alone_up, &k.bare, Some(&alone));
     eprintln!("{}", verdict_line("root 60 -> 48 judged", &j.overall, &[]));
     let start = attack_patch(&s, "start.patch.json", r#""track":true,"root":60"#, true);
@@ -2621,10 +2691,18 @@ fn refine_never_moves_an_asset_layer_an_octave_unseen() {
     );
     let mut wrong = Vec::new();
     if !j.overall.flags.contains(&"notes_changed".to_owned()) {
-        wrong.push(format!("judge: the layer an octave up kept its notes: {:?}", j.overall));
+        wrong.push(format!(
+            "judge: the layer an octave up kept its notes: {:?}",
+            j.overall
+        ));
     }
     for key in ["attack1.root", "attack1.track"] {
-        let why = rf.free.pinned.iter().find(|p| p.addr == key).map(|p| p.why.as_str());
+        let why = rf
+            .free
+            .pinned
+            .iter()
+            .find(|p| p.addr == key)
+            .map(|p| p.why.as_str());
         if why != Some("tuning") {
             wrong.push(format!("refine: {key} not pinned as tuning ({why:?})"));
         }
@@ -2687,7 +2765,12 @@ fn a_reference_off_the_note_and_its_bands() {
                     w.flags
                 ));
             }
-            verdicts.push((fine, name.replace(&format!("{fine}"), ""), x.overall.verdict.clone(), x.overall.flags.clone()));
+            verdicts.push((
+                fine,
+                name.replace(&format!("{fine}"), ""),
+                x.overall.verdict.clone(),
+                x.overall.flags.clone(),
+            ));
         }
     }
     for l in &lines {
@@ -2697,8 +2780,16 @@ fn a_reference_off_the_note_and_its_bands() {
         eprintln!("PHRASE: off-note verdict {v:?}");
     }
     // The same instruments in tune and off the note by 32 cents: the same verdicts.
-    let tuned: Vec<_> = verdicts.iter().filter(|v| v.0 == 0.0).map(|v| (&v.1, &v.2, &v.3)).collect();
-    let off: Vec<_> = verdicts.iter().filter(|v| v.0 != 0.0).map(|v| (&v.1, &v.2, &v.3)).collect();
+    let tuned: Vec<_> = verdicts
+        .iter()
+        .filter(|v| v.0 == 0.0)
+        .map(|v| (&v.1, &v.2, &v.3))
+        .collect();
+    let off: Vec<_> = verdicts
+        .iter()
+        .filter(|v| v.0 != 0.0)
+        .map(|v| (&v.1, &v.2, &v.3))
+        .collect();
     assert_eq!(tuned, off);
 }
 
