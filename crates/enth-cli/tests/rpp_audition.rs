@@ -119,7 +119,7 @@ fn renders_copies_and_leaves_the_project_alone() {
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let r: RppAuditionOut = serde_json::from_value(json(&o)).unwrap();
-    assert_eq!(r.schema, "enth.rpp-audition/2");
+    assert_eq!(r.schema, "enth.rpp-audition/3");
     assert!(r.project_unchanged);
     assert_eq!(std::fs::read(&song).unwrap(), before);
     assert_eq!(left_beside(&s), Vec::<String>::new());
@@ -779,7 +779,7 @@ fn check_says_which_clips_are_stale_and_why() {
         let o = run(&a);
         assert_eq!(o.code, 0, "{}", o.stdout);
         let c: RppCheckOut = serde_json::from_value(json(&o)).unwrap();
-        assert_eq!(c.schema, "enth.rpp-check/1");
+        assert_eq!(c.schema, "enth.rpp-check/2");
         c
     };
     let whys = |c: &RppCheckOut| -> Vec<(String, Vec<String>, bool)> {
@@ -1058,6 +1058,8 @@ fn a_receipt_gives_the_span_the_lead_in_and_the_instance() {
     assert_eq!(a.instance.fx_guid.as_deref(), Some(guid.as_str()));
     assert_eq!((a.span.start_s, a.span.end_s), (1.5, 3.5));
     assert_eq!((a.window.start_s, a.window.pre_s), (0.5, 1.0));
+    // Lane ENV: the performance's time 0 in the renders is a field too.
+    assert_eq!(a.time0_s, Some(0.0));
     assert!(
         a.notes.iter().any(|n| n.contains("time 0")
             && n.contains("is 0 s into every render")
@@ -1070,7 +1072,7 @@ fn a_receipt_gives_the_span_the_lead_in_and_the_instance() {
     // A longer --pre puts the performance's start later into the renders; a shorter one starts inside the held note.
     let a: RppAuditionOut =
         serde_json::from_value(json(&audition(&["--pre", "1.25"], &s.path("b")))).unwrap();
-    assert_eq!(a.window.start_s, 0.25);
+    assert_eq!((a.window.start_s, a.time0_s), (0.25, Some(0.25)));
     assert!(
         a.notes
             .iter()
@@ -1080,6 +1082,7 @@ fn a_receipt_gives_the_span_the_lead_in_and_the_instance() {
     );
     let a: RppAuditionOut =
         serde_json::from_value(json(&audition(&["--pre", "0.5"], &s.path("c")))).unwrap();
+    assert_eq!(a.time0_s, Some(-0.5));
     assert!(
         a.notes.iter().any(|n| n.contains("give --pre 1 or more")),
         "{:?}",
@@ -1095,6 +1098,7 @@ fn a_receipt_gives_the_span_the_lead_in_and_the_instance() {
     );
     assert!(a.notes.iter().any(|n| n.contains("was captured over")));
     assert!(!a.notes.iter().any(|n| n.contains("time 0")));
+    assert_eq!(a.time0_s, None);
 
     // --fx still wins, so another instance than the receipt's is refused as before.
     let v = json(&audition(&["--fx", "1"], &s.path("e")));
@@ -1121,4 +1125,149 @@ fn a_receipt_gives_the_span_the_lead_in_and_the_instance() {
         "bad_span",
     );
     assert!(v["hint"].as_str().unwrap().contains("receipt"), "{v}");
+}
+
+/// Lane ENV (2026-12-15): the record keeps what the project plays the instance over the window (`played`), so
+/// `rpp check` sees a moved envelope point or an edited note without a new capture; an `enth.rpp-audition/2` record
+/// still reads (with `played` unchecked); an exchange record whose apply was undone in REAPER names the baseline.
+#[test]
+fn check_sees_what_the_project_plays_without_a_capture() {
+    let s = Scratch::new("rpp-audition-played");
+    std::fs::create_dir_all(s.path("song")).unwrap();
+    let song = s.path("song/song.rpp");
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/data/reaper-7.82-song.rpp",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    std::fs::write(&song, &text).unwrap();
+    let bass = "{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}";
+    let template = stand_in(&wav(&s));
+    let out = s.path("clips");
+    let o = run(&[
+        "rpp",
+        "audition",
+        &song,
+        "--fx",
+        bass,
+        "--sources",
+        "mix",
+        "--start",
+        "1.5",
+        "--end",
+        "6",
+        "--reaper-command",
+        &template,
+        "--out",
+        &out,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: RppAuditionOut = serde_json::from_value(json(&o)).unwrap();
+    let played = r.played.clone().unwrap();
+    // The window 1.0-7.5 s: Edge's and Tide's points there, the "bass notes" item reaching the bass by its send.
+    assert_eq!((played.from_s, played.to_s), (1.0, 7.5));
+    assert_eq!(
+        (played.envelopes, played.items, played.tracks.clone()),
+        (2, 1, vec![1, 2])
+    );
+    assert_eq!(r.time0_s, None, "no receipt");
+    let check = |extra: &[&str]| -> RppCheckOut {
+        let mut a = vec!["rpp", "check", out.as_str()];
+        a.extend_from_slice(extra);
+        let o = run(&a);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        serde_json::from_value(json(&o)).unwrap()
+    };
+    let c = check(&[]);
+    assert!(c.all_fresh, "{c:?}");
+    assert_eq!(
+        c.played_now.as_ref().map(|p| &p.fingerprint),
+        Some(&played.fingerprint)
+    );
+    assert!(c.clips.iter().all(|x| x.unchecked == ["performance"]));
+
+    // Edge's point at 4 s moved, a note changed, a point selected: the first two are the performance, the third not.
+    for (from, to, stale) in [
+        ("PT 4 0.7 0", "PT 4 0.55 0", true),
+        ("E 384 90 2b 60", "E 384 90 2c 60", true),
+        (
+            "      SEL 0\r\n      IGUID {F115749C",
+            "      SEL 1\r\n      IGUID {F115749C",
+            false,
+        ),
+    ] {
+        assert_eq!(text.matches(from).count(), 1, "{from}");
+        let moved = s.write("song/moved.rpp", &text.replace(from, to));
+        let c = check(&["--project", &moved]);
+        assert_eq!(c.stale, usize::from(stale), "{from}: {c:?}");
+        if stale {
+            assert!(c.clips.iter().all(|x| x.why == ["performance_changed"]));
+            assert_ne!(c.played_now.unwrap().fingerprint, played.fingerprint);
+            assert!(
+                c.notes
+                    .iter()
+                    .any(|n| n.contains("plays the instance something else"))
+            );
+        }
+    }
+
+    // A record from before lane ENV (`enth.rpp-audition/2`, no `played`, no `time0_s`): read, `played` unchecked.
+    let record = std::path::Path::new(&out).join("rpp-audition.json");
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+    v["schema"] = "enth.rpp-audition/2".into();
+    let m = v.as_object_mut().unwrap();
+    m.remove("played");
+    m.remove("time0_s");
+    std::fs::write(&record, v.to_string()).unwrap();
+    let c = check(&[]);
+    assert!(c.played_now.is_none() && c.all_fresh);
+    assert!(
+        c.clips
+            .iter()
+            .all(|x| x.unchecked == ["performance", "played"])
+    );
+    assert!(c.notes.iter().any(|n| n.contains("enth.rpp-audition/2")));
+
+    // The live record after an apply that was undone in REAPER (`enth.exchange/3`, the apply action's watch): the
+    // baseline is the instance's sound, nothing is named applied.
+    let base = r.patches[0].fingerprint.clone();
+    let x = s.write(
+        "x.exchange.json",
+        &format!(
+            r#"{{"schema":"enth.exchange/3","fingerprint":"{base}","fx_guid":"{bass}","format":"CLAP","track":"bass","fx_index":0,"host_params":[0,1],"event":"undone","at":"2026-12-15T00:00:00Z","applied":{{"wrote":"fp2:0000000000000000","before":"{base}","exact":true,"forced":false}}}}"#
+        ),
+    );
+    let c = check(&["--exchange", &x]);
+    assert_eq!(c.patch_now.event.as_deref(), Some("undone"));
+    assert_eq!(c.patch_now.applied, None);
+    assert!(c.clips.iter().all(|x| x.is_patch_now && x.why.is_empty()));
+    assert!(
+        c.clips
+            .iter()
+            .all(|x| x.unchecked.contains(&"played".to_owned()))
+    );
+    assert!(!c.notes.iter().any(|n| n.contains("may be behind")));
+    // A project saved after the record with another patch than the record's: the record may be behind (REAPER was
+    // closed since the apply, so no watch followed it).
+    let behind = s.write(
+        "y.exchange.json",
+        &format!(
+            r#"{{"schema":"enth.exchange/3","fingerprint":"fp2:0000000000000000","fx_guid":"{bass}","format":"CLAP","track":"bass","fx_index":0,"host_params":[0,1],"event":"apply","at":"2026-12-15T00:00:00Z","applied":{{"wrote":"fp2:0000000000000000","before":"{base}","exact":true,"forced":false}}}}"#
+        ),
+    );
+    std::fs::File::options()
+        .write(true)
+        .open(&song)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+        .unwrap();
+    let c = check(&["--exchange", &behind]);
+    assert!(
+        c.notes
+            .iter()
+            .any(|n| n.contains("may be behind") && n.contains(&base)),
+        "{:?}",
+        c.notes
+    );
 }

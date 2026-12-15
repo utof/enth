@@ -17,7 +17,8 @@
 --           every track holds (items, chains, sends, envelopes, the instances' fingerprints), for the xtask to compare
 --           with what was built and applied.
 --   live:   song-<tag>.rpp reopened; the xtask has put the candidate into the exchange folder as the bass's
---           <guid>.patch.json; "enth: apply patch" writes it as one undo point; one undo restores the old patch.
+--           <guid>.patch.json; "enth: apply patch" writes it as one undo point; one undo restores the old patch, and
+--           the action's watch writes the undo into <guid>.exchange.json (lane ENV: event "undone").
 --   automated: (lane ENV) the copy `enth rpp automate` wrote with the gesture's Edge curve (ENTH_SONG_AUTOMATED), in a
 --           new process: Edge's points as REAPER reads them (full precision), what every track holds, and a new capture
 --           of the span with "enth: export patch".
@@ -366,7 +367,19 @@ local function live()
         check("live-undo-restores", undone, back.fingerprint .. " (before " .. before.fingerprint .. ")")
         data("live-undone", back.fingerprint)
         data("live-edge-undone", points(env))
-        finish()
+        -- Lane ENV: the action's watch writes the undo into the exchange record.
+        local rec = X.exchange_dir() .. "/" .. X.id(bass, fx) .. ".exchange.json"
+        local function event()
+          local f = io.open(rec, "rb")
+          if not f then return "" end
+          local text = f:read("a")
+          f:close()
+          return text:match('"event":"([^"]*)"') or ""
+        end
+        wait_until(function() return event() == "undone" end, 3, 0.1, function()
+          data("live-record-event", event())
+          finish()
+        end)
       end)
     end)
   end)

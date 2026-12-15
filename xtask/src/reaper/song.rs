@@ -468,7 +468,8 @@ pub(super) fn run(
             &show(&target_dir),
         ],
     );
-    let offset = perf_offset(&tv);
+    // The performance's time 0 in the renders: a field since lane ENV (`time0_s`), and still the note.
+    let offset = tv["time0_s"].as_f64();
     report.add(
         &scope,
         "audition-takes-the-receipt",
@@ -477,10 +478,18 @@ pub(super) fn run(
             && (f(&tv["span"]["start_s"]) - SPAN.0).abs() < 1e-6
             && (f(&tv["span"]["end_s"]) - SPAN.1).abs() < 1e-6
             && (f(&tv["window"]["pre_s"]) - 1.0).abs() < 1e-6
-            && offset == Some(0.0),
+            && offset == Some(0.0)
+            && perf_offset(&tv) == offset
+            && tv["played"]["fingerprint"].as_str().is_some(),
         format!(
-            "exit {code} {} {}; instance {}, span {}, window {}, time 0 at {offset:?}",
-            tv["error"], tv["message"], tv["instance"]["fx_guid"], tv["span"], tv["window"]
+            "exit {code} {} {}; instance {}, span {}, window {}, time 0 at {offset:?} (note: {:?}), played {}",
+            tv["error"],
+            tv["message"],
+            tv["instance"]["fx_guid"],
+            tv["span"],
+            tv["window"],
+            perf_offset(&tv),
+            tv["played"]
         ),
     );
     let render_of = |v: &serde_json::Value, label: &str| -> PathBuf {
@@ -852,10 +861,29 @@ pub(super) fn run(
             &show(&receipt_1),
         ],
     );
-    report.info(
+    // Lane ENV: the record keeps what the project plays the instance (`played`), so the moved point shows without a
+    // new capture: with the receipt from before the change, and with no receipt at all.
+    let (_, bare) = cli.run("rpp check (no receipt)", &["rpp", "check", &show(&clips)]);
+    let all_perf = |v: &serde_json::Value| {
+        v["stale"] == 12
+            && v["clips"].as_array().is_some_and(|c| {
+                c.iter()
+                    .all(|x| x["why"] == serde_json::json!(["performance_changed"]))
+            })
+    };
+    report.add(
         &scope,
-        "check-needs-a-new-capture",
-        format!("the same check given the receipt from before the change: fresh {}, stale {} (the project's envelopes are not compared; only a new capture shows the change)", old["fresh"], old["stale"]),
+        "check-sees-the-change-without-a-capture",
+        all_perf(&old) && all_perf(&bare) && old["played_now"]["fingerprint"] != au["played"]["fingerprint"],
+        format!(
+            "with the first receipt: fresh {}, stale {}; with none: fresh {}, stale {}; played {} -> {}",
+            old["fresh"],
+            old["stale"],
+            bare["fresh"],
+            bare["stale"],
+            au["played"]["fingerprint"],
+            old["played_now"]["fingerprint"]
+        ),
     );
 
     // 11. The chosen candidate applied to a copy of the changed project, with the export's fingerprint.
@@ -1096,10 +1124,22 @@ pub(super) fn run(
                 .collect()
         })
         .unwrap_or_default();
-    report.info(
+    // Lane ENV: the apply action watches the instance after the apply, so the undo is in the record.
+    report.add(
         &scope,
         "exchange-record-after-undo",
-        format!("exit {code}: the record says {} {}, clips it calls the instance's sound now: {now:?} (an undo in REAPER is not recorded)", ck["patch_now"]["event"], ck["patch_now"]["applied"]),
+        code == 0
+            && ck["patch_now"]["event"] == "undone"
+            && ck["patch_now"]["fingerprint"] == fp.as_str()
+            && now.len() == 3
+            && now.iter().all(|l| l.starts_with("baseline")),
+        format!(
+            "exit {code}: the record says {} {} ({}), clips it calls the instance's sound now: {now:?}; in REAPER: {}",
+            ck["patch_now"]["event"],
+            ck["patch_now"]["applied"],
+            ck["patch_now"]["fingerprint"],
+            get(&live, "live-record-event")
+        ),
     );
 
     // 15-16. The gesture's Edge curve written into REAPER (lane ENV): offline into a copy, then live, one undo.

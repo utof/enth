@@ -1,4 +1,4 @@
-//! **Owner: lane CAP** (2026-12-14). `enth rpp audition` (`enth.rpp-audition/2`): a passage of a REAPER project
+//! **Owner: lane CAP** (2026-12-14). `enth rpp audition` (`enth.rpp-audition/3`): a passage of a REAPER project
 //! rendered by REAPER itself (its command-line render of copies of the project) with the project's patch and with
 //! candidates, as the synth alone, its track or the mix, handed to `enth audition` as aligned, labelled clips. Small
 //! on purpose: what changed, the window, the levels and gains, and where the clips are; the audio stays in files.
@@ -10,11 +10,12 @@ use super::audition::LevelOut;
 use super::handoff::RppInstanceOut;
 use super::types::ChangeOut;
 
-/// `enth.rpp-audition/2`: the project's patch and candidates, rendered by REAPER over one window, as clips.
+/// `enth.rpp-audition/3`: the project's patch and candidates, rendered by REAPER over one window, as clips. Version 3
+/// (lane ENV, 2026-12-15) adds `time0_s` and `played`; `enth rpp check` still reads version 2 records (without them).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RppAuditionOut {
-    /// `enth.rpp-audition/2`.
+    /// `enth.rpp-audition/3`.
     pub schema: String,
     /// The project read. It is never written: every render is of a copy.
     pub project: String,
@@ -39,6 +40,17 @@ pub struct RppAuditionOut {
     /// The performance the clips were made against (`--receipt` or `--perf`; lane EXC), or null when none was given:
     /// `enth rpp check` then cannot say whether the playing changed since.
     pub performance: Option<HostPerfOut>,
+    /// Where the performance's time 0 falls in every render, in seconds from the render's start (lane ENV): the
+    /// receipt's `window.start_s` less the window's start. Give it to `enth phrase` as `target_offset_s` or to
+    /// `enth gesture` as `--target RENDER.wav@T`. Negative when the performance starts before the window (a note held
+    /// into the span from before it: give `--pre` the lead-in); null without a receipt of this span.
+    #[serde(default)]
+    pub time0_s: Option<f64>,
+    /// What the project plays the instance over the window, as one fingerprint (lane ENV): its envelopes there, the
+    /// MIDI that reaches it, the tempo. `enth rpp check` computes it again from the project, so a moved point or an
+    /// edited note makes the clips stale without a new capture. Null in a version 2 record.
+    #[serde(default)]
+    pub played: Option<PlayedOut>,
     /// This object, saved in `out` as `rpp-audition.json`: what `enth rpp check` reads to say whether the clips still
     /// stand for the project (lane EXC).
     pub record: String,
@@ -153,6 +165,31 @@ pub struct HostRendersOut {
     pub config: Option<String>,
 }
 
+/// What a saved project plays an instance over a window (lane ENV, 2026-12-15; `crate::rpp_played`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlayedOut {
+    /// The window (project seconds).
+    pub from_s: f64,
+    /// Its end.
+    pub to_s: f64,
+    /// `fnv1a64:` of what plays there: the instance's envelopes (identifier, active, range, automation items, and the
+    /// points that set its values in the window: the last before it, those inside, the first after; not their
+    /// selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,
+    /// length, loop, mute, offset, rate, takes, events; not selection, editor views or GUIDs), those sends and tracks'
+    /// mutes, and the tempo. Audio items, other tracks' effects and envelopes, pooled automation items' contents are
+    /// not in it.
+    pub fingerprint: String,
+    /// The instance's envelopes counted.
+    pub envelopes: usize,
+    /// Their points counted.
+    pub points: usize,
+    /// The MIDI items counted.
+    pub items: usize,
+    /// The tracks whose MIDI counted (from 1): the instance's and those sending to it.
+    pub tracks: Vec<usize>,
+}
+
 /// The performance an audition was made against (lane EXC, 2026-12-15).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -170,14 +207,15 @@ pub struct HostPerfOut {
     pub patch_fingerprint: Option<String>,
 }
 
-/// `enth.rpp-check/1` (lane EXC, 2026-12-15): whether an audition's clips still stand for the project, clip by clip.
-/// A clip is stale when what it rendered is not what would be rendered now: its patch (the project's for the
-/// baseline, the candidate file's for a candidate, with the automated values left out as the fingerprint does), the
-/// performance (by its fingerprint) or the span.
+/// `enth.rpp-check/2` (lane EXC, 2026-12-15; version 2 lane ENV): whether an audition's clips still stand for the
+/// project, clip by clip. A clip is stale when what it rendered is not what would be rendered now: its patch (the
+/// project's for the baseline, the candidate file's for a candidate, with the automated values left out as the
+/// fingerprint does), the performance (by its fingerprint, or by what the project plays the instance: `played_now`)
+/// or the span.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RppCheckOut {
-    /// `enth.rpp-check/1`.
+    /// `enth.rpp-check/2`.
     pub schema: String,
     /// The audition record read (`rpp-audition.json`).
     pub audition: String,
@@ -187,6 +225,9 @@ pub struct RppCheckOut {
     pub patch_now: CheckPatchNowOut,
     /// The performance now (`--receipt` or `--perf`), or null when none was given.
     pub performance_now: Option<HostPerfOut>,
+    /// What the saved project plays the instance over the audition's window now (lane ENV), or null: when the patch
+    /// now comes from the exchange record, or the audition recorded none (a version 2 record).
+    pub played_now: Option<PlayedOut>,
     /// One entry per clip, in the audition's order.
     pub clips: Vec<CheckClipOut>,
     /// How many clips are fresh and how many stale.
@@ -211,7 +252,8 @@ pub struct CheckPatchNowOut {
     pub file: String,
     /// The instance's patch fingerprint (`fp2:`), or null when the project no longer holds the instance.
     pub fingerprint: Option<String>,
-    /// For `exchange`: `export` or `apply`, and when (UTC) the live action wrote the record.
+    /// For `exchange`: `export`, `apply`, `undone` (the apply was undone in REAPER) or `changed` (the instance's patch
+    /// changed in REAPER since the apply), and when (UTC) the live actions wrote the record.
     pub event: Option<String>,
     pub at: Option<String>,
     /// For `exchange` after an apply: the label of the audition's patch that the instance holds now, when it is one of
@@ -232,11 +274,13 @@ pub struct CheckClipOut {
     /// `fresh` (nothing checked changed) or `stale`.
     pub state: String,
     /// Why it is stale: `patch_changed` (the instance's patch, for the baseline; the candidate file, for a candidate),
-    /// `performance_changed`, `span_changed` (the performance now covers another span than the clips),
+    /// `performance_changed` (the performance given now has another fingerprint, or the project plays the instance
+    /// something else over the window: `played_now`), `span_changed` (the performance now covers another span than the clips),
     /// `instance_missing` (the project has no such instance now).
     pub why: Vec<String>,
     /// What could not be checked: `performance` (none recorded at the audition, or none given now), `span` (a
-    /// performance file has no span).
+    /// performance file has no span), `played` (what the project plays was not compared: a version 2 record, or the
+    /// patch now from the exchange record).
     pub unchecked: Vec<String>,
     /// Its patch is the instance's patch now (the baseline before any edit, or the candidate applied since).
     pub is_patch_now: bool,

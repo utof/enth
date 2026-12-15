@@ -250,12 +250,12 @@ exit: 0
     },
     {
       "describes": "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
-      "id": "enth.rpp-audition/2",
+      "id": "enth.rpp-audition/3",
       "name": "rpp-audition"
     },
     {
       "describes": "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
-      "id": "enth.rpp-check/1",
+      "id": "enth.rpp-check/2",
       "name": "rpp-check"
     },
     {
