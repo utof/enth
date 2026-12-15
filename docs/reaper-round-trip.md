@@ -303,7 +303,11 @@ preset or undo. Do the Edit > Undo, then install the plugin from the same build 
 ## Where the pieces do not fit yet
 
 - **The exchange record follows an undo only while the project stays open after the apply.** Once REAPER or the
-  project is closed, nothing follows the instance until the next export or apply.
+  project is closed, nothing follows the instance until the next export or apply. The stale check no longer depends
+  on it: the record's `base` stays the last export's or apply's.
+- **An enth inside an FX container** is not one the actions pick (they take the focused enth window or the first
+  enth on the selected track's top level), and the CLI's project reader is being taught containers (REAPER 7.82's own
+  save of one is `crates/enth-cli/tests/data/reaper-7.82-container-clap.rpp`).
 - **`rpp check` reads what plays from the saved project.** An edit not yet saved is not in `played`.
 - **Refine does not move what a macro drives**, and `--macro` refuses a macro the performance moves: use
   `--macro-base` for the first and `enth gesture` for the second.

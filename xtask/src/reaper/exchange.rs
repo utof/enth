@@ -188,6 +188,16 @@ pub(super) fn run(
     cursor_checks(sb, report, format, &bin, &log, &b);
     automate_checks(sb, report, format, &bin, &project)?;
     watch_checks(sb, report, format)?;
+    // Lane FXA, for lane FXB (review F3): REAPER's own save of an enth inside an FX container.
+    run_script(
+        sb,
+        report,
+        format,
+        "patch-exchange",
+        "exchange",
+        "container",
+        &chunk_env(chunk_a, None),
+    );
 
     run_script(
         sb,

@@ -21,6 +21,7 @@
 --   automate (lane FXA, F6): "enth: write automation" with two plans in two folders: it names the one it used, its
 --           age and performance, and the other; a plan is used once; a plan for a changed patch is refused.
 --   watch (lane FXA, F12): what the apply action's watch costs per edit on the largest patch the plugin takes.
+--   container (lane FXA, for FXB's F3): REAPER's own save of an enth inside an FX container.
 --   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
 --           wrote (exchange-<tag>-cli.rpp), with its MIDI.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
@@ -579,5 +580,62 @@ local function watch()
   end)
 end
 
-local phases = { build = build, reopen = reopen, automate = automate, watch = watch }
+-- Lane FXA (for lane FXB, review F3): what REAPER 7.82 saves for an enth inside an FX container. Patch A loaded at
+-- the top level, a container added after it and enth moved into it (REAPER's own move: the instance keeps its state
+-- and GUID), enth's macro 2 mapped onto the container (its parameter 0) with an envelope there, and an envelope on
+-- enth's macro 1 inside; one MIDI item. Saved as container-<tag>.rpp; the xtask copies nothing into the source tree
+-- (the CLI's fixture `crates/enth-cli/tests/data/reaper-7.82-container-<fmt>.rpp` is one such save, by hand).
+local function container()
+  local track, fx = new_project_with_fx()
+  if fx < 0 then return finish() end
+  inject_state(track, fx)
+  local guid = reaper.TrackFX_GetFXGUID(track, fx)
+  local c = reaper.TrackFX_AddByName(track, "Container", false, -1)
+  check("container-added", c == 1, tostring(c))
+  if c ~= 1 then return finish() end
+  -- REAPER 7's container addressing: child i (from 0) of the top-level FX at index k (from 0) in a chain of n FX is
+  -- 0x2000000 + (k + 1) + (i + 1) * (n + 1). Moving enth (index 0) into the container (index 1 of 2) as its child 0.
+  reaper.TrackFX_CopyToTrack(track, 0, track, 0x2000000 + 2 + 1 * 3, true)
+  local n = reaper.TrackFX_GetCount(track)
+  local _, kids = reaper.TrackFX_GetNamedConfigParm(track, 0, "container_count")
+  local inner = 0x2000000 + 1 + 1 * (n + 1)
+  local inner_guid = reaper.TrackFX_GetFXGUID(track, inner)
+  check("enth-inside", n == 1 and kids == "1" and inner_guid == guid,
+    string.format("top-level FX %d, container children %s, inner GUID %s (enth's %s)", n, tostring(kids),
+      tostring(inner_guid), tostring(guid)))
+  if inner_guid ~= guid then return finish() end
+  data("container-guid", reaper.TrackFX_GetFXGUID(track, 0))
+  data("enth-guid", guid)
+  -- Enth's macro 2 as the container's parameter, with an envelope on the container.
+  local okm, mapped = reaper.TrackFX_GetNamedConfigParm(track, 0, "container_map.add.0.1")
+  local cp = okm and tonumber(mapped) or nil
+  data("container-param", tostring(mapped))
+  local outer = cp and reaper.GetFXEnvelope(track, 0, cp, true)
+  check("container-envelope", outer ~= nil, "container parameter " .. tostring(mapped))
+  if outer then
+    for _, p in ipairs({ { 0, 0.25 }, { 1, 0.75 } }) do reaper.InsertEnvelopePoint(outer, p[1], p[2], 0, 0, false, true) end
+    reaper.Envelope_SortPoints(outer)
+  end
+  -- Enth's macro 1, inside.
+  local env = reaper.GetFXEnvelope(track, inner, MACRO_1, true)
+  check("inner-envelope", env ~= nil, "enth's macro 1 inside the container")
+  if env then
+    for _, p in ipairs({ { 0, 0 }, { 2, 0 }, { 2.5, 1 } }) do reaper.InsertEnvelopePoint(env, p[1], p[2], 0, 0, false, true) end
+    reaper.Envelope_SortPoints(env)
+  end
+  local item = reaper.CreateNewMIDIItemInProj(track, 0, 1, false)
+  local take = reaper.GetActiveTake(item)
+  reaper.MIDI_InsertNote(take, false, false, reaper.MIDI_GetPPQPosFromProjTime(take, 0),
+    reaper.MIDI_GetPPQPosFromProjTime(take, 0.5), 0, 57, 100, false)
+  -- What the live library makes of the inner instance (the actions pick top-level FX only).
+  local st, why = X.read(track, inner)
+  data("container-live-read", st and (st.format .. " " .. st.fingerprint .. " driven " .. table.concat(st.driven, ","))
+    or tostring(why))
+  local path = OUT .. "/container-" .. tag .. ".rpp"
+  reaper.Main_SaveProjectEx(0, path, 0)
+  check("container-saved", reaper.file_exists(path), path)
+  finish()
+end
+
+local phases = { build = build, reopen = reopen, automate = automate, watch = watch, container = container }
 safe(phases[phase])()
