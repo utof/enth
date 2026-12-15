@@ -11,6 +11,7 @@ enth-challenge = 4
 enth-solver = 5
 enth-learn = 5
 enth-session = 6
+enth-import = 6
 enth-ui = 7
 enth-plugin = 8
 enth-cli = 8

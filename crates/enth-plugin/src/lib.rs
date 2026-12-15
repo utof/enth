@@ -27,6 +27,7 @@
 //! | [`init`] | the Init patch a fresh instance plays (the gain-staged starter, `content/presets/init.patch.json`) | AM (R1/S1) |
 //! | `rt_stats` | with the `rt-stats` cargo feature: a timing histogram of `process()` | PL |
 //! | `editor_counts` | with the `editor-counts` cargo feature: editor opens, `editor_closed` calls and drawn frames, for the leak gate and owner check 1.3 | INT, AM |
+//! | [`sounds`] | the `enth-sounds` thread: sound files dropped on the editor's cards, read by `enth-import` | UIC |
 //! | [`game`] | a Recreate round's job worker, target loop and phrase player, A/B crossfade, round log (the clock is in [`editor`]) | SKR (R1/S1) |
 //! | [`hint_eval`] | the hint job's evaluator: `enth_solver::measure` on a few scoped threads, results by job index, so a hint is the same for any worker count | HINT (FU1) |
 //! | [`presets`] | the preset files: the user folder, the lazy scan, saving `Patch::to_json()` | PBC (R1/S1; pre-declared by S0r) |
@@ -65,6 +66,7 @@ pub mod presets;
 pub mod process;
 #[cfg(feature = "rt-stats")]
 pub mod rt_stats;
+pub mod sounds;
 pub mod state;
 #[cfg(all(test, feature = "create"))]
 mod tests_create;

@@ -75,7 +75,7 @@ Each judged by its exit status, on `r3/inta` (main `b25c609` plus INTa's commits
 
 | What | Where |
 | --- | --- |
-| The AIFF reader (AIFF, AIFF-C `NONE`, `twos`, `sowt`, `fl32`, `fl64`; the 80-bit rate), its tests (files built in the test, no fixture committed) | `crates/enth-plugin/src/create/decode.rs`, `src/tests_create.rs`; `enth-cli/tests/create.rs` |
+| The AIFF reader (AIFF, AIFF-C `NONE`, `twos`, `sowt`, `fl32`, `fl64`; the 80-bit rate), its tests (files built in the test, no fixture committed) | `crates/enth-import/src/decode.rs` (until lane UIC, `crates/enth-plugin/src/create/decode.rs`), `enth-plugin/src/tests_create.rs`; `enth-cli/tests/create.rs` |
 | AIFF in the Create view's browser and drop zone, `enth create`'s help and hints, the session's "choose a file" hint | `enth-ui/src/editor/create/{browser,drop_zone}.rs` (three snapshots redrawn: the drop zone's second line), `enth-cli/src/cmd/create.rs` (three insta snapshots, text only), `enth-session/src/create.rs` |
 | Shipping the bank: `release.yml`'s `create` input (features, the bank rebuilt and checked on each leg, beside the bundles in the zip, `BUILD.txt`'s features line) | `.github/workflows/release.yml` (edited, not run) |
 | Owner sheet 5, this table | `docs/r3-owner.md`, `docs/r3-gates.md` |

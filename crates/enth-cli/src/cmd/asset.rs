@@ -32,11 +32,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use enth_patch::asset::{Asset, AssetId, MAX_ASSETS, MAX_EMBEDDED_FRAMES, MAX_FRAMES};
+use enth_patch::asset::{Asset, AssetId, MAX_ASSETS, MAX_EMBEDDED_FRAMES};
 use enth_patch::{ModuleId, Op, Patch, apply_all};
 
-use super::audition::{from_decode, split_source};
-use super::create::decode;
+use super::audition::split_source;
 use super::{Reply, Res};
 use crate::error::{self, CliError, Ctx, EXIT_CHECK_FAILED};
 use crate::listen;
@@ -429,115 +428,14 @@ fn text_arg(flag: &str, text: Option<&String>, max: usize) -> Result<Option<Stri
     }
 }
 
-/// The first `max` bytes of `s` on a character boundary.
-fn clip(s: &str, max: usize) -> String {
-    let mut end = s.len().min(max);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s[..end].to_owned()
-}
-
-/// One sample of the mean of the channels, quantised to 16 bits: `round_half_even(x × 32768)`, clamped.
-pub(crate) fn quantise(x: f64) -> i16 {
-    (x * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16
-}
-
-/// The decoded sound, mono 16-bit: its rate, samples, the decoder's line and warnings.
-struct Sound {
-    rate: u32,
-    pcm: Vec<i16>,
-    decoded: String,
-    warnings: Vec<String>,
-}
-
-fn read_sound(path: &Path, start_s: f64, length: Option<f64>) -> Result<Sound, CliError> {
-    let shown = patchio::show(path);
-    // Read a frame's worth past what an asset holds at 8 kHz, so "too long" is seen rather than cut.
-    let limit = match length {
-        Some(l) => start_s + l,
-        None => start_s + f64::from(MAX_FRAMES + 1) / 8_000.0,
-    };
-    let d = decode::decode_path_up_to(path, &|| false, limit.min(decode::MAX_DECODE_S))
-        .map_err(|e| from_decode(path, &e))?;
-    let rate = d.sample_rate;
-    let ch = usize::from(d.channels.max(1));
-    let frames = d.frames();
-    let first = listen::frames(start_s, rate);
-    if first >= frames {
-        return Err(error::invalid(
-            "past_the_end",
-            format!(
-                "{shown} is {:.3} s long; the asset would start at {start_s} s",
-                frames as f64 / f64::from(rate)
-            ),
-            "give a start inside the file: SOUND@SECONDS",
-        )
-        .in_file(&shown));
-    }
-    let want = length.map_or(frames - first, |l| listen::frames(l, rate).max(1));
-    let n = want.min(frames - first);
-    if n > MAX_FRAMES as usize || (length.is_none() && d.truncated) {
-        return Err(error::invalid(
-            "asset_too_long",
-            format!(
-                "{shown} gives {}{} frames from {start_s} s at {rate} Hz; an asset holds at most {MAX_FRAMES} ({:.2} s at this rate)",
-                if d.truncated { "more than " } else { "" },
-                n,
-                f64::from(MAX_FRAMES) / f64::from(rate)
-            ),
-            "take a part of it with --length (and SOUND@START): an attack or a grain source needs a second or two",
-        )
-        .in_file(&shown));
-    }
-    let mut warnings: Vec<String> = d
-        .notes()
-        .into_iter()
-        .filter(|n| n.starts_with("decimated"))
-        .collect();
-    if length.is_some_and(|_| n < want) {
-        warnings.push(format!(
-            "the file ends {:.3} s after the start: the asset is that long",
-            n as f64 / f64::from(rate)
-        ));
-    }
-    if ch > 1 {
-        warnings.push(format!(
-            "{ch} channels: the asset is their mean (an asset is mono)"
-        ));
-    }
-    let scale = 1.0 / ch as f64;
-    let mut clipped = 0usize;
-    let pcm: Vec<i16> = (first..first + n)
-        .map(|i| {
-            let x = d.interleaved[i * ch..(i + 1) * ch]
-                .iter()
-                .map(|&s| f64::from(s))
-                .sum::<f64>()
-                * scale;
-            if x >= 32767.0 / 32768.0 + 0.5 / 32768.0 {
-                clipped += 1;
-            }
-            quantise(x)
-        })
-        .collect();
-    if clipped > 0 {
-        warnings.push(format!(
-            "{clipped} samples at +1.0 or above were clamped to 32767"
-        ));
-    }
-    if d.bits.is_none_or(|b| b > 16) {
-        warnings.push(
-            "quantised to 16 bits (round half to even, no dither): the sound loses what lies below -96 dBFS"
-                .to_owned(),
-        );
-    }
-    Ok(Sound {
-        rate,
-        pcm,
-        decoded: d.describe(),
-        warnings,
-    })
+/// The decoded sound (lane UIC: `enth_import::asset::read`, the code the editor runs on a file dropped on a card).
+fn read_sound(
+    path: &Path,
+    start_s: f64,
+    length: Option<f64>,
+) -> Result<enth_import::asset::Sound, CliError> {
+    enth_import::asset::read(path, &patchio::show(path), start_s, length, &|| false)
+        .map_err(error::from_import)
 }
 
 fn add(args: &AddArgs) -> Res {
@@ -574,56 +472,22 @@ fn add(args: &AddArgs) -> Res {
         None => None,
     };
     let sound = read_sound(&path, start_s, length)?;
-    let mut warnings = sound.warnings;
-    let bare = Asset::from_pcm(sound.rate, sound.pcm).map_err(|e| {
-        error::invalid(
-            "bad_asset",
-            e.0,
-            "an asset is 8 to 192 kHz and 1 to 131072 frames",
-        )
-        .in_file(patchio::show(&path))
-    })?;
-    let id = bare.id();
-    let old = p.assets.get(&id).cloned();
-    let file_name = path
-        .file_name()
-        .map(|n| clip(&n.to_string_lossy(), enth_patch::asset::MAX_NAME_BYTES));
-    // Given provenance wins; otherwise what the entry had (a recovered reference keeps its notes), else the file name.
-    let keep = |given: Option<String>, had: Option<&String>| given.or_else(|| had.cloned());
-    let asset = bare
-        .with_provenance(
-            keep(name, old.as_ref().and_then(|o| o.name.as_ref())).or(file_name),
-            keep(source, old.as_ref().and_then(|o| o.source.as_ref())),
-            keep(licence, old.as_ref().and_then(|o| o.licence.as_ref())),
-        )
-        .map_err(|e| error::usage("bad_text", e.0, "shorten it"))?;
-    let outcome = match &old {
-        None => "added",
-        Some(o) if !o.is_present() => "recovered",
-        Some(_) => "unchanged",
-    };
-    let missing: Vec<&str> = [("source", &asset.source), ("licence", &asset.licence)]
-        .into_iter()
-        .filter(|(_, v)| v.is_none())
-        .map(|(k, _)| k)
-        .collect();
-    if !missing.is_empty() {
-        warnings.push(format!(
-            "provenance_missing: the asset has no {}; say where the sound comes from and under which licence with \
-             --source and --licence (they travel with the patch)",
-            missing.join(" and no ")
-        ));
-    }
-    let mut ops = vec![Op::SetAsset {
-        id,
-        asset: Some(Arc::new(asset)),
-    }];
-    if let Some(m) = &to {
-        ops.push(Op::UseAsset {
-            module: m.clone(),
-            asset: Some(id),
-        });
-    }
+    let decoded = sound.decoded.clone();
+    let mut warnings = sound.warnings.clone();
+    // The provenance, the outcome and the ops: the code the editor runs too (lane UIC).
+    let stored = enth_import::asset::store(
+        &p,
+        sound,
+        enth_import::asset::Provenance {
+            name,
+            source,
+            licence,
+        },
+        to.as_ref(),
+    )
+    .map_err(error::from_import)?;
+    warnings.extend(stored.warnings);
+    let (id, outcome, ops) = (stored.id, stored.outcome, stored.ops);
     let before = p.clone();
     apply_all(&mut p, &ops).map_err(|e| {
         let at = if e.index == 0 { "assets" } else { "--to" };
@@ -649,7 +513,7 @@ fn add(args: &AddArgs) -> Res {
         schema: ids::ASSET_ADD.to_owned(),
         patch: written,
         sound: patchio::show(&path),
-        decoded: sound.decoded,
+        decoded,
         asset: asset_out(&p, entry),
         outcome: outcome.to_owned(),
         to: to.map(|m| m.to_string()),
@@ -664,24 +528,4 @@ fn add(args: &AddArgs) -> Res {
         r = r.note(&format!("warning: {w}"));
     }
     Ok(r)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::quantise;
-
-    #[test]
-    fn quantising_rounds_half_to_even_and_clamps() {
-        assert_eq!(quantise(0.0), 0);
-        assert_eq!(quantise(1.0), 32767);
-        assert_eq!(quantise(-1.0), -32768);
-        assert_eq!(quantise(-2.0), -32768);
-        assert_eq!(quantise(0.5 / 32768.0), 0);
-        assert_eq!(quantise(1.5 / 32768.0), 2);
-        assert_eq!(quantise(-0.5 / 32768.0), 0);
-        // A 16-bit sample read as x / 32768 comes back exactly.
-        for s in [-32768i32, -12345, -1, 1, 4096, 32767] {
-            assert_eq!(i32::from(quantise(f64::from(s) / 32768.0)), s);
-        }
-    }
 }

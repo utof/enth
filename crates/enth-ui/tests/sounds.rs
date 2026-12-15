@@ -1,0 +1,764 @@
+//! Sound files dropped on cards (lane UIC, `editor::sounds`): through the real editor and session, with egui's
+//! dropped-file input as a host hands it over. A drop on an `attack` or a `grain` stores the sound as `enth asset add
+//! PATCH FILE --to <module>` stores it (the same patch bytes), in one undo step; a second drop replaces it; "Remove
+//! sound" takes it away; the errors are the CLI's lines; a lesson's lock refuses a drop; a drop elsewhere does nothing.
+//! The sounds are synthesised here and written to Cargo's scratch folder (no recording is committed). The reader is
+//! synchronous ([`ReadNow`]): the plugin's runs the same `enth_import::run` on its own thread.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test: it writes the sound files it drops"
+)]
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use egui::{Pos2, UiBuilder};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use enth_import::asset::Provenance;
+use enth_patch::{ModuleId, ModuleInstance, ModuleKind, Patch};
+use enth_session::Session;
+#[cfg(feature = "recreate")]
+use enth_session::game::GameEdit;
+use enth_ui::Theme;
+use enth_ui::editor::Editor;
+use enth_ui::editor::overlay::{Emphasis, Overlay, ParamOverlay};
+use enth_ui::editor::sounds::{SoundReader, Target, Ticket, area_label};
+
+/// Runs each job at once, on the test's thread (the plugin's reader runs the same code on its own).
+#[derive(Default)]
+pub struct ReadNow {
+    done: Vec<(Ticket, Result<enth_import::Read, enth_import::ImportError>)>,
+}
+
+impl SoundReader for ReadNow {
+    fn start(&mut self, ticket: Ticket, job: enth_import::Job) {
+        self.done.push((ticket, enth_import::run(&job, &|| false)));
+    }
+
+    fn finished(&mut self) -> Vec<(Ticket, Result<enth_import::Read, enth_import::ImportError>)> {
+        std::mem::take(&mut self.done)
+    }
+}
+
+/// A file dropped on the window, as an integration hands it to egui (only its path is read).
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Err("the editor never reads the bytes".to_owned())
+    }
+}
+
+/// A 16-bit mono WAV of `samples` at `rate`.
+fn write_wav(path: &Path, rate: u32, samples: &[i16]) {
+    let data = (samples.len() * 2) as u32;
+    let mut b = Vec::with_capacity(44 + samples.len() * 2);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    b.extend_from_slice(&1u16.to_le_bytes()); // mono
+    b.extend_from_slice(&rate.to_le_bytes());
+    b.extend_from_slice(&(rate * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        b.extend_from_slice(&s.to_le_bytes());
+    }
+    std::fs::write(path, b).unwrap();
+}
+
+/// A synthesised click: a decaying burst of a fixed pseudo-random sequence (an LCG), `len` frames: the same sound
+/// `enth-cli/tests/asset.rs` stores with the CLI for the byte comparison.
+pub fn click(len: usize) -> Vec<i16> {
+    let mut x: u32 = 12345;
+    (0..len)
+        .map(|i| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = f64::from((x >> 16) as u16 as i16) / 32768.0;
+            let decay = (-(i as f64) / (len as f64 / 6.0)).exp();
+            (noise * decay * 24_000.0) as i16
+        })
+        .collect()
+}
+
+/// A tone of `hz` with eight harmonics falling 6 dB each, `secs` long.
+fn tone(rate: u32, secs: f64, hz: f64) -> Vec<i16> {
+    let n = (secs * f64::from(rate)) as usize;
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / f64::from(rate);
+            let s: f64 = (1..=8)
+                .map(|k| 0.5f64.powi(k - 1) * (std::f64::consts::TAU * hz * f64::from(k) * t).sin())
+                .sum();
+            (s * 0.4 * 32767.0) as i16
+        })
+        .collect()
+}
+
+/// A scratch folder of this test's own.
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("uic-sounds")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn id(s: &str) -> ModuleId {
+    ModuleId::new(s).unwrap()
+}
+
+/// The init patch with an `attack1` and a `grain1`.
+fn patch() -> Patch {
+    let mut p = Patch::init();
+    p.generators
+        .push(ModuleInstance::new(id("attack1"), ModuleKind::Attack));
+    p.generators
+        .push(ModuleInstance::new(id("grain1"), ModuleKind::Grain));
+    p
+}
+
+/// The editor and a session on a patch, as the plugin draws them, with a reader.
+pub struct App {
+    pub theme: Theme,
+    pub editor: Editor,
+    pub session: Session,
+}
+
+fn editor(patch: Patch) -> Harness<'static, App> {
+    let theme = Theme::dark();
+    let mut editor = Editor::new(&theme);
+    editor.sounds_mut().set_reader(Box::new(ReadNow::default()));
+    let app = App {
+        editor,
+        theme: theme.clone(),
+        session: Session::new(patch),
+    };
+    Harness::builder()
+        .with_size(theme.size.window.default)
+        .with_pixels_per_point(1.0)
+        .with_step_dt(1.0 / 60.0)
+        .with_context_setup(move |ctx| theme.apply(ctx))
+        .build_ui_state(
+            |ui, app: &mut App| {
+                let down = ui.input(|i| i.pointer.any_down());
+                let rect = ui.ctx().content_rect();
+                let mut root = ui.new_child(UiBuilder::new().max_rect(rect));
+                // The plugin's glue around a frame: the round in, the challenge bar's intents out (no round is
+                // played here; it shows the bar's Recreate button).
+                #[cfg(feature = "recreate")]
+                app.editor.set_round(app.session.round());
+                app.editor
+                    .frame(&mut root, &app.theme, &mut app.session, down);
+                #[cfg(feature = "recreate")]
+                app.editor.apply_game(&mut app.session, &mut || 0);
+                app.session.drain_requests();
+            },
+            app,
+        )
+}
+
+/// Hovers `at` with `path` dragged over the window, then drops it there, as egui-baseview hands a drop over.
+fn drop_at(h: &mut Harness<'_, App>, at: Pos2, path: &Path) {
+    h.hover_at(at);
+    h.step();
+    h.input_mut().hovered_files.push(egui::HoveredFile {
+        path: Some(path.to_path_buf()),
+        ..Default::default()
+    });
+    h.step();
+    h.input_mut().hovered_files.clear();
+    h.input_mut()
+        .dropped_files
+        .push(Arc::new(Dropped(path.to_path_buf())));
+    h.run_steps(3);
+}
+
+/// The middle of the drop area of `title`'s `target`.
+fn area(h: &Harness<'_, App>, title: &str, target: Target) -> Pos2 {
+    h.get_by_label(&area_label(title, target)).rect().center()
+}
+
+/// What `enth asset add PATCH FILE --to MODULE` writes for `patch` (before the CLI stamps the engine version): the
+/// shared code's read and store, its ops applied.
+fn cli_store(patch: &Patch, path: &Path, module: &str) -> Patch {
+    let shown = path.display().to_string();
+    let sound = enth_import::asset::read(path, &shown, 0.0, None, &|| false).unwrap();
+    let stored =
+        enth_import::asset::store(patch, sound, Provenance::default(), Some(&id(module))).unwrap();
+    let mut p = patch.clone();
+    enth_patch::apply_all(&mut p, &stored.ops).unwrap();
+    p
+}
+
+/// The id of the click [`click`]`(4800)` at 48 kHz: the same as `enth-cli/tests/asset.rs` pins for the CLI's store.
+pub const CLICK_ID: &str = "e8d68ebfbc20111aefaa8464fe8ed32adebdf24b1665d56d294bf54634f6249c";
+
+#[test]
+fn a_drop_on_an_attack_stores_the_sound_as_the_cli_does_in_one_undo_step() {
+    let dir = scratch("store");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let start = patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    let session = &h.state().session;
+    let id_hex = session
+        .patch()
+        .assets
+        .uses
+        .get(&id("attack1"))
+        .expect("attack1 plays the sound")
+        .to_hex();
+    assert_eq!(id_hex, CLICK_ID);
+    // The same bytes as the CLI's store.
+    let cli = cli_store(&start, &wav, "attack1");
+    assert_eq!(session.patch().to_json_pretty(), cli.to_json_pretty());
+    // One undo step takes it away.
+    let history = session.history();
+    assert!(history.can_undo());
+    h.state_mut().session.undo().unwrap();
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        start.to_json_pretty()
+    );
+    assert!(!h.state().session.history().can_undo());
+}
+
+/// Holds the jobs until the test lets them run: the card meanwhile says it is reading.
+#[derive(Default)]
+struct Later {
+    jobs: Vec<(Ticket, enth_import::Job)>,
+    release: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl SoundReader for Later {
+    fn start(&mut self, ticket: Ticket, job: enth_import::Job) {
+        self.jobs.push((ticket, job));
+    }
+
+    fn finished(&mut self) -> Vec<(Ticket, Result<enth_import::Read, enth_import::ImportError>)> {
+        if !self.release.load(std::sync::atomic::Ordering::Acquire) {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.jobs)
+            .into_iter()
+            .map(|(t, job)| (t, enth_import::run(&job, &|| false)))
+            .collect()
+    }
+}
+
+#[test]
+fn the_card_says_reading_until_the_result_comes_and_a_drop_on_a_grain_stores_it_there() {
+    let dir = scratch("reading");
+    let wav = dir.join("tone.wav");
+    write_wav(&wav, 44_100, &tone(44_100, 0.5, 220.0));
+    let start = patch();
+    let mut h = editor(start.clone());
+    let later = Later::default();
+    let release = Arc::clone(&later.release);
+    h.state_mut()
+        .editor
+        .sounds_mut()
+        .set_reader(Box::new(later));
+    h.run_steps(3);
+    let at = area(&h, "Grain 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    let state = h.state().editor.sounds().file_state(&id("grain1")).unwrap();
+    assert_eq!(state.reading, Some(("tone.wav".to_owned(), Target::Sound)));
+    assert!(h.state().editor.sounds().busy());
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        start.to_json_pretty()
+    );
+    // The card says so.
+    h.hover_at(at);
+    h.run_steps(2);
+    release.store(true, std::sync::atomic::Ordering::Release);
+    h.run_steps(3);
+    assert!(!h.state().editor.sounds().busy());
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        cli_store(&start, &wav, "grain1").to_json_pretty()
+    );
+}
+
+#[test]
+fn a_second_drop_replaces_the_sound_and_remove_sound_takes_it_away_each_one_undo_step() {
+    let dir = scratch("replace");
+    let first = dir.join("click.wav");
+    let second = dir.join("tone.wav");
+    write_wav(&first, 48_000, &click(4800));
+    write_wav(&second, 48_000, &tone(48_000, 0.4, 330.0));
+    let start = patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &first);
+    let after_first = h.state().session.patch().clone();
+    let first_id = *after_first.assets.uses.get(&id("attack1")).unwrap();
+    drop_at(&mut h, at, &second);
+    let p = h.state().session.patch().clone();
+    let second_id = *p.assets.uses.get(&id("attack1")).unwrap();
+    assert_ne!(first_id, second_id);
+    // The old entry left the patch (no other module played it): one entry, the new one.
+    assert_eq!(p.assets.entries.len(), 1);
+    assert!(p.assets.get(&second_id).is_some());
+    assert_eq!(
+        p.assets.get(&second_id).unwrap().name.as_deref(),
+        Some("tone.wav")
+    );
+    // One undo step puts the first sound back.
+    h.state_mut().session.undo().unwrap();
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        after_first.to_json_pretty()
+    );
+    h.state_mut().session.redo().unwrap();
+    h.run_steps(2);
+    // "Remove sound" in the card's menu: the module plays none and the entry leaves; one undo step brings it back.
+    h.get_by_label("Attack 1 menu").click();
+    h.run_steps(2);
+    h.get_by_label("Remove sound").click();
+    h.run_steps(3);
+    let removed = h.state().session.patch().clone();
+    assert!(removed.assets.is_empty(), "{:?}", removed.assets);
+    assert_eq!(removed.to_json_pretty(), start.to_json_pretty());
+    h.state_mut().session.undo().unwrap();
+    assert_eq!(
+        h.state().session.patch().assets.uses.get(&id("attack1")),
+        Some(&second_id)
+    );
+    // A module without a sound has no "Remove sound".
+    h.run_steps(2);
+    h.get_by_label("Grain 1 menu").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Remove sound").is_none());
+}
+
+/// The CLI's message for a file, as `enth asset add` words it (the file named by its name).
+fn cli_error(path: &Path) -> String {
+    let job = enth_import::Job::Asset {
+        path: path.to_path_buf(),
+    };
+    enth_import::run(&job, &|| false).unwrap_err().message
+}
+
+#[test]
+fn an_unreadable_a_too_long_and_an_unsupported_file_say_the_clis_line_on_the_card() {
+    let dir = scratch("errors");
+    let long = dir.join("long.wav");
+    write_wav(&long, 48_000, &tone(48_000, 3.0, 220.0));
+    let broken = dir.join("broken.wav");
+    std::fs::write(&broken, b"RIFF\x04\x00\x00\x00WAVE").unwrap();
+    let text = dir.join("notes.txt");
+    std::fs::write(&text, "not a sound").unwrap();
+    let start = patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    let at = area(&h, "Attack 1", Target::Sound);
+    for (path, code_words) in [
+        (&long, "an asset holds at most 131072"),
+        (&broken, "does not decode"),
+        (&text, "neither a patch nor a sound file"),
+    ] {
+        drop_at(&mut h, at, path);
+        let state = h
+            .state()
+            .editor
+            .sounds()
+            .file_state(&id("attack1"))
+            .unwrap();
+        let (line, hint) = state.error.expect("an error line");
+        assert_eq!(line, cli_error(path));
+        assert!(line.contains(code_words), "{line}");
+        assert_ne!(hint, "");
+        assert!(!line.contains('\n'), "one line: {line}");
+        assert_eq!(
+            h.state().session.patch().to_json_pretty(),
+            start.to_json_pretty()
+        );
+    }
+    // A click on the line clears it.
+    h.hover_at(at);
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run_steps(2);
+    assert_eq!(
+        h.state()
+            .editor
+            .sounds()
+            .file_state(&id("attack1"))
+            .unwrap()
+            .error,
+        None
+    );
+}
+
+/// A lesson step that locks `attack1` as a whole (the Learn view lays the same over the cards).
+struct LockAttack;
+
+impl Overlay for LockAttack {
+    fn param(&self, _addr: &enth_patch::ParamAddr) -> ParamOverlay {
+        ParamOverlay::default()
+    }
+
+    fn module(&self, _id: &ModuleId) -> Emphasis {
+        Emphasis::Normal
+    }
+
+    fn module_locked(&self, id: &ModuleId) -> bool {
+        id.as_str() == "attack1"
+    }
+}
+
+#[test]
+fn a_drop_on_a_locked_card_is_refused_and_a_drop_elsewhere_does_nothing() {
+    let dir = scratch("refused");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let start = patch();
+    let mut h = editor(start.clone());
+    h.state_mut().editor.set_overlay(Box::new(LockAttack));
+    h.run_steps(3);
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    let state = h
+        .state()
+        .editor
+        .sounds()
+        .file_state(&id("attack1"))
+        .unwrap();
+    assert_eq!(state.reading, None, "nothing was read");
+    assert_eq!(
+        state.error.map(|e| e.0).as_deref(),
+        Some("Locked in this lesson step")
+    );
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        start.to_json_pretty()
+    );
+    // The unlocked grain still takes one; a drop on the header (no drop area) does nothing.
+    let header = h.get_by_label("Undo").rect().center();
+    drop_at(&mut h, header, &wav);
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        start.to_json_pretty()
+    );
+    assert!(!h.state().editor.sounds().busy());
+    let grain = area(&h, "Grain 1", Target::Sound);
+    drop_at(&mut h, grain, &wav);
+    assert!(
+        h.state()
+            .session
+            .patch()
+            .assets
+            .uses
+            .contains_key(&id("grain1"))
+    );
+}
+
+/// Recreate mode is one of the places the editor is `restricted` (a round, a duel and a live lesson are the others:
+/// the same flag the Add menu and the browser use). A drop there is refused before anything is read; back in the
+/// Synth editor the same drop stores the sound.
+#[cfg(feature = "recreate")]
+#[test]
+fn a_drop_in_recreate_mode_is_refused_and_taken_again_after_it() {
+    let dir = scratch("recreate");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let start = patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    h.get_by_label("Recreate").click();
+    h.run_steps(3);
+    assert!(h.state().editor.presets().restricted(), "Recreate mode");
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    let state = h
+        .state()
+        .editor
+        .sounds()
+        .file_state(&id("attack1"))
+        .unwrap();
+    assert_eq!(state.reading, None, "nothing was read");
+    assert_eq!(
+        state.error.map(|e| e.0).as_deref(),
+        Some("No sounds are dropped in Recreate or a lesson")
+    );
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        start.to_json_pretty()
+    );
+    assert!(!h.state().session.history().can_undo());
+    // Out of Recreate mode, the same drop stores it.
+    h.get_by_label("Leave Recreate").click();
+    h.run_steps(3);
+    assert!(!h.state().editor.presets().restricted());
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    assert!(
+        h.state()
+            .session
+            .patch()
+            .assets
+            .uses
+            .contains_key(&id("attack1"))
+    );
+}
+
+#[test]
+fn a_drop_without_a_pointer_position_waits_for_one_then_is_let_go() {
+    let dir = scratch("no_position");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let start = patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    let at = area(&h, "Attack 1", Target::Sound);
+    // The pointer left the window before the drag (on X11 the drag's source holds it until the drop).
+    h.event(egui::Event::PointerGone);
+    h.step();
+    h.input_mut()
+        .dropped_files
+        .push(Arc::new(Dropped(wav.clone())));
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        start.to_json_pretty()
+    );
+    // The host's enter event after the drop gives the pointer: the card under it takes the file.
+    h.hover_at(at);
+    h.run_steps(3);
+    assert!(
+        h.state()
+            .session
+            .patch()
+            .assets
+            .uses
+            .contains_key(&id("attack1"))
+    );
+    // A drop whose position never comes is let go after half a second.
+    h.event(egui::Event::PointerGone);
+    h.step();
+    h.input_mut()
+        .dropped_files
+        .push(Arc::new(Dropped(wav.clone())));
+    h.run_steps(40);
+    h.hover_at(area(&h, "Grain 1", Target::Sound));
+    h.run_steps(3);
+    assert!(
+        !h.state()
+            .session
+            .patch()
+            .assets
+            .uses
+            .contains_key(&id("grain1"))
+    );
+}
+
+/// The init patch with a `spectrum1`, a `pad1` and a `partials1` (fills, lane UIC).
+fn fill_patch() -> Patch {
+    let mut p = Patch::init();
+    for (s, kind) in [
+        ("spectrum1", ModuleKind::Spectrum),
+        ("pad1", ModuleKind::Pad),
+        ("partials1", ModuleKind::Partials),
+    ] {
+        p.generators.push(ModuleInstance::new(id(s), kind));
+    }
+    p
+}
+
+/// The status line's text.
+fn status(h: &Harness<'_, App>) -> String {
+    h.query_by_label_contains("Status: ")
+        .and_then(|n| n.accesskit_node().label())
+        .unwrap_or_default()
+}
+
+fn values(patch: &Patch, module: &str, prefix: char, n: usize) -> Vec<f32> {
+    (1..=n)
+        .map(|k| {
+            patch
+                .value(&format!("{module}.{prefix}{k}").parse().unwrap())
+                .unwrap()
+        })
+        .collect()
+}
+
+/// What `enth spectrum FILE` measures (enth-cli's `tests/spectrum_snapshot.rs` checks it prints these lists).
+fn cli_read(job: &enth_import::Job) -> enth_import::Read {
+    enth_import::run(job, &|| false).unwrap()
+}
+
+#[test]
+fn a_drop_on_profile_a_or_b_sets_its_24_levels_as_enth_spectrum_does_in_one_undo_step() {
+    use enth_patch::spectra::{self, Which};
+    let dir = scratch("profiles");
+    let wav = dir.join("tone.wav");
+    write_wav(&wav, 48_000, &tone(48_000, 1.0, 220.0));
+    let enth_import::Read::Harmonics { list, .. } = cli_read(&enth_import::Job::Harmonics {
+        path: wav.clone(),
+        start_s: 0.0,
+    }) else {
+        panic!("harmonics")
+    };
+    for (title, module, b) in [("Spectrum 1", "spectrum1", false), ("Pad 1", "pad1", true)] {
+        let start = fill_patch();
+        let mut h = editor(start.clone());
+        h.run_steps(3);
+        let at = area(&h, title, Target::Profile(b));
+        drop_at(&mut h, at, &wav);
+        let which = if b { Which::B } else { Which::A };
+        let want = spectra::parse(which, &serde_json::Value::String(list.clone())).unwrap();
+        let patch = h.state().session.patch().clone();
+        let (set, other) = if b { ('b', 'a') } else { ('a', 'b') };
+        assert_eq!(values(&patch, module, set, 24), want.to_vec(), "{module}");
+        assert_eq!(
+            values(&patch, module, other, 24),
+            values(&start, module, other, 24),
+            "{module}: the other profile stays"
+        );
+        assert_ne!(
+            values(&patch, module, set, 24),
+            values(&start, module, set, 24)
+        );
+        // The status line names the file, the moment and the fundamental.
+        let said = status(&h);
+        assert!(said.contains("Measured tone.wav at 0.00 s"), "{said}");
+        assert!(said.contains("220.0 Hz, A3"), "{said}");
+        // One undo step restores the profile.
+        let app = h.state_mut();
+        assert!(app.session.undo().unwrap());
+        assert!(
+            enth_patch::canon::identical(&start, app.session.patch()),
+            "{module}"
+        );
+        assert!(!app.session.history().can_undo(), "{module}: one step");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_drop_on_a_partial_table_sets_its_ratios_levels_and_decays_in_one_undo_step() {
+    use enth_patch::catalogue::{PARTIALS, PartialField};
+    use enth_patch::partial_lists;
+    let dir = scratch("bank");
+    let wav = dir.join("glass.wav");
+    // A struck glass: four inharmonic partials ringing down over 1.5 s.
+    let rate = 48_000;
+    let samples: Vec<i16> = (0..rate * 3 / 2)
+        .map(|i| {
+            let t = f64::from(i) / f64::from(rate);
+            let s: f64 = [(1.0, 1.0), (2.32, 0.6), (4.25, 0.4), (6.63, 0.2)]
+                .iter()
+                .map(|(r, a)| a * (std::f64::consts::TAU * 523.25 * r * t).sin())
+                .sum();
+            (s * 0.3 * (-t / 0.6).exp() * 32767.0) as i16
+        })
+        .collect();
+    write_wav(&wav, rate, &samples);
+    let enth_import::Read::Bank {
+        ratios,
+        levels,
+        decays,
+        ..
+    } = cli_read(&enth_import::Job::Bank {
+        path: wav.clone(),
+        start_s: 0.0,
+    })
+    else {
+        panic!("a bank")
+    };
+    let decays = decays.expect("the second window read the decays");
+    let start = fill_patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    let at = area(&h, "Partials 1", Target::Bank);
+    drop_at(&mut h, at, &wav);
+    let patch = h.state().session.patch().clone();
+    for (field, prefix, list) in [
+        (PartialField::Ratio, 'r', &ratios),
+        (PartialField::Level, 'l', &levels),
+        (PartialField::Decay, 'd', &decays),
+    ] {
+        let want = partial_lists::parse(field, &serde_json::Value::String(list.clone())).unwrap();
+        assert_eq!(
+            values(&patch, "partials1", prefix, PARTIALS),
+            want.to_vec(),
+            "{prefix}"
+        );
+    }
+    assert!(
+        status(&h).contains("Measured glass.wav at 0.00 s"),
+        "{}",
+        status(&h)
+    );
+    let app = h.state_mut();
+    assert!(app.session.undo().unwrap());
+    assert!(enth_patch::canon::identical(&start, app.session.patch()));
+    assert!(!app.session.history().can_undo(), "one step");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_profile_that_cannot_be_measured_says_the_clis_line_on_its_card_and_changes_nothing() {
+    let dir = scratch("silent");
+    let wav = dir.join("silence.wav");
+    write_wav(&wav, 48_000, &vec![0; 48_000]);
+    let cli = enth_import::run(
+        &enth_import::Job::Harmonics {
+            path: wav.clone(),
+            start_s: 0.0,
+        },
+        &|| false,
+    )
+    .unwrap_err();
+    let start = fill_patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    let at = area(&h, "Spectrum 1", Target::Profile(true));
+    drop_at(&mut h, at, &wav);
+    let state = h
+        .state()
+        .editor
+        .sounds()
+        .file_state(&id("spectrum1"))
+        .unwrap();
+    assert_eq!(
+        state.error.as_ref().map(|e| e.0.as_str()),
+        Some(cli.message.as_str())
+    );
+    assert_eq!(state.error_on, Some(Target::Profile(true)));
+    // The line is on the card.
+    assert!(h.query_by_label(&cli.message).is_some(), "{}", cli.message);
+    assert!(enth_patch::canon::identical(
+        &start,
+        h.state().session.patch()
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+}

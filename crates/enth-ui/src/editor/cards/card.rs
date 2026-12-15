@@ -265,11 +265,14 @@ fn source_handle(
     }
 }
 
-/// The display's height in a stacked card: none for the built-ins, which have nothing to picture, and none for a
-/// kind that draws no picture yet ([`has_picture`], lane EDS).
+/// The display's height in a stacked card: none for the built-ins, which have nothing to picture, none for a kind that
+/// draws no picture yet ([`has_picture`], lane EDS), and none for a kind with a purpose-made body, which draws its own
+/// (the waveform draws an asset kind's note, lane UIC).
 fn display_height(t: &Theme, view: &CardView) -> f32 {
     match view.kind {
-        CardKind::Module(kind) if has_picture(kind) || view.note.is_some() => {
+        CardKind::Module(kind)
+            if bodies::of(view.kind).is_none() && (has_picture(kind) || view.note.is_some()) =>
+        {
             t.size.card.lane_display_height
         }
         CardKind::Module(_) | CardKind::Voice | CardKind::Master => 0.0,

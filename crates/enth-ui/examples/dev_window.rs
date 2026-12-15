@@ -266,8 +266,13 @@ fn main() -> Result<(), String> {
         native,
         Box::new(move |cc| {
             let _ = window.set(cc.egui_ctx.clone());
+            let mut editor = Editor::new(&theme);
+            // Lane UIC: sound files dropped on the cards are read on a thread per file.
+            editor
+                .sounds_mut()
+                .set_reader(Box::new(ThreadReader::new(cc.egui_ctx.clone())));
             let mut app = DevApp {
-                editor: Editor::new(&theme),
+                editor,
                 theme,
                 theme_file: options.theme,
                 session,
@@ -285,4 +290,41 @@ fn main() -> Result<(), String> {
     running.store(false, Ordering::Release);
     let _ = audio.join();
     result.map_err(|e| format!("window: {e}"))
+}
+
+/// The dev window's sound reader (lane UIC): each dropped file is read on a thread of its own by `enth-import`, the
+/// code `enth asset add` and `enth spectrum` run; the result comes back on a channel and asks the window for a repaint.
+struct ThreadReader {
+    send: std::sync::mpsc::Sender<ReaderDone>,
+    done: std::sync::mpsc::Receiver<ReaderDone>,
+    ctx: egui::Context,
+}
+
+type ReaderDone = (
+    enth_ui::editor::sounds::Ticket,
+    Result<enth_import::Read, enth_import::ImportError>,
+);
+
+impl ThreadReader {
+    fn new(ctx: egui::Context) -> Self {
+        let (send, done) = std::sync::mpsc::channel();
+        ThreadReader { send, done, ctx }
+    }
+}
+
+impl enth_ui::editor::sounds::SoundReader for ThreadReader {
+    fn start(&mut self, ticket: enth_ui::editor::sounds::Ticket, job: enth_import::Job) {
+        let send = self.send.clone();
+        let ctx = self.ctx.clone();
+        let _ = std::thread::Builder::new()
+            .name("enth-sounds".to_owned())
+            .spawn(move || {
+                let _ = send.send((ticket, enth_import::run(&job, &|| false)));
+                ctx.request_repaint();
+            });
+    }
+
+    fn finished(&mut self) -> Vec<ReaderDone> {
+        self.done.try_iter().collect()
+    }
 }
