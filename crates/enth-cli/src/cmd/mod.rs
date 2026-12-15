@@ -13,6 +13,7 @@ pub(crate) mod explain;
 mod game;
 pub(crate) mod gesture;
 mod info;
+pub(crate) mod journal;
 pub(crate) mod lesson;
 pub(crate) mod matching;
 pub(crate) mod perf;
@@ -240,6 +241,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
         Cmd::Perf(args) => perf::run(&args),
         Cmd::Rpp(args) => rpp::run(&args),
         Cmd::Spectrum(args) => spectrum::run(&args),
+        Cmd::Journal(args) => journal::run(&args),
         Cmd::Phrase(args) => phrase::run(&args, stdin),
     }
 }

@@ -1,0 +1,377 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "JournalClip": {
+      "additionalProperties": false,
+      "description": "A clip, by file and content hash.",
+      "properties": {
+        "file": {
+          "description": "The clip file (same path rule as the patch's).",
+          "type": "string"
+        },
+        "hash": {
+          "description": "FNV-1a 64 of the file's bytes (`fnv1a64:` and 16 hex digits); null when the file was not there when recorded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "JournalDamage": {
+      "additionalProperties": false,
+      "description": "A line that could not be read; it is skipped.",
+      "properties": {
+        "line": {
+          "description": "The line's number in the file (from 1).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "why": {
+          "description": "What is wrong with it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "why"
+      ],
+      "type": "object"
+    },
+    "JournalEntry": {
+      "additionalProperties": false,
+      "description": "One decision, as a line of the journal (`enth.journal-entry/1`): the take that was chosen, those it was chosen over,\nand why, with what identifies the sound.",
+      "properties": {
+        "at": {
+          "description": "When it was recorded: UTC, `2026-12-15T09:30:00Z` (`--at` sets it, for scripts and tests).",
+          "type": "string"
+        },
+        "excerpt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JournalExcerpt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The passage that was listened to; null when none was given or found in the manifest."
+        },
+        "id": {
+          "description": "`j-` and 10 hex digits: FNV-1a 64 of the entry with this field empty, so the same decision at the same second is\nthe same id.",
+          "type": "string"
+        },
+        "performance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JournalPerformance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The performance the takes were made against; null when none was given or recorded."
+        },
+        "preferred": {
+          "$ref": "#/$defs/JournalTake",
+          "description": "The take that was chosen."
+        },
+        "reason": {
+          "description": "Why the preferred take won, in the listener's words (\"more edge in the gap, less under the singer\").",
+          "type": "string"
+        },
+        "rejected": {
+          "description": "The takes it was chosen over (may be empty).",
+          "items": {
+            "$ref": "#/$defs/JournalTake"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "description": "`enth.journal-entry/1`.",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JournalSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The audition manifest the entry was filled from, when there was one."
+        },
+        "tags": {
+          "description": "Short lower-case tags, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "at",
+        "reason",
+        "tags",
+        "preferred",
+        "rejected"
+      ],
+      "type": "object"
+    },
+    "JournalExcerpt": {
+      "additionalProperties": false,
+      "description": "The passage listened to.",
+      "properties": {
+        "file": {
+          "description": "A sound file the passage is in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "length_s": {
+          "description": "How long it is (s); null when unknown.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "A project (`.rpp`) the passage is in (path rule as above).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start_s": {
+          "description": "Where it starts (s).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s"
+      ],
+      "type": "object"
+    },
+    "JournalFileOut": {
+      "additionalProperties": false,
+      "description": "The state of a file an entry names, now.",
+      "properties": {
+        "file": {
+          "description": "The path as recorded.",
+          "type": "string"
+        },
+        "role": {
+          "description": "`preferred` or `rejected: <label>`, then `patch`, `clip`, `project` or `file`.",
+          "type": "string"
+        },
+        "state": {
+          "description": "`ok` (there, same fingerprint or hash), `changed` (there, another one), `missing`, or `unchecked` (nothing was\nrecorded to compare with).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "file",
+        "state"
+      ],
+      "type": "object"
+    },
+    "JournalPatch": {
+      "additionalProperties": false,
+      "description": "A patch, by file and fingerprint.",
+      "properties": {
+        "file": {
+          "description": "The patch file, relative to the journal's folder when it is under it (else absolute); null for the project's\nown patch in an `enth rpp audition`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fingerprint": {
+          "description": "The patch fingerprint (`fp2:`, `enth rpp`'s definition, over the patch's text); null when the file could not be\nread and the manifest gave none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "JournalPerformance": {
+      "additionalProperties": false,
+      "description": "The performance the takes were made against.",
+      "properties": {
+        "file": {
+          "description": "The file it was read from, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fingerprint": {
+          "description": "The performance fingerprint (`fnv1a64:`), as the receipt's `fingerprints.perf` and `enth rpp audition` give it.",
+          "type": "string"
+        },
+        "from": {
+          "description": "`receipt`, `perf` or `manifest` (taken from an audition manifest).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "from"
+      ],
+      "type": "object"
+    },
+    "JournalSource": {
+      "additionalProperties": false,
+      "description": "The manifest an entry was filled from.",
+      "properties": {
+        "manifest": {
+          "description": "The manifest file (`audition.json` or `rpp-audition.json`).",
+          "type": "string"
+        },
+        "schema": {
+          "description": "Its schema id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "manifest",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "JournalTake": {
+      "additionalProperties": false,
+      "description": "One take: a patch and/or the clips rendered from it.",
+      "properties": {
+        "clips": {
+          "description": "The clips heard.",
+          "items": {
+            "$ref": "#/$defs/JournalClip"
+          },
+          "type": "array"
+        },
+        "label": {
+          "description": "What the listener called it: a clip or patch label of the manifest, else the file's name.",
+          "type": "string"
+        },
+        "patch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JournalPatch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The patch; null for a take that is only a sound file."
+        }
+      },
+      "required": [
+        "label",
+        "clips"
+      ],
+      "type": "object"
+    },
+    "JournalWithdraw": {
+      "additionalProperties": false,
+      "description": "The line that withdraws an entry (`enth.journal-withdraw/1`): the entry stays in the file.",
+      "properties": {
+        "at": {
+          "description": "When (UTC).",
+          "type": "string"
+        },
+        "id": {
+          "description": "The entry withdrawn.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why, if said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "description": "`enth.journal-withdraw/1`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "at"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.journal-show/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.journal-show/1`: one entry, whole, with whether the files it names are still there.",
+  "properties": {
+    "damaged": {
+      "description": "Lines that could not be read (skipped).",
+      "items": {
+        "$ref": "#/$defs/JournalDamage"
+      },
+      "type": "array"
+    },
+    "entry": {
+      "$ref": "#/$defs/JournalEntry",
+      "description": "The entry."
+    },
+    "files": {
+      "description": "Every file it names and its state now (a missing file is information, not an error).",
+      "items": {
+        "$ref": "#/$defs/JournalFileOut"
+      },
+      "type": "array"
+    },
+    "journal": {
+      "description": "The journal file read.",
+      "type": "string"
+    },
+    "schema": {
+      "const": "enth.journal-show/1",
+      "description": "`enth.journal-show/1`.",
+      "type": "string"
+    },
+    "withdrawn": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JournalWithdraw"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The line that withdrew it, if one did."
+    }
+  },
+  "required": [
+    "schema",
+    "journal",
+    "entry",
+    "files",
+    "damaged"
+  ],
+  "title": "JournalShowOut",
+  "type": "object"
+}

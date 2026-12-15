@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "go(&[\"add\", \"--prefer\", &v, \"--reason\", \"x\", \"--at\", T1], 2,\n\"duplicate_entry\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "duplicate_entry",
+  "exit": 2,
+  "hint": "nothing was written",
+  "message": "j-<id> is already in the journal (the same decision at the same second)",
+  "schema": "enth.error/1"
+}
+--- stderr
