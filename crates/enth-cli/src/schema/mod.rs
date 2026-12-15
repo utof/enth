@@ -79,8 +79,9 @@ pub mod ids {
     pub const SUGGEST: &str = "enth.suggest/1";
     /// `enth match` (lane CL).
     pub const MATCH: &str = "enth.match/1";
-    /// `enth gesture` (lane MOM): a target's moments as simplified control curves.
-    pub const GESTURE: &str = "enth.gesture/1";
+    /// `enth gesture` (lane MOM): a target's moments as simplified control curves (`/2`, lane GFT: `settings.fit`,
+    /// `rendered_s`).
+    pub const GESTURE: &str = "enth.gesture/2";
     /// `enth explain` (lane CL).
     pub const EXPLAIN: &str = "enth.explain/1";
     /// `enth bench`.

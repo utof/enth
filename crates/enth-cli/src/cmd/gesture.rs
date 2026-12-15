@@ -5,18 +5,20 @@
 //! enth gesture PATCH --target FILE[@START]|PATCH [--target-perf PERF] [--perf …] [--controls LIST]
 //!              [--at T[=LABEL],… | --auto N] [--pin CONTROL@T=V,…] [--tolerance PCT] [--max-points N]
 //!              [--max-loss D] [--window MS] [--hop MS] [--budget N] [--frame-budget N] [--seed N] [--replace]
-//!              [--out DIR] [--full] [--workers N]
+//!              [--fit held|causal] [--out DIR] [--full] [--workers N]
 //! ```
 //!
 //! The fit is [`enth_solver::gesture`]: every frame (the moments, the pins, a grid between them) gets the controls'
-//! best static setting for the target's window there, warm-started from its neighbour. This file loads the target,
+//! best setting for the target's window there, warm-started from its neighbour: held from time 0 (`--fit held`), or
+//! (`--fit causal`, lane GFT) in time order, each candidate the fitted curve so far continued with a ramp to it, as
+//! the performance plays it ([`enth_solver::gesture::causal`]). This file loads the target,
 //! resolves the controls, evaluates the solver's batches on a rayon pool (results by index: the output is the same for
 //! any `--workers`), plays the dense and the simplified curves as performance moves, measures what the simplification
 //! lost, and builds the two forms. The performance's notes, timing and tuning are never changed; other controls' moves
 //! are kept as they were; existing routes and macro assignments are never changed (a parameter reaches the performance
 //! through a new route from a macro nothing used).
 //!
-//! **Output:** `enth.gesture/1` ([`GestureOut`]). Errors: exit 2 `bad_tolerance`, `bad_max_points`, `bad_max_loss`,
+//! **Output:** `enth.gesture/2` ([`GestureOut`]; `/2`, lane GFT: `settings.fit` and `rendered_s`). Errors: exit 2 `bad_tolerance`, `bad_max_points`, `bad_max_loss`,
 //! `bad_window`, `bad_hop`, `bad_budget`, `bad_auto`, `bad_at`, `bad_pin`, `bad_start`, `perf_required`,
 //! `target_perf_for_file`, `control_has_moves`, `bad_workers`, a performance's own codes; exit 3 `no_controls`,
 //! `unknown_control`, `not_continuous`, `duplicate_control`, `past_the_end`, `unknown_format`, `bad_file`, a patch's own
@@ -34,8 +36,8 @@ use enth_solver::gesture::window::{
     WindowDesc,
 };
 use enth_solver::gesture::{
-    self as gest, Control, GestureCfg, GestureError, Job, MIN_WINDOW_S, Moment, Pin, auto, curve,
-    forms, loss,
+    self as gest, Control, FitMode, GestureCfg, GestureError, Job, MIN_WINDOW_S, Moment, Pin, auto,
+    curve, forms, loss,
 };
 use rayon::prelude::*;
 
@@ -68,6 +70,24 @@ const SIMPLIFY: &str =
     "greedy Ramer-Douglas-Peucker (vertical error, farthest point first; pins kept)";
 /// A loss-report growth below this (dB or octaves) is not named.
 const NAMED_GROWTH: f64 = 0.05;
+
+/// How the fit plays the time before a frame's window (`--fit`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Fit {
+    /// Every candidate holds its setting from time 0; frames fitted anchors first (lane MOM).
+    Held,
+    /// Frames in time order, each candidate the curve fitted so far with a ramp to it (lane GFT).
+    Causal,
+}
+
+impl From<Fit> for FitMode {
+    fn from(f: Fit) -> FitMode {
+        match f {
+            Fit::Held => FitMode::Held,
+            Fit::Causal => FitMode::Causal,
+        }
+    }
+}
 
 /// `enth gesture`'s arguments.
 #[derive(Clone, Debug, PartialEq, clap::Args)]
@@ -125,6 +145,16 @@ pub struct Args {
     /// Replace the performance's own moves of a fitted macro (refused without it).
     #[arg(long)]
     pub replace: bool,
+    /// How a candidate plays the time before its window: `held` (its setting from time 0, the frames fitted anchors
+    /// first) or `causal` (the frames in time order, each candidate the curve fitted so far with a ramp to it, as the
+    /// performance plays it; its renders grow with the phrase, not its square).
+    #[arg(long, value_enum, default_value = "held")]
+    pub fit: Fit,
+    /// The causal fit's passes over the phrase, 1 to 8: the first sees nothing after a frame (its candidates hold),
+    /// each later one sees the pass before's settings there (a fast move is met, not chased). Each pass costs about
+    /// one more pass of renders. Unused by `held`.
+    #[arg(long, value_name = "N", default_value_t = 3)]
+    pub sweeps: usize,
     /// Write the merged performance, the renders (dense, simplified, a patch target's), the ops, and the audition
     /// command's clips' sources here.
     #[arg(long, value_name = "DIR")]
@@ -153,6 +183,16 @@ fn check_settings(args: &Args) -> Result<(), CliError> {
                 args.tolerance
             ),
             "the default 3 keeps every dense point within 3 % of the control's range",
+        ));
+    }
+    if !(1..=8).contains(&args.sweeps) {
+        return Err(error::usage(
+            "bad_sweeps",
+            format!(
+                "--sweeps {}: the causal fit makes 1 to 8 passes",
+                args.sweeps
+            ),
+            "the default 3: each pass after the first lets every frame see the pass before's settings after it",
         ));
     }
     if let Some(n) = args.max_points
@@ -652,6 +692,46 @@ impl FrameObjective for Pool {
             })
             .collect()
     }
+
+    /// Each candidate continues a copy of the fitted curve's paused render (lane GFT); the distances are what
+    /// rendering each from frame 0 gives, in input order, whatever thread ran each.
+    fn continued(
+        &mut self,
+        frame: &FrameTarget,
+        patch: &Patch,
+        from: &Paused,
+        perfs: &[Performance],
+    ) -> Vec<f64> {
+        let workers = &self.workers;
+        // A paused render is not `Sync`: one copy per candidate, made here, each rendered on by a worker.
+        let copies: Vec<_> = perfs.iter().map(|_| from.renderer.clone()).collect();
+        let tail = from.tail.as_slice();
+        copies
+            .into_par_iter()
+            .zip(perfs.par_iter())
+            .map(|(copy, perf)| {
+                let i = rayon::current_thread_index().unwrap_or(0) % workers.len();
+                workers[i]
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .distance_continued(frame, patch, copy, tail, perf)
+            })
+            .collect()
+    }
+}
+
+impl Pool {
+    /// Frames the pool's workers rendered.
+    fn rendered_frames(&self) -> u64 {
+        self.workers
+            .iter()
+            .map(|w| {
+                w.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .rendered_frames()
+            })
+            .sum()
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -881,6 +961,8 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         moment_budget: args.budget,
         frame_budget: args.frame_budget,
         seed: args.seed,
+        fit: args.fit.into(),
+        sweeps: args.sweeps,
     };
     // The span the grid covers: the notes, a half window in from the start.
     let first_on = render_perf
@@ -957,8 +1039,14 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         span,
         cfg: &cfg,
     };
-    let fit = game::with_workers(args.workers, || gest::fit(&job, &mut Pool::new()))?
-        .map_err(|e| from_gesture(&e))?;
+    let (fit, fit_frames) = game::with_workers(args.workers, || {
+        let mut pool = Pool::new();
+        gest::fit(&job, &mut pool).map(|f| {
+            let frames = pool.rendered_frames() + f.path_frames;
+            (f, frames)
+        })
+    })?
+    .map_err(|e| from_gesture(&e))?;
     let times = fit.times();
     let curves: Vec<Vec<f64>> = (0..controls.len()).map(|c| fit.curve(c)).collect();
     let n_frames = times.len();
@@ -1045,6 +1133,9 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         .map(|(f, f0)| meter.measure(&target.mono[f.span.start..f.span.end], *f0))
         .collect();
     let mut renders = fit.renders + 2;
+    // Seconds of audio rendered: the fit's, then every whole play of the phrase (the unmoved patch, the dense curves,
+    // each simplified version judged).
+    let phrase_frames = frames_of(base.dur_s) as u64;
     let mut last: Option<(RenderOutput, Vec<f64>)> = None;
     let mut render_error: Option<CliError> = None;
     let caps: Vec<Option<usize>> = vec![args.max_points; controls.len()];
@@ -1502,6 +1593,8 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             budget: args.budget,
             frame_budget: args.frame_budget,
             seed: args.seed,
+            fit: FitMode::from(args.fit).name().to_owned(),
+            sweeps: (args.fit == Fit::Causal).then_some(args.sweeps),
         },
         moments: moments_out,
         controls: controls_out,
@@ -1516,6 +1609,8 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         forms: forms_out,
         kept: kept_out,
         renders,
+        rendered_s: (fit_frames + phrase_frames * (renders - fit.renders) as u64) as f64
+            / f64::from(DEFAULT_SAMPLE_RATE),
         rerun,
         audition,
         wrote,
@@ -1545,11 +1640,13 @@ fn summary(o: &GestureOut) -> String {
     let mut s = String::new();
     let _ = writeln!(
         s,
-        "gesture: {} moments ({}), {} frames, {} renders",
+        "gesture ({} fit): {} moments ({}), {} frames, {} renders ({:.0} s of audio)",
+        o.settings.fit,
         o.moments.len(),
         o.moments.first().map_or("none", |m| m.picked.as_str()),
         o.controls.first().map_or(0, |c| c.dense_points),
-        o.renders
+        o.renders,
+        o.rendered_s
     );
     for c in &o.controls {
         let worst = c.deviations.first().map_or_else(String::new, |d| {
@@ -1595,4 +1692,78 @@ fn summary(o: &GestureOut) -> String {
     }
     let _ = write!(s, "hint: {}", o.hint);
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::perf::control_moves;
+
+    /// The causal fit's candidates play their curve through `enth_solver::gesture::causal::steps`; the command plays
+    /// the dense and the simplified curves through `moves` and the performance's `control_moves`. They must be the same
+    /// steps, bit for bit, or the fitted curve is not the one played (lane GFT).
+    #[test]
+    fn the_causal_fits_steps_are_the_performances_moves() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let i = MacroIndex::new(2).unwrap();
+        for case in 0..40 {
+            // Frame times as the fit makes them: on a 0.1 ms grid, an anchor anywhere, sometimes one at 0.
+            let n = 2 + case % 9;
+            let mut t = if case % 4 == 0 {
+                0.0
+            } else {
+                0.06 + 0.3 * next()
+            };
+            let mut times = Vec::new();
+            for _ in 0..n {
+                times.push(t);
+                t += if case % 3 == 0 {
+                    0.005 + 0.2 * next()
+                } else {
+                    (0.01 + 0.07 * next() * 1e4).round() / 1e4
+                };
+            }
+            let values: Vec<f64> = (0..n)
+                .map(|k| match case % 5 {
+                    0 => 0.4,
+                    1 if k % 2 == 0 => 0.0,
+                    _ => next(),
+                })
+                .collect();
+            let dur = times[n - 1] + 0.2;
+            let kepts: Vec<Vec<usize>> = vec![
+                (0..n).collect(),
+                vec![0, n - 1],
+                (0..n).filter(|k| k % 2 == 0 || *k == n - 1).collect(),
+            ];
+            for kept in &kepts {
+                for until in [dur, times[n / 2] + 0.013, times[0] + 1e-4] {
+                    let cli = control_moves(
+                        &moves(&Plays::Macro(i), &times, &values, kept),
+                        until,
+                        48_000,
+                    );
+                    let points: Vec<(f64, f64)> =
+                        kept.iter().map(|&k| (times[k], values[k])).collect();
+                    let solver = gest::causal::steps(&points, until, 48_000, &|v| v as f32);
+                    assert_eq!(
+                        cli.len(),
+                        solver.len(),
+                        "case {case} kept {kept:?} until {until}"
+                    );
+                    for (c, (st, sv)) in cli.iter().zip(&solver) {
+                        assert_eq!(c.controller, Controller::Macro(i));
+                        assert_eq!(c.time_s.to_bits(), st.to_bits(), "case {case}");
+                        assert_eq!(c.value.to_bits(), sv.to_bits(), "case {case}");
+                    }
+                }
+            }
+        }
+    }
 }

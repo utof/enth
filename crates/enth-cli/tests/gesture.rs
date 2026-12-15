@@ -83,7 +83,7 @@ const PASS_BREATH: Curve = &[
 const MORPH_I: Curve = &[(0.0, 0.2), (0.8, 0.2), (1.6, 0.8), (2.5, 0.8)];
 const CUT_I: Curve = &[(0.0, 0.8), (0.5, 0.8), (1.2, 0.2), (2.0, 0.2), (2.5, 0.6)];
 
-fn at(curve: Curve, t: f64) -> f64 {
+fn at(curve: &[(f64, f64)], t: f64) -> f64 {
     if t <= curve[0].0 {
         return curve[0].1;
     }
@@ -102,8 +102,8 @@ fn perfs(
     key: u8,
     hold: f64,
     dur: f64,
-    morph: Curve,
-    breath: Curve,
+    morph: &[(f64, f64)],
+    breath: &[(f64, f64)],
 ) -> (String, String) {
     let notes = serde_json::json!([{"note": key, "vel": 100, "on_s": 0.0, "off_s": hold}]);
     let wheel = serde_json::json!({"control": "modwheel", "time_s": 0.2, "value": 0.5});
@@ -220,7 +220,7 @@ fn a_gesture_is_fitted_simplified_and_merged() {
     let o = gesture(&args);
     assert_eq!(o.code, 0, "{}\n{}", o.stdout, o.stderr);
     let out: GestureOut = round_trip_keeping(&o, &["perf_json"]);
-    assert_eq!(out.schema, "enth.gesture/1");
+    assert_eq!(out.schema, "enth.gesture/2");
     assert_eq!(out.controls.len(), 2);
     assert_eq!(out.controls[0].name.as_deref(), Some("Vowel"));
     assert_eq!(out.controls[0].drives, vec!["spectrum1.morph"]);
@@ -332,6 +332,33 @@ fn the_fit_is_the_same_for_any_worker_count() {
     };
     let one = run_with("1");
     assert_eq!(one, run_with("3"));
+    // The causal fit too (lane GFT): its candidates continue one paused render on many threads.
+    let causal = |workers: &str| {
+        let mut args = vec![
+            p.as_str(),
+            "--target",
+            &wav,
+            "--perf",
+            &main,
+            "--workers",
+            workers,
+            "--fit",
+            "causal",
+            "--full",
+        ];
+        args.extend_from_slice(FAST);
+        let o = gesture(&args);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        o.stdout
+    };
+    let c1 = causal("1");
+    assert_eq!(c1, causal("3"));
+    let c: Value = serde_json::from_str(&c1).unwrap();
+    assert_eq!(c["settings"]["fit"], "causal");
+    assert_ne!(
+        c["frames"],
+        serde_json::from_str::<Value>(&one).unwrap()["frames"]
+    );
     // Without --at the moments are picked, with the reason.
     let v: Value = serde_json::from_str(&one).unwrap();
     let moments = v["moments"].as_array().unwrap();
@@ -696,12 +723,17 @@ fn pass_test_g4() {
     pass_case(67, "g4");
 }
 
-#[test]
-#[ignore = "the brief's interaction case: run with --ignored --nocapture for its numbers"]
-fn pass_test_interaction() {
-    // Morph and a low-pass cutoff both move the balance of harmonics 3 and 4: the target moves both along curves
-    // timed differently; the fit is given the morph alone, then both.
-    let s = Scratch::new("gesture_interaction");
+/// The interaction case's files: the patch fitted, the target's patch (a third macro on the cutoff), the target's
+/// performance, the performance fitted, and the cutoff's normalised base.
+struct Interaction {
+    p: String,
+    tp: String,
+    tperf: String,
+    main: String,
+    n0: f64,
+}
+
+fn interaction(s: &Scratch) -> Interaction {
     let p = s.new_patch("init", "inter.patch.json");
     let o = run(&[
         "apply",
@@ -748,6 +780,28 @@ fn pass_test_interaction() {
             .unwrap()
             .to_norm(400.0),
     );
+    Interaction {
+        p,
+        tp,
+        tperf,
+        main,
+        n0,
+    }
+}
+
+#[test]
+#[ignore = "the brief's interaction case: run with --ignored --nocapture for its numbers"]
+fn pass_test_interaction() {
+    // Morph and a low-pass cutoff both move the balance of harmonics 3 and 4: the target moves both along curves
+    // timed differently; the fit is given the morph alone, then both.
+    let s = Scratch::new("gesture_interaction");
+    let Interaction {
+        p,
+        tp,
+        tperf,
+        main,
+        n0,
+    } = interaction(&s);
     for controls in ["macro1", "macro1,filter1.cutoff"] {
         let o = gesture(&[
             &p,
@@ -798,5 +852,418 @@ fn pass_test_interaction() {
             d.simplified,
             out.lanes.text
         );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Held against causal (lane GFT; ignored, prints one table)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A drawn curve with fast moves, one 3 s block repeated (lane GFT): holds, rises and drops of 50 to 100 ms, and a
+/// 2 Hz wobble of ±0.25 (morph); short puffs and steps (breath). `len` seconds, blocks every 3 s.
+fn fast_curve(block: &[(f64, f64)], len: f64) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut b = 0.0;
+    while b < len - 1e-9 {
+        for &(t, v) in block {
+            let t = b + t;
+            if out.last().is_some_and(|l| t <= l.0 + 1e-9) || t > len + 1e-9 {
+                continue;
+            }
+            out.push((t, v));
+        }
+        b += 3.0;
+    }
+    out
+}
+
+fn fast_morph_block() -> Vec<(f64, f64)> {
+    let mut v = vec![
+        (0.0, 0.10),
+        (0.40, 0.10),
+        (0.48, 0.85),
+        (0.90, 0.85),
+        (0.95, 0.30),
+        (1.50, 0.35),
+        (1.60, 0.90),
+        (1.80, 0.90),
+        (1.85, 0.60),
+    ];
+    for i in 1..=40 {
+        let t = 1.85 + 0.025 * f64::from(i);
+        v.push((
+            t,
+            0.6 + 0.25 * (2.0 * std::f64::consts::PI * 2.0 * (t - 1.85)).sin(),
+        ));
+    }
+    v.extend([(2.95, 0.10), (3.0, 0.10)]);
+    v
+}
+
+const FAST_BREATH_BLOCK: &[(f64, f64)] = &[
+    (0.0, 0.0),
+    (0.20, 0.0),
+    (0.26, 0.7),
+    (0.60, 0.7),
+    (0.66, 0.05),
+    (1.20, 0.05),
+    (1.30, 0.5),
+    (1.35, 0.1),
+    (2.00, 0.1),
+    (2.10, 0.6),
+    (2.60, 0.6),
+    (2.70, 0.0),
+    (3.0, 0.0),
+];
+
+/// One control's truth: its name in the table, its drawn position at a time, and the scale of its error (% of the
+/// parameter it moves per unit of position).
+struct Truth<'a> {
+    name: &'a str,
+    at: &'a dyn Fn(f64) -> f64,
+    scale: f64,
+}
+
+/// The time shift (ms) that best lines the fitted frames up with the drawn curve: positive when the fit is late.
+fn lag_ms(frames: &[(f64, f64)], truth: &dyn Fn(f64) -> f64) -> f64 {
+    let mut best = (f64::INFINITY, 0.0);
+    for k in -40..=40 {
+        let sh = f64::from(k) * 0.0025;
+        let e = frames
+            .iter()
+            .map(|(t, v)| (v - truth(t - sh)).abs())
+            .sum::<f64>()
+            / frames.len() as f64;
+        if e < best.0 - 1e-12 {
+            best = (e, sh);
+        }
+    }
+    1000.0 * best.1
+}
+
+/// Run one case in one mode and print its row (and append it to `$GFT_TABLE` when set).
+fn mode_row(case: &str, fit: &str, workers: &str, args: &[&str], truths: &[Truth<'_>]) {
+    let mut all: Vec<&str> = args.to_vec();
+    // `causal2`: the causal fit with --sweeps 2; `causal` the default 3.
+    let (mode, sweeps) = match fit.strip_prefix("causal") {
+        Some(n) if !n.is_empty() => ("causal", n),
+        _ => (fit, "3"),
+    };
+    all.extend_from_slice(&[
+        "--fit",
+        mode,
+        "--sweeps",
+        sweeps,
+        "--full",
+        "--workers",
+        workers,
+    ]);
+    let t0 = std::time::Instant::now();
+    let o = gesture(&all);
+    let wall = t0.elapsed().as_secs_f64();
+    assert_eq!(o.code, 0, "{case} {fit}: {}", o.stdout);
+    let out: GestureOut = serde_json::from_str(&o.stdout).unwrap();
+    let frames = out.frames.as_ref().unwrap();
+    let mut cols = Vec::new();
+    let mut lag = String::new();
+    for (c, tr) in truths.iter().enumerate() {
+        let mut e: Vec<f64> = frames
+            .iter()
+            .map(|f| (f.values[c] - (tr.at)(f.time_s)).abs())
+            .collect();
+        let r = recovery(&mut e);
+        cols.push(format!(
+            "{} {:.2} / {:.2} / {:.2}",
+            tr.name,
+            tr.scale * r.median,
+            tr.scale * r.p90,
+            tr.scale * r.max
+        ));
+        if c == 0 {
+            let fv: Vec<(f64, f64)> = frames.iter().map(|f| (f.time_s, f.values[0])).collect();
+            lag = format!("{:+.1}", lag_ms(&fv, tr.at));
+        }
+    }
+    let d = &out.distances;
+    let points: Vec<String> = out
+        .controls
+        .iter()
+        .map(|c| format!("{}/{}", c.points.len(), c.dense_points))
+        .collect();
+    let row = format!(
+        "| {case} | {fit} | {} | {lag} | {:.4} | {:.4} | {:.4} | {:.4} | {} | {} | {:.0} | {:.1} |",
+        cols.join("; "),
+        d.unmoved,
+        d.fit,
+        d.dense,
+        d.simplified,
+        points.join(", "),
+        out.renders,
+        out.rendered_s,
+        wall
+    );
+    println!("{row}");
+    if let Ok(path) = std::env::var("GFT_TABLE") {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap();
+        writeln!(f, "{row}").unwrap();
+    }
+}
+
+/// A one-macro patch whose macro reaches the sound through something with memory (lane GFT): `resonant` (a
+/// low-pass at resonance 95 % whose cutoff the macro sweeps), `follower` (the macro sets the level into a compressor
+/// with a 1 s release), `echo` (the macro sweeps a low-pass before a 250 ms delay with 70 % feedback), `integrator`
+/// (the macro sets an LFO's rate; the LFO wobbles the cutoff, its phase the integral of the rate).
+fn memory_patch(s: &Scratch, kind: &str) -> String {
+    let p = s.new_patch("init", &format!("{kind}.patch.json"));
+    let ops = match kind {
+        "resonant" => {
+            r#"[{"add": "svf", "id": "filter1", "params": {"cutoff": 300, "resonance": 95}},
+                {"set": "env1.sustain", "to": 100},
+                {"route": "macro1 -> filter1.cutoff", "depth": "50%"}]"#
+        }
+        "follower" => {
+            r#"[{"set": "osc1.level", "to": 10},
+                {"add": "comp", "id": "comp1",
+                 "params": {"threshold": -40, "ratio": 20, "attack": 20, "release": 1000, "makeup": 12}},
+                {"set": "env1.sustain", "to": 100},
+                {"route": "macro1 -> osc1.level", "depth": "90%"}]"#
+        }
+        "echo" => {
+            r#"[{"add": "svf", "id": "filter1", "params": {"cutoff": 300, "resonance": 20}},
+                {"add": "delay", "id": "delay1"},
+                {"set": "delay1.sync", "to": "off"},
+                {"set": "delay1.time", "to": 250},
+                {"set": "delay1.feedback", "to": 70},
+                {"set": "delay1.mix", "to": 50},
+                {"set": "env1.sustain", "to": 100},
+                {"route": "macro1 -> filter1.cutoff", "depth": "60%"}]"#
+        }
+        "integrator" => {
+            r#"[{"add": "svf", "id": "filter1", "params": {"cutoff": 1000, "resonance": 30}},
+                {"add": "lfo", "id": "lfo1", "params": {"rate": "1Hz"}},
+                {"set": "env1.sustain", "to": 100},
+                {"route": "lfo1 -> filter1.cutoff", "depth": "30%"},
+                {"route": "macro1 -> lfo1.rate", "depth": "30%"}]"#
+        }
+        _ => unreachable!(),
+    };
+    let o = run(&["apply", &p, "--ops", ops]);
+    assert_eq!(o.code, 0, "{kind}: {}", o.stdout);
+    p
+}
+
+/// Held against causal on every case of the brief, one table (lane GFT). `GFT_WORKERS` (default 4) sets
+/// `--workers`; `GFT_CASES` (comma-separated prefixes) picks cases; `GFT_MODES` the fits (default `held,causal`;
+/// `causal1` is `--fit causal --sweeps 1`); `GFT_TABLE` appends the rows to a file.
+#[test]
+#[ignore = "lane GFT's measurement: many minutes; run with --ignored --nocapture"]
+fn fit_modes_table() {
+    let workers = std::env::var("GFT_WORKERS").unwrap_or_else(|_| "4".to_owned());
+    let pick = std::env::var("GFT_CASES").unwrap_or_default();
+    let wanted = |name: &str| pick.is_empty() || pick.split(',').any(|p| name.starts_with(p));
+    let modes_env = std::env::var("GFT_MODES").unwrap_or_else(|_| "held,causal".to_owned());
+    let modes: Vec<&str> = modes_env.split(',').collect();
+    println!(
+        "| case | fit | error median / p90 / max (% of the parameter) | lag ms | unmoved | fit | dense | simplified | points kept/dense | renders | audio s | wall s |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let s = Scratch::new("gesture_fit_modes");
+    let p = patch(&s);
+    // The pass tests (3 s, four marked moments).
+    for (key, name) in [(48u8, "pass C3"), (67, "pass G4")] {
+        if !wanted(name) {
+            continue;
+        }
+        let (main, tperf) = perfs(&s, key, 2.6, 3.0, PASS_MORPH, PASS_BREATH);
+        let wav = target(&s, &p, &tperf, &format!("pass-{key}.wav"));
+        let args = [
+            p.as_str(),
+            "--target",
+            &wav,
+            "--perf",
+            &main,
+            "--controls",
+            "macro1,macro2",
+            "--at",
+            "0.5=open vowel,1.2=closing,1.9=air,2.4",
+            "--tolerance",
+            "3",
+        ];
+        let (m, b) = (|t| at(PASS_MORPH, t), |t| at(PASS_BREATH, t));
+        let truths = [
+            Truth {
+                name: "morph",
+                at: &m,
+                scale: 100.0,
+            },
+            Truth {
+                name: "breath",
+                at: &b,
+                scale: 30.0,
+            },
+        ];
+        for &fit in &modes {
+            mode_row(name, fit, &workers, &args, &truths);
+        }
+    }
+    // The interaction case.
+    if wanted("interaction") {
+        let Interaction {
+            p: ip,
+            tp,
+            tperf,
+            main,
+            n0,
+        } = interaction(&s);
+        let m = |t| at(MORPH_I, t);
+        let c = move |t| n0 + 0.25 * at(CUT_I, t);
+        for controls in ["macro1", "macro1,filter1.cutoff"] {
+            let args = [
+                ip.as_str(),
+                "--target",
+                &tp,
+                "--target-perf",
+                &tperf,
+                "--perf",
+                &main,
+                "--controls",
+                controls,
+                "--at",
+                "0.4,1.0,1.6,2.2",
+                "--tolerance",
+                "3",
+            ];
+            let mut truths = vec![Truth {
+                name: "morph",
+                at: &m,
+                scale: 100.0,
+            }];
+            if controls.contains(',') {
+                truths.push(Truth {
+                    name: "cutoff",
+                    at: &c,
+                    scale: 100.0,
+                });
+            }
+            for &fit in &modes {
+                mode_row(
+                    &format!("interaction {controls}"),
+                    fit,
+                    &workers,
+                    &args,
+                    &truths,
+                );
+            }
+        }
+    }
+    // Longer phrases: the pass curves stretched, and new curves with fast moves.
+    for len in [6.0, 12.0, 24.0] {
+        let k = len / 3.0;
+        let sm: Vec<(f64, f64)> = PASS_MORPH.iter().map(|(t, v)| (t * k, *v)).collect();
+        let sb: Vec<(f64, f64)> = PASS_BREATH.iter().map(|(t, v)| (t * k, *v)).collect();
+        let fm = fast_curve(&fast_morph_block(), len);
+        let fb = fast_curve(FAST_BREATH_BLOCK, len);
+        let stretched_at = [0.5, 1.2, 1.9, 2.4]
+            .iter()
+            .map(|t| format!("{:.2}", t * k))
+            .collect::<Vec<_>>()
+            .join(",");
+        let fast_at = (0..(len / 3.0) as usize)
+            .flat_map(|b| [3.0 * b as f64 + 0.7, 3.0 * b as f64 + 2.3])
+            .map(|t| format!("{t:.2}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        for (kind, morph, breath, at_s) in [
+            ("stretched", &sm, &sb, &stretched_at),
+            ("fast", &fm, &fb, &fast_at),
+        ] {
+            let name = format!("{kind} {len:.0} s");
+            if !wanted(&name) {
+                continue;
+            }
+            let (main, tperf) = perfs(&s, 48, len - 0.4, len, morph, breath);
+            let wav = target(&s, &p, &tperf, &format!("{kind}-{len}.wav"));
+            let args = [
+                p.as_str(),
+                "--target",
+                &wav,
+                "--perf",
+                &main,
+                "--controls",
+                "macro1,macro2",
+                "--at",
+                at_s,
+                "--tolerance",
+                "3",
+            ];
+            let (m, b) = (|t| at(morph, t), |t| at(breath, t));
+            let truths = [
+                Truth {
+                    name: "morph",
+                    at: &m,
+                    scale: 100.0,
+                },
+                Truth {
+                    name: "breath",
+                    at: &b,
+                    scale: 30.0,
+                },
+            ];
+            for &fit in &modes {
+                mode_row(&name, fit, &workers, &args, &truths);
+            }
+        }
+    }
+    // Controls with memory: one macro, the fast morph curve over 6 s.
+    let fm = fast_curve(&fast_morph_block(), 6.0);
+    for kind in ["resonant", "follower", "echo", "integrator"] {
+        let name = format!("memory {kind}");
+        if !wanted(&name) {
+            continue;
+        }
+        let mp = memory_patch(&s, kind);
+        let notes = serde_json::json!([{"note": 48, "vel": 100, "on_s": 0.0, "off_s": 5.6}]);
+        let controls: Vec<Value> = fm
+            .iter()
+            .enumerate()
+            .map(|(i, (t, v))| serde_json::json!({"control": "macro1", "time_s": t, "value": v, "ramp": i > 0}))
+            .collect();
+        let tperf = s.write(
+            &format!("{kind}-target.perf.json"),
+            &serde_json::json!({"schema": "enth.perf/1", "notes": notes, "dur_s": 6.0, "controls": controls})
+                .to_string(),
+        );
+        let main = s.write(
+            &format!("{kind}.perf.json"),
+            &serde_json::json!({"schema": "enth.perf/1", "notes": notes, "dur_s": 6.0}).to_string(),
+        );
+        let wav = target(&s, &mp, &tperf, &format!("{kind}.wav"));
+        let args = [
+            mp.as_str(),
+            "--target",
+            &wav,
+            "--perf",
+            &main,
+            "--controls",
+            "macro1",
+            "--at",
+            "0.70,2.30,3.70,5.30",
+            "--tolerance",
+            "3",
+        ];
+        let m = |t| at(&fm, t);
+        let truths = [Truth {
+            name: "macro",
+            at: &m,
+            scale: 100.0,
+        }];
+        for &fit in &modes {
+            mode_row(&name, fit, &workers, &args, &truths);
+        }
     }
 }
