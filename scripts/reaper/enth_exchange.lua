@@ -22,8 +22,9 @@
 -- The exchange folder (ExtState "enth"/"exchange_dir" if set, else `enth-exchange` beside the project, else in
 -- REAPER's resource folder) holds, per instance, named after its FX GUID:
 --   <guid>.patch.json      the patch: exported here, edited or replaced by the agent, applied from here
---   <guid>.exchange.json   {"schema":"enth.exchange/3","fingerprint":…,"fx_guid":…,"format":…,"track":…,"fx_index":…,
---                           "host_params":[…],"event":"export"|"apply"|"undone"|"changed","at":"…Z","applied":null|{…}}
+--   <guid>.exchange.json   {"schema":"enth.exchange/3","fingerprint":…,"base":…,"fx_guid":…,"format":…,"track":…,
+--                           "fx_index":…,"host_params":[…],"event":"export"|"apply"|"undone"|"changed"|"not_loaded",
+--                           "at":"…Z","applied":null|{…},"not_loaded":null|{…}}
 --     `fingerprint` is the instance's after the event; `host_params` the parameters (0-71) automation drives, which the
 --     fingerprint leaves out; `applied` (after an apply) {"wrote": the applied patch's fingerprint, "before": the
 --     instance's before it, "exact": the plugin kept the file's text, "forced": written over a changed instance}.
@@ -33,10 +34,21 @@
 --     project state changes and the instance's fingerprint with it: `undone` (back to the patch from before the
 --     apply: an Edit > Undo), `changed` (another patch: an edit since), `apply` again (a redo); `applied` keeps the
 --     apply's facts. /2 records are the same without the last two events.
--- Apply refuses when the instance's fingerprint is no longer the one in the record (the sound was changed in REAPER
--- since the export), writes the patch inside one undo block ("enth: apply patch", after a checkpoint "enth: state
--- before apply" that holds the instance as it was, so one undo restores it exactly), and the caller verifies with
--- `finish_apply` once the plugin has taken it.
+--     `base` (lane FXA, 2026-12-15; additive within /3): the fingerprint the agent's next patch must be made from, the
+--     one apply checks. It is the instance's at the last export, or after the last apply (after one the plugin could
+--     not load: the instance's before it, which Edit > Undo gives back). The watch never changes it, so after an edit
+--     or an undo in REAPER `fingerprint` moves away from `base` and the next apply is refused until an export. A record
+--     without `base` (an older action's) counts its `fingerprint` as the base after `export` or `apply`; after
+--     `undone` or `changed` it says no base, and apply refuses it: export again.
+--     `not_loaded` (lane FXA; event `not_loaded` after an apply or a watch): the instance holds a patch its plugin
+--     could not load and plays its init patch instead. The plugin's saved state says so (its `enth` field's
+--     `patch_unloaded`: {"code","error","hint","engine","kinds"}, the plugin build's engine version and how many module
+--     kinds it knows), and the record carries that object. `null` when the patch loaded.
+-- Apply refuses when the instance's fingerprint is not the record's `base` (the sound was changed in REAPER since the
+-- export or apply the agent's patch was made from: export again, and have the agent rebuild its patch from that
+-- export), writes the patch inside one undo block ("enth: apply patch", after a checkpoint "enth: state before apply"
+-- that holds the instance as it was, so one undo restores it exactly), and the caller verifies with `finish_apply`
+-- once the plugin has taken it (or says the plugin could not load it).
 --
 -- With a time selection the export also captures the passage (lane CAP, `enth_capture.lua`), adding
 --   <guid>.capture.json   REAPER's account of what the instance plays there (enth.reaper-capture/1)
@@ -469,9 +481,9 @@ local function slurp(path)
   return text
 end
 
--- The exchange record (enth.exchange/3) after `event` ("export", "apply", "undone" or "changed"), `applied` the
--- apply's facts or nil.
-local function record(track, fx, st, event, applied)
+-- The exchange record (enth.exchange/3) after `event` ("export", "apply", "undone", "changed" or "not_loaded"),
+-- `applied` the apply's facts or nil, `base` the fingerprint the agent's next patch must be made from.
+local function record(track, fx, st, event, applied, base)
   local _, name = reaper.GetTrackName(track)
   local _, guid = M.id(track, fx)
   local ap = "null"
@@ -480,14 +492,15 @@ local function record(track, fx, st, event, applied)
       tostring(applied.exact), tostring(applied.forced))
   end
   return string.format(
-    '{"schema":"enth.exchange/3","fingerprint":"%s","fx_guid":"%s","format":"%s","track":"%s","fx_index":%d,'
-      .. '"host_params":[%s],"event":"%s","at":"%s","applied":%s}\n',
-    st.fingerprint, M.json_escape(guid), st.format, M.json_escape(name or ""), fx, table.concat(st.driven or {}, ","),
-    event, os.date("!%Y-%m-%dT%H:%M:%SZ"), ap)
+    '{"schema":"enth.exchange/3","fingerprint":"%s","base":"%s","fx_guid":"%s","format":"%s","track":"%s",'
+      .. '"fx_index":%d,"host_params":[%s],"event":"%s","at":"%s","applied":%s,"not_loaded":%s}\n',
+    st.fingerprint, base, M.json_escape(guid), st.format, M.json_escape(name or ""), fx,
+    table.concat(st.driven or {}, ","), event, os.date("!%Y-%m-%dT%H:%M:%SZ"), ap,
+    st.unloaded and st.unloaded.json or "null")
 end
 
 -- Writes <dir>/<guid>.patch.json (the patch as the plugin saved it) and <dir>/<guid>.exchange.json. Returns a table
--- {patch_file, record_file, fingerprint, format} or nil and why.
+-- {patch_file, record_file, fingerprint, format, unloaded} or nil and why.
 function M.export_to(dir, track, fx)
   local st, why = M.read(track, fx)
   if not st then return nil, why end
@@ -497,35 +510,73 @@ function M.export_to(dir, track, fx)
   local base = dir .. "/" .. id
   local ok, err = write(base .. ".patch.json", st.patch)
   if not ok then return nil, err end
-  ok, err = write(base .. ".exchange.json", record(track, fx, st, "export"))
+  ok, err = write(base .. ".exchange.json", record(track, fx, st, "export", nil, st.fingerprint))
   if not ok then return nil, err end
   return { patch_file = base .. ".patch.json", record_file = base .. ".exchange.json", fingerprint = st.fingerprint,
-    format = st.format }
+    format = st.format, unloaded = st.unloaded }
 end
 
--- Applies <dir>/<guid>.patch.json to the instance in one undo block, if its fingerprint is still the record's (or
--- `force`). Returns {before, wrote} or nil and why; then call `finish_apply` (the plugin may take a moment).
+-- The fingerprint the agent's patch was made from, by the record (lane FXA, review F1): its `base`; for a record an
+-- older action wrote (no `base`), its `fingerprint` after an export or an apply (/1 and /2 records name no other
+-- event). nil and the event when the record cannot say: an older watch rewrote `fingerprint` after an undo or an
+-- edit, so it is the instance's later state, not what the patch was made from.
+local function made_from(rec)
+  local base = rec:match('"base"%s*:%s*"([^"]*)"')
+  if base then return base end
+  local event = rec:match('"event"%s*:%s*"([^"]*)"')
+  if event == nil or event == "export" or event == "apply" then
+    return rec:match('"fingerprint"%s*:%s*"([^"]*)"')
+  end
+  return nil, event
+end
+
+M.MAX_PATCH_BYTES = 1 << 20 -- the plugin's cap on its `patch` field (crates/enth-session/src/state.rs)
+
+local AGAIN = 'Run "enth: export patch" again, have the agent rebuild its patch from that export, then apply'
+
+-- Applies <dir>/<guid>.patch.json to the instance in one undo block, if the instance is still at the record's `base`
+-- (or `force`). Returns {before, wrote, base (the folder and GUID), from, forced, format}, or nil, why and, when the
+-- file holds the instance's patch already, true (nothing to apply); then call `finish_apply` (the plugin may take a
+-- moment).
 function M.apply_from(dir, track, fx, force)
   local st, why = M.read(track, fx)
   if not st then return nil, why end
   local base = dir .. "/" .. M.id(track, fx)
-  local patch = slurp(base .. ".patch.json")
-  if not patch then return nil, "no " .. base .. ".patch.json: export first" end
+  local file = base .. ".patch.json"
+  local patch = slurp(file)
+  if not patch then return nil, "no " .. file .. ": export first" end
   patch = patch:gsub("^%s+", ""):gsub("%s+$", "")
-  if patch:sub(1, 1) ~= "{" then return nil, base .. ".patch.json is not a patch" end
+  if patch:sub(1, 1) ~= "{" then return nil, file .. " is not a patch" end
+  if #patch > M.MAX_PATCH_BYTES then
+    return nil, string.format("%s holds %d bytes, more than the plugin takes (%d): nothing was written", file, #patch,
+      M.MAX_PATCH_BYTES)
+  end
+  local wrote = M.fingerprint(patch, st.driven)
+  if wrote == st.fingerprint then
+    return nil, string.format("%s holds the instance's patch (%s)", file, wrote), true
+  end
   local rec = slurp(base .. ".exchange.json") or ""
-  local expected = rec:match('"fingerprint"%s*:%s*"([^"]*)"')
+  local from, event = made_from(rec)
   if not force then
-    if not expected then return nil, "no fingerprint in " .. base .. ".exchange.json: export first" end
-    local scheme = M.fingerprint_scheme(expected)
+    if not from then
+      if event then
+        return nil, string.format('%s.exchange.json was written by an older enth action after the instance changed in '
+          .. 'REAPER (event "%s"), so it does not say which patch the agent\'s patch was made from. Nothing was '
+          .. "written. %s", base, event, AGAIN)
+      end
+      return nil, "no fingerprint in " .. base .. ".exchange.json: export first"
+    end
+    local scheme = M.fingerprint_scheme(from)
     if scheme ~= 2 then
       return nil, string.format("the export's fingerprint %s is %s: export again with this script and apply the "
-        .. "agent's patch to that export (nothing was written)", expected,
+        .. "agent's patch to that export (nothing was written)", from,
         scheme == 1 and "of scheme 1 (an older enth), which counted automated values" or "not one enth gives")
     end
-    if expected ~= st.fingerprint then
-      return nil, string.format("stale fingerprint: the instance has %s, the export had %s; its patch changed in REAPER since. "
-        .. "Export again and merge, or force", st.fingerprint, expected)
+    if from ~= st.fingerprint then
+      return nil, string.format("stale fingerprint: the instance's patch changed in REAPER (an edit, an undo or "
+        .. "another apply) since the export or apply the agent's patch was made from: the instance has %s, the "
+        .. "patch was made from %s. Nothing was written. %s (or set the ExtState enth/apply_force to 1 to write over "
+        .. "the change)", st.fingerprint, from, AGAIN)
     end
   end
   -- REAPER's undo keeps a snapshot of the project at each undo point, and an undo goes back to the snapshot of the
@@ -539,12 +590,14 @@ function M.apply_from(dir, track, fx, force)
   local ok = reaper.TrackFX_SetNamedConfigParm(track, fx, st.key, M.state_with(st, patch))
   reaper.Undo_EndBlock2(0, M.UNDO_NAME, M.UNDO_STATE_FX)
   if not ok then return nil, "REAPER refused the state" end
-  return { before = st.fingerprint, wrote = M.fingerprint(patch, st.driven), base = base,
-    forced = expected ~= st.fingerprint }
+  return { before = st.fingerprint, wrote = wrote, base = base, from = from, forced = from ~= st.fingerprint,
+    format = st.format }
 end
 
--- After `apply_from`: true and the new fingerprint once the plugin holds a patch other than the one it had (or the
--- same one when the file was unchanged), with the record and the patch file brought up to date; false while not yet.
+-- After `apply_from`: true, the new fingerprint, whether the plugin kept the file's text, and (lane FXA, review F2)
+-- the plugin's `patch_unloaded` object when it could not load the patch (it plays its init patch: Edit > Undo), once
+-- the plugin holds a patch other than the one it had; the record and the patch file are brought up to date. false
+-- while not yet.
 function M.finish_apply(track, fx, applied)
   local st = M.read(track, fx)
   if not st then return false end
@@ -553,8 +606,13 @@ function M.finish_apply(track, fx, applied)
   applied.facts = { wrote = applied.wrote, before = applied.before, exact = st.fingerprint == applied.wrote,
     forced = applied.forced }
   applied.after = st.fingerprint
-  write(applied.base .. ".exchange.json", record(track, fx, st, "apply", applied.facts))
-  return true, st.fingerprint, st.fingerprint == applied.wrote
+  applied.unloaded = st.unloaded
+  -- The base the agent's next patch is made from: the applied patch; when it did not load, the patch from before it
+  -- (what Edit > Undo gives back, and what the agent's patch was made from).
+  applied.made = st.unloaded and applied.before or st.fingerprint
+  applied.last = { b64 = st.b64, driven = table.concat(st.driven, ","), event = st.unloaded and "not_loaded" or "apply" }
+  write(applied.base .. ".exchange.json", record(track, fx, st, applied.last.event, applied.facts, applied.made))
+  return true, st.fingerprint, st.fingerprint == applied.wrote, st.unloaded
 end
 
 -- After `finish_apply` (lane ENV, 2026-12-15): keeps the record true while the project stays open. Each time REAPER's
@@ -562,7 +620,7 @@ end
 -- GUID) is read; when its fingerprint is no longer the one the record has, the record is rewritten: `undone` when it
 -- is the fingerprint from before the apply, `apply` when it is the applied one again, else `changed`. It stops when
 -- the project or the instance is gone, or a newer export or apply of the instance takes over (ExtState
--- "enth"/"watch:<guid>"). An edit REAPER makes no state change for (a change inside the plugin's own window that the
+-- "enth"/"watch:<guid>"). `base` stays the apply's. An edit REAPER makes no state change for (a change inside the plugin's own window that the
 -- plugin does not report) is seen at the next state change, not before.
 function M.watch(track, fx, applied)
   local id, guid = M.id(track, fx)
@@ -594,7 +652,7 @@ function M.watch(track, fx, applied)
         if st.fingerprint == applied.after then event = "apply" elseif st.fingerprint == applied.before then
           event = "undone"
         end
-        write(applied.base .. ".exchange.json", record(track, at, st, event, applied.facts))
+        write(applied.base .. ".exchange.json", record(track, at, st, event, applied.facts, applied.made))
       end
     end
     reaper.defer(tick)

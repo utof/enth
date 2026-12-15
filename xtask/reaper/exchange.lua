@@ -15,6 +15,8 @@
 --           envelopes' values there: scheme 1's fingerprint changed) and not the fingerprint; saved at both
 --           positions (exchange-<tag>-cursor0.rpp, -cursor3.rpp); a hand move of the automated macro 1 is not
 --           counted; an export record with a scheme-1 fingerprint is refused.
+--           Lane FXA, after the shipped actions: F1 (a musician's move after an apply refuses the next apply; an
+--           export and a candidate rebuilt from it go in).
 --   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
 --           wrote (exchange-<tag>-cli.rpp), with its MIDI.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
@@ -182,6 +184,69 @@ local function cursor_phase(track, fx, dir, a_text, done_fn)
   end)
 end
 
+-- Lane FXA (review F1): after a live apply, a change the musician makes in REAPER must stop the next apply. The
+-- apply action leaves a watch running that rewrites the record when the project changes; the next apply must still
+-- see that the instance is no longer what the agent's candidate was built on. Then the way on: export again, and the
+-- candidate built on that export goes in. Ends with the instance holding A, macro 2 at 0.
+local function f1_phase(track, fx, dir, a_text, b_text, done_fn)
+  local id = X.id(track, fx)
+  local rec_path, patch_path = dir .. "/" .. id .. ".exchange.json", dir .. "/" .. id .. ".patch.json"
+  local applied_fp = X.read(track, fx).fingerprint
+  -- The musician moves macro 2 (no envelope drives it) after the apply; REAPER records it as an undo point.
+  reaper.TrackFX_SetParamNormalized(track, fx, MACRO_2, 0.7)
+  reaper.Undo_OnStateChange("enth test: macro 2 moved")
+  wait(2.5, function()
+    local moved = X.read(track, fx)
+    local rec = slurp(rec_path)
+    data("f1-record-after-change", rec:gsub("\n", ""))
+    check("f1-watch-follows-the-change", moved.fingerprint ~= applied_fp
+      and rec:find('"event":"changed"', 1, true) ~= nil
+      and rec:find('"fingerprint":"' .. moved.fingerprint .. '"', 1, true) ~= nil,
+      applied_fp .. " -> " .. moved.fingerprint .. "; " .. rec:gsub("\n", ""))
+    -- The agent's next candidate (built on the applied patch, A) is dropped in, and apply runs.
+    assert(io.open(patch_path, "wb")):write(b_text):close()
+    local undo_before = reaper.Undo_CanUndo2(0)
+    local applied, why = X.apply_from(dir, track, fx, false)
+    check("f1-change-after-apply-refused", applied == nil and why ~= nil and why:find("stale", 1, true) ~= nil
+      and reaper.Undo_CanUndo2(0) == undo_before,
+      applied and ("APPLIED over the musician's move: " .. applied.before .. " -> " .. applied.wrote) or tostring(why))
+    data("f1-refusal", tostring(why))
+    local function then_on(fn)
+      if not applied then return fn() end
+      -- The unchanged code wrote B over the move: take it back, so the scenario goes on from where it would.
+      wait_until(function() return X.finish_apply(track, fx, applied) end, 4, 0.1, function()
+        reaper.Undo_DoUndo2(0)
+        wait_until(function() return X.read(track, fx).fingerprint == moved.fingerprint end, 4, 0.1, function() fn() end)
+      end)
+    end
+    then_on(function()
+      -- The way on: export again (a new base), the candidate rebuilt on that export, apply.
+      local exported = X.export_to(dir, track, fx)
+      local base_text = slurp(exported.patch_file)
+      local rebuilt = base_text:gsub('"semi":0%.0', '"semi":7.0', 1)
+      assert(io.open(patch_path, "wb")):write(rebuilt):close()
+      local again, why2 = X.apply_from(dir, track, fx, false)
+      check("f1-apply-after-export-accepted", again ~= nil, tostring(why2))
+      wait_until(function() return again ~= nil and X.finish_apply(track, fx, again) end, 4, 0.1, function(took)
+        local now = X.read(track, fx)
+        -- The rebuilt candidate came from the export after the move, so the move is in it.
+        check("f1-rebuilt-candidate-keeps-the-change", took and now.patch == rebuilt and rebuilt ~= base_text
+          and base_text ~= a_text, string.format("%s: took %s, holds the rebuilt text %s, the export after the move "
+            .. "differs from A %s; export %s, moved %s", now.fingerprint, tostring(took), tostring(now.patch == rebuilt),
+            tostring(base_text ~= a_text), exported.fingerprint, moved.fingerprint))
+        reaper.Undo_DoUndo2(0)
+        wait_until(function() return X.read(track, fx).fingerprint == moved.fingerprint end, 4, 0.1, function()
+          reaper.TrackFX_SetParamNormalized(track, fx, MACRO_2, 0.0)
+          wait_until(function() return X.read(track, fx).patch == a_text end, 4, 0.1, function(back)
+            check("f1-back-to-a", back, X.read(track, fx).fingerprint)
+            done_fn()
+          end)
+        end)
+      end)
+    end)
+  end)
+end
+
 local function build()
   pure_checks()
   local track, fx = new_project_with_fx()
@@ -269,7 +334,9 @@ local function build()
               end, 4, 0.1, function(applied)
                 check("action-apply", applied and reaper.Undo_CanUndo2(0) == X.UNDO_NAME,
                   (table.concat(said2):gsub("\n", " ")) .. " / undo " .. tostring(reaper.Undo_CanUndo2(0)))
-                cursor_phase(track, fx, dir, a_text, finish)
+                f1_phase(track, fx, dir, a_text, b_text, function()
+                  cursor_phase(track, fx, dir, a_text, finish)
+                end)
               end)
             end)
           end)
@@ -301,6 +368,5 @@ local function reopen()
   finish()
 end
 
-safe(function()
-  if phase == "build" then build() else reopen() end
-end)()
+local phases = { build = build, reopen = reopen }
+safe(phases[phase])()
