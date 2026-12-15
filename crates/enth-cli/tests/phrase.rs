@@ -2573,6 +2573,68 @@ fn an_asset_layer_is_not_taken_to_play_the_notes() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// F7 (rv3): refine pinned only `Offset`/`Keytrack` pitch keys; an `attack` layer's `root` and `track` stayed free
+/// and were guarded only by the estimate, which misses an octave. The judge first: the attack layer alone, `root` 48
+/// against the reference's 60 (an octave up, the whole patch). Then refine with `--free attack1` from the saw and the
+/// attack layer towards a target that is the same patch with the attack layer an octave up.
+#[test]
+fn refine_never_moves_an_asset_layer_an_octave_unseen() {
+    let s = Scratch::new("phrase_refine_root");
+    let k = saw_kit(&s);
+    let alone = attack_patch(&s, "alone.patch.json", r#""track":true,"root":60"#, false);
+    let alone_up = attack_patch(&s, "alone-up.patch.json", r#""track":true,"root":48"#, false);
+    let j = judge_full(&alone_up, &k.bare, Some(&alone));
+    eprintln!("{}", verdict_line("root 60 -> 48 judged", &j.overall, &[]));
+    let start = attack_patch(&s, "start.patch.json", r#""track":true,"root":60"#, true);
+    let up = attack_patch(&s, "up.patch.json", r#""track":true,"root":48"#, true);
+    let target_patch = std::fs::read_to_string(&up).unwrap();
+    let (l, r) = render(&target_patch, SUB_PERF);
+    let track = s.path("up.wav");
+    write_wav(&track, &l, &r);
+    let spec = s.write(
+        "root.phrase.json",
+        &std::fs::read_to_string(&k.bare)
+            .unwrap()
+            .replace(&s.path("saw.wav"), &track),
+    );
+    let o = run(&[
+        "phrase", "refine", &start, "--spec", &spec, "--free", "attack1", "--budget", "60",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let rf: PhraseRefineOut = serde_json::from_str(&o.stdout).unwrap();
+    let pinned: Vec<String> = rf
+        .free
+        .pinned
+        .iter()
+        .map(|p| format!("{} ({})", p.addr, p.why))
+        .collect();
+    eprintln!(
+        "PHRASE: refine --free attack1: free {:?} pinned {pinned:?} changes {:?} -> {} {:?} feasible {}",
+        rf.free.free.addrs,
+        rf.changes
+            .iter()
+            .map(|c| format!("{} {:?} -> {:?}", c.target, c.from, c.to))
+            .collect::<Vec<_>>(),
+        rf.score.verdict,
+        rf.score.flags,
+        rf.feasible
+    );
+    let mut wrong = Vec::new();
+    if !j.overall.flags.contains(&"notes_changed".to_owned()) {
+        wrong.push(format!("judge: the layer an octave up kept its notes: {:?}", j.overall));
+    }
+    for key in ["attack1.root", "attack1.track"] {
+        let why = rf.free.pinned.iter().find(|p| p.addr == key).map(|p| p.why.as_str());
+        if why != Some("tuning") {
+            wrong.push(format!("refine: {key} not pinned as tuning ({why:?})"));
+        }
+        if rf.changes.iter().any(|c| c.target == key) {
+            wrong.push(format!("refine moved {key}: {:?}", rf.score));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// F8 (rv3): the output schema said `drown_db` "0 or more drowns it", while the guard fires at 3 dB (and, with a
 /// reference, 3 dB over the reference's).
 #[test]

@@ -2096,13 +2096,15 @@ fn refine_macros(a: &RefineArgs, l: &Loaded, start: &Patch) -> Result<Vec<MacroI
 
 /// The free set: `--free` minus `--protect`, what macros drive and the tuning (unless named by address).
 /// A parameter that moves a pitched component's fundamental by its value or by key tracking (`semi`, `fine`, a
-/// resonator's `keytrack`; the judge's table of pitch facts): pinned in a refine unless named.
+/// resonator's `keytrack`, an asset layer's `track` and `root`; the judge's table of pitch facts): pinned in a refine
+/// unless named. Lane FXJ (rv3 F7) added `track` and `root`: free, the search moved an attack layer three octaves
+/// (`root` 60 -> 24) and called it feasible.
 fn is_tuning(p: &Patch, addr: &ParamAddr) -> bool {
     addr.module_id()
         .and_then(|id| p.find(id))
         .and_then(|(_, m)| facts::of(m.kind))
         .and_then(|f| f.pitch.iter().find(|k| k.key == addr.param()))
-        .is_some_and(|k| matches!(k.how, How::Offset | How::Keytrack))
+        .is_some_and(|k| matches!(k.how, How::Offset | How::Keytrack | How::FromRoot))
 }
 
 fn refine_free(
