@@ -9,9 +9,10 @@
 //! Times in a [`Performance`] are seconds; they become frames as `round(t · sample_rate)` in `f64`, and the engine
 //! applies each event at the first 32-frame segment boundary at or after its frame. Events at the same frame apply
 //! in this order: automation first, then controls (macros and the mod wheel) in performance order, then bends in
-//! performance order, then notes in performance order, each note's on before its off, then note pitch moves in
-//! performance order. The tempo events (the performance's `tempo_bpm` at time 0, then
-//! its `tempo_changes`) come before all of these at the same frame.
+//! performance order, then channel pressure and then channel timbre moves in performance order, then notes in
+//! performance order, each note's on before its off, then note pitch, note pressure and note timbre moves in
+//! performance order. The tempo events (the performance's `tempo_bpm` at time 0, then its `tempo_changes`) come before
+//! all of these at the same frame.
 //!
 //! **Pitch (lane PB).** [`Performance::bends`] is MIDI pitch bend on channel 0, where every performance note plays:
 //! it moves every note, playing or started later. [`Performance::note_pitch`] moves one note (CLAP note expression
@@ -20,6 +21,13 @@
 //! such steps, one per 32-frame segment boundary. Bend moves go after the controls and note pitch moves after the notes
 //! on the same frame, so a bend at a note-on's frame starts the note bent, and a note's own move at its note-on's frame
 //! reaches it. A performance without them renders the bits it always did.
+//!
+//! **Pressure and timbre (lane MPE).** [`Performance::pressure`] and [`Performance::timbre`] are channel 0's MIDI
+//! channel pressure and CC 74, [`Performance::note_pressure`] and [`Performance::note_timbre`] one note's own (CLAP
+//! note expressions, polyphonic key pressure, or an MPE member channel's): the `pressure` and `timbre` modulation
+//! sources, ramped like the pitch (`enth_engine::expression`), ordered like the bends and the note pitch moves. An
+//! MPE performance needs no zones here: the zone master's values are the channel's, and each note's member values,
+//! frozen at its note-off, are its own, which sum exactly as the plugin's MPE zone does.
 //!
 //! **Tempo (S2a, lane TMP).** [`Performance::tempo_bpm`] is a render input like the notes: the renderer sends it to
 //! the engine as a tempo event at frame 0 (and each of [`Performance::tempo_changes`] at its time), so it applies at
@@ -147,7 +155,11 @@ impl Controller {
         match src {
             ModSource::Macro(i) => Some(Controller::Macro(*i)),
             ModSource::ModWheel => Some(Controller::ModWheel),
-            ModSource::Velocity | ModSource::Key | ModSource::Module(_) => None,
+            ModSource::Velocity
+            | ModSource::Key
+            | ModSource::Pressure
+            | ModSource::Timbre
+            | ModSource::Module(_) => None,
         }
     }
 }
@@ -229,6 +241,35 @@ pub struct NotePitch {
     pub semitones: f32,
 }
 
+/// A channel expression move (lane MPE): from `time_s` on, MIDI channel 0, where every performance note plays, has
+/// the pressure (0–1) or the timbre (−1..1, 0 at rest) `value`; it reaches every note, playing, released or started
+/// later, and adds to each note's own [`NoteExpression`] (`enth_engine::expression`). What a plugin gets from MIDI
+/// channel pressure is `enth_engine::midi::pressure_value(raw)`, from CC 74 `enth_engine::midi::timbre_value(raw)`:
+/// a performance that means to match one uses those functions (the CLI's `perf` does). As an MPE performance it is
+/// the zone master channel's value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelExpression {
+    /// Time in seconds, `>= 0`.
+    pub time_s: f64,
+    /// Pressure 0–1, or timbre −1..1.
+    pub value: f32,
+}
+
+/// A per-note expression move (lane MPE; CLAP note expression pressure or brightness, MIDI polyphonic key pressure, or
+/// an MPE member channel's pressure or CC 74): from `time_s` on, note `note` (its index in [`Performance::notes`]) has
+/// its own pressure (0–1) or timbre (−1..1) `value`, on top of the channel's [`ChannelExpression`]. It must come at
+/// or after the note's note-on frame; after the note-off it still moves the note's release while it sounds (an MPE
+/// member value is frozen at the note-off: the CLI's importers stop the curve there).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoteExpression {
+    /// Time in seconds, `>= 0`, at or after the note's note-on.
+    pub time_s: f64,
+    /// The note, as its index in [`Performance::notes`].
+    pub note: usize,
+    /// Pressure 0–1, or timbre −1..1.
+    pub value: f32,
+}
+
 /// The largest pitch offset a [`Bend`] or a [`NotePitch`] may carry, in semitones (the engine's clamp).
 pub const MAX_PITCH_OFFSET: f32 = enth_engine::pitch::MAX_OFFSET;
 
@@ -273,12 +314,30 @@ pub fn curve_moves(
     sample_rate: u32,
     semitones: impl Fn(f64) -> f32,
 ) -> Vec<(f64, f32)> {
+    let end_s = points.last().map_or(from_s, |p| p.time_s);
+    segment_moves(from_s, until_s, end_s, sample_rate, |t| {
+        semitones((offset_cents + curve_at(points, t)) / 100.0)
+    })
+}
+
+/// The steps that play any curve `value(t)` (lane MPE: pressure and timbre; [`curve_moves`] for pitch): sampled at
+/// `from_s`, then at every 32-frame segment boundary after it up to the first boundary at or after `end_s` (the
+/// curve's last point) and before `until_s`. A sample equal to the previous one, starting from 0, gives no step.
+/// Returns `(time_s, value)` in time order.
+#[must_use]
+pub fn segment_moves(
+    from_s: f64,
+    until_s: f64,
+    end_s: f64,
+    sample_rate: u32,
+    value: impl Fn(f64) -> f32,
+) -> Vec<(f64, f32)> {
     let sr = f64::from(sample_rate);
     let seg = enth_engine::SEG as u64;
     let mut out = Vec::new();
     let mut last = 0.0f32;
     let mut push = |t: f64, out: &mut Vec<(f64, f32)>| {
-        let v = semitones((offset_cents + curve_at(points, t)) / 100.0);
+        let v = value(t);
         if v.to_bits() != last.to_bits() {
             last = v;
             out.push((t, v));
@@ -288,7 +347,6 @@ pub fn curve_moves(
         return out;
     }
     push(from_s, &mut out);
-    let end_s = points.last().map_or(from_s, |p| p.time_s);
     let mut b = ((from_s * sr).round() as u64 / seg + 1) * seg;
     loop {
         let t = b as f64 / sr;
@@ -329,12 +387,30 @@ pub struct Performance {
     pub bends: Vec<Bend>,
     /// Per-note pitch moves (lane PB), in any order (same-frame moves apply in this order). Empty by default.
     pub note_pitch: Vec<NotePitch>,
+    /// Pressure moves of channel 0 (lane MPE), 0–1, in any order. Empty by default.
+    pub pressure: Vec<ChannelExpression>,
+    /// Timbre moves of channel 0 (lane MPE), −1..1, in any order. Empty by default.
+    pub timbre: Vec<ChannelExpression>,
+    /// Per-note pressure moves (lane MPE), 0–1, in any order. Empty by default.
+    pub note_pressure: Vec<NoteExpression>,
+    /// Per-note timbre moves (lane MPE), −1..1, in any order. Empty by default.
+    pub note_timbre: Vec<NoteExpression>,
 }
 
 pub use tempo::{DEFAULT_TEMPO_BPM, MAX_TEMPO_BPM, MIN_TEMPO_BPM, is_valid as tempo_is_valid};
 
 /// The 14-bit MIDI pitch bend conversions the plugin uses (lane PB), for performances that mean to match a MIDI bend.
 pub use enth_engine::pitch::{BEND_CENTRE, BEND_MAX, bend_semitones, bend_value};
+
+/// The 7-bit MIDI pressure and CC 74 conversions the plugin uses (lane MPE), for performances that mean to match MIDI.
+pub use enth_engine::midi::{pressure_raw, pressure_value, timbre_raw, timbre_value};
+
+/// The MIDI expression state machine the plugin runs (lane MPE), for importers that read MIDI the same way, and the
+/// MPE zone layout.
+pub use enth_engine::{
+    expression::{Role, Zones},
+    midi,
+};
 
 impl Default for Performance {
     fn default() -> Self {
@@ -347,6 +423,10 @@ impl Default for Performance {
             tempo_changes: Vec::new(),
             bends: Vec::new(),
             note_pitch: Vec::new(),
+            pressure: Vec::new(),
+            timbre: Vec::new(),
+            note_pressure: Vec::new(),
+            note_timbre: Vec::new(),
         }
     }
 }
@@ -566,8 +646,12 @@ pub fn render_with_stereo(
             + perf.automation.len()
             + perf.controls.len()
             + perf.bends.len()
+            + perf.pressure.len()
+            + perf.timbre.len()
             + 2 * perf.notes.len()
-            + perf.note_pitch.len(),
+            + perf.note_pitch.len()
+            + perf.note_pressure.len()
+            + perf.note_timbre.len(),
     );
     events.push((
         0,
@@ -631,6 +715,31 @@ pub fn render_with_stereo(
             },
         ));
     }
+    for (lane, moves, lo) in [
+        ("pressure", &perf.pressure, 0.0f32),
+        ("timbre", &perf.timbre, -1.0),
+    ] {
+        for m in moves {
+            if !(m.time_s.is_finite() && m.time_s >= 0.0 && (lo..=1.0).contains(&m.value)) {
+                return Err(RenderError::BadPerformance(format!(
+                    "{lane} move to {} at time {}: times are finite and >= 0, values {lo}-1",
+                    m.value, m.time_s
+                )));
+            }
+            let kind = if lane == "pressure" {
+                EventKind::ChannelPressure {
+                    channel: 0,
+                    value: m.value,
+                }
+            } else {
+                EventKind::ChannelTimbre {
+                    channel: 0,
+                    value: m.value,
+                }
+            };
+            events.push((to_frame(m.time_s), kind));
+        }
+    }
     for (i, n) in perf.notes.iter().enumerate() {
         let times_ok =
             n.on_s.is_finite() && n.off_s.is_finite() && n.on_s >= 0.0 && n.off_s >= n.on_s;
@@ -676,6 +785,43 @@ pub fn render_with_stereo(
                 semitones: p.semitones,
             },
         ));
+    }
+    for (lane, moves, lo) in [
+        ("pressure", &perf.note_pressure, 0.0f32),
+        ("timbre", &perf.note_timbre, -1.0),
+    ] {
+        for m in moves {
+            let Some(n) = perf.notes.get(m.note) else {
+                return Err(RenderError::BadPerformance(format!(
+                    "note {lane} move for note {}: the performance has {} notes",
+                    m.note,
+                    perf.notes.len()
+                )));
+            };
+            let ok = m.time_s.is_finite()
+                && m.time_s >= 0.0
+                && (lo..=1.0).contains(&m.value)
+                && to_frame(m.time_s) >= to_frame(n.on_s);
+            if !ok {
+                return Err(RenderError::BadPerformance(format!(
+                    "note {} {lane} move to {} at time {}: times are finite and at or after the note-on ({} s), values {lo}-1",
+                    m.note, m.value, m.time_s, n.on_s
+                )));
+            }
+            let key = NoteKey::new(n.key, i32::try_from(m.note).unwrap_or(i32::MAX));
+            let kind = if lane == "pressure" {
+                EventKind::NotePressure {
+                    key,
+                    value: m.value,
+                }
+            } else {
+                EventKind::NoteTimbre {
+                    key,
+                    value: m.value,
+                }
+            };
+            events.push((to_frame(m.time_s), kind));
+        }
     }
     events.sort_by_key(|(frame, _)| *frame);
 

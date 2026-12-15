@@ -142,7 +142,8 @@ pub enum Dead {
     BeyondHold,
     /// A release longer than the phrase's tail.
     BeyondTail,
-    /// A route from the mod wheel or a macro: the phrase never moves them, so it is a fixed offset.
+    /// A route from the mod wheel, a macro, `pressure` or `timbre`: the phrase never moves them, so it is a fixed
+    /// offset.
     NoControls,
     /// A route of depth 0.
     ZeroDepth,
@@ -807,7 +808,9 @@ fn route_visibility(
             return Visibility::Dead(Dead::OneVelocity);
         }
         ModSource::Key if !phrase.has_pitch_change() => return Visibility::Dead(Dead::OneKey),
-        ModSource::ModWheel | ModSource::Macro(_) => return Visibility::Dead(Dead::NoControls),
+        ModSource::ModWheel | ModSource::Macro(_) | ModSource::Pressure | ModSource::Timbre => {
+            return Visibility::Dead(Dead::NoControls);
+        }
         ModSource::Velocity | ModSource::Key => {}
     }
     // Every destination is classified by now, modulators included (a modulator that is not live is `Unrouted`).

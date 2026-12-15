@@ -22,7 +22,7 @@ use enth_session::state::{
     INSTANCE_STEPS, MAX_FIELD_BYTES, STATE_VERSION, decode_patch, encode_patch, instance_version,
 };
 use enth_session::{
-    GameState, InstanceState, LearnState, PresetState, STATE_SCHEMA, SavedState, Session,
+    GameState, InstanceState, LearnState, MpeZones, PresetState, STATE_SCHEMA, SavedState, Session,
     ShellRequest, StateError,
 };
 
@@ -155,7 +155,8 @@ fn load_instance_reports_the_bypass_to_the_shell() {
         requests,
         vec![
             ShellRequest::MonitorBypass(true),
-            ShellRequest::BendRange(2)
+            ShellRequest::BendRange(2),
+            ShellRequest::Mpe(MpeZones::OFF)
         ]
     );
 }
@@ -896,7 +897,8 @@ fn the_bend_range_is_saved_only_when_it_is_not_the_default() {
         requests,
         vec![
             ShellRequest::MonitorBypass(false),
-            ShellRequest::BendRange(48)
+            ShellRequest::BendRange(48),
+            ShellRequest::Mpe(MpeZones::OFF)
         ]
     );
     // Back to the default: the object goes, the bytes are the old ones.
@@ -922,6 +924,82 @@ fn the_bend_range_is_saved_only_when_it_is_not_the_default() {
         assert_eq!(
             (state.bend_range(), state.monitor.fx_bypass),
             (range, true),
+            "{tail}"
+        );
+    }
+}
+
+/// Lane MPE: the MPE mode is saved in the `midi` object only when on (a state that never set it keeps its bytes),
+/// kept by a bend range change, reported to the shell when it changes and on every load, normalised as the MPE
+/// Configuration Message would leave it, and an older state loads as off.
+#[test]
+fn the_mpe_mode_is_saved_only_when_it_is_on() {
+    let mut session = Session::default();
+    assert_eq!(session.instance().mpe(), MpeZones::OFF);
+    session.set_mpe(MpeZones::OFF);
+    assert_eq!(session.drain_requests().count(), 0, "no change, no request");
+    let lower = MpeZones {
+        lower: 15,
+        upper: 0,
+    };
+    session.set_mpe(lower);
+    session.set_mpe(lower);
+    let requests: Vec<_> = session.drain_requests().collect();
+    assert_eq!(requests, vec![ShellRequest::Mpe(lower)]);
+    let text = session.instance().to_json();
+    assert!(
+        text.ends_with(r#","midi":{"bend_range":2,"mpe":{"lower":15,"upper":0}}}"#),
+        "{text}"
+    );
+    // A bend range change keeps it; it keeps the bend range.
+    session.set_bend_range(12);
+    assert_eq!(session.instance().mpe(), lower);
+    let mut other = Session::default();
+    other.load_instance(&session.instance().to_json());
+    assert_eq!(
+        (other.instance().bend_range(), other.instance().mpe()),
+        (12, lower)
+    );
+    let requests: Vec<_> = other.drain_requests().collect();
+    assert_eq!(
+        requests,
+        vec![
+            ShellRequest::MonitorBypass(false),
+            ShellRequest::BendRange(12),
+            ShellRequest::Mpe(lower)
+        ]
+    );
+    // Off again with the default range: the object goes, the bytes are the old ones.
+    session.set_bend_range(2);
+    session.set_mpe(MpeZones::OFF);
+    assert_eq!(
+        session.instance().to_json(),
+        InstanceState::default().to_json()
+    );
+    // Overlapping zones: the lower one shrinks; counts above 15 read as 15.
+    session.set_mpe(MpeZones {
+        lower: 10,
+        upper: 7,
+    });
+    assert_eq!(session.instance().mpe(), MpeZones { lower: 7, upper: 7 });
+    for (tail, zones) in [
+        (r#","midi":{"bend_range":12}"#, MpeZones::OFF),
+        (
+            r#","midi":{"bend_range":2,"mpe":{"upper":20}}"#,
+            MpeZones {
+                lower: 0,
+                upper: 15,
+            },
+        ),
+        (r#","midi":{"bend_range":2,"mpe":"on"}"#, MpeZones::OFF),
+        ("", MpeZones::OFF),
+    ] {
+        let text =
+            format!(r#"{{"schema":"enth.plugin-state/1","monitor":{{"fx_bypass":true}}{tail}}}"#);
+        let (state, _) = InstanceState::from_json(&text).unwrap();
+        assert_eq!(
+            (state.mpe(), state.monitor.fx_bypass),
+            (zones, true),
             "{tail}"
         );
     }

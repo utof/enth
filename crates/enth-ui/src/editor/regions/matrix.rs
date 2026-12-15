@@ -106,7 +106,8 @@ impl MatrixView {
     }
 }
 
-/// Generators (audio routes) and modulators in patch order, then velocity, key, the mod wheel, macros by index.
+/// Generators (audio routes) and modulators in patch order, then velocity, key, the mod wheel, macros by index,
+/// pressure and timbre.
 fn source_rank(patch: &Patch, src: &ModSource) -> (u8, usize) {
     match src {
         ModSource::Module(id) => match patch.generators.iter().position(|m| &m.id == id) {
@@ -124,6 +125,8 @@ fn source_rank(patch: &Patch, src: &ModSource) -> (u8, usize) {
         ModSource::Key => (3, 0),
         ModSource::ModWheel => (4, 0),
         ModSource::Macro(i) => (5, i.get()),
+        ModSource::Pressure => (6, 0),
+        ModSource::Timbre => (7, 0),
     }
 }
 

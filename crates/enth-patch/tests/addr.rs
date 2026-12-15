@@ -35,6 +35,8 @@ fn mod_source() -> impl Strategy<Value = ModSource> {
         Just(ModSource::Key),
         Just(ModSource::ModWheel),
         (0usize..8).prop_map(|i| ModSource::Macro(MacroIndex::new(i).unwrap())),
+        Just(ModSource::Pressure),
+        Just(ModSource::Timbre),
     ]
 }
 

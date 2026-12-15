@@ -61,12 +61,19 @@ pub(crate) enum Src {
     ModWheel,
     /// A macro, 0–1 (0-based).
     Macro(u8),
+    /// The note's pressure, 0–1 (lane MPE; [`crate::expression`]).
+    Pressure,
+    /// The note's timbre, −1..1 (lane MPE; [`crate::expression`]).
+    Timbre,
 }
 
 impl Src {
     /// Whether the source has one value per voice.
     pub fn is_voice_rate(self) -> bool {
-        matches!(self, Src::VoiceMod(_) | Src::Velocity | Src::Key)
+        matches!(
+            self,
+            Src::VoiceMod(_) | Src::Velocity | Src::Key | Src::Pressure | Src::Timbre
+        )
     }
 }
 
@@ -240,7 +247,7 @@ impl Sources<'_> {
             Src::ModWheel => self.macros[MOD_WHEEL],
             Src::Macro(i) => self.macros[usize::from(i)],
             // Refused by the compiler for global destinations.
-            Src::VoiceMod(_) | Src::Velocity | Src::Key => 0.0,
+            Src::VoiceMod(_) | Src::Velocity | Src::Key | Src::Pressure | Src::Timbre => 0.0,
         }
     }
 
@@ -250,6 +257,8 @@ impl Sources<'_> {
             Src::VoiceMod(i) => self.vmod[usize::from(i)][v],
             Src::Velocity => self.notes.velocity[v],
             Src::Key => (self.notes.pitch_cur[v] - 60.0) / 120.0,
+            Src::Pressure => self.notes.pressure[v],
+            Src::Timbre => self.notes.timbre[v],
             Src::Macro(i) => match self.poly {
                 Some(poly) if usize::from(i) < POLY_MACROS => {
                     (self.macros[usize::from(i)] + poly[usize::from(i)][v]).clamp(0.0, 1.0)

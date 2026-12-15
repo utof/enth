@@ -126,6 +126,12 @@ pub struct NoteState {
     /// A note-on landed at this segment's start while no key was down before it: the first key of a phrase (the
     /// restart of a global one-shot or sustain-loop MSEG).
     pub phrase_start: bool,
+    /// The note's pressure at the end of this segment, 0–1 (lane MPE; [`crate::expression`]): the `pressure`
+    /// modulation source. 0 until the first pressure event.
+    pub pressure: [f32; MAX_VOICES],
+    /// The note's timbre at the end of this segment, −1..1 (lane MPE; [`crate::expression`]): the `timbre`
+    /// modulation source. 0 until the first timbre event.
+    pub timbre: [f32; MAX_VOICES],
 }
 
 impl NoteState {
@@ -143,6 +149,8 @@ impl NoteState {
             note_index: [0; MAX_VOICES],
             keys_held: false,
             phrase_start: false,
+            pressure: [0.0; MAX_VOICES],
+            timbre: [0.0; MAX_VOICES],
         }
     }
 }

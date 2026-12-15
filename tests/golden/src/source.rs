@@ -21,6 +21,11 @@
 //! bends = [{ time_s = 0.2, value = 12288 }]   # optional: 14-bit MIDI pitch bend on channel 0 (8192 = none)
 //! bend_range = 2.0                            # optional: semitones at full bend (default 2)
 //! note_pitch = [{ time_s = 0.3, note = 0, semitones = 0.5 }]   # optional: per-note offset (CLAP note tuning)
+//! pressure = [{ time_s = 0.2, value = 0.5 }]   # optional (lane MPE): channel pressure 0..1 on channel 0
+//! timbre = [{ time_s = 0.2, value = -0.5 }]    # optional (lane MPE): CC 74 as -1..1 on channel 0
+//! note_pressure = [{ time_s = 0.3, note = 0, value = 0.25 }]   # optional (lane MPE): a note's own pressure
+//! note_timbre = [{ time_s = 0.3, note = 0, value = 0.5 }]      # optional (lane MPE): a note's own timbre
+//! mpe = true   # optional (lane MPE): cli-equal plays the case as MPE (the engine render is the same either way)
 //!
 //! [source.patch]
 //! schema = 1
@@ -32,13 +37,18 @@
 
 use enth_patch::file::PatchFile;
 use enth_render::{
-    Automation, Bend, Control, Controller, Note, NotePitch, Performance, RenderSpec, bend_semitones,
+    Automation, Bend, ChannelExpression, Control, Controller, Note, NoteExpression, NotePitch,
+    Performance, RenderSpec, bend_semitones,
 };
 use serde::Deserialize;
 
 /// The `[source]` table of a case file, tagged by `kind`.
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "read once per case file; `deny_unknown_fields` rules out flattening the expression lists into a box"
+)]
 pub enum Source {
     /// A patch, rendered in stereo by `enth_render::render`.
     Patch {
@@ -62,6 +72,23 @@ pub enum Source {
         /// Per-note pitch offsets (lane PB).
         #[serde(default)]
         note_pitch: Vec<CaseNotePitch>,
+        /// Channel pressure on channel 0, 0–1 (lane MPE).
+        #[serde(default)]
+        pressure: Vec<CaseValue>,
+        /// CC 74 on channel 0 as a timbre, −1..1 (lane MPE).
+        #[serde(default)]
+        timbre: Vec<CaseValue>,
+        /// Per-note pressure (lane MPE).
+        #[serde(default)]
+        note_pressure: Vec<CaseNoteValue>,
+        /// Per-note timbre (lane MPE).
+        #[serde(default)]
+        note_timbre: Vec<CaseNoteValue>,
+        /// How `enth-test-host cli-equal` plays the case through the plugin (lane MPE): as MPE (an MPE Configuration
+        /// Message first, note `i` on member channel `i + 1`, each note's own values as its channel's MIDI). The
+        /// engine render ignores it: an MPE performance and its offline form render the same bits.
+        #[serde(default)]
+        mpe: bool,
         /// The patch, as a patch file.
         patch: Box<PatchFile>,
     },
@@ -104,6 +131,23 @@ pub struct CaseNotePitch {
     pub time_s: f64,
     pub note: usize,
     pub semitones: f32,
+}
+
+/// A channel value in a case (lane MPE): pressure 0–1 or timbre −1..1 at `time_s`.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CaseValue {
+    pub time_s: f64,
+    pub value: f32,
+}
+
+/// A note's own pressure or timbre in a case (lane MPE): note `note` (its index) to `value`.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CaseNoteValue {
+    pub time_s: f64,
+    pub note: usize,
+    pub value: f32,
 }
 
 /// An automation point in a case.
@@ -169,10 +213,31 @@ impl Source {
             bends,
             bend_range,
             note_pitch,
+            pressure,
+            timbre,
+            note_pressure,
+            note_timbre,
             ..
         } = self
         else {
             return Ok(None);
+        };
+        let channel = |v: &[CaseValue]| -> Vec<ChannelExpression> {
+            v.iter()
+                .map(|c| ChannelExpression {
+                    time_s: c.time_s,
+                    value: c.value,
+                })
+                .collect()
+        };
+        let per_note = |v: &[CaseNoteValue]| -> Vec<NoteExpression> {
+            v.iter()
+                .map(|c| NoteExpression {
+                    time_s: c.time_s,
+                    note: c.note,
+                    value: c.value,
+                })
+                .collect()
         };
         let automation = automation
             .iter()
@@ -220,6 +285,10 @@ impl Source {
                     semitones: p.semitones,
                 })
                 .collect(),
+            pressure: channel(pressure),
+            timbre: channel(timbre),
+            note_pressure: per_note(note_pressure),
+            note_timbre: per_note(note_timbre),
             ..Performance::default()
         }))
     }

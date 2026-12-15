@@ -266,9 +266,24 @@ impl Session {
         let range = semitones.min(crate::state::MAX_BEND_RANGE);
         if self.instance.bend_range() != range {
             self.unloaded_instance = None;
-            self.instance.midi = (range != crate::state::DEFAULT_BEND_RANGE)
-                .then_some(crate::state::MidiState { bend_range: range });
+            let mpe = self.instance.midi.as_ref().and_then(|m| m.mpe);
+            self.instance.midi = crate::state::MidiState::stored(range, mpe);
             self.requests.push(ShellRequest::BendRange(range));
+        }
+    }
+
+    /// Set the MPE mode (lane MPE): the zone layout the instance starts with ([`MpeZones::OFF`](crate::state::MpeZones)
+    /// for none; normalised as [`MpeZones::normal`](crate::state::MpeZones::normal)), saved with the instance state
+    /// outside the patch (no `mpe` when off, so the bytes of a state that never set it do not change). Pushes
+    /// [`ShellRequest::Mpe`] when it changes; the shell stores it into the atomic `process()` reads, and the plugin's
+    /// MIDI state machine applies it as MPE Configuration Messages for both zones would. Not an undo step.
+    pub fn set_mpe(&mut self, zones: crate::state::MpeZones) {
+        let zones = zones.normal();
+        if self.instance.mpe() != zones {
+            self.unloaded_instance = None;
+            let range = self.instance.bend_range();
+            self.instance.midi = crate::state::MidiState::stored(range, Some(zones));
+            self.requests.push(ShellRequest::Mpe(zones));
         }
     }
 
@@ -397,6 +412,8 @@ pub enum ShellRequest {
     /// The MIDI pitch-bend range (semitones) changed or was loaded (lane PB): store it into the atomic `process()`
     /// reads.
     BendRange(u8),
+    /// The saved MPE layout changed or was loaded (lane MPE): store it into the atomic `process()` reads.
+    Mpe(crate::state::MpeZones),
     /// The patch changed through the editor (edits, undo, redo), which the host cannot see. Coalesce per frame; the
     /// shell marks the host project dirty through the fork's `HostRequests::mark_dirty()` (patch 6).
     PatchEdited,
