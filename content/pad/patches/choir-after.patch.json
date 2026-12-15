@@ -1,0 +1,207 @@
+{
+  "schema": 1,
+  "engine": "0.4.0",
+  "meta": {
+    "name": "choir pad, after",
+    "description": "Choir pad, 'ah' morphing to 'oo' from 1 to 4 s (lane PAD's kit): one pad per note: every harmonic spread into a band with random phases.",
+    "tags": [
+      "pad",
+      "kit"
+    ]
+  },
+  "voice": {
+    "mode": "poly",
+    "polyphony": 8.0,
+    "glide": 0.0,
+    "glide_mode": "always",
+    "pan": 0.0,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": 0.0
+  },
+  "generators": [
+    {
+      "id": "pad1",
+      "kind": "pad",
+      "params": {
+        "morph": 0.0,
+        "semi": 0.0,
+        "fine": 0.0,
+        "level": 100.0,
+        "tilt": 0.0,
+        "odd_even": 0.0,
+        "formant": 6.0,
+        "formant_gain": 0.0,
+        "width": 40.0,
+        "phase_mode": "free",
+        "start": 0.0,
+        "seed": 0.0,
+        "a1": 0.0,
+        "a2": -4.0,
+        "a3": -6.0,
+        "a4": -5.0,
+        "a5": 0.0,
+        "a6": -6.0,
+        "a7": -10.0,
+        "a8": -8.0,
+        "a9": -3.0,
+        "a10": -12.0,
+        "a11": -18.0,
+        "a12": -20.0,
+        "a13": -22.0,
+        "a14": -24.0,
+        "a15": -26.0,
+        "a16": -28.0,
+        "a17": -30.0,
+        "a18": -32.0,
+        "a19": -30.0,
+        "a20": -34.0,
+        "a21": -40.0,
+        "a22": -46.0,
+        "a23": -52.0,
+        "a24": -60.0,
+        "b1": 0.0,
+        "b2": -2.0,
+        "b3": -8.0,
+        "b4": -16.0,
+        "b5": -20.0,
+        "b6": -24.0,
+        "b7": -28.0,
+        "b8": -32.0,
+        "b9": -36.0,
+        "b10": -40.0,
+        "b11": -44.0,
+        "b12": -48.0,
+        "b13": -52.0,
+        "b14": -56.0,
+        "b15": -60.0,
+        "b16": -60.0,
+        "b17": -60.0,
+        "b18": -60.0,
+        "b19": -60.0,
+        "b20": -60.0,
+        "b21": -60.0,
+        "b22": -60.0,
+        "b23": -60.0,
+        "b24": -60.0,
+        "width_scale": 1.0,
+        "spread": 80.0
+      }
+    }
+  ],
+  "voice_fx": [],
+  "fx": [],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 250.0,
+        "decay": 300.0,
+        "sustain": 100.0,
+        "release": 700.0,
+        "velocity": 0.0
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 4000.0,
+        "beats": "bar",
+        "polarity": "unipolar",
+        "scope": "voice",
+        "phase": 0.0,
+        "velocity": 0.0,
+        "points": 3.0,
+        "loop_start": 2.0,
+        "loop_end": 2.0,
+        "time1": 0.0,
+        "level1": 0.0,
+        "curve1": 0.0,
+        "time2": 25.0,
+        "level2": 0.0,
+        "curve2": 0.0,
+        "time3": 100.0,
+        "level3": 100.0,
+        "curve3": 0.0,
+        "time4": 100.0,
+        "level4": 0.0,
+        "curve4": 0.0,
+        "time5": 100.0,
+        "level5": 0.0,
+        "curve5": 0.0,
+        "time6": 100.0,
+        "level6": 0.0,
+        "curve6": 0.0,
+        "time7": 100.0,
+        "level7": 0.0,
+        "curve7": 0.0,
+        "time8": 100.0,
+        "level8": 0.0,
+        "curve8": 0.0,
+        "time9": 100.0,
+        "level9": 0.0,
+        "curve9": 0.0,
+        "time10": 100.0,
+        "level10": 0.0,
+        "curve10": 0.0,
+        "time11": 100.0,
+        "level11": 0.0,
+        "curve11": 0.0,
+        "time12": 100.0,
+        "level12": 0.0,
+        "curve12": 0.0,
+        "time13": 100.0,
+        "level13": 0.0,
+        "curve13": 0.0,
+        "time14": 100.0,
+        "level14": 0.0,
+        "curve14": 0.0,
+        "time15": 100.0,
+        "level15": 0.0,
+        "curve15": 0.0,
+        "time16": 100.0,
+        "level16": 0.0,
+        "curve16": 0.0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "mseg1",
+      "dst": "pad1.morph",
+      "depth": 100.0
+    }
+  ],
+  "macros": [
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    }
+  ],
+  "slots": {}
+}

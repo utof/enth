@@ -1,0 +1,23 @@
+description = "PAD: the hidden pad generator gliding through its zones: a legato glide (300 ms) from A2 (key 45) up to A6 (key 93) in mono, the default saw and square profiles, morph on an MSEG ramp from 0 to 100 % over 0.6 s, width 10 cents at width_scale 1.5, spread 100 %, seeded starts (seed 11), level 50 %, under a gate envelope (attack 0, decay 0, sustain 100 %, release 0). Pins the per-sample pitch ramp, the zone changes and their equal-power cross-fades, the morph ramp and the seeded start."
+sample_rate = 48000
+seconds = 0.8
+
+[source]
+kind = "patch"
+notes = [
+    { key = 45, velocity = 1.0, on_s = 0.0, off_s = 0.7 },
+    { key = 93, velocity = 1.0, on_s = 0.2, off_s = 0.7 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1", polyphony = 1, glide = 300, glide_mode = "legato" }
+generators = [
+    { id = "pad1", kind = "pad", params = { width = 10, width_scale = 1.5, spread = 100, phase_mode = "seeded", seed = 11, level = 50 } },
+]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } },
+    { id = "mseg1", kind = "mseg", params = { mode = "one_shot", sync = false, length = 600, points = 2, time1 = 0, level1 = 0, time2 = 100, level2 = 100 } },
+]
+routes = [{ src = "mseg1", dst = "pad1.morph", depth = 100 }]

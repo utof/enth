@@ -3,14 +3,16 @@
 //! Every patch case in `cases/` (the harness's own sine aside) renders through `enth_render` as `cargo xtask golden`
 //! does, and with the engine's stereo flag forced on.
 //!
-//! - **A case without a stereo generator** (every case but `wt-unison-*` and lane G2B's `g2-*`) runs the mono path under `Auto` (the flag is
-//!   clear), and **both channels of the forced render must equal it bit for bit**: stereo with zero spread is mono.
+//! - **A case without a stereo generator** (every case but `wt-unison-*`, lane G2B's `g2-*` and lane PAD's `pad-*`)
+//!   runs the mono path under `Auto` (the flag is clear), and **both channels of the forced render must equal it bit for bit**: stereo with zero spread is mono.
 //!   The hashes in `expected/` are the mono path's, so this also ties the stereo path to them on all six targets,
 //!   without a second set of files.
 //! - **A case with a unison `wt`** (flag set by the patch alone) runs the stereo path under `Auto`: forcing the flag
 //!   changes nothing, and `StereoMode::Off` (the mono reference: the copies' mono mix) must give two equal channels
 //!   (when the voice pan is centred). `wt-unison-reese` has spread 0 throughout, so its stereo render equals the mono
-//!   reference on both channels bit for bit; the cases with a spread differ between the channels.
+//!   reference on both channels bit for bit; the cases with a spread differ between the channels. A case with a `pad`
+//!   (lane PAD, 2026-12-15) is the same: a `pad` is a stereo generator, and its left channel equals the mono reference
+//!   bit for bit.
 //! - **A case whose voice effect makes its own noise** (lane VOX's `vocal` with `breath` or `consonant`): the right
 //!   instance's seed is the right channel's (docs/dsp/engine.md, "Stereo voice path"), so its noise is another
 //!   stream and only the left channel of the forced render equals the mono path; the right one must differ.
@@ -24,9 +26,10 @@ fn bits(x: &[f32]) -> Vec<u32> {
     x.iter().map(|v| v.to_bits()).collect()
 }
 
-/// The cases that hold a unison `wt`: lane UNI's `wt-unison-*` and the G2 reference patch (lane G2B, `g2-*`).
+/// The cases that hold a stereo generator: lane UNI's `wt-unison-*`, the G2 reference patch (lane G2B, `g2-*`) and lane
+/// PAD's `pad-*`.
 fn has_unison_wt(name: &str) -> bool {
-    name.starts_with("wt-unison-") || name.starts_with("g2-")
+    name.starts_with("wt-unison-") || name.starts_with("g2-") || name.starts_with("pad-")
 }
 
 /// Whether a voice effect of the patch draws on its seed in its audio path: an enabled `vocal` whose `breath` or
@@ -80,7 +83,7 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
         assert_eq!(
             auto.stats.stereo,
             has_unison_wt(&name),
-            "{name}: the flag comes from the patch (a unison wt) and from nothing else"
+            "{name}: the flag comes from the patch (a unison wt or a pad) and from nothing else"
         );
         if auto.stats.stereo {
             flagged += 1;
@@ -94,6 +97,10 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
             // (A stereo effect in `fx`, the chorus of lane G2B's `g2-growl`, makes two channels from one by itself.)
             if patch.voice.values[VoiceParam::Pan.index()] == 0.0 && patch.fx.is_empty() {
                 assert_eq!(bits(&off.left), bits(&off.right), "{name}: mono reference");
+            }
+            if name.starts_with("pad-") {
+                // A `pad`'s left channel is what the mono plan plays (lane PAD).
+                assert_eq!(bits(&auto.left), bits(&off.left), "{name}: left = mono");
             }
             if name == "wt-unison-reese" {
                 // Spread 0 throughout: stereo equals mono on both channels.
@@ -123,7 +130,7 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
     assert!(cases >= 73, "{cases} case files");
     assert!(patches >= 70, "{patches} patch cases");
     assert_eq!(
-        flagged, 9,
-        "the eight wt-unison-* cases (lane WID's wt-unison-width-pad among them) and g2-growl"
+        flagged, 12,
+        "the eight wt-unison-* cases (lane WID's wt-unison-width-pad among them), g2-growl and lane PAD's three pad-*"
     );
 }

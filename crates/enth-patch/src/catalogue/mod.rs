@@ -67,6 +67,7 @@
 //! | 24 | `glottis` (hidden) | `generators` | `glottis` | voice | GLO | `rd`, `semi`, `fine`, `level`, `tilt`, `breath`, `breath_pulse`, `flutter`, `jitter`, `shimmer`, `phase_mode`, `phase`, `seed` |
 //! | 25 | `partials` (hidden) | `generators` | `partials` | voice | SNP | `semi`, `fine`, `level`, `stretch`, `decay_tilt`, `detune`, `phase_mode`, `phase`, `seed`, then `r1` … `r16`, `l1` … `l16`, `d1` … `d16` |
 //! | 26 | `modal` (hidden) | `voice_fx` | `modal` | voice | RES | `semi`, `keytrack`, `strike`, `structure`, `brightness`, `damping`, `position`, `mix`, `gain`, then `r1` … `r16`, `l1` … `l16`, `d1` … `d16` (`partials`' layout from `r1` on) |
+//! | 27 | `pad` (hidden) | `generators` | `pad` | voice | PAD | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `width`, `phase_mode`, `start`, `seed`, then `a1` … `a24`, `b1` … `b24` (`spectrum`'s, at its indices), then `width_scale`, `spread` |
 //!
 //! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
 //! sends start with their effect's own parameter table, spec for spec.
@@ -193,6 +194,8 @@ mod width;
 mod partials;
 // Lane RES (2026-12-15): the hidden bank of ringing modes.
 mod modal;
+// Lane PAD (2026-12-15): the hidden PADsynth generator.
+mod pad;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
 pub use builtin::{
@@ -217,6 +220,7 @@ pub use mseg::{
 pub use noise::{NOISE_COLORS, NOISE_PARAMS, NoiseColor, NoiseParam};
 pub use osc::{OSC_PARAMS, OscParam, WAVES, WAVETABLES, Wave, Wavetable};
 pub use ott::{OTT_PARAMS, OttParam};
+pub use pad::{PAD_PARAMS, PadParam};
 pub use partials::{
     PARTIALS, PARTIALS_BASE, PARTIALS_HOLD_MS, PARTIALS_OFF_DB, PARTIALS_PARAMS,
     PARTIALS_RATIO_RANGE, PartialField, PartialsParam, partial_param,
@@ -439,6 +443,9 @@ pub enum ModuleKind {
     /// A bank of 16 ringing modes per voice that the voice's sound excites, each with its own ratio, level and decay
     /// (lane RES, 2026-12-15; hidden).
     Modal = 26,
+    /// A `PADsynth` generator: two harmonic profiles spread into narrow bands with random phases and baked into long
+    /// looping tables, one voice sounding like an ensemble (lane PAD, 2026-12-15; hidden).
+    Pad = 27,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -855,6 +862,20 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         // the Add menu's tests come with it (docs/dsp/modal.md, "Listing it").
         hidden: true,
     },
+    ModuleSpec {
+        kind: ModuleKind::Pad,
+        key: "pad",
+        name: "PADsynth pad",
+        id_prefix: "pad",
+        section: Section::Generators,
+        time_based: false,
+        params: &PAD_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "One voice that sounds like many: every harmonic of a profile spread into a narrow band of detuned copies, baked into a long loop, for choirs, string sections and slow, shimmering pads.",
+        },
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -887,6 +908,7 @@ impl ModuleKind {
         ModuleKind::Glottis,
         ModuleKind::Partials,
         ModuleKind::Modal,
+        ModuleKind::Pad,
     ];
 
     /// Lane WID's hidden kinds (2026-12-14), in discriminant order (19–21).
@@ -987,7 +1009,8 @@ impl ModuleKind {
             | ModuleKind::Spectrum
             | ModuleKind::Glottis
             | ModuleKind::Partials
-            | ModuleKind::Modal => Rate::Voice,
+            | ModuleKind::Modal
+            | ModuleKind::Pad => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
             | ModuleKind::Ott
@@ -1254,9 +1277,9 @@ mod tests {
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
         // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22), lane SAF
-        // `safety` (23), lane GLO `glottis` (24), lane SNP `partials` (25) and lane RES `modal` (26), each hidden until
-        // a listing lane lists it.
-        assert_eq!(ModuleKind::ALL.len(), 27);
+        // `safety` (23), lane GLO `glottis` (24), lane SNP `partials` (25), lane RES `modal` (26) and lane PAD `pad`
+        // (27), each hidden until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 28);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
@@ -1282,6 +1305,11 @@ mod tests {
         assert_eq!(ModuleKind::ALL[26], ModuleKind::Modal);
         assert_eq!(ModuleKind::Modal.section(), Section::VoiceFx);
         assert!(ModuleKind::Modal.is_hidden());
+        assert_eq!(ModuleKind::from_key("pad"), Some(ModuleKind::Pad));
+        assert_eq!(ModuleKind::Pad as u8, 27);
+        assert_eq!(ModuleKind::ALL[27], ModuleKind::Pad);
+        assert_eq!(ModuleKind::Pad.section(), Section::Generators);
+        assert!(ModuleKind::Pad.is_hidden());
     }
 
     /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
@@ -1388,6 +1416,13 @@ mod tests {
         let k = ModuleKind::Modal;
         assert_eq!(k.rate(&k.defaults()), Rate::Voice);
         assert_eq!(k.params().len(), 57);
+    }
+
+    #[test]
+    fn pad_runs_per_voice() {
+        let k = ModuleKind::Pad;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 62);
     }
 
     #[test]
