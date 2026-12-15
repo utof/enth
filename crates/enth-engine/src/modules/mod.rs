@@ -133,6 +133,7 @@ use crate::module::{
     clippy::large_enum_variant,
     reason = "one value per module, stored in the plan's Vecs; boxing would add an indirection to every dispatch"
 )]
+#[derive(Clone)]
 pub enum ModuleImpl {
     /// Generators and per-voice effects.
     VoiceProcessor(VoiceProcessorImpl),
@@ -149,6 +150,7 @@ pub enum ModuleImpl {
     clippy::large_enum_variant,
     reason = "one value per module, stored in the plan's Vecs; boxing would add an indirection to every dispatch"
 )]
+#[derive(Clone)]
 pub enum VoiceProcessorImpl {
     /// `osc`.
     Osc(Osc),
@@ -187,6 +189,7 @@ pub enum VoiceProcessorImpl {
     clippy::large_enum_variant,
     reason = "one value per module, stored in the plan's Vecs; boxing would add an indirection to every dispatch"
 )]
+#[derive(Clone)]
 pub enum VoiceModulatorImpl {
     /// `adsr`.
     Adsr(Adsr),
@@ -201,6 +204,7 @@ pub enum VoiceModulatorImpl {
     clippy::large_enum_variant,
     reason = "one value per module, stored in the plan's Vecs; boxing would add an indirection to every dispatch"
 )]
+#[derive(Clone)]
 pub enum GlobalModulatorImpl {
     /// `lfo` with `scope = global`.
     Lfo(Lfo),
@@ -213,6 +217,7 @@ pub enum GlobalModulatorImpl {
     clippy::large_enum_variant,
     reason = "one value per module, stored in the plan's Vecs; boxing would add an indirection to every dispatch"
 )]
+#[derive(Clone)]
 pub enum GlobalProcessorImpl {
     /// `reverb`.
     Reverb(Reverb),

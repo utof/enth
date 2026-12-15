@@ -267,7 +267,9 @@ struct BlockPlan {
 /// The inputs of the filter design; equal inputs give equal coefficients, so an unchanged key skips the redesign.
 type FilterKey = [u64; 5];
 
-/// The stereo FDN reverb. Build it with [`Reverb::prepare`].
+/// The stereo FDN reverb. Build it with [`Reverb::prepare`]. `Clone` copies the whole state, delay lines included (an
+/// offline render's snapshot, lane HOK); the audio thread never clones one.
+#[derive(Clone)]
 pub struct Reverb {
     sample_rate: f64,
     params: [Param; N_PARAMS],

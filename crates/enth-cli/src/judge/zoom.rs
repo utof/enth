@@ -3,18 +3,20 @@
 //! audition --band LO-HI` applies). A partial focus has no filter that follows a moving pitch, so it is a short-time
 //! mask: the window's FFT length, a quarter of it as the hop, a periodic Hann window for analysis and synthesis (the
 //! squared windows sum to 1.5 at that hop, divided out), and every bin outside the partials' bands of the notes
-//! sounding at each frame's centre set to zero. Energy between the harmonics (another instrument, a singer's hiss)
+//! sounding at each frame's centre set to zero (with a reference that is not harmonic, the bands of its partials:
+//! the window's model, lane JDT). Energy between the harmonics (another instrument, a singer's hiss)
 //! is what the mask removes, as the judge leaves it unscored.
 
 use enth_analysis::fft::{FftPath, FftPlanner, hann};
 
+use super::model::Model;
 use super::{Grid, Partials, RATE, Voice, Window, frame_layout};
 use crate::listen::band::{self, Band};
 
 /// `x` (the window's samples through its channel) through the window's focus.
 pub fn focused(w: &Window, x: &[f32]) -> Vec<f32> {
     if let Some(p) = &w.spec.focus.partials {
-        return partial_mask(&w.grid, &w.voices, p, x);
+        return partial_mask(&w.grid, &w.voices, p, w.model.as_deref(), x);
     }
     let mut y = x.to_vec();
     band::apply(
@@ -28,7 +30,13 @@ pub fn focused(w: &Window, x: &[f32]) -> Vec<f32> {
     y
 }
 
-fn partial_mask(grid: &Grid, voices: &[Voice], p: &Partials, x: &[f32]) -> Vec<f32> {
+fn partial_mask(
+    grid: &Grid,
+    voices: &[Voice],
+    p: &Partials,
+    model: Option<&Model>,
+    x: &[f32],
+) -> Vec<f32> {
     let n = grid.n;
     let hop = n / 4;
     let len = x.len();
@@ -52,7 +60,7 @@ fn partial_mask(grid: &Grid, voices: &[Voice], p: &Partials, x: &[f32]) -> Vec<f
         fwd.forward(&mut buf, &mut spec, &mut scratch_f);
         // The frame's centre in performance seconds (the padding is `n` samples before the window).
         let centre = (grid.start + start + n / 2) as f64 - n as f64;
-        let fr = frame_layout(voices, p, grid, centre / f64::from(RATE));
+        let fr = frame_layout(voices, p, model, grid, centre / f64::from(RATE));
         for (b, c) in spec.iter_mut().enumerate() {
             let keep = b >= grid.lo_bin && b <= grid.hi_bin && fr.mask[b - grid.lo_bin];
             if !keep {

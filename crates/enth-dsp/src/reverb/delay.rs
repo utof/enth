@@ -13,6 +13,7 @@ pub(super) const CHANNELS: usize = 8;
 
 /// Eight channels in one power-of-two ring. Channel `c` starts `c * stride` samples after the head; reads and
 /// writes wrap with a mask. Allocated once, in [`MultiBuffer::new`].
+#[derive(Clone)]
 pub(super) struct MultiBuffer {
     buf: Box<[f32]>,
     mask: u32,
@@ -93,6 +94,7 @@ impl MultiBuffer {
 
 /// `InterpolatorLagrangeN<float, 7>` and its `Reader`: Franck's (2009) product-tree evaluation of Lagrange
 /// interpolation over eight taps, in upstream's exact order of operations.
+#[derive(Clone)]
 pub(super) struct Lagrange7 {
     inv: [f32; 8],
 }
@@ -148,6 +150,7 @@ pub(super) type Array = [f32; CHANNELS];
 /// Upstream's `MultiDelay`: eight delay lines sharing one ring, each with an integer offset that is re-drawn when
 /// the room size changes. `offsets` is the target set, `prev` the set the last change started from; reads with a
 /// `fade` ratio blend the two (`from + (to - from) * fade`).
+#[derive(Clone)]
 pub(super) struct MultiDelay {
     buffer: MultiBuffer,
     scale: f64,

@@ -49,6 +49,7 @@ pub(super) fn householder(d: &mut Array) {
 }
 
 /// `StereoMultiMixer<Sample, 8>`: spreads a stereo pair over four rotated stereo pairs and folds them back.
+#[derive(Clone)]
 pub(super) struct StereoMixer {
     /// `[cos, sin]` of `pi * k / 8` for the pairs `k = 1..4`, after a unit pair for `k = 0`.
     coeffs: [f32; CHANNELS],

@@ -166,6 +166,7 @@ pub fn patch_needs_stereo(patch: &Patch) -> bool {
 }
 
 /// A plan's stereo half: the flag and the right-channel instances of its `voice_fx` chain.
+#[derive(Clone)]
 pub(crate) struct StereoPath {
     on: bool,
     /// The right instance of each `Plan::voice_fx` slot, in the same order, with the same id, key and parameter
