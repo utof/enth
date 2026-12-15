@@ -27,6 +27,29 @@ or on real recordings. Start with [the round trip](reaper-round-trip.md), which 
 | Backlog: a centred bass under a wide texture | The hidden `width`, `reverb_send`, `delay_send` (WID) | [width](dsp/width.md), [send](dsp/send.md) | Engine tests `width.rs`, `send.rs`; `content/kits/wid/` measured (its README and `measure.py` added by lane FIX: the same numbers) | [the December 15 review](agent-feedback-backlog.md#december-15-2026--openai-codex-listening-review--sola-v6), on `content/kits/wid/` (the sends heard as a chain) |
 | Work underway in these notes: output safety | The hidden `safety` stage, a sample-peak limiter on the master, and NaN and infinity silenced on every patch (SAF) | [safety](dsp/safety.md) | Engine tests `safety.rs`; `content/saf/` measured (moved from the lane's scratch folder and rerun by lane FIX: the same numbers) | nobody: [the December 15 review](agent-feedback-backlog.md#december-15-2026--openai-codex-listening-review--sola-v6) did not compare the limiter in isolation |
 
+### Trying the starters and the hidden modules in the plugin (2026-12-15, lane UIA)
+
+The seven starting patches and the hidden kinds in the table above can now be reached by hand in the plugin's window,
+in REAPER or any host, with no command line:
+
+1. Put enth (CLAP or VST3) on a track, open its window, and click **Browse**, then the **Starters** tab. Each row shows
+   the patch's name, its macros' names and the line the starters' README gives it. Click one to load it (one undo
+   step: the editor's **Undo** brings your patch back), or type a name or a macro's name ("vowel") in the search field.
+   The named macros appear on the macro bar and as the first macro host parameters, which REAPER can automate.
+2. To add a hidden module yourself: **+ Add** → tick **Experimental modules** (at the bottom of the menu; it is saved
+   with the project, for this instance only). **+ Add** then ends with **Experimental ▸**, which lists them by role
+   (sources, voice effects, effects), each with a one-line tooltip. A section that is full (8 effects, for instance)
+   disables its items and says what to remove.
+3. An `attack` or `grain` added this way has no sound and plays silence; its card says "No sound stored", and hovering
+   that puts the `enth asset add` command ([assets.md](assets.md)) on the status line, to run on the patch saved as a
+   preset.
+
+Recreate rounds and lessons never show or load either, whatever the switch says. Tested in the editor's own tests and
+in the repository's headless REAPER harness (`preset-load`, `host-values`, `undo-state-load`, which load presets and
+host state but not a starter through the window). For what the starters were heard to do, see the December 15 listening
+review in [agent-feedback-backlog.md](agent-feedback-backlog.md). The details are in
+[editor.md](editor.md#starters-and-experimental-modules-lane-uia).
+
 **First choice: capture what the selected ENTH instance actually played.** In Sola, track 10 has a patch and two animated macros but zero MIDI items. Its notes and bends arrive from track 4. An agent handed only track 10's patch has to reconstruct the performance before it can even judge a knob change. A musician should be able to select a passage, ask for more edge on the bass, and get two immediately comparable, editable choices.
 
 These are requests and listening experiments. The examples describe desired behavior. They are not new commands or commitments to build a service.

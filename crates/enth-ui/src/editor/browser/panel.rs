@@ -1,5 +1,10 @@
-//! The browse panel (lane PBU), drawn over the body: the tabs (All, Factory, User, Favorites), the search field, one
-//! row per preset and a footer line.
+//! The browse panel (lane PBU), drawn over the body: the tabs (All, Factory, User, Starters, Favorites), the search
+//! field, one row per preset and a footer line.
+//!
+//! Lane UIA: the Starters tab (shown when the store has starting patches, and not in Recreate mode or a lesson) has
+//! its own columns: the name, the macros' names, and the starters README's one line on what the patch is for. In the
+//! All and Favorites tabs a starter's row says "Starters" where it lives and lists its macros where tags go; the line
+//! is its tooltip everywhere.
 //!
 //! A row is ☆ (star it), ▶ (hold to hear it: it loads the preset, then plays middle C until the pointer is released),
 //! the name, where it lives, its tags and its author. A click on the row loads it (one undo step), a double-click
@@ -14,7 +19,7 @@ use egui::{
 };
 use enth_session::{PresetEntry, PresetKey};
 
-use super::{PresetIntent, Presets, Tab, glyph_button, square, text_left};
+use super::{PresetIntent, Presets, Tab, glyph_button, square, starters, text_left};
 use crate::Theme;
 use crate::editor::cards::{Intent, Intents, ids};
 use crate::theme::glyph;
@@ -52,6 +57,29 @@ impl Columns {
             place,
             tags,
             author,
+        }
+    }
+
+    /// The Starters tab's columns (lane UIA): the macros take the folder's place and more, the line the rest
+    /// (the tags' and the author's place).
+    fn starters(t: &Theme, row: Rect) -> Self {
+        let mut cols = Columns::of(t, row);
+        let macros_left = cols.place.left();
+        cols.place = Rect::from_x_y_ranges(
+            macros_left..=macros_left + t.size.browser.macros_column,
+            row.y_range(),
+        );
+        let line_left = cols.place.right() + t.space.gap;
+        cols.tags = Rect::from_x_y_ranges(line_left..=row.right().max(line_left), row.y_range());
+        cols.author = Rect::from_x_y_ranges(row.right()..=row.right(), row.y_range());
+        cols
+    }
+
+    /// The columns of `tab`.
+    fn for_tab(t: &Theme, row: Rect, tab: Tab) -> Self {
+        match tab {
+            Tab::Starters => Columns::starters(t, row),
+            Tab::All | Tab::Factory | Tab::User | Tab::Favorites => Columns::of(t, row),
         }
     }
 }
@@ -109,7 +137,7 @@ pub(super) fn show(
             .layout(Layout::left_to_right(Align::Center)),
     );
     row.spacing_mut().item_spacing.x = t.space.tight;
-    for tab in Tab::ALL {
+    for tab in p.tabs() {
         let text = RichText::new(tab.label()).font(t.text.body.clone());
         if row.add(Button::selectable(p.tab == tab, text)).clicked() {
             p.tab = tab;
@@ -153,13 +181,24 @@ pub(super) fn show(
 
     // Column headings.
     let with_source = matches!(p.tab, Tab::All | Tab::Favorites);
-    let cols = Columns::of(t, heads);
-    for (rect, text) in [
-        (cols.name, "Name"),
-        (cols.place, if with_source { "Where" } else { "Folder" }),
-        (cols.tags, "Tags"),
-        (cols.author, "Author"),
-    ] {
+    let tab = p.tab;
+    let cols = Columns::for_tab(t, heads, tab);
+    let headings = if tab == Tab::Starters {
+        [
+            (cols.name, "Name"),
+            (cols.place, "Macros"),
+            (cols.tags, "What it is"),
+            (cols.author, ""),
+        ]
+    } else {
+        [
+            (cols.name, "Name"),
+            (cols.place, if with_source { "Where" } else { "Folder" }),
+            (cols.tags, "Tags"),
+            (cols.author, "Author"),
+        ]
+    };
+    for (rect, text) in headings {
         text_left(&ui, rect, text, &t.text.label, c.text.label);
     }
 
@@ -199,6 +238,7 @@ pub(super) fn show(
                         favorite: favorites.contains(&entry.key),
                         with_source,
                         holding,
+                        tab,
                     };
                     row.show(ui, t, out);
                 }
@@ -269,6 +309,8 @@ struct Row<'a> {
     favorite: bool,
     with_source: bool,
     holding: bool,
+    /// The tab it is drawn in: the Starters tab has its own columns (lane UIA).
+    tab: Tab,
 }
 
 impl Row<'_> {
@@ -292,7 +334,7 @@ impl Row<'_> {
             ui.painter()
                 .rect_filled(rect, t.radius.small, c.surface.raised);
         }
-        let cols = Columns::of(t, rect);
+        let cols = Columns::for_tab(t, rect, self.tab);
         let (star, ink) = if self.favorite {
             (glyph::FAVORITE, c.accent.value)
         } else {
@@ -327,28 +369,34 @@ impl Row<'_> {
             out.push(Intent::Preset(PresetIntent::Audition(key.clone())));
         }
         text_left(ui, cols.name, title, &t.text.body, c.text.primary);
-        text_left(
-            ui,
-            cols.place,
-            &place(entry, self.with_source),
-            &t.text.label,
-            c.text.label,
-        );
-        text_left(
-            ui,
-            cols.tags,
-            &entry.meta.tags.join(", "),
-            &t.text.label,
-            c.text.label,
-        );
-        text_left(
-            ui,
-            cols.author,
-            &entry.meta.author,
-            &t.text.label,
-            c.text.label,
-        );
-        let description = entry.meta.description.trim();
+        let starter = entry.key.source == enth_session::Source::Starter;
+        let line = starters::line(entry);
+        let (place_text, tags_text, author_text) = match (starter, self.tab) {
+            // The Starters tab: the macros, then the line.
+            (true, Tab::Starters) => (
+                starters::macros(entry),
+                line.clone().unwrap_or_default(),
+                String::new(),
+            ),
+            // A starter elsewhere: "Starters", then its macros where tags go.
+            (true, _) => (
+                place(entry, self.with_source),
+                format!("Macros: {}", starters::macros(entry)),
+                entry.meta.author.clone(),
+            ),
+            (false, _) => (
+                place(entry, self.with_source),
+                entry.meta.tags.join(", "),
+                entry.meta.author.clone(),
+            ),
+        };
+        text_left(ui, cols.place, &place_text, &t.text.label, c.text.label);
+        text_left(ui, cols.tags, &tags_text, &t.text.label, c.text.label);
+        text_left(ui, cols.author, &author_text, &t.text.label, c.text.label);
+        let description = line
+            .as_deref()
+            .unwrap_or(entry.meta.description.as_str())
+            .trim();
         let response = if description.is_empty() {
             response
         } else {

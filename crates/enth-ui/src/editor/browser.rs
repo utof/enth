@@ -6,7 +6,7 @@
 //!
 //! | Sheet | What it is |
 //! | --- | --- |
-//! | the browse panel ([`panel`]) | All, Factory, User and Favorites; a word search with `#tag` and `by:author`; a click loads, a double-click loads and closes, Escape closes; ▶ held auditions; ☆ stars |
+//! | the browse panel ([`panel`]) | All, Factory, User, Starters and Favorites; a word search with `#tag` and `by:author`; a click loads, a double-click loads and closes, Escape closes; ▶ held auditions; ☆ stars |
 //! | the Save dialog ([`save`]) | a name, a folder, tags from the vocabulary; overwrite protection with a confirm; the store's and the session's refusals with their hints |
 //! | the crash report ([`crash`]) | opened from the "enth stopped unexpectedly last time" notice, which never blocks |
 //!
@@ -19,12 +19,19 @@
 //! The UI crate does no I/O: the shell hands the editor a [`PresetStore`] (the plugin's `FsStore` over the user
 //! folder; [`MemStore`] here by default, in the dev window and in tests) and, at each open, the crash files waiting
 //! to be offered as a [`CrashReports`]. Sizes are in `theme/sizes/browser.rs`.
+//!
+//! **The starting patches** (lane UIA): the store's `starter:` presets (`content/starters`) are a tab of their own,
+//! shown when the store has any. Their rows show each one's macro names and the starters README's line on what it is
+//! for ([`starters`]), and the search finds them by a macro's name too. They load like any preset (one undo step). In
+//! Recreate mode and while a lesson is live ([`Presets::set_restricted`]) the browser lists none and refuses to load
+//! one, so a round or a lesson never meets their hidden module kinds.
 
 mod crash;
 #[cfg(feature = "presets")]
 mod header;
 mod panel;
 mod save;
+pub mod starters;
 
 use std::sync::Arc;
 
@@ -114,26 +121,37 @@ pub enum Sheet {
 /// The browse panel's tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
-    /// Factory first, then the user's presets.
+    /// Factory first, then the starters, then the user's presets.
     #[default]
     All,
     /// The presets shipped with the plugin (read-only).
     Factory,
     /// The user folder's presets.
     User,
-    /// The starred presets of both.
+    /// The starting patches shipped with the plugin (read-only; lane UIA). Shown only when the store has some and
+    /// neither Recreate mode nor a lesson is on. After User, so the tabs before it keep their places (the REAPER
+    /// `preset-load` scenario clicks User at a fixed point).
+    Starters,
+    /// The starred presets of all of them.
     Favorites,
 }
 
 impl Tab {
     /// Every tab, in the panel's order.
-    pub const ALL: [Tab; 4] = [Tab::All, Tab::Factory, Tab::User, Tab::Favorites];
+    pub const ALL: [Tab; 5] = [
+        Tab::All,
+        Tab::Factory,
+        Tab::User,
+        Tab::Starters,
+        Tab::Favorites,
+    ];
 
     /// The tab's name.
     pub fn label(self) -> &'static str {
         match self {
             Tab::All => "All",
             Tab::Factory => Source::Factory.label(),
+            Tab::Starters => Source::Starter.label(),
             Tab::User => Source::User.label(),
             Tab::Favorites => "Favorites",
         }
@@ -142,6 +160,7 @@ impl Tab {
     fn source(self) -> Option<Source> {
         match self {
             Tab::Factory => Some(Source::Factory),
+            Tab::Starters => Some(Source::Starter),
             Tab::User => Some(Source::User),
             Tab::All | Tab::Favorites => None,
         }
@@ -203,9 +222,11 @@ pub struct Presets {
     sheet: Sheet,
     tab: Tab,
     search: String,
-    /// The current list (the tab and the search), and what it was computed for.
+    /// The current list (the tab and the search), and what it was computed for (with `restricted`).
     shown: Vec<PresetEntry>,
-    shown_for: Option<(Tab, String, u64)>,
+    shown_for: Option<(Tab, String, u64, bool)>,
+    /// Recreate mode or a live lesson (lane UIA; [`Presets::set_restricted`]): no starting patch is listed or loaded.
+    restricted: bool,
     save: save::SaveForm,
     message: Option<Message>,
     /// An audition was asked for and the pointer is still down (a failed one too, so it is not retried every frame).
@@ -243,6 +264,7 @@ impl Default for Presets {
             search: String::new(),
             shown: Vec::new(),
             shown_for: None,
+            restricted: false,
             save: save::SaveForm::default(),
             message: None,
             holding: false,
@@ -327,9 +349,43 @@ impl Presets {
         self.sheet != Sheet::Closed
     }
 
+    /// Lane UIA: the editor says each frame whether Recreate mode is on or a lesson is live. While it is, the lists
+    /// hold no starting patch, the Starters tab is not offered (the All tab shows instead), and a load of one (a click,
+    /// ▶, ◀ ▶ from a bookmark) is refused with a message: a round or a lesson never meets their hidden module kinds.
+    pub fn set_restricted(&mut self, on: bool) {
+        self.restricted = on;
+        if on && self.tab == Tab::Starters {
+            self.tab = Tab::All;
+        }
+    }
+
+    /// Whether starting patches are kept out now ([`Presets::set_restricted`]).
+    pub fn restricted(&self) -> bool {
+        self.restricted
+    }
+
+    /// The tabs the panel offers: all of [`Tab::ALL`], but Starters only when the last scan found some and the
+    /// browser is not [restricted](Presets::set_restricted).
+    pub fn tabs(&self) -> Vec<Tab> {
+        let starters = !self.restricted
+            && self
+                .library
+                .as_ref()
+                .is_some_and(|l| l.entries().iter().any(|e| e.key.source == Source::Starter));
+        Tab::ALL
+            .into_iter()
+            .filter(|&tab| tab != Tab::Starters || starters)
+            .collect()
+    }
+
     /// The current list: the tab's presets that match the search, best first (browsing order with no words).
     pub fn list(&mut self) -> &[PresetEntry] {
-        let wanted = (self.tab, self.search.clone(), self.generation);
+        let wanted = (
+            self.tab,
+            self.search.clone(),
+            self.generation,
+            self.restricted,
+        );
         if self.shown_for.as_ref() != Some(&wanted) {
             self.shown = match &self.library {
                 Some(library) => {
@@ -342,6 +398,7 @@ impl Presets {
                         .search(&query)
                         .into_iter()
                         .filter(|e| self.tab != Tab::Favorites || self.favorites.contains(&e.key))
+                        .filter(|e| !(self.restricted && e.key.source == Source::Starter))
                         .cloned()
                         .collect()
                 }
@@ -407,8 +464,17 @@ impl Presets {
         self.set_sheet(Sheet::Browse);
     }
 
-    /// Load `key` through the session (one undo step); a refusal becomes the message.
+    /// Load `key` through the session (one undo step); a refusal becomes the message. A starting patch is refused
+    /// while [restricted](Presets::set_restricted).
     fn load(&mut self, session: &mut dyn SessionEdit, key: &PresetKey) -> bool {
+        if self.restricted && key.source == Source::Starter {
+            self.message = Some(Message {
+                text: "Starters are not loaded during a Recreate round or a lesson".to_owned(),
+                hint: Some("leave Recreate mode or end the lesson, then load it".to_owned()),
+                error: true,
+            });
+            return false;
+        }
         match core::load_from(session, &*self.store, key) {
             Ok(_) => {
                 self.message = None;
@@ -501,7 +567,7 @@ impl Presets {
                 if self.save.from_browse {
                     self.open_browse();
                     // Show the saved preset where it went.
-                    if self.tab == Tab::Factory {
+                    if matches!(self.tab, Tab::Factory | Tab::Starters) {
                         self.tab = Tab::User;
                     }
                 } else {
