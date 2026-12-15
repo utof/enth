@@ -54,6 +54,8 @@ Only builds with **Create** (make a patch from a sound file) have this 2.4 MB fi
 
 Add enth as an instrument on a MIDI track and play some notes. **Start with your volume low**: the first sound can be loud.
 
+In a build from December 15, 2026 or later, **Browse → Starters** in the plugin's window lists seven starting patches with named macros, and **+ Add → Experimental modules** adds the newer module kinds to the Add menu. Nobody has listened to them yet, so tell me what you hear. The steps, with what you should see at each, are Track A of `docs/first-hour.md` in the repository.
+
 ## If something breaks
 
 Send me:

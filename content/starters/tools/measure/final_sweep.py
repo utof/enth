@@ -33,6 +33,8 @@ def att_ms(x, t_on, ref):
 def pitch_dev(x, f0):
     tr = yin_track(x)
     tr = tr[(tr > f0 * 0.8) & (tr < f0 * 1.25)]
+    if len(tr) < 10:  # no pitch to follow (the sung lead's Closure at 1: the voicing is nearly off)
+        return float("nan"), float("nan")
     c = 1200 * np.log2(tr / f0)
     return np.sqrt(np.mean((c - c.mean()) ** 2)), (np.percentile(c, 97.5) - np.percentile(c, 2.5)) / 2
 

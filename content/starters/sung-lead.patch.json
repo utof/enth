@@ -17,14 +17,14 @@
   "amp_env": "env1"
  },
  "master": {
-  "level": -9.3
+  "level": -8.2
  },
  "generators": [
   {
    "id": "glottis1",
    "kind": "glottis",
    "params": {
-    "rd": 1.7,
+    "rd": 2.4,
     "level": 0,
     "tilt": 6,
     "breath": 2,
@@ -48,7 +48,8 @@
     "bandwidth": "speech",
     "resonance": 25,
     "consonant_freq": 4500,
-    "consonant_width": 2.5
+    "consonant_width": 2.5,
+    "breath": 26
    }
   }
  ],
@@ -106,9 +107,9 @@
    "kind": "adsr",
    "params": {
     "attack": 8,
-    "decay": 0,
-    "sustain": 100,
-    "release": 260,
+    "decay": 40,
+    "sustain": 60,
+    "release": 420,
     "velocity": 20
    }
   },
@@ -126,34 +127,17 @@
    "params": {
     "mode": "one_shot",
     "sync": false,
-    "length": 400,
+    "length": 300,
     "points": 4,
     "time1": 0,
     "level1": 0,
-    "time2": 6,
+    "time2": 30,
     "level2": 0,
-    "time3": 21,
+    "time3": 50,
     "level3": 100,
     "time4": 100,
-    "level4": 100
-   }
-  },
-  {
-   "id": "mseg2",
-   "kind": "mseg",
-   "params": {
-    "mode": "one_shot",
-    "sync": false,
-    "length": 400,
-    "points": 4,
-    "time1": 0,
-    "level1": 100,
-    "time2": 8,
-    "level2": 100,
-    "time3": 25,
-    "level3": 0,
-    "time4": 100,
-    "level4": 0
+    "level4": 100,
+    "curve2": -35
    }
   },
   {
@@ -166,23 +150,83 @@
     "release": 260,
     "velocity": 0
    }
+  },
+  {
+   "id": "mseg3",
+   "kind": "mseg",
+   "params": {
+    "mode": "one_shot",
+    "sync": false,
+    "length": 1600,
+    "points": 5,
+    "time1": 0,
+    "level1": 0,
+    "time2": 22,
+    "level2": 0,
+    "time3": 48,
+    "level3": 50,
+    "time4": 75,
+    "level4": 100,
+    "time5": 100,
+    "level5": 100,
+    "curve2": -45,
+    "curve3": 45
+   }
+  },
+  {
+   "id": "lfo2",
+   "kind": "lfo",
+   "params": {
+    "shape": "smooth_random",
+    "rate": 0.45
+   }
+  },
+  {
+   "id": "lfo3",
+   "kind": "lfo",
+   "params": {
+    "shape": "smooth_random",
+    "rate": 1.3
+   }
+  },
+  {
+   "id": "env3",
+   "kind": "adsr",
+   "params": {
+    "attack": 0,
+    "decay": 0,
+    "sustain": 2.5,
+    "release": 20000,
+    "velocity": 0
+   }
   }
  ],
  "routes": [
   {
-   "src": "mseg1",
+   "src": "env1",
    "dst": "glottis1.level",
-   "depth": 60
+   "depth": 60,
+   "via": "mseg1"
   },
   {
-   "src": "mseg2",
-   "dst": "vocal1.consonant",
-   "depth": 10
-  },
-  {
-   "src": "mseg2",
+   "src": "mseg1",
    "dst": "vocal1.breath",
-   "depth": 14
+   "depth": -14
+  },
+  {
+   "src": "mseg1",
+   "dst": "glottis1.rd",
+   "depth": -15.69
+  },
+  {
+   "src": "macro2",
+   "dst": "mseg1.length",
+   "depth": 7.97
+  },
+  {
+   "src": "velocity",
+   "dst": "mseg1.length",
+   "depth": -3.98
   },
   {
    "src": "lfo1",
@@ -191,9 +235,10 @@
    "via": "env2"
   },
   {
-   "src": "macro4",
+   "src": "mseg3",
    "dst": "env2.sustain",
-   "depth": 60
+   "depth": 60,
+   "via": "macro4"
   },
   {
    "src": "modwheel",
@@ -233,12 +278,14 @@
   {
    "src": "macro3",
    "dst": "glottis1.rd",
-   "depth": -51.36
+   "depth": -51.36,
+   "via": "env1"
   },
   {
    "src": "macro3",
    "dst": "glottis1.level",
-   "depth": 25
+   "depth": 25,
+   "via": "mseg1"
   },
   {
    "src": "macro3",
@@ -268,22 +315,165 @@
   {
    "src": "pressure",
    "dst": "glottis1.rd",
-   "depth": -25.68
+   "depth": -25.68,
+   "via": "env1"
   },
   {
    "src": "pressure",
    "dst": "glottis1.level",
-   "depth": 15
-  },
-  {
-   "src": "key",
-   "dst": "vocal1.f1",
-   "depth": 100
+   "depth": 15,
+   "via": "mseg1"
   },
   {
    "src": "key",
    "dst": "vocal1.shift",
-   "depth": 60
+   "depth": 25
+  },
+  {
+   "src": "key",
+   "dst": "env3.sustain",
+   "depth": 100
+  },
+  {
+   "src": "macro1",
+   "dst": "env3.sustain",
+   "depth": -16.7
+  },
+  {
+   "src": "timbre",
+   "dst": "env3.sustain",
+   "depth": -8.35
+  },
+  {
+   "src": "env3",
+   "dst": "vocal1.f1",
+   "depth": 100,
+   "via": "mseg1"
+  },
+  {
+   "src": "env3",
+   "dst": "vocal1.shift",
+   "depth": 100,
+   "via": "mseg1"
+  },
+  {
+   "src": "env3",
+   "dst": "vocal1.f2",
+   "depth": -100,
+   "via": "mseg1"
+  },
+  {
+   "src": "env3",
+   "dst": "vocal1.f3",
+   "depth": -100,
+   "via": "mseg1"
+  },
+  {
+   "src": "macro1",
+   "dst": "glottis1.tilt",
+   "depth": 15
+  },
+  {
+   "src": "timbre",
+   "dst": "glottis1.tilt",
+   "depth": 7.5
+  },
+  {
+   "src": "key",
+   "dst": "vocal1.resonance",
+   "depth": -100
+  },
+  {
+   "src": "macro5",
+   "dst": "glottis1.level",
+   "depth": -65
+  },
+  {
+   "src": "macro5",
+   "dst": "glottis1.rd",
+   "depth": 30
+  },
+  {
+   "src": "macro5",
+   "dst": "vocal1.breath",
+   "depth": 20
+  },
+  {
+   "src": "macro5",
+   "dst": "vocal1.f1",
+   "depth": -38.62,
+   "via": "macro1"
+  },
+  {
+   "src": "macro5",
+   "dst": "vocal1.f2",
+   "depth": 27.1
+  },
+  {
+   "src": "macro5",
+   "dst": "vocal1.f3",
+   "depth": 10.0
+  },
+  {
+   "src": "lfo2",
+   "dst": "glottis1.level",
+   "depth": 6
+  },
+  {
+   "src": "lfo3",
+   "dst": "glottis1.level",
+   "depth": 3
+  },
+  {
+   "src": "lfo2",
+   "dst": "glottis1.rd",
+   "depth": -3
+  },
+  {
+   "src": "lfo3",
+   "dst": "glottis1.rd",
+   "depth": 2
+  },
+  {
+   "src": "lfo3",
+   "dst": "glottis1.breath",
+   "depth": 2
+  },
+  {
+   "src": "lfo3",
+   "dst": "vocal1.f1",
+   "depth": 1
+  },
+  {
+   "src": "lfo2",
+   "dst": "vocal1.f1",
+   "depth": -0.7
+  },
+  {
+   "src": "lfo2",
+   "dst": "vocal1.f2",
+   "depth": 1
+  },
+  {
+   "src": "lfo2",
+   "dst": "env2.sustain",
+   "depth": 8,
+   "via": "mseg3"
+  },
+  {
+   "src": "lfo3",
+   "dst": "lfo1.rate",
+   "depth": 0.6
+  },
+  {
+   "src": "macro3",
+   "dst": "env1.sustain",
+   "depth": 100.0
+  },
+  {
+   "src": "env1",
+   "dst": "vocal1.breath",
+   "depth": -12
   }
  ],
  "macros": [
@@ -304,7 +494,8 @@
    "name": "Vibrato"
   },
   {
-   "value": 0.0
+   "value": 0.0,
+   "name": "Closure"
   },
   {
    "value": 0.0
