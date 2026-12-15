@@ -39,7 +39,7 @@
 //! `bad_manifest`, plus a patch's own codes; exit 4 `write_failed`; exit 5 `file_not_found`.
 
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -435,11 +435,20 @@ fn read_journal(path: &Path) -> Result<Journal, CliError> {
 }
 
 /// Append one line: an exclusive lock, a new line first when the file does not end in one (a torn write), one write.
+///
+/// One handle does all of it (F11 of the second review, 2026-12-15). On Windows `lock` is `LockFileEx`, exclusive over
+/// the whole file, and Windows refuses a read through any other handle of a locked region, even one of this process:
+/// the last byte used to be read through a second handle, so every `add` and `forget` on a journal that was not empty
+/// failed there with `write_failed`. The handle is opened to read and to append: the read seeks to the last byte, and
+/// a write in append mode still goes to the end of the file wherever the read left the cursor (`O_APPEND` on Unix,
+/// `FILE_APPEND_DATA` without `FILE_WRITE_DATA` on Windows). The bytes written are the same as before; the journal
+/// tests check them on Linux. Built for Windows by construction, not run there.
 fn append(path: &Path, line: &str) -> Result<(), CliError> {
     let shown = patchio::show(path);
     let io = |e: std::io::Error| error::write_failed(&shown, &e);
     let mut f = OpenOptions::new()
         .create(true)
+        .read(true)
         .append(true)
         .open(path)
         .map_err(io)?;
@@ -448,10 +457,9 @@ fn append(path: &Path, line: &str) -> Result<(), CliError> {
         let len = f.metadata()?.len();
         let mut text = String::new();
         if len > 0 {
-            let mut r = File::open(path)?;
-            r.seek(SeekFrom::End(-1))?;
+            f.seek(SeekFrom::End(-1))?;
             let mut last = [0u8];
-            r.read_exact(&mut last)?;
+            f.read_exact(&mut last)?;
             if last[0] != b'\n' {
                 text.push('\n');
             }
