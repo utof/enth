@@ -96,7 +96,7 @@ def onsets(perf_path, rate):
 
 def attack(enth, scratch):
     rows = []
-    for patch in ("pluck-before", "pluck-attack"):
+    for patch in ("pluck-before", "pluck-attack", "pluck-attack-low"):
         (l, r, rate), _ = render(enth, patch, "pluck.perf.json", os.path.join(scratch, patch + ".wav"))
         mid = [(a + b) * 0.5 for a, b in zip(l, r)]
         n = int(0.010 * rate)
