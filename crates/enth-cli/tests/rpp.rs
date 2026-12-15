@@ -743,9 +743,9 @@ fn apply_names_the_kinds_the_instance_does_not_use_yet() {
 /// (`tests/data/reaper-7.82-container-{clap,vst3}.rpp`, made by the `patch-exchange` scenario's `container` phase: enth's
 /// macro 2 mapped onto the container with an envelope there, then an envelope made on enth's macro 1 inside). The
 /// reader gives the instance its own `FXID` and only its own envelopes, which here are none: REAPER keeps no envelope
-/// inside a container. It maps the inner parameter to a container parameter (`CONTAINER_PARM <id> <child>
-/// <param>:<ident>` in the container's block) and puts the envelope on the container, after the container's `FXID` in
-/// the outer chain, named `<container param>:<id>`. So both envelopes drive enth (its macro 2 and macro 1) while the
+/// inside a container. It maps the inner parameter to a container parameter, with a line
+/// `CONTAINER_PARM <id> <child> <param>:<ident>` in the container's block, and puts the envelope on the container,
+/// after the container's `FXID` in the outer chain, named `<container param>:<id>`. So both envelopes drive enth (its macro 2 and macro 1) while the
 /// file gives it none, and its fingerprint here counts neither as driven (the live scripts do): `apply`, `automate` and
 /// `audition` keep refusing it.
 #[test]
