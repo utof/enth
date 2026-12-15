@@ -121,13 +121,13 @@ pub fn not_found(path: &str, why: &std::io::Error) -> CliError {
     } else {
         format!("cannot read {path}: {why}")
     };
-    CliError::new(
-        EXIT_NOT_FOUND,
-        "file_not_found",
-        message,
-        "check the path; start a patch with `enth new --template init --out p.patch.json`",
-    )
-    .in_file(path)
+    // Only a missing patch is helped by a new one; a missing recording, render or performance is not (lane DOG).
+    let hint = if path.ends_with(".patch.json") {
+        "check the path; start a patch with `enth new --template init --out p.patch.json`"
+    } else {
+        "check the path (a relative one is read from the folder enth runs in)"
+    };
+    CliError::new(EXIT_NOT_FOUND, "file_not_found", message, hint).in_file(path)
 }
 
 /// An output file that cannot be written (exit 4).

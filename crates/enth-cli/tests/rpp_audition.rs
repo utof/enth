@@ -994,3 +994,131 @@ fn check_says_which_clips_are_stale_and_why() {
     );
     fails(&["rpp", "check", &junk], 3, "bad_audition");
 }
+
+/// Lane DOG: a receipt gives the passage, the lead-in and the instance, so a musician's capture feeds the audition
+/// without retyping them, and the window starts where the performance does (a note held into the span sounds from its
+/// own note-on, as in the capture).
+#[test]
+fn a_receipt_gives_the_span_the_lead_in_and_the_instance() {
+    let s = Scratch::new("rpp-audition-receipt");
+    let song = project(&s);
+    let template = stand_in(&wav(&s));
+    let o = run(&[
+        "perf",
+        "from-reaper",
+        &format!(
+            "{}/tests/data/reaper-7.82-capture.json",
+            env!("CARGO_MANIFEST_DIR")
+        ),
+        "--out",
+        &s.path("r.perf.json"),
+        "--receipt",
+        &s.path("r.json"),
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    // REAPER's capture (span 1.5-3.5 s, lead-in 1 s), made this project's third instance's.
+    let guid = rpp::instances(&std::fs::read_to_string(&song).unwrap()).unwrap()[2]
+        .fx_guid
+        .clone()
+        .unwrap();
+    let mut r: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(s.path("r.json")).unwrap()).unwrap();
+    assert_eq!(
+        (
+            r["span"]["start_s"].as_f64(),
+            r["span"]["end_s"].as_f64(),
+            r["lead_in_s"].as_f64()
+        ),
+        (Some(1.5), Some(3.5), Some(1.0))
+    );
+    r["instance"]["fx_guid"] = serde_json::Value::String(guid.clone());
+    let receipt = s.write("mine.json", &r.to_string());
+    let audition = |extra: &[&str], out: &str| {
+        let mut args = vec![
+            "rpp",
+            "audition",
+            &song,
+            "--sources",
+            "mix",
+            "--performance",
+            &receipt,
+            "--reaper-command",
+            &template,
+            "--out",
+            out,
+        ];
+        args.extend_from_slice(extra);
+        run(&args)
+    };
+
+    // No --start, --end, --fx or --pre: the receipt's span and instance, and its lead-in before the span.
+    let o = audition(&[], &s.path("a"));
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let a: RppAuditionOut = serde_json::from_value(json(&o)).unwrap();
+    assert_eq!(a.instance.fx_guid.as_deref(), Some(guid.as_str()));
+    assert_eq!((a.span.start_s, a.span.end_s), (1.5, 3.5));
+    assert_eq!((a.window.start_s, a.window.pre_s), (0.5, 1.0));
+    assert!(
+        a.notes.iter().any(|n| n.contains("time 0")
+            && n.contains("is 0 s into every render")
+            && n.contains("--target RENDER.wav@0")),
+        "{:?}",
+        a.notes
+    );
+    assert!(!a.notes.iter().any(|n| n.contains("was captured over")));
+
+    // A longer --pre puts the performance's start later into the renders; a shorter one starts inside the held note.
+    let a: RppAuditionOut =
+        serde_json::from_value(json(&audition(&["--pre", "1.25"], &s.path("b")))).unwrap();
+    assert_eq!(a.window.start_s, 0.25);
+    assert!(
+        a.notes
+            .iter()
+            .any(|n| n.contains("is 0.25 s into every render")),
+        "{:?}",
+        a.notes
+    );
+    let a: RppAuditionOut =
+        serde_json::from_value(json(&audition(&["--pre", "0.5"], &s.path("c")))).unwrap();
+    assert!(
+        a.notes.iter().any(|n| n.contains("give --pre 1 or more")),
+        "{:?}",
+        a.notes
+    );
+
+    // One end given: the other is the receipt's; another span than the receipt's has no lead-in from it.
+    let a: RppAuditionOut =
+        serde_json::from_value(json(&audition(&["--end", "3"], &s.path("d")))).unwrap();
+    assert_eq!(
+        (a.span.start_s, a.span.end_s, a.window.pre_s),
+        (1.5, 3.0, 0.5)
+    );
+    assert!(a.notes.iter().any(|n| n.contains("was captured over")));
+    assert!(!a.notes.iter().any(|n| n.contains("time 0")));
+
+    // --fx still wins, so another instance than the receipt's is refused as before.
+    let v = json(&audition(&["--fx", "1"], &s.path("e")));
+    assert_eq!(v["error"], "other_instance", "{v}");
+
+    // Without a receipt the passage must be given.
+    let v = fails(
+        &[
+            "rpp",
+            "audition",
+            &song,
+            "--fx",
+            "3",
+            "--sources",
+            "mix",
+            "--performance",
+            &s.path("r.perf.json"),
+            "--reaper-command",
+            &template,
+            "--out",
+            &s.path("f"),
+        ],
+        2,
+        "bad_span",
+    );
+    assert!(v["hint"].as_str().unwrap().contains("receipt"), "{v}");
+}

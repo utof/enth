@@ -28,6 +28,7 @@
 //! | `duel` | (lane SKD, F2d; on the default bundle since lane INT5 turned the `duel` feature on by default) two instances on two tracks, the transport stopped: instance 1 starts from a saved round whose patch is the target, passes it and shares it through the duel card (real clicks); its message goes through the X clipboard (Copy, then the platform's Paste, Ctrl+V, into instance 2's paste box) and opens a duel; its answer code arrives sealed, opens once instance 2 has given up, and is checked on instance 2's worker "as reported" with the commitment matched (the duel log, `ENTH_DUEL_LOG`); lane DUI: both instances' duel history file (`ENTH_DUELS_DIR`) keeps the sharer's salt and codes and the receiver's check |
 //! | `ear` | (lane SKE, F2e; only on a bundle built with the `ear` feature: `--features ear`, or `--scenario ear`) the two skeleton ear games through the minimal Ear panel (real clicks), the transport stopped: Interval stacks' clip sounds on the track's meter, plays once from the top and is silent after its end; an answer is judged at once (the ear log, `ENTH_EAR_LOG`); Spot the change's A and B sound, B taking over from A, and Stop silences; a second launch with REAPER's "Run FX when stopped" off reports what a clip does then (`reaper/ear.rs`) |
 //! | `starter-project` | (CLAP) the project `cargo xtask starter-project` writes opens with the starter patch on each of its four tracks, and `extract-presets` gets it back from REAPER's save, each sound named and typed after its track (not "Init") |
+//! | `song-roundtrip` | (lane DOG) the whole round trip on a song-like project, with the shipped actions and released commands only: capture a bass fed by a MIDI send, judge and rank candidates against the mix, audition them in the song, the musician's last change marks the clips stale, apply to a copy and live with one undo |
 //! | `cross-format` | CLAP and VST3 agree: parameter ids, the saved patch, the rendered audio |
 //!
 //! It runs the product plugin only (`enth-plugin`, the default package). The Phase 0 shell spike's three scenarios went
@@ -49,6 +50,7 @@ mod ear;
 mod exchange;
 mod rpp_audition;
 mod soak;
+mod song;
 
 /// The state-chunk code `cargo xtask extract-presets` and `starter-project` share with the scenarios (`crate::preset`).
 pub(crate) use chunk::{base64_decode, base64_encode, nice_plug_state};
@@ -124,6 +126,9 @@ enum Scenario {
     /// Lane CAP: a passage rendered by REAPER's command line from copies of a saved project, with its patch and a
     /// candidate, as the synth, the track and the mix (`enth rpp audition`).
     RppAudition,
+    /// Lane DOG: the whole round trip on a song-like project: capture, judge, audition, the musician's last change,
+    /// apply to a copy and live, with released commands only.
+    SongRoundtrip,
     /// Lane SKE (F2e): not in [`Scenario::PRODUCT`], because it needs a bundle built with the `ear` feature; it joins
     /// the run when `--features` names `ear`, or by name.
     Ear,
@@ -152,6 +157,7 @@ impl Scenario {
         Scenario::PatchExchange,
         Scenario::Capture,
         Scenario::RppAudition,
+        Scenario::SongRoundtrip,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -176,6 +182,7 @@ impl Scenario {
             Scenario::PatchExchange => "patch-exchange",
             Scenario::Capture => "capture",
             Scenario::RppAudition => "rpp-audition",
+            Scenario::SongRoundtrip => "song-roundtrip",
             Scenario::Ear => "ear",
         }
     }
@@ -377,6 +384,8 @@ struct Chunks {
     capture: Option<String>,
     capture_b: Option<String>,
     rpp_audition: Option<String>,
+    song_bass: Option<String>,
+    song_lead: Option<String>,
 }
 
 /// The product plugin's patch for `state-create` (lane SK, F2b): a non-default patch (a label, a route, a named
@@ -431,6 +440,8 @@ impl Chunks {
             capture: make("capture", capture::PATCH)?,
             capture_b: make("capture-b", capture::PATCH_B)?,
             rpp_audition: make("rpp-audition", rpp_audition::PATCH)?,
+            song_bass: make("song-bass", song::BASS)?,
+            song_lead: make("song-lead", song::LEAD)?,
         })
     }
 }
@@ -881,6 +892,13 @@ fn run_scenario(
         Scenario::RppAudition => {
             rpp_audition::run(sb, report, format, chunks.rpp_audition.as_ref())?;
         }
+        Scenario::SongRoundtrip => song::run(
+            sb,
+            report,
+            format,
+            chunks.song_bass.as_ref(),
+            chunks.song_lead.as_ref(),
+        )?,
         Scenario::Ear => ear::ear(
             sb,
             report,
