@@ -9,7 +9,13 @@
 //! documentation or tooling (for example `content/`) touches every crate: unknown means everything. A page some tests
 //! read selects the crates whose tests read it ([`READ_BY`]): every page under `docs/` and `AGENTS.md` select
 //! `enth-cli` (`doc_schema_ids`, the command table, the judge's table), the GR1 pages also `xtask` (lane FIX,
-//! 2026-12-15: a docs-only lane gate ran none of them).
+//! 2026-12-15: a docs-only lane gate ran none of them). A file inside a crate that another crate's tests read selects
+//! both (lane TST: the REAPER scripts, which `enth-cli` embeds, and the fingerprint vectors under `xtask/`, which
+//! `enth-cli`'s unit test reads, selected no test or only `xtask`).
+//!
+//! `cargo xtask affected --not-run lane|full` prints instead the checks the project promises for this change that
+//! the gate of that mode does not run, one per line as `<check>\t<why>` ([`not_run`]); `scripts/gate.sh` names them in
+//! its last line, so "GATE PASSED" is not read as "the plugin and the REAPER scripts were checked" (lane TST).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -37,6 +43,15 @@ const READ_BY: &[(&str, &str)] = &[
     ("docs/gr1-owner.md", "xtask"),
     ("docs/gr1-friends.md", "xtask"),
     ("docs/friends-install.md", "xtask"),
+    // Lane TST: `enth-cli` embeds the shipped REAPER scripts (`src/rpp_scripts.rs`) and tests them
+    // (`tests/rpp_scripts.rs`); `xtask`'s REAPER harness loads them (`src/reaper/`).
+    ("scripts/reaper/", "enth-cli"),
+    ("scripts/reaper/", "xtask"),
+    // `enth-cli`'s `the_shared_vectors_hold` reads the CLI-Lua fingerprint vectors; the file is `xtask`'s too.
+    ("xtask/reaper/fingerprint-vectors.json", "enth-cli"),
+    // `xtask`'s test of the CLI = plugin profile reads every golden case and the profile.
+    ("tests/golden/cases/", "xtask"),
+    ("crates/enth-plugin/tests/cli-equal.profile.toml", "xtask"),
 ];
 
 /// Paths (files or directory prefixes) that cannot change what a Rust crate builds or tests.
@@ -52,12 +67,25 @@ const INERT: &[&str] = &[
     ".gitattributes",
 ];
 
+const USAGE: &str = "usage: cargo xtask affected [--base <rev>] [--not-run lane|full]";
+
 pub fn affected(args: &[String]) -> Result<(), String> {
-    let base = match args {
-        [] => None,
-        [flag, rev] if flag == "--base" => Some(rev.clone()),
-        _ => return Err("usage: cargo xtask affected [--base <rev>]".to_owned()),
-    };
+    let mut base = None;
+    let mut not_run_mode = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--base" => base = Some(rest.next().ok_or(USAGE)?.clone()),
+            "--not-run" => {
+                not_run_mode = Some(match rest.next().map(String::as_str) {
+                    Some("lane") => Gate::Lane,
+                    Some("full") => Gate::Full,
+                    _ => return Err(USAGE.to_owned()),
+                });
+            }
+            _ => return Err(USAGE.to_owned()),
+        }
+    }
     let meta = crate::metadata()?;
     let names: BTreeSet<&str> = meta
         .packages
@@ -87,6 +115,12 @@ pub fn affected(args: &[String]) -> Result<(), String> {
         .collect();
     let changed = changed_files(&meta.workspace_root, base.as_deref())?;
     let result = compute(&changed, &members);
+    if let Some(gate) = not_run_mode {
+        for (check, why) in not_run(&changed, &result, gate) {
+            println!("{check}\t{why}");
+        }
+        return Ok(());
+    }
     eprintln!(
         "affected: {} changed file(s) touch {} of {} crates",
         changed.len(),
@@ -150,9 +184,74 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
+fn under(path: &str, prefix: &str) -> bool {
+    path == prefix || (prefix.ends_with('/') && path.starts_with(prefix))
+}
+
+/// The two gates of `scripts/gate.sh`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gate {
+    Lane,
+    Full,
+}
+
+/// The checks the project promises for this change (AGENTS.md, "Done means") that the gate does not run, each with why
+/// it is promised and where it does run. `changed` is the change, `affected` what [`compute`] made of it.
+///
+/// - `host-render` (the plugin goldens, CLI = plugin over every golden case, the starter checks): promised for a
+///   change to the plugin or below it, to the test host, to a golden case or to the starters. `gate.sh full` and CI's
+///   `host-render` job run it; the lane gate does not.
+/// - `reaper-test` (headless REAPER: the only run of the shipped Lua scripts, the plugin in a real host): promised for
+///   a change to the plugin or below it, to the scripts or to the harness. No gate and no CI job runs it.
+fn not_run(changed: &[String], affected: &[String], gate: Gate) -> Vec<(&'static str, String)> {
+    let is = |name: &str| affected.iter().any(|a| a == name);
+    let touches = |prefixes: &[&str]| {
+        changed
+            .iter()
+            .find(|path| prefixes.iter().any(|p| under(path, p)))
+            .cloned()
+    };
+    let mut out = Vec::new();
+    if gate == Gate::Lane {
+        let why = if is("enth-plugin") {
+            Some("enth-plugin is affected".to_owned())
+        } else if is("enth-test-host") {
+            Some("the test host is affected".to_owned())
+        } else {
+            touches(&["tests/golden/cases/", "content/starters/"]).map(|p| format!("{p} changed"))
+        };
+        if let Some(why) = why {
+            out.push((
+                "host-render",
+                format!(
+                    "{why}: the plugin goldens, CLI = plugin over every golden case and the starter checks run in \
+                     `gate.sh full` and CI's host-render job, not here"
+                ),
+            ));
+        }
+    }
+    let why = touches(&[
+        "scripts/reaper/",
+        "xtask/reaper/",
+        "xtask/src/reaper/",
+        "xtask/src/reaper.rs",
+    ])
+    .map(|p| format!("{p} changed"))
+    .or_else(|| is("enth-plugin").then(|| "enth-plugin is affected".to_owned()));
+    if let Some(why) = why {
+        out.push((
+            "reaper-test",
+            format!(
+                "{why}: the shipped REAPER scripts run only in `cargo xtask reaper-test` (headless REAPER, local), \
+                 which no gate and no CI job runs"
+            ),
+        ));
+    }
+    out
+}
+
 /// The crates touched by `changed` and everything that depends on them, sorted.
 fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
-    let under = |path: &str, p: &str| path == p || (p.ends_with('/') && path.starts_with(p));
     let mut touched: BTreeSet<&str> = BTreeSet::new();
     let mut read: BTreeSet<&str> = BTreeSet::new();
     for path in changed {
@@ -161,6 +260,11 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
             .filter(|(p, _)| under(path, p))
             .map(|(_, name)| *name)
             .collect();
+        // The crate with the longest directory prefix owns the file.
+        let owner = members
+            .iter()
+            .filter(|m| !m.dir.is_empty() && path.starts_with(&format!("{}/", m.dir)))
+            .max_by_key(|m| m.dir.len());
         if !readers.is_empty() {
             read.extend(
                 members
@@ -168,16 +272,15 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
                     .map(|m| m.name.as_str())
                     .filter(|n| readers.contains(n)),
             );
+            // A file inside a crate is still that crate's (and its dependants'), whoever else reads it.
+            if let Some(m) = owner {
+                touched.insert(m.name.as_str());
+            }
             continue;
         }
         if INERT.iter().any(|p| under(path, p)) {
             continue;
         }
-        // The crate with the longest directory prefix owns the file.
-        let owner = members
-            .iter()
-            .filter(|m| !m.dir.is_empty() && path.starts_with(&format!("{}/", m.dir)))
-            .max_by_key(|m| m.dir.len());
         match owner {
             Some(m) => {
                 touched.insert(m.name.as_str());
@@ -307,6 +410,99 @@ mod tests {
             got(&["scripts/gate.sh", ".github/workflows/ci.yml", "CLAUDE.md"]),
             Vec::<String>::new()
         );
+    }
+
+    /// Lane TST (F2 of the 2026-12-15 test review): a change to the shipped REAPER scripts selects `enth-cli`, which
+    /// embeds and tests them, and `xtask`, whose harness loads them; the CLI-Lua fingerprint vectors select `enth-cli`,
+    /// whose unit test reads them, as well as `xtask`, whose directory holds them. Both selected nothing, or only
+    /// `xtask`, before (a Lua-only fix branch passed the lane gate with zero tests). A golden case or the CLI = plugin
+    /// profile selects `xtask`, whose test checks the profile against the cases, besides the golden crate.
+    #[test]
+    fn the_reaper_scripts_and_the_shared_vectors_select_the_tests_that_read_them() {
+        let mut members = workspace();
+        members.push(member("enth-cli", "crates/enth-cli", &[]));
+        members.push(member("enth-golden", "tests/golden", &[]));
+        members.push(member("enth-plugin", "crates/enth-plugin", &[]));
+        let got = |paths: &[&str]| {
+            compute(
+                &paths.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>(),
+                &members,
+            )
+        };
+        assert_eq!(
+            got(&["scripts/reaper/enth_exchange.lua"]),
+            ["enth-cli", "xtask"]
+        );
+        assert_eq!(
+            got(&["xtask/reaper/fingerprint-vectors.json"]),
+            ["enth-cli", "xtask"]
+        );
+        assert_eq!(got(&["xtask/reaper/exchange.lua"]), ["xtask"]);
+        assert_eq!(got(&["scripts/gate.sh"]), Vec::<String>::new());
+        assert_eq!(
+            got(&["tests/golden/cases/pad-choir.toml"]),
+            ["enth-golden", "xtask"]
+        );
+        assert_eq!(
+            got(&["crates/enth-plugin/tests/cli-equal.profile.toml"]),
+            ["enth-plugin", "xtask"]
+        );
+    }
+
+    /// Lane TST: the gate names the promised checks it did not run. A Lua-only change: the REAPER harness (no gate
+    /// runs it). A plugin change: `host-render` (only the full gate) and the REAPER harness. A docs change: nothing.
+    #[test]
+    fn the_gate_names_the_promised_checks_it_did_not_run() {
+        let names = |changed: &[&str], affected: &[&str], gate| {
+            let changed: Vec<String> = changed.iter().map(|p| (*p).to_owned()).collect();
+            let affected: Vec<String> = affected.iter().map(|p| (*p).to_owned()).collect();
+            not_run(&changed, &affected, gate)
+                .into_iter()
+                .map(|(check, _)| check)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(
+                &["scripts/reaper/enth_exchange.lua"],
+                &["enth-cli", "xtask"],
+                Gate::Lane
+            ),
+            ["reaper-test"]
+        );
+        assert_eq!(
+            names(
+                &["crates/enth-session/src/lib.rs"],
+                &["enth-plugin", "enth-session", "enth-ui"],
+                Gate::Lane
+            ),
+            ["host-render", "reaper-test"]
+        );
+        assert_eq!(
+            names(
+                &["crates/enth-session/src/lib.rs"],
+                &["enth-plugin", "enth-session"],
+                Gate::Full
+            ),
+            ["reaper-test"]
+        );
+        assert_eq!(
+            names(
+                &["tests/golden/cases/pad-choir.toml"],
+                &["enth-golden", "xtask"],
+                Gate::Lane
+            ),
+            ["host-render"]
+        );
+        assert_eq!(
+            names(&["docs/plugin.md"], &["enth-cli"], Gate::Lane),
+            Vec::<&str>::new()
+        );
+        let (_, why) = &not_run(
+            &["xtask/src/reaper/checks.rs".to_owned()],
+            &["xtask".to_owned()],
+            Gate::Lane,
+        )[0];
+        assert!(why.contains("no gate and no CI job"), "{why}");
     }
 
     #[test]
