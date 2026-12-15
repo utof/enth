@@ -2501,6 +2501,78 @@ fn a_mono_voice_on_chords_changes_the_notes() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// A sine at `hz`, 2.5 s, mono 16-bit at 48 kHz (a pitched asset; the cap is 131,072 frames).
+fn sine_asset(path: &str, hz: f64) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(path, spec).unwrap();
+    for i in 0..120_000 {
+        let t = f64::from(i) / SR_F;
+        let v = 0.5 * math::sin(std::f64::consts::TAU * hz * t);
+        w.write_sample((v * 32_767.0) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+}
+
+/// A patch with an `attack` layer (`params` the inside of its params) playing a sine asset on middle C, alone (`osc`
+/// false) or over the one saw, written to `file`.
+fn attack_patch(s: &Scratch, file: &str, params: &str, osc: bool) -> String {
+    let gens = format!(
+        r#"{}{{"id":"attack1","kind":"attack","params":{{"level":80,{params}}}}}"#,
+        if osc {
+            format!("{},", saw_osc("osc1", 0.0, 80.0))
+        } else {
+            String::new()
+        }
+    );
+    let p = s.write(file, &saw_with(&gens, "", "", ""));
+    let wav = s.path("sine.wav");
+    if !std::path::Path::new(&wav).is_file() {
+        sine_asset(&wav, 261.625_565_300_598_6);
+    }
+    let o = run(&[
+        "asset",
+        "add",
+        &p,
+        &wav,
+        "--to",
+        "attack1",
+        "--source",
+        "synthesised by the enth-cli tests",
+        "--licence",
+        "CC0-1.0",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    p
+}
+
+/// F6 (rv3): an `attack` (or `grain`) layer always counted as following the note, so a pitched asset with `track`
+/// off (one pitch on every note), or with `track` on from a `root` the judge cannot check against the asset's own
+/// pitch, was taken to play the notes as written (`kept`) with no reference.
+#[test]
+fn an_asset_layer_is_not_taken_to_play_the_notes() {
+    let s = Scratch::new("phrase_asset_notes");
+    let k = saw_kit(&s);
+    let off = attack_patch(&s, "off.patch.json", r#""track":false"#, false);
+    let on = attack_patch(&s, "on.patch.json", r#""track":true,"root":60"#, false);
+    let r = rank_of(&k.bare, &[&off, &on]);
+    let mut wrong = Vec::new();
+    for p in [&off, &on] {
+        let x = by_patch(&r, p);
+        let name = p.rsplit('/').next().unwrap_or("");
+        eprintln!("{}", verdict_line(&format!("asset bare {name}"), &x.overall, &[]));
+        let says = x.overall.tuning_differs.iter().any(|d| d.contains("attack1"));
+        if x.overall.notes == "kept" || !says {
+            wrong.push(format!("{name}: {:?}", x.overall));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// F8 (rv3): the output schema said `drown_db` "0 or more drowns it", while the guard fires at 3 dB (and, with a
 /// reference, 3 dB over the reference's).
 #[test]

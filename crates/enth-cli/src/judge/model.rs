@@ -182,7 +182,9 @@ impl Model {
                 "{u} is a kind the judge's table of pitch facts does not classify"
             ));
         }
-        for l in &t.layers {
+        // A layer that plays an asset has the asset's own pitch, which the judge does not know (lane FXJ): no
+        // partials are placed for it, as before it changed nothing of the layout.
+        for l in t.layers.iter().filter(|l| !l.asset) {
             let Some(m) = module(p, &l.id) else { continue };
             let Some(f) = facts::of(m.kind) else { continue };
             let set = match f.partials {
