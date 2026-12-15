@@ -1,0 +1,211 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "there: glo, cascade, key -> f1",
+    "description": "'there' (voice bar from 30 ms, frication to 140 ms, [eh] at 140 ms, [er] by 500 ms) from the glottis source (rd 1, breath 2 % pulsed 50 %, flutter 25 %, jitter 0.5 %, shimmer 0.3 dB) with an onset recipe on rd and breath into a cascade vocal at speech bandwidths. Plus key -> vocal1.f1 at 100 %: F1 a third of an octave higher per octave of pitch (0 at C4)."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "glottis1",
+      "kind": "glottis",
+      "params": {
+        "rd": 1.0,
+        "breath": 2,
+        "breath_pulse": 50,
+        "flutter": 25,
+        "jitter": 0.5,
+        "shimmer": 0.3,
+        "phase_mode": "reset",
+        "level": 0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "vocal1",
+      "kind": "vocal",
+      "params": {
+        "f1": 300,
+        "f2": 1650,
+        "f3": 2600,
+        "resonance": 50,
+        "bandwidth": "speech",
+        "structure": "cascade"
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 5,
+        "decay": 0,
+        "sustain": 100,
+        "release": 200
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 5.5
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 5,
+        "time1": 0,
+        "level1": 0,
+        "time2": 3,
+        "level2": 30,
+        "time3": 8,
+        "level3": 30,
+        "time4": 12,
+        "level4": 100,
+        "time5": 100,
+        "level5": 100
+      }
+    },
+    {
+      "id": "mseg2",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 5,
+        "time1": 0,
+        "level1": 0,
+        "time2": 1,
+        "level2": 100,
+        "time3": 8,
+        "level3": 100,
+        "time4": 14,
+        "level4": 0,
+        "time5": 100,
+        "level5": 0
+      }
+    },
+    {
+      "id": "mseg3",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 6,
+        "level2": 0,
+        "time3": 14,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    },
+    {
+      "id": "mseg4",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 25,
+        "level2": 0,
+        "time3": 50,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    },
+    {
+      "id": "mseg5",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 100,
+        "time2": 8,
+        "level2": 100,
+        "time3": 14,
+        "level3": 0,
+        "time4": 100,
+        "level4": 0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "mseg1",
+      "dst": "glottis1.level",
+      "depth": 100
+    },
+    {
+      "src": "mseg2",
+      "dst": "vocal1.consonant",
+      "depth": 15
+    },
+    {
+      "src": "mseg3",
+      "dst": "vocal1.f1",
+      "depth": 24.72
+    },
+    {
+      "src": "mseg3",
+      "dst": "vocal1.f2",
+      "depth": 4.73
+    },
+    {
+      "src": "mseg3",
+      "dst": "vocal1.f3",
+      "depth": -3.41
+    },
+    {
+      "src": "mseg4",
+      "dst": "vocal1.f1",
+      "depth": -3.41
+    },
+    {
+      "src": "mseg4",
+      "dst": "vocal1.f2",
+      "depth": -13.45
+    },
+    {
+      "src": "mseg4",
+      "dst": "vocal1.f3",
+      "depth": -27.67
+    },
+    {
+      "src": "mseg5",
+      "dst": "glottis1.rd",
+      "depth": -16.23
+    },
+    {
+      "src": "lfo1",
+      "dst": "glottis1.fine",
+      "depth": 6
+    },
+    {
+      "src": "key",
+      "dst": "vocal1.f1",
+      "depth": 100
+    }
+  ]
+}

@@ -1,0 +1,499 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "ContourPointFile": {
+      "additionalProperties": false,
+      "description": "A point of an explicit pitch contour.",
+      "properties": {
+        "hz": {
+          "description": "The fundamental (Hz).",
+          "format": "double",
+          "type": "number"
+        },
+        "time_s": {
+          "description": "Performance seconds.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "hz"
+      ],
+      "type": "object"
+    },
+    "ControlMoveFile": {
+      "additionalProperties": false,
+      "description": "A move of a macro or the mod wheel (lane PRF).",
+      "properties": {
+        "control": {
+          "description": "`macro1` to `macro8`, or `modwheel`.",
+          "type": "string"
+        },
+        "ramp": {
+          "description": "Glide from this control's previous move to `value` in a straight line, ending at `time_s` (one step per\n32-frame segment); otherwise the control jumps at `time_s`.",
+          "type": "boolean"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`.",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "The position, 0 to 1 (a macro's knob, the mod wheel's travel).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "control",
+        "time_s",
+        "value"
+      ],
+      "type": "object"
+    },
+    "FocusFile": {
+      "additionalProperties": false,
+      "description": "What a window listens to. Every field is optional: a window's own fields win over the spec's `focus`, and the\ndefaults fill the rest.",
+      "properties": {
+        "band": {
+          "description": "The band `[lo, hi]` in Hz (default `[30, 16000]`).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "channel": {
+          "description": "`mid` (the default, `(L + R) / 2`) or `side` (`(L - R) / 2`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "contour": {
+          "description": "Partials: an explicit pitch contour instead of the performance's notes and bends: points in performance\nseconds, linear in pitch between them, held before the first and after the last; it sounds from the first\npoint's time to the last one's.",
+          "items": {
+            "$ref": "#/$defs/ContourPointFile"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "`partials` (narrow bands that follow every harmonic of the played pitch; the default when the performance has\nnotes or a contour is given) or `band` (the whole band).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_harmonic": {
+          "description": "Partials: the highest harmonic followed (default 40, 1 to 128).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tail_s": {
+          "description": "Partials: how long a released note's partials are still followed, in seconds (default 0.3).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "transpose_st": {
+          "description": "Partials: semitones added to the played pitch (default 0; -12 for an instrument that sounds an octave under\nits notes).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "width_cents": {
+          "description": "Partials: each partial's band in cents, full width (default 60, 5 to 600); never wider than half the way to\nthe nearest other partial of any sounding note, never narrower than 4 FFT bins.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "NoteRef": {
+      "anyOf": [
+        {
+          "description": "A MIDI key number, 0-127.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "description": "A note name such as `C3`.",
+          "type": "string"
+        }
+      ],
+      "description": "A note name or a MIDI key number."
+    },
+    "PerfFile": {
+      "additionalProperties": false,
+      "description": "`enth.perf/1`: what is played. Given to `--perf` as a file or inline JSON (`schema` may be left out), and stored\nin the `enth` chunk of every WAV that `enth render` writes. The pitch fields (`bend`, `bend_range`, a note's `cents`\nand `pitch`; lane PB) are optional and left out when empty, so a performance without them reads and prints as\nbefore.",
+      "properties": {
+        "bend": {
+          "description": "Pitch bend of every note (MIDI pitch bend on channel 0, which the plugin plays the same): a curve of points in\ncents, linear between points, held before the first and after the last, rounded to the 14-bit MIDI grid of\n`bend_range`. It moves every note, playing or started later, and adds to each note's own `cents` and `pitch`.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "bend_range": {
+          "description": "What a full MIDI bend means, in semitones (default 2, the plugin's default; MPE's per-note convention is 48):\n`bend` must stay within it. Set it to the plugin's bend range to play the same bits as a MIDI bend there.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bpm": {
+          "description": "The tempo in beats per minute, 20 to 999 (lane PRF): what tempo-synced modules follow. `--bpm` wins over it;\nwithout either the tempo is 140.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "controls": {
+          "description": "Timed moves of the eight macros and the mod wheel (lane PRF), in time order per control: what a DAW's macro\nautomation and MIDI CC 1 play. A move sets the control at its time (the engine smooths it over 10 ms); one\nwith `ramp` glides there in a straight line from the control's previous move. Before a control's first move it\nis where the patch leaves it (a macro at its patch value, the mod wheel at 0). The mod wheel is rounded to the\n7-bit MIDI grid (`k / 127`), so a plugin given the same CC 1 plays the same bits.",
+          "items": {
+            "$ref": "#/$defs/ControlMoveFile"
+          },
+          "type": "array"
+        },
+        "dur_s": {
+          "description": "Length of the render in seconds; it should cover the release you want measured.",
+          "format": "double",
+          "type": "number"
+        },
+        "notes": {
+          "description": "The notes, at least one.",
+          "items": {
+            "$ref": "#/$defs/PerfNote"
+          },
+          "type": "array"
+        },
+        "pressure": {
+          "description": "Pressure of every note (lane MPE; MIDI channel pressure on channel 0, or an MPE zone's master channel): a curve\nof points from 0 to 1, linear between points, held before the first and after the last, rounded to the 7-bit\nMIDI grid (`k / 127`). It reaches every note, playing, released or started later, and adds to each note's own\n`pressure`; patches hear it through the `pressure` modulation source.",
+          "items": {
+            "$ref": "#/$defs/ValuePointFile"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "description": "`enth.perf/1`; optional on input.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seed": {
+          "description": "The render seed (lane PRF): `--seed` wins over it; without either the seed is the fixed default.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timbre": {
+          "description": "Timbre of every note (lane MPE; MIDI CC 74 on channel 0, or an MPE zone's master channel): a curve of points\nfrom -1 to 1 (0 at rest, CC 74 = 64), shaped and rounded like `pressure` (the 7-bit grid: CC 74 `k` is\n`(k - 64) / 64` below 64 and `(k - 64) / 63` above). It adds to each note's own `timbre`; patches hear it through\nthe `timbre` modulation source.",
+          "items": {
+            "$ref": "#/$defs/ValuePointFile"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "notes",
+        "dur_s"
+      ],
+      "type": "object"
+    },
+    "PerfNote": {
+      "additionalProperties": false,
+      "description": "One note of a performance.",
+      "properties": {
+        "cents": {
+          "description": "A fixed pitch offset of this note in cents (`38.71` is 1200/31 cents), on top of the bend; up to +-9600.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/NoteRef",
+          "description": "A note name (`C3`, `A#4`, `Db2`; A4 = 440 Hz) or a MIDI key number (60 = C4)."
+        },
+        "off_s": {
+          "description": "Note-off time in seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "on_s": {
+          "default": 0,
+          "description": "Note-on time in seconds (default 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "pitch": {
+          "description": "This note's own pitch curve in cents (CLAP note expression tuning in the plugin): points with times from the\nstart of the clip, linear between, held before the first and after the last, added to `cents` and the bend.\nIt applies from the note-on through the release; another note is never moved by it.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "pressure": {
+          "description": "This note's own pressure curve, 0 to 1 (lane MPE: CLAP note expression pressure, MIDI polyphonic key pressure,\nor an MPE member channel's pressure): points from the note-on, linear between, held before the first and after\nthe last, not rounded (a note expression carries any value), added to the performance's `pressure` (the sum\nclamped to 0..1). It applies from the note-on through the release; another note is never moved by it (an MPE\nmember channel's value stops at the note-off: an importer holds the curve from there).",
+          "items": {
+            "$ref": "#/$defs/ValuePointFile"
+          },
+          "type": "array"
+        },
+        "timbre": {
+          "description": "This note's own timbre curve, -1 to 1 (lane MPE: CLAP note expression brightness, or an MPE member channel's\nCC 74), shaped like its `pressure` (not rounded), added to the performance's `timbre` (clamped to -1..1).",
+          "items": {
+            "$ref": "#/$defs/ValuePointFile"
+          },
+          "type": "array"
+        },
+        "vel": {
+          "default": 100,
+          "description": "MIDI velocity 1-127 (default 100).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note",
+        "off_s"
+      ],
+      "type": "object"
+    },
+    "PerfRefFile": {
+      "anyOf": [
+        {
+          "description": "A path to an `enth.perf/1` file.",
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/PerfFile",
+          "description": "The performance itself."
+        }
+      ],
+      "description": "A performance: a path, or the `enth.perf/1` object itself."
+    },
+    "PitchPointFile": {
+      "additionalProperties": false,
+      "description": "A point of a pitch curve: at `time_s` (seconds from the start of the clip), `cents`.",
+      "properties": {
+        "cents": {
+          "description": "The pitch offset in cents (100 to a semitone).",
+          "format": "double",
+          "type": "number"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "cents"
+      ],
+      "type": "object"
+    },
+    "ValuePointFile": {
+      "additionalProperties": false,
+      "description": "A point of a pressure or timbre curve (lane MPE): at `time_s` (seconds from the start of the clip), `value`.",
+      "properties": {
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "Pressure 0 to 1, or timbre -1 to 1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "value"
+      ],
+      "type": "object"
+    },
+    "WindowFile": {
+      "additionalProperties": false,
+      "description": "One window: a span of the performance with a role and a focus.",
+      "properties": {
+        "bound_db": {
+          "description": "Protect: the largest focused distance to the reference, dB (default 1.5).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "end_s": {
+          "description": "End, performance seconds (after the start, at most 120 s).",
+          "format": "double",
+          "type": "number"
+        },
+        "focus": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FocusFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its own focus, field by field over the spec's."
+        },
+        "level_bound_db": {
+          "description": "Protect: the largest level difference to the reference, dB (default 1).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Its name (default `w1`, `w2`, ...).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "description": "`reward` (the default: closer to the target is better) or `protect` (stay close to the reference here).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start_s": {
+          "description": "Start, performance seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "description": "Its weight among the reward windows (default 1).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "start_s",
+        "end_s"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.phrase-spec/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.phrase-spec/1`: what `enth phrase judge|rank|refine` listens to. Paths are relative to the spec file's\nfolder (to the working folder for an inline spec); the command's flags win over the file's fields.",
+  "properties": {
+    "focus": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FocusFile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The focus of every window, field by field where a window gives none of its own."
+    },
+    "perf": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PerfRefFile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The performance every patch is played with (the phrase): a path to an `enth.perf/1` file, or the object.\n`--perf` wins."
+    },
+    "reference": {
+      "description": "The current patch (a path): protect windows keep its sound, and the guards compare with it. `--reference`\nwins; `refine` uses its start patch when there is none.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema": {
+      "description": "`enth.phrase-spec/1`; optional.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target": {
+      "description": "The sound to compare with: a full mix, a track or the synth alone (WAV, AIFF, FLAC, Ogg Vorbis or MP3, any\nrate; read at 48 kHz). `--target` wins.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target_offset_s": {
+      "description": "Where performance time 0 sits in the target, in seconds (default 0): a window `start_s..end_s` is read from\nthe target at `target_offset_s + start_s`. `--offset` wins.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "target_signal": {
+      "description": "What the target is, as `enth audition --signals` names it: `mix` (the default), `track`, `synth` or\n`reference`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "windows": {
+      "description": "The windows, 1 to 16.",
+      "items": {
+        "$ref": "#/$defs/WindowFile"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "windows"
+  ],
+  "title": "PhraseSpecFile",
+  "type": "object"
+}

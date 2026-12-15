@@ -17,7 +17,7 @@ static ALLOCATOR: AllocDisabler = AllocDisabler;
 
 #[test]
 fn every_reserved_kind_compiles_and_renders_without_allocating() {
-    // S2a's kinds, and the hidden kinds after them (lane SPC's `spectrum`).
+    // S2a's kinds, and the hidden kinds after them (lane SPC's `spectrum`, lane GLO's `glottis`).
     let after_s2a = ModuleKind::ALL
         .iter()
         .copied()

@@ -1,0 +1,16 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "go(&[\"add\", \"--prefer\", &s.path(\"none.patch.json\"), \"--reason\", \"x\"], 5,\n\"file_not_found\")"
+---
+exit: 5
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "file_not_found",
+  "exit": 5,
+  "file": "[TMP]/none.patch.json",
+  "hint": "check the path; start a patch with `enth new --template init --out p.patch.json`",
+  "message": "no such file: [TMP]/none.patch.json",
+  "schema": "enth.error/1"
+}
+--- stderr

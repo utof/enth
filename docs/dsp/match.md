@@ -130,6 +130,32 @@ Ask-tell, Hansen 2016 defaults (population `4 + floor(3 ln n)`, the weights, `cs
 - **The heuristic assumes the first oscillator heard in the voice and the amplitude envelope** carry the pitch and the envelope descriptors, and the first filter the centroid. A patch that routes differently gets weaker suggestions, not wrong ones, because every suggestion is probed against the start before it is used. The probe is only as good as the distance, though: in create the objective preferred `fm_bass` with its FM operator tuned to a 1:1 ratio, which `sound/1` scores 78 % against the start's 87 % (S9), so the heuristic no longer tunes an operator at all. Open: the pitch is set on one oscillator as an absolute interval. In create the job's key is the clip's own pitch, so that oscillator's `semi` goes to 0 even in a stack where it is not the lowest (`reese`'s first saw at +12 over a sine sub drops an octave on a target whose pitch is the sub's); moving every oscillator of the stack together would keep its intervals.
 - The distance is whatever the `Objective` returns. Metric v1 is provisional (ADR-0007: the listening test decides); SS's scorer replaces it without a change here.
 
+## The phrase objective
+
+Lane PHR's `enth phrase refine` (2026-12-15; [agent-cli.md](../agent-cli.md#judging-a-patch-in-a-phrase-enth-phrase)) plugs a second distance in through `Objective` from the CLI crate, with `search_with` and no heuristic; `search.rs`, `search/free.rs` and `heuristic.rs` are unchanged. Each candidate renders the whole phrase once (the performance cut at the last window's end) and is read on every window of the spec. The code is `crates/enth-cli/src/judge/`.
+
+**Per window.** A short-time spectrum of the window's channel ($m = (L+R)/2$ or $s = (L-R)/2$; periodic Hann, the scalar FFT path, hop $N/4$; $N$ about 8 bins between the closest two partials, 2048 to 16384). A cell $c$ is one harmonic $k$ of one sounding voice in one frame: the bins within $\pm h$ of $k f_0(t)$ with
+
+$$h = \min\Big(k f_0 \big(2^{w/2400} - 1\big),\ \tfrac14 \min(f_0, d)\Big)\ \text{held above two bins, plus } \tfrac{k}{2}\,\big|\Delta f_0\big|,$$
+
+where $w$ is `width_cents`, $d$ the distance to the nearest other partial (more than a bin away) of any sounding voice, and $\Delta f_0$ the range of the fundamental over the middle half of the frame. With $E_c$ the cell's energy, $g_c$ the median energy per bin of the bins within $\pm f_0/2$ that lie outside every cell and its neighbouring bins (the level between the harmonics) and $W_c$ its width in bins, the partial's own energy is $e_c = \max(E_c - g_c W_c, 0)$. A **band** focus uses third-octave bands (at least two bins) as cells and $e_c = E_c$.
+
+A target cell is scored when supported ($10 \log_{10}(E_c / W_c / g_c) \ge 6$ dB), or quiet ($E_c \le 10^{-5} \max E$), and not ambiguous (a partial of a second harmonic family found in that frame lies within its band plus $\max(0.01\,j f_1,\ 2$ bins$)$). With $A = \sum_{c \in S} e^a_c$ and $C = \sum_{c \in S} e^x_c$ over the scored set $S$, and $\ell(v) = 10 \log_{10} \max(v, 10^{-6})$,
+
+$$D = \frac{1}{|S|} \sum_{c \in S} \min\Big(\big|\ell(e^a_c / A) - \ell(e^x_c / C)\big|,\ 40\Big), \qquad \text{level} = 10 \log_{10}(C / A).$$
+
+$D$ is 0 for an identical candidate and the same for any gain; a candidate with nothing in the scored cells scores 40. The target $a$ is the mix (reward) or the reference's render (protect).
+
+**The objective** of a candidate is
+
+$$J = \frac{\sum_{r} w_r D_r}{\sum_r w_r} + 4 \sum_{p} \Big( (D_p - b_p)^+ + \big(|\text{level}_p| - b^\ell_p\big)^+ \Big) + G,$$
+
+over the reward windows $r$ (weights $w_r$) and the protect windows $p$ (bounds $b_p$, $b^\ell_p$), where the guards' penalty $G$ adds, per window, $\tfrac12 (\text{moved} - 20)^+$ for the notes (cents from the performance, or from the reference's), 10 for gaining or losing a sub-octave, $2o + 2$ when it drowns ($o \ge 0$: how far its level-matched energy between the partials passes the target's there by more than 3 dB, and with a reference also the reference's by more than 3 dB, the smaller excess), and 40 for silence. `score` in the output is $J - G$. A non-finite $J$ is `FAILED`.
+
+**Determinism.** Every reading is a pure function of its candidate: `f64` sums in a fixed order, `libm` through `enth_dsp::util::math`, medians by `total_cmp`. The CLI's `PhraseObjective` maps a batch with rayon's indexed `par_iter` and collects by index, so the search is the same for any `--workers` (`tests/phrase.rs` compares 1 and 3).
+
+**Limits.** The search moves parameters only (one number each for the whole phrase); what changes over the phrase must come from the patch's own modulation or the performance. A target cell another source masks is left out, so a window the other source fills has few scored cells and a distance that says little (the evidence words say so). The second-family search finds one family per frame. Not tried on a real mix.
+
 ## Closest (`closest.rs`, R2 lane CLS)
 
 - Date: 2026-10-21. Crate: `crates/enth-solver` (same layer, same rules: no threads, clocks, I/O or global RNG; builds for wasm32).

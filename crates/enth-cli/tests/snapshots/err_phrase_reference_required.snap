@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/phrase.rs
+expression: "err(&s, &[\"phrase\", \"judge\", &p, \"--spec\", &protect], 2, \"reference_required\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "reference_required",
+  "exit": 2,
+  "hint": "give \"reference\" in the spec or --reference (refine uses its start patch)",
+  "message": "a protect window keeps the current patch's sound, and no reference patch was given",
+  "schema": "enth.error/1"
+}
+--- stderr

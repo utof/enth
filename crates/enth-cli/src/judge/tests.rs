@@ -1,0 +1,203 @@
+//! The judge on signals made here: an identical candidate scores 0, gain alone changes the level and not the
+//! distance, a detuned candidate is caught, a second harmonic family is found and named, and the band focus reads
+//! a band. Kept short: enth-cli is built without optimisation in dev.
+
+use std::f64::consts::TAU;
+
+use super::*;
+
+const F0: f64 = 110.0;
+const LEN_S: f64 = 1.0;
+
+fn voice(hz: f64) -> Voice {
+    let m = 69.0 + 12.0 * math::log2(hz / 440.0);
+    Voice {
+        label: "A2".to_owned(),
+        from_s: 0.0,
+        until_s: LEN_S + 1.0,
+        points: vec![(0.0, m)],
+    }
+}
+
+fn spec(role: Role, partials: bool, lo: f64, hi: f64) -> WindowSpec {
+    WindowSpec {
+        name: "w".to_owned(),
+        start_s: 0.0,
+        end_s: LEN_S,
+        role,
+        weight: 1.0,
+        bound_db: 1.5,
+        level_bound_db: 1.0,
+        focus: Focus {
+            lo_hz: lo,
+            hi_hz: hi,
+            channel: Channel::Mid,
+            partials: partials.then_some(Partials {
+                width_cents: 60.0,
+                max_harmonic: 40,
+                transpose_st: 0.0,
+                tail_s: 0.3,
+            }),
+        },
+    }
+}
+
+/// A harmonic tone at `hz` with harmonic `k` at `amp(k)`, `LEN_S` long.
+fn tone(hz: f64, amp: impl Fn(u32) -> f64) -> Vec<f32> {
+    let n = frame_of(LEN_S);
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / RATE_F;
+            let mut v = 0.0;
+            for k in 1..=40u32 {
+                let f = hz * f64::from(k);
+                if f > 20_000.0 {
+                    break;
+                }
+                v += amp(k) * math::sin(TAU * f * t + 0.3 * f64::from(k));
+            }
+            (0.1 * v) as f32
+        })
+        .collect()
+}
+
+fn saw(k: u32) -> f64 {
+    1.0 / f64::from(k)
+}
+
+fn dull(k: u32) -> f64 {
+    1.0 / f64::from(k * k)
+}
+
+fn mix(a: &[f32], b: &[f32], gb: f32) -> Vec<f32> {
+    a.iter().zip(b).map(|(x, y)| x + gb * y).collect()
+}
+
+fn window(role: Role, partials: bool) -> Window {
+    prepare(&[spec(role, partials, 30.0, 16_000.0)], &[voice(F0)])
+        .pop()
+        .unwrap_or_else(|| unreachable!("one window"))
+}
+
+#[test]
+fn identical_is_zero_and_gain_moves_only_the_level() {
+    let w = window(Role::Reward, true);
+    let x = tone(F0, saw);
+    let a = against(&w, &x, true);
+    let same = read(&w, &a, &x);
+    assert!(same.distance.is_some_and(|d| d < 1e-9), "{same:?}");
+    assert!(same.level_db.is_some_and(|l| l.abs() < 1e-6));
+    let louder: Vec<f32> = x.iter().map(|v| 2.0 * v).collect();
+    let r = read(&w, &a, &louder);
+    assert!(r.distance.is_some_and(|d| d < 1e-6), "{r:?}");
+    let l = r.level_db.unwrap_or(f64::NAN);
+    assert!((l - 6.0206).abs() < 0.01, "{l}");
+    // A different spectrum is farther.
+    let other = read(&w, &a, &tone(F0, dull));
+    assert!(other.distance.is_some_and(|d| d > 3.0), "{other:?}");
+    // The target's own partials are strong evidence.
+    let e = a.evidence.as_ref().unwrap_or_else(|| unreachable!("rich"));
+    assert_eq!(e.grade, Grade::Strong, "{e:?}");
+}
+
+#[test]
+fn a_detuned_candidate_changes_the_notes() {
+    let w = window(Role::Reward, true);
+    let x = tone(F0, saw);
+    let a = against(&w, &x, true);
+    let right = read(&w, &a, &x);
+    let p = right.pitch.unwrap_or_else(|| unreachable!("pitched"));
+    assert!(p.offset_cents.abs() < 3.0 && !p.sub_octave, "{p:?}");
+    let off = read(&w, &a, &tone(F0 * math::exp2(40.0 / 1200.0), saw));
+    let q = off.pitch.unwrap_or_else(|| unreachable!("pitched"));
+    assert!((q.offset_cents - 40.0).abs() < 5.0, "{q:?}");
+    let j = verdict(std::slice::from_ref(&w), vec![off], None);
+    assert!(j.flags.contains(&Flag::NotesChanged), "{:?}", j.flags);
+    assert_eq!(j.verdict, Verdict::Rejected);
+    assert!(j.guard_penalty > 0.0);
+    // An octave under: energy half-way between the harmonics.
+    let sub = read(&w, &a, &tone(F0 / 2.0, saw));
+    assert!(sub.pitch.is_some_and(|p| p.sub_octave), "{:?}", sub.pitch);
+}
+
+#[test]
+fn a_second_family_is_found_and_named() {
+    let w = window(Role::Reward, true);
+    let bass = tone(F0, dull);
+    let singer = tone(196.0, |k| if k <= 12 { 1.0 } else { 0.0 });
+    let x = mix(&bass, &singer, 2.0);
+    let a = against(&w, &x, true);
+    let o = a.other.as_ref().unwrap_or_else(|| unreachable!("rich"));
+    let f = o
+        .family
+        .as_ref()
+        .unwrap_or_else(|| unreachable!("a family"));
+    assert!((f.f0_hz - 196.0).abs() < 4.0, "{f:?}");
+    assert!(o.dominates, "{o:?}");
+    assert!(
+        o.words
+            .as_deref()
+            .is_some_and(|t| t.contains("another source")),
+        "{o:?}"
+    );
+    // The bass alone: no family, no warning.
+    let a = against(&w, &bass, true);
+    let o = a.other.as_ref().unwrap_or_else(|| unreachable!("rich"));
+    assert!(o.family.is_none() && !o.dominates, "{o:?}");
+}
+
+#[test]
+fn band_focus_reads_the_band_and_flags_loudness() {
+    let w = prepare(&[spec(Role::Reward, false, 1000.0, 4000.0)], &[]).remove(0);
+    assert!(!w.follows_partials());
+    let x = tone(F0, saw);
+    let a = against(&w, &x, true);
+    let same = read(&w, &a, &x);
+    assert!(same.distance.is_some_and(|d| d < 1e-9));
+    // Energy below the band does not count.
+    let low = tone(F0, |k| if k < 5 { 5.0 } else { saw(k) });
+    let r = read(&w, &a, &low);
+    assert!(r.distance.is_some_and(|d| d < 0.05), "{r:?}");
+    // Ten times louder in the band: the same distance, flagged louder (a band has no "between" to drown).
+    let loud: Vec<f32> = x.iter().map(|v| 10.0 * v).collect();
+    let r = read(&w, &a, &loud);
+    assert!(
+        r.drown_db.is_none() && r.distance.is_some_and(|d| d < 1e-6),
+        "{r:?}"
+    );
+    let j = verdict(std::slice::from_ref(&w), vec![r], None);
+    assert_eq!(j.flags, vec![Flag::Louder]);
+    assert_eq!(j.verdict, Verdict::Flagged);
+}
+
+#[test]
+fn protect_holds_the_reference_and_penalises_leaving_it() {
+    let w = window(Role::Protect, true);
+    let x = tone(F0, saw);
+    let a = against(&w, &x, false);
+    let inside = verdict(std::slice::from_ref(&w), vec![read(&w, &a, &x)], None);
+    assert_eq!(inside.windows[0].protect_ok, Some(true));
+    assert!(inside.penalty.abs() < 1e-12 && inside.verdict == Verdict::Ok);
+    let out = verdict(
+        std::slice::from_ref(&w),
+        vec![read(&w, &a, &tone(F0, dull))],
+        None,
+    );
+    assert_eq!(out.windows[0].protect_ok, Some(false));
+    assert!(out.penalty > 0.0 && out.verdict == Verdict::Rejected);
+}
+
+#[test]
+fn the_readings_are_deterministic() {
+    let w = window(Role::Reward, true);
+    let x = mix(&tone(F0, saw), &tone(196.0, dull), 0.5);
+    let y = tone(F0, dull);
+    let a1 = against(&w, &x, true);
+    let a2 = against(&w, &x, true);
+    // Debug strings: a cell with no gaps has a NaN floor, and NaN != NaN.
+    assert_eq!(format!("{a1:?}"), format!("{a2:?}"));
+    assert_eq!(
+        format!("{:?}", read(&w, &a1, &y)),
+        format!("{:?}", read(&w, &a2, &y))
+    );
+}

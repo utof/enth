@@ -1,0 +1,548 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "ChangeOut": {
+      "additionalProperties": false,
+      "description": "One applied change, in words and real units.",
+      "properties": {
+        "from": {
+          "description": "The value before, in real units; absent when there was none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "means": {
+          "description": "For a route: what its depth does to the destination, in the destination's units, over the source's\nswing (an LFO swings both ways unless unipolar), and the range the percentage is of. A musical depth\n(`+12st`, `+1oct`) is stored as that percentage.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "op": {
+          "description": "The verb (`set`, `add`, `remove`, `move`, `route`, `unroute`, `enable`, `amp_env`, `macro`, `slot`, `label`,\n`meta`).",
+          "type": "string"
+        },
+        "target": {
+          "description": "What it changed: an address, a module id, a route `src -> dst`.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The value after, in real units; absent when there is none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "target"
+      ],
+      "type": "object"
+    },
+    "FreeOut": {
+      "additionalProperties": false,
+      "description": "The parameters the search could move.",
+      "properties": {
+        "addrs": {
+          "description": "The addresses, in address order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "categorical": {
+          "description": "How many are categorical (a waveform, a mode, a switch: chosen per run).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "continuous": {
+          "description": "How many are continuous axes (searched by CMA-ES).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "count": {
+          "description": "How many parameters.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "how": {
+          "description": "How the set was chosen: `listed` (`--free` addresses and modules), `observable`, `drawn` (the parameters the\nrandomizer drew; a code target only) or `level N`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "how",
+        "count",
+        "continuous",
+        "categorical",
+        "addrs"
+      ],
+      "type": "object"
+    },
+    "PhraseFreeOut": {
+      "additionalProperties": false,
+      "description": "What a refine could move.",
+      "properties": {
+        "free": {
+          "$ref": "#/$defs/FreeOut",
+          "description": "What moved, as `enth match` says it."
+        },
+        "pinned": {
+          "description": "What was left out of it.",
+          "items": {
+            "$ref": "#/$defs/PinnedOut"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "free",
+        "pinned"
+      ],
+      "type": "object"
+    },
+    "PhrasePerfOut": {
+      "additionalProperties": false,
+      "description": "The performance as played.",
+      "properties": {
+        "dur_s": {
+          "description": "Its length (s).",
+          "format": "double",
+          "type": "number"
+        },
+        "notes": {
+          "description": "Notes in it.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pitch_from": {
+          "description": "What the partials follow: `performance` (its notes, cents, curves and bend) or `contour` (the spec's).",
+          "type": "string"
+        },
+        "source": {
+          "description": "The path, or `inline` (the spec holds it).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "notes",
+        "dur_s",
+        "pitch_from"
+      ],
+      "type": "object"
+    },
+    "PhraseRefineSettingsOut": {
+      "additionalProperties": false,
+      "description": "A refine's settings.",
+      "properties": {
+        "budget": {
+          "description": "The most renders (each renders the phrase once).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "description": "The wall-clock cap, when given.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "seed": {
+          "description": "The search's seed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stop_at": {
+          "description": "Stop at or under this objective.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "budget",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "PhraseScoreOut": {
+      "additionalProperties": false,
+      "description": "A patch's overall judgement.",
+      "properties": {
+        "flags": {
+          "description": "Every flag, once.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "penalty": {
+          "description": "The protect windows' penalty.",
+          "format": "double",
+          "type": "number"
+        },
+        "reward": {
+          "description": "The weighted mean of the reward windows' distances; null when none could be scored.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "score": {
+          "description": "`reward + penalty` (dB): lower is better.",
+          "format": "double",
+          "type": "number"
+        },
+        "verdict": {
+          "description": "`ok`, `flagged` (louder, gain only) or `rejected` (notes changed, drowning, a protect bound, silence).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "score",
+        "penalty",
+        "verdict",
+        "flags"
+      ],
+      "type": "object"
+    },
+    "PhraseTargetOut": {
+      "additionalProperties": false,
+      "description": "The target as read.",
+      "properties": {
+        "decoded": {
+          "description": "How it was read: `FLAC, 16-bit, 44100 Hz, stereo`.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The path given.",
+          "type": "string"
+        },
+        "offset_s": {
+          "description": "Where performance time 0 sits in it (s).",
+          "format": "double",
+          "type": "number"
+        },
+        "signal": {
+          "description": "What it is: `mix`, `track`, `synth` or `reference`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "offset_s",
+        "signal",
+        "decoded"
+      ],
+      "type": "object"
+    },
+    "PinnedOut": {
+      "additionalProperties": false,
+      "description": "A parameter the search was not allowed to move, and why.",
+      "properties": {
+        "addr": {
+          "description": "The address.",
+          "type": "string"
+        },
+        "why": {
+          "description": "`protected` (`--protect`), `macro` (a macro drives it: moving it changes what the macro means) or `tuning` (it\nmoves the notes; name it in `--free` to search it anyway).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "addr",
+        "why"
+      ],
+      "type": "object"
+    },
+    "ProtectOut": {
+      "additionalProperties": false,
+      "description": "A protect window's bounds and whether the patch stays inside them.",
+      "properties": {
+        "bound_db": {
+          "description": "The largest focused distance to the reference (dB).",
+          "format": "double",
+          "type": "number"
+        },
+        "level_bound_db": {
+          "description": "The largest level difference to the reference (dB).",
+          "format": "double",
+          "type": "number"
+        },
+        "ok": {
+          "description": "Inside both; null when the reference has nothing in the focus (nothing to protect).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "penalty": {
+          "description": "What the window adds to the score: 4 per dB beyond a bound.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bound_db",
+        "level_bound_db",
+        "penalty"
+      ],
+      "type": "object"
+    },
+    "RefineWindowOut": {
+      "additionalProperties": false,
+      "description": "A window before and after a refine.",
+      "properties": {
+        "after": {
+          "description": "The best patch's distance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "before": {
+          "description": "The start patch's distance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "flags": {
+          "description": "What the guards say about the best patch here.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "protect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProtectOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A protect window's bounds after."
+        },
+        "role": {
+          "description": "`reward` or `protect`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "role",
+        "flags"
+      ],
+      "type": "object"
+    },
+    "TraceOut": {
+      "additionalProperties": false,
+      "description": "How the search went: the points where the best distance improved (thinned to a dozen), or every batch with\n`--full`.",
+      "properties": {
+        "batches": {
+          "description": "How many batches were evaluated.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "steps": {
+          "description": "The points, in order, ending at the last improvement.",
+          "items": {
+            "$ref": "#/$defs/TraceStepOut"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "batches",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "TraceStepOut": {
+      "additionalProperties": false,
+      "description": "One point of the search's progress.",
+      "properties": {
+        "best": {
+          "description": "The best distance so far.",
+          "format": "double",
+          "type": "number"
+        },
+        "renders": {
+          "description": "Renders used so far.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stage": {
+          "description": "`probe`, or `run N` (a CMA-ES run, counted from 0).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "renders",
+        "stage",
+        "best"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.phrase-refine/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.phrase-refine/1`: a patch refined with the phrase judge as the objective.",
+  "properties": {
+    "changes": {
+      "description": "What the best patch changes, in real units.",
+      "items": {
+        "$ref": "#/$defs/ChangeOut"
+      },
+      "type": "array"
+    },
+    "free": {
+      "$ref": "#/$defs/PhraseFreeOut",
+      "description": "What could move and what was pinned."
+    },
+    "hint": {
+      "description": "The next step.",
+      "type": "string"
+    },
+    "notes": {
+      "description": "What to know.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "objective": {
+      "description": "The objective: `score` plus the guards' penalty (notes moved, drowning, silence); what the search minimised.",
+      "format": "double",
+      "type": "number"
+    },
+    "ops": {
+      "description": "The same as exact ops: `enth apply <start> --ops '<ops>'` writes the best patch.",
+      "items": true,
+      "type": "array"
+    },
+    "perf": {
+      "$ref": "#/$defs/PhrasePerfOut",
+      "description": "The performance (never changed by the search)."
+    },
+    "reference": {
+      "description": "What protect windows keep: the spec's reference, or the start patch.",
+      "type": "string"
+    },
+    "renders": {
+      "description": "Renders used.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "runs": {
+      "description": "CMA-ES runs begun.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schema": {
+      "const": "enth.phrase-refine/1",
+      "description": "`enth.phrase-refine/1`.",
+      "type": "string"
+    },
+    "score": {
+      "$ref": "#/$defs/PhraseScoreOut",
+      "description": "The best patch's judgement."
+    },
+    "settings": {
+      "$ref": "#/$defs/PhraseRefineSettingsOut",
+      "description": "The settings that shaped the result."
+    },
+    "start": {
+      "description": "The start patch.",
+      "type": "string"
+    },
+    "start_objective": {
+      "description": "The start's objective.",
+      "format": "double",
+      "type": "number"
+    },
+    "start_score": {
+      "$ref": "#/$defs/PhraseScoreOut",
+      "description": "The start patch's judgement."
+    },
+    "stop": {
+      "description": "Why it ended: `goal`, `budget`, `time` or `exhausted`.",
+      "type": "string"
+    },
+    "target": {
+      "$ref": "#/$defs/PhraseTargetOut",
+      "description": "The target."
+    },
+    "trace": {
+      "$ref": "#/$defs/TraceOut",
+      "description": "How the search went."
+    },
+    "windows": {
+      "description": "Per window, before and after.",
+      "items": {
+        "$ref": "#/$defs/RefineWindowOut"
+      },
+      "type": "array"
+    },
+    "wrote": {
+      "description": "The file the best patch was written to (`--out`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "start",
+    "target",
+    "perf",
+    "reference",
+    "free",
+    "settings",
+    "stop",
+    "renders",
+    "runs",
+    "objective",
+    "start_objective",
+    "start_score",
+    "score",
+    "windows",
+    "changes",
+    "ops",
+    "trace",
+    "notes",
+    "hint"
+  ],
+  "title": "PhraseRefineOut",
+  "type": "object"
+}
