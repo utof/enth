@@ -1,0 +1,25 @@
+description = "RES: the hidden modal resonator's Rings laws on its default harmonic bank (16 modes, saw levels, decays 2 s / k): structure 30 % (stretched ratios), brightness 60 % (higher modes shorter), position 13 % (cosine strike weights), damping 20 % moved by a voice LFO (sine, 3 Hz, depth 20 %), mix 70 % (the dry saw blended back), struck for 1 ms by Patch::init()'s saw at the default gain, a three-note chord (keys 48, 55, 64) under a gate envelope. Pins the shapers, the per-voice shape cache recomputed as damping moves, the gain and mix ramps."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 48, velocity = 1.0, on_s = 0.0, off_s = 0.9 },
+    { key = 55, velocity = 1.0, on_s = 0.05, off_s = 0.9 },
+    { key = 64, velocity = 1.0, on_s = 0.1, off_s = 0.9 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [{ id = "osc1", kind = "osc" }]
+voice_fx = [
+    { id = "modal1", kind = "modal", params = { structure = 30, brightness = 60, position = 13, damping = 20, mix = 70 } },
+]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } },
+    { id = "lfo1", kind = "lfo", params = { rate = 3 } },
+]
+routes = [{ src = "lfo1", dst = "modal1.damping", depth = 20 }]

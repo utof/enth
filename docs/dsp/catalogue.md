@@ -162,6 +162,16 @@ Appended after lane GLO's `glottis` (24) and **hidden** the same way as `spectru
 
 A bank of 16 sine partials per voice (complex rotators, renormalised per segment), each with a free ratio, a level and a decay: inharmonic tones (a glass, a bell) that a single-cycle table cannot hold. Nothing is structural; `semi`, `fine` and `level` are modulatable. Its ratios, levels and decays are set and read as lists in the CLI (`partials1.ratios`, `.levels`, `.decays`), and `enth spectrum FILE@START --partials` reads them from a sound ([agent-cli.md](../agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)).
 
+## Lane RES's hidden kind (2026-12-15)
+
+Appended after lane SNP's `partials` (25) and **hidden** the same way, until a listener has judged its comparison kit (`content/res/`) and a listing lane gives it an answer-code row, a lesson and a guide page.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `modal` | 26 | voice_fx | 57 (`semi`, `keytrack`, `strike`, `structure`, `brightness`, `damping`, `position`, `mix`, `gain`; 16 ratios, levels and decays at `partials`' indices) | 16 harmonic modes at a saw's levels ringing 2 s / k, struck by the voice's first millisecond at −36 dB | [modal.md](modal.md) (lane RES, 2026-12-15) |
+
+A bank of 16 ringing modes per voice (complex one-pole phasor filters in increment form) that the voice's own sound strikes; four of Rings' laws (MIT) shape it, each at rest by default. Nothing is structural; the nine controls except `keytrack` and `strike` are modulatable. Its lists are `partials`' (`modal1.ratios`, `.levels`, `.decays`; `enth spectrum --partials modal1`). **Rule 3 exception**, as `delay`'s: a resonance driven at its own frequency gains up to $1/(2(1 - r))$, so the level is bounded by `gain`, the `strike` window and a soft ceiling on the wet sum (the identity to full scale, at most +6 dBFS) instead of a normalised feedback path.
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.
