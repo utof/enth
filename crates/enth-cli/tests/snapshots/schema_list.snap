@@ -250,13 +250,23 @@ exit: 0
     },
     {
       "describes": "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
-      "id": "enth.rpp-audition/2",
+      "id": "enth.rpp-audition/3",
       "name": "rpp-audition"
     },
     {
       "describes": "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
-      "id": "enth.rpp-check/1",
+      "id": "enth.rpp-check/2",
       "name": "rpp-check"
+    },
+    {
+      "describes": "the output of enth rpp automate (a performance's macro moves written as an instance's automation envelopes in a copy of a REAPER project: the range, the joins, the points kept)",
+      "id": "enth.rpp-automate/1",
+      "name": "rpp-automate"
+    },
+    {
+      "describes": "what enth rpp automate --live writes for REAPER's \"enth: write automation\" action (<fx-guid>.automation.json: the range and the new points per macro)",
+      "id": "enth.rpp-automation/1",
+      "name": "rpp-automation"
     },
     {
       "describes": "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",

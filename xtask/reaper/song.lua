@@ -17,7 +17,13 @@
 --           every track holds (items, chains, sends, envelopes, the instances' fingerprints), for the xtask to compare
 --           with what was built and applied.
 --   live:   song-<tag>.rpp reopened; the xtask has put the candidate into the exchange folder as the bass's
---           <guid>.patch.json; "enth: apply patch" writes it as one undo point; one undo restores the old patch.
+--           <guid>.patch.json; "enth: apply patch" writes it as one undo point; one undo restores the old patch, and
+--           the action's watch writes the undo into <guid>.exchange.json (lane ENV: event "undone").
+--   automated: (lane ENV) the copy `enth rpp automate` wrote with the gesture's Edge curve (ENTH_SONG_AUTOMATED), in a
+--           new process: Edge's points as REAPER reads them (full precision), what every track holds, and a new capture
+--           of the span with "enth: export patch".
+--   automate-live: (lane ENV) song-<tag>.rpp reopened; the xtask has written the plan (<guid>.automation.json) with
+--           `enth rpp automate --live`; "enth: write automation" writes it as one undo point; one undo takes it back.
 -- Every fact the xtask needs is a `data` line; the xtask runs the CLI steps between the phases.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
 local X = dofile(os.getenv("ENTH_LUA_DIR") .. "/../../scripts/reaper/enth_exchange.lua")
@@ -82,6 +88,17 @@ local function points(env)
   for i = 0, reaper.CountEnvelopePoints(env) - 1 do
     local _, t, v, shape = reaper.GetEnvelopePoint(env, i)
     out[#out + 1] = string.format("%.3f=%.4f/%d", t, v, shape)
+  end
+  return table.concat(out, " ")
+end
+
+-- An envelope's points as REAPER holds them, in full: "t=v/shape" with every digit (17 significant).
+local function exact(env)
+  if not env then return "" end
+  local out = {}
+  for i = 0, reaper.CountEnvelopePoints(env) - 1 do
+    local _, t, v, shape = reaper.GetEnvelopePoint(env, i)
+    out[#out + 1] = string.format("%.17g=%.17g/%d", t, v, shape)
   end
   return table.concat(out, " ")
 end
@@ -350,11 +367,79 @@ local function live()
         check("live-undo-restores", undone, back.fingerprint .. " (before " .. before.fingerprint .. ")")
         data("live-undone", back.fingerprint)
         data("live-edge-undone", points(env))
-        finish()
+        -- Lane ENV: the action's watch writes the undo into the exchange record.
+        local rec = X.exchange_dir() .. "/" .. X.id(bass, fx) .. ".exchange.json"
+        local function event()
+          local f = io.open(rec, "rb")
+          if not f then return "" end
+          local text = f:read("a")
+          f:close()
+          return text:match('"event":"([^"]*)"') or ""
+        end
+        wait_until(function() return event() == "undone" end, 3, 0.1, function()
+          data("live-record-event", event())
+          finish()
+        end)
       end)
     end)
   end)
 end
 
-local phases = { build = build, edit = edit, reopen = reopen, live = live }
+-- The copy `enth rpp automate` wrote (ENTH_SONG_AUTOMATED) in a new process: Edge as REAPER reads it, every track,
+-- and a new capture of the span into the exchange folder beside the copy.
+local function automated()
+  local copy = os.getenv("ENTH_SONG_AUTOMATED")
+  reaper.Main_openProject("noprompt:" .. copy)
+  local bass = track_named("bass")
+  local fx = bass and instance(bass) or -1
+  check("automated-opened", fx == 0, copy)
+  if fx < 0 then return finish() end
+  reaper.SetExtState("enth", "cli", os.getenv("ENTH_BIN"), false)
+  wait_until(function() return X.read(bass, fx) ~= nil end, 6, 0.1, function()
+    data("auto-edge", exact(reaper.GetFXEnvelope(bass, fx, 0, false)))
+    survey("auto-")
+    reaper.GetSet_LoopTimeRange2(0, true, false, SPAN_START, SPAN_END, false)
+    reaper.SetOnlyTrackSelected(bass)
+    local _, done = run_entry("enth_export_patch.lua")
+    local said = done()
+    local base = X.exchange_dir() .. "/" .. X.id(bass, fx)
+    check("auto-captured", reaper.file_exists(base .. ".perf.json") and said:find("enth: captured", 1, true) ~= nil,
+      said)
+    data("auto-capture", base)
+    finish()
+  end)
+end
+
+-- The live write of the plan the xtask wrote (`enth rpp automate --live`): one undo point, and one undo takes it back.
+local function automate_live()
+  reaper.Main_openProject("noprompt:" .. PROJECT)
+  local bass = track_named("bass")
+  local fx = bass and instance(bass) or -1
+  check("al-project-opened", fx == 0, PROJECT)
+  if fx < 0 then return finish() end
+  local ready = function() return X.read(bass, fx) ~= nil end
+  wait_until(ready, 6, 0.1, function()
+    data("al-edge-before", exact(reaper.GetFXEnvelope(bass, fx, 0, false)))
+    data("al-undo-before", tostring(reaper.Undo_CanUndo2(0)))
+    survey("al-before-")
+    reaper.SetOnlyTrackSelected(bass)
+    local _, done = run_entry("enth_write_automation.lua")
+    local words = done()
+    check("al-written", words:find("enth: written", 1, true) ~= nil, words)
+    data("al-said", words)
+    data("al-undo-after", tostring(reaper.Undo_CanUndo2(0)))
+    data("al-edge-after", exact(reaper.GetFXEnvelope(bass, fx, 0, false)))
+    survey("al-after-")
+    reaper.Undo_DoUndo2(0)
+    wait_until(ready, 4, 0.1, function()
+      data("al-edge-undone", exact(reaper.GetFXEnvelope(bass, fx, 0, false)))
+      data("al-undo-undone", tostring(reaper.Undo_CanUndo2(0)))
+      survey("al-undone-")
+      finish()
+    end)
+  end)
+end
+
+local phases = { build = build, edit = edit, reopen = reopen, live = live, automated = automated,
+  ["automate-live"] = automate_live }
 safe(phases[phase])()

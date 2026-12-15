@@ -22,13 +22,17 @@
 -- The exchange folder (ExtState "enth"/"exchange_dir" if set, else `enth-exchange` beside the project, else in
 -- REAPER's resource folder) holds, per instance, named after its FX GUID:
 --   <guid>.patch.json      the patch: exported here, edited or replaced by the agent, applied from here
---   <guid>.exchange.json   {"schema":"enth.exchange/2","fingerprint":…,"fx_guid":…,"format":…,"track":…,"fx_index":…,
---                           "host_params":[…],"event":"export"|"apply","at":"…Z","applied":null|{…}}
+--   <guid>.exchange.json   {"schema":"enth.exchange/3","fingerprint":…,"fx_guid":…,"format":…,"track":…,"fx_index":…,
+--                           "host_params":[…],"event":"export"|"apply"|"undone"|"changed","at":"…Z","applied":null|{…}}
 --     `fingerprint` is the instance's after the event; `host_params` the parameters (0-71) automation drives, which the
 --     fingerprint leaves out; `applied` (after an apply) {"wrote": the applied patch's fingerprint, "before": the
 --     instance's before it, "exact": the plugin kept the file's text, "forced": written over a changed instance}.
 --     `enth rpp check AUDITION --exchange <guid>.exchange.json` says from it which clips of an audition are stale
---     (lane EXC; /1 had none of the last four and a scheme-1 fingerprint).
+--     (lane EXC; /1 had none of the last four and a scheme-1 fingerprint). /3 (lane ENV, 2026-12-15): after an apply
+--     the action watches the instance while the project stays open (`M.watch`), and rewrites the record when REAPER's
+--     project state changes and the instance's fingerprint with it: `undone` (back to the patch from before the
+--     apply: an Edit > Undo), `changed` (another patch: an edit since), `apply` again (a redo); `applied` keeps the
+--     apply's facts. /2 records are the same without the last two events.
 -- Apply refuses when the instance's fingerprint is no longer the one in the record (the sound was changed in REAPER
 -- since the export), writes the patch inside one undo block ("enth: apply patch", after a checkpoint "enth: state
 -- before apply" that holds the instance as it was, so one undo restores it exactly), and the caller verifies with
@@ -464,7 +468,8 @@ local function slurp(path)
   return text
 end
 
--- The exchange record (enth.exchange/2) after `event` ("export" or "apply"), `applied` the apply's facts or nil.
+-- The exchange record (enth.exchange/3) after `event` ("export", "apply", "undone" or "changed"), `applied` the
+-- apply's facts or nil.
 local function record(track, fx, st, event, applied)
   local _, name = reaper.GetTrackName(track)
   local _, guid = M.id(track, fx)
@@ -474,7 +479,7 @@ local function record(track, fx, st, event, applied)
       tostring(applied.exact), tostring(applied.forced))
   end
   return string.format(
-    '{"schema":"enth.exchange/2","fingerprint":"%s","fx_guid":"%s","format":"%s","track":"%s","fx_index":%d,'
+    '{"schema":"enth.exchange/3","fingerprint":"%s","fx_guid":"%s","format":"%s","track":"%s","fx_index":%d,'
       .. '"host_params":[%s],"event":"%s","at":"%s","applied":%s}\n',
     st.fingerprint, M.json_escape(guid), st.format, M.json_escape(name or ""), fx, table.concat(st.driven or {}, ","),
     event, os.date("!%Y-%m-%dT%H:%M:%SZ"), ap)
@@ -486,6 +491,8 @@ function M.export_to(dir, track, fx)
   local st, why = M.read(track, fx)
   if not st then return nil, why end
   local id = M.id(track, fx)
+  -- A newer record: a watcher of an earlier apply stops (`M.watch`).
+  reaper.SetExtState("enth", "watch:" .. id, "", false)
   local base = dir .. "/" .. id
   local ok, err = write(base .. ".patch.json", st.patch)
   if not ok then return nil, err end
@@ -523,7 +530,8 @@ function M.apply_from(dir, track, fx, force)
   -- REAPER's undo keeps a snapshot of the project at each undo point, and an undo goes back to the snapshot of the
   -- point before. A change that made no undo point (a script's, or a plugin edit REAPER did not record) is not in any
   -- snapshot, so undoing the apply alone could go back past it. A checkpoint first, holding the instance as it is
-  -- now: one undo of the apply gives back exactly this patch.
+  -- now: one undo of the apply gives back exactly this patch. A watcher of an earlier apply stops first (`M.watch`).
+  reaper.SetExtState("enth", "watch:" .. M.id(track, fx), "", false)
   reaper.Undo_BeginBlock2(0)
   reaper.Undo_EndBlock2(0, M.UNDO_CHECKPOINT, M.UNDO_STATE_FX)
   reaper.Undo_BeginBlock2(0)
@@ -541,9 +549,56 @@ function M.finish_apply(track, fx, applied)
   if not st then return false end
   if st.fingerprint == applied.before and applied.wrote ~= applied.before then return false end
   write(applied.base .. ".patch.json", st.patch)
-  write(applied.base .. ".exchange.json", record(track, fx, st, "apply", {
-    wrote = applied.wrote, before = applied.before, exact = st.fingerprint == applied.wrote, forced = applied.forced }))
+  applied.facts = { wrote = applied.wrote, before = applied.before, exact = st.fingerprint == applied.wrote,
+    forced = applied.forced }
+  applied.after = st.fingerprint
+  write(applied.base .. ".exchange.json", record(track, fx, st, "apply", applied.facts))
   return true, st.fingerprint, st.fingerprint == applied.wrote
+end
+
+-- After `finish_apply` (lane ENV, 2026-12-15): keeps the record true while the project stays open. Each time REAPER's
+-- project state changes (an undo, a redo, an edit: `GetProjectStateChangeCount`), the instance (found again by its
+-- GUID) is read; when its fingerprint is no longer the one the record has, the record is rewritten: `undone` when it
+-- is the fingerprint from before the apply, `apply` when it is the applied one again, else `changed`. It stops when
+-- the project or the instance is gone, or a newer export or apply of the instance takes over (ExtState
+-- "enth"/"watch:<guid>"). An edit REAPER makes no state change for (a change inside the plugin's own window that the
+-- plugin does not report) is seen at the next state change, not before.
+function M.watch(track, fx, applied)
+  local id, guid = M.id(track, fx)
+  local token = string.format("%.6f", reaper.time_precise())
+  reaper.SetExtState("enth", "watch:" .. id, token, false)
+  local proj = reaper.EnumProjects(-1)
+  local count = reaper.GetProjectStateChangeCount(proj)
+  local last = applied.after
+  -- The plugin takes an undo's state a moment after REAPER counts it: the instance is read for 2 s after each change.
+  local settle = 0
+  local function tick()
+    if reaper.GetExtState("enth", "watch:" .. id) ~= token then return end
+    if not reaper.ValidatePtr(proj, "ReaProject*") or not reaper.ValidatePtr2(proj, track, "MediaTrack*") then return end
+    local now = reaper.GetProjectStateChangeCount(proj)
+    if now ~= count then
+      count = now
+      settle = reaper.time_precise() + 2
+    end
+    if reaper.time_precise() < settle then
+      local at
+      for i = 0, reaper.TrackFX_GetCount(track) - 1 do
+        if reaper.TrackFX_GetFXGUID(track, i) == guid then at = i end
+      end
+      if not at then return end
+      local st = M.read(track, at)
+      if st and st.fingerprint ~= last then
+        last = st.fingerprint
+        local event = "changed"
+        if st.fingerprint == applied.after then event = "apply" elseif st.fingerprint == applied.before then
+          event = "undone"
+        end
+        write(applied.base .. ".exchange.json", record(track, at, st, event, applied.facts))
+      end
+    end
+    reaper.defer(tick)
+  end
+  reaper.defer(tick)
 end
 
 return M
