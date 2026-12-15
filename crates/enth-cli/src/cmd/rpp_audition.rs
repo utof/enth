@@ -285,8 +285,17 @@ impl Reaper<'_> {
     }
 
     /// The command for one copy, `copy` the copy's path and `config` the `--reaper-config` file as REAPER is to be
-    /// given them ([`PathMap::path`]).
-    fn command(&self, copy: &str, config: Option<&str>) -> Command {
+    /// given them ([`PathMap::path`]). A template runs through `sh -c` with the paths in `sh`'s single quotes, and on
+    /// Windows through `cmd` with the paths in environment variables (`rpp_render::cmd_line`, F13 of the second
+    /// review: built for Windows by construction, not run there).
+    #[cfg_attr(
+        not(windows),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "only the Windows template can fail (a path cmd cannot take)"
+        )
+    )]
+    fn command(&self, copy: &str, config: Option<&str>) -> Result<Command, CliError> {
         match self {
             Reaper::Binary(p) => {
                 let mut c = Command::new(p);
@@ -295,22 +304,33 @@ impl Reaper<'_> {
                 }
                 c.args(["-nosplash", "-newinst", "-renderproject"])
                     .arg(copy);
-                c
+                Ok(c)
             }
+            #[cfg(windows)]
+            Reaper::Template(t) => {
+                use std::os::windows::process::CommandExt as _;
+                let (line, env) = rpp_render::cmd_line(t, copy, config).map_err(|why| {
+                    error::usage(
+                        "unmapped_path",
+                        why,
+                        "cmd cannot be given that path: use --reaper PATH, or another folder",
+                    )
+                })?;
+                let mut c = Command::new("cmd");
+                // As it is: Rust's own quoting of an argument writes \", which cmd does not read as a quote.
+                c.raw_arg(rpp_render::cmd_arguments(&line));
+                c.envs(env);
+                Ok(c)
+            }
+            #[cfg(not(windows))]
             Reaper::Template(t) => {
                 let mut line = rpp_render::command_line(t, copy);
                 if let Some(cfg) = config {
                     line = line.replace("{config}", &rpp_render::sh_quoted(cfg));
                 }
-                if cfg!(windows) {
-                    let mut c = Command::new("cmd");
-                    c.arg("/C").arg(line);
-                    c
-                } else {
-                    let mut c = Command::new("sh");
-                    c.arg("-c").arg(line);
-                    c
-                }
+                let mut c = Command::new("sh");
+                c.arg("-c").arg(line);
+                Ok(c)
             }
         }
     }
@@ -430,7 +450,7 @@ fn launch(
     let err = out
         .try_clone()
         .map_err(|e| error::write_failed(&patchio::show(log), &e))?;
-    let mut command = reaper.command(given.0, given.1);
+    let mut command = reaper.command(given.0, given.1)?;
     command.stdin(Stdio::null()).stdout(out).stderr(err);
     #[cfg(unix)]
     {
