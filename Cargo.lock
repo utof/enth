@@ -1503,6 +1503,7 @@ dependencies = [
  "egui-wgpu",
  "egui_kittest",
  "enth-challenge",
+ "enth-import",
  "enth-learn",
  "enth-music",
  "enth-params",

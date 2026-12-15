@@ -22,6 +22,7 @@
 //! | `learn/` | the Learn view behind `learn`: the header's Learn hook (inert until LUI), the editor's Learn state and the seam, the lesson pane, the lesson browser | LUI (R2; pre-declared by S0l) |
 //! | `create/` | the Create view behind `create`: the header's Create hook (inert until PUI), the editor's Create state and the seam, the drop zone, the folder browser, the candidate tiles, audition and A/B, the progress bar | PUI (R3; pre-declared by S0s) |
 //! | `ear/` | the Ear view behind `ear`: the header's Ear hook (inert until EUI), the editor's Ear state and the seam, the Ear column, every round type, the replay, thresholds and the practised-days calendar | EUI (R4; pre-declared by S0e) |
+//! | `sounds.rs` | sound files dropped on cards: the shell's reader seam, the jobs, a sound stored, a list measured, "Remove sound" | UIC |
 //! | `duel/` | the duel card behind `duel`: its seam (inert until SKD), the share line, the paste box, verification, the sealed answer, the duel history | SKD, DUI (R5; pre-declared by S0e) |
 //!
 //! Lane S0r (R1/S1) declared the last three, and three header hook points: `regions/header.rs` calls one no-op
@@ -59,6 +60,7 @@ pub mod recreate;
 pub mod regions;
 #[cfg(any(feature = "learn", feature = "recreate"))]
 mod reserved;
+pub mod sounds;
 
 pub use frame::{Editor, FrameReport};
 pub use layout::{Layout, LayoutError, LayoutSpec, Region};

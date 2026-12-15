@@ -252,3 +252,44 @@ fn the_asset_verbs_go_through_apply() {
     assert_eq!(v["inverse"][0]["asset"], id.as_str());
     assert_eq!(v["inverse"][0]["to"]["frames"], 240);
 }
+
+/// Lane UIC: the editor's drop on an `attack` card stores what this command stores. The editor runs the same code
+/// (`enth_import::asset::read` and `store`, then the ops); this pins that the command adds nothing on top (the file it
+/// writes is that patch, stamped with the engine version, and a newline), and the asset id
+/// `crates/enth-ui/tests/sounds.rs` pins for the editor's store of the same synthesised click.
+#[test]
+fn the_editors_drop_stores_the_bytes_this_command_writes() {
+    use enth_patch::{ModuleId, ModuleInstance, ModuleKind, Patch};
+    let s = Scratch::new("asset_editor_equal");
+    let mut start = Patch::init();
+    let attack = ModuleId::new("attack1").unwrap();
+    start
+        .generators
+        .push(ModuleInstance::new(attack.clone(), ModuleKind::Attack));
+    let p = s.path("start.patch.json");
+    std::fs::write(&p, start.to_json_pretty() + "\n").unwrap();
+    let wav = s.path("click.wav");
+    write_wav(&wav, 48_000, 1, &[click(4800)]);
+    let out = s.path("out.patch.json");
+    let o = run(&["asset", "add", &p, &wav, "--to", "attack1", "--out", &out]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let written = std::fs::read_to_string(&out).unwrap();
+    // The editor's path, on the same patch and file.
+    let path = std::path::Path::new(&wav);
+    let sound = enth_import::asset::read(path, "click.wav", 0.0, None, &|| false).unwrap();
+    let stored = enth_import::asset::store(
+        &start,
+        sound,
+        enth_import::asset::Provenance::default(),
+        Some(&attack),
+    )
+    .unwrap();
+    let mut editor = start.clone();
+    enth_patch::apply_all(&mut editor, &stored.ops).unwrap();
+    enth_patch::file::ENGINE_VERSION.clone_into(&mut editor.engine);
+    assert_eq!(written, editor.to_json_pretty() + "\n");
+    assert_eq!(
+        stored.id.to_hex(),
+        "e8d68ebfbc20111aefaa8464fe8ed32adebdf24b1665d56d294bf54634f6249c"
+    );
+}

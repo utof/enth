@@ -293,6 +293,17 @@ fn card_items(ui: &mut Ui, t: &Theme, view: &CardView, along_x: bool, out: &mut 
             ui.close();
         }
     }
+    // Lane UIC: an `attack`'s or a `grain`'s sound leaves the patch (one edit; undo puts it back). Drop a file on the
+    // card to store or replace one.
+    if kind.takes_asset()
+        && (view.sound.is_some() || view.note == Some(super::cards::view::Note::SoundMissing))
+        && ui.button("Remove sound").clicked()
+    {
+        out.push(Intent::Sound(super::sounds::SoundIntent::Remove(
+            id.clone(),
+        )));
+        ui.close();
+    }
     ui.separator();
     let remove = ui
         .add_enabled(!view.amp_env, Button::new("Remove"))

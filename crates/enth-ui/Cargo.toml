@@ -59,6 +59,9 @@ serde_json.workspace = true
 enth-challenge.workspace = true
 # Pre-declared by lane S0l (R2): the Learn view reads the lesson types and the markdown AST (lane LUI); optional, behind `learn`.
 enth-learn = { workspace = true, optional = true }
+# Lane UIC (2026-12-15): sound files dropped on cards. The editor names `enth-import`'s jobs and results and runs its
+# pure parts (the CLI's store ops); the shell's reader runs the file reading (L6, below L7).
+enth-import.workspace = true
 # Pre-declared by lane S0e (R4): the Ear view's labels and the question types it draws (lane EUI); optional, behind `ear`.
 enth-music = { workspace = true, optional = true }
 # glow (OpenGL), not wgpu (ADR-0002); X11 only, like the target machine; the clipboard for text fields.
