@@ -1,0 +1,13 @@
+{"schema":1,"engine":"0.4.0","meta":{"name":"reaper-test song bass","author":"enth","description":"Loaded into enth-plugin by cargo xtask reaper-test (song-roundtrip, lane DOG): two saws and a sub through a low-pass; macro 1 (Edge) opens the low-pass, macro 2 (Tide) turns the sub down. Its envelopes start where the macros stand, so REAPER putting their values in does not change the patch.","tags":["bass","test"]},
+"voice":{"mode":"poly","polyphony":8.0,"glide":0.0,"glide_mode":"always","pan":0.0,"amp_env":"env1"},
+"master":{"level":-6.0},
+"generators":[
+ {"id":"osc1","kind":"osc","params":{"wave":"saw","semi":0.0,"fine":-7.0,"level":70.0,"pw":50.0,"sync":false,"table":"basic","position":0.0,"phase_mode":"reset","phase":0.0,"seed":0.0}},
+ {"id":"osc2","kind":"osc","params":{"wave":"saw","semi":0.0,"fine":7.0,"level":70.0,"pw":50.0,"sync":false,"table":"basic","position":0.0,"phase_mode":"reset","phase":90.0,"seed":0.0}},
+ {"id":"osc3","kind":"osc","params":{"wave":"sine","semi":-12.0,"fine":0.0,"level":80.0,"pw":50.0,"sync":false,"table":"basic","position":0.0,"phase_mode":"reset","phase":0.0,"seed":0.0}}],
+"voice_fx":[{"id":"filter1","kind":"svf","params":{"mode":"lp","cutoff":300.0,"resonance":20.0,"keytrack":0.0,"drive":0.0}}],
+"fx":[],
+"modulators":[{"id":"env1","kind":"adsr","params":{"attack":3.0,"decay":400.0,"sustain":85.0,"release":150.0,"velocity":0.0}}],
+"routes":[{"src":"macro1","dst":"filter1.cutoff","depth":40.0},{"src":"macro2","dst":"osc3.level","depth":-60.0}],
+"macros":[{"value":0.2,"name":"Edge"},{"value":0.5,"name":"Tide"},{"value":0.0},{"value":0.0},{"value":0.0},{"value":0.0},{"value":0.0},{"value":0.0}],
+"slots":{}}

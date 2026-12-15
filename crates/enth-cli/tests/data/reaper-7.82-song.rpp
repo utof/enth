@@ -1,0 +1,534 @@
+<REAPER_PROJECT 0.1 "7.82/linux-x86_64" 1797295897 0
+  <NOTES 0 2
+  >
+  RIPPLE 0 0
+  GROUPOVERRIDE 0 0 0 0
+  AUTOXFADE 129
+  ENVATTACH 3
+  POOLEDENVATTACH 0
+  TCPUIFLAGS 0
+  MIXERUIFLAGS 11 48 0
+  ENVFADESZ10 40
+  PEAKGAIN 1
+  FEEDBACK 0
+  PANLAW 1
+  PROJOFFS 0 0 0
+  MAXPROJLEN 0 0
+  GRID 3199 8 1 8 1 0 0 0
+  TIMEMODE 1 5 -1 30 0 0 -1 0
+  VIDEO_CONFIG 0 0 65792
+  PANMODE 3
+  PANLAWFLAGS 3
+  CURSOR 0
+  ZOOM 100 0 0
+  VZOOMEX 6 0
+  USE_REC_CFG 0
+  RECMODE 1
+  SMPTESYNC 0 30 100 40 1000 300 0 0 1 0 0
+  LOOP 0
+  LOOPGRAN 0 4
+  RECORD_PATH "Media" ""
+  <RECORD_CFG
+    ZXZhdxgAAQ==
+  >
+  <APPLYFX_CFG
+  >
+  RENDER_FILE ""
+  RENDER_PATTERN ""
+  RENDER_FMT 0 2 0
+  RENDER_1X 0
+  RENDER_RANGE 1 0 0 0 1000
+  RENDER_RESAMPLE 3 0 1
+  RENDER_ADDTOPROJ 0
+  RENDER_STEMS 0
+  RENDER_DITHER 0
+  RENDER_TRIM 0.000001 0.000001 0 0
+  TIMELOCKMODE 1
+  TEMPOENVLOCKMODE 1
+  ITEMMIX 1
+  DEFPITCHMODE 589824 0
+  TAKELANE 1
+  SAMPLERATE 44100 0 0
+  <RENDER_CFG
+    ZXZhdxgAAQ==
+  >
+  LOCK 1
+  <METRONOME 6 2
+    VOL 0.25 0.125
+    BEATLEN 4
+    FREQ 1760 880 1
+    SAMPLES "" "" "" ""
+    SPLIGNORE 0 0
+    SPLDEF 2 660 "" 0 ""
+    SPLDEF 3 440 "" 0 ""
+    PATTERN 0 169
+    PATTERNSTR ABBB
+    MULT 1
+  >
+  GLOBAL_AUTO -1
+  TEMPO 120 4 4 0
+  PLAYRATE 1 0 0.25 4
+  SELECTION 1.5 6
+  SELECTION2 1.5 6
+  MASTERAUTOMODE 0
+  MASTERTRACKHEIGHT 0 0
+  MASTERPEAKCOL 16576
+  MASTERMUTESOLO 0
+  MASTERTRACKVIEW 0 0.6667 0.5 0.5 0 0 0 0 0 0 0 0 0 0 1
+  MASTERHWOUT 0 0 1 0 0 0 0 -1
+  MASTER_NCH 2 2
+  MASTER_VOLUME 1 0 -1 -1 1
+  MASTER_PANMODE 3
+  MASTER_PANLAWFLAGS 3
+  MASTER_FX 1
+  MASTER_TRACKID {56BC9272-9FDE-9844-CCFD-325852587427}
+  MASTER_SEL 0
+  <MASTERFXLIST
+    SHOW 0
+    LASTSEL 0
+    DOCKED 0
+    BYPASS 0 0 0
+    <JS loser/masterLimiter ""
+      -3 200 100 0 250 -0.1 0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    >
+    MULTIFXLINK 0
+    FLOATPOS 0 0 0 0
+    FXID {B699A65E-014C-3662-6AB2-D7969DEAF043}
+    WAK 0 0
+  >
+  <MASTERPLAYSPEEDENV
+    EGUID {385D9E38-3EFF-A0C9-BD0C-D1A510054850}
+    ACT 0 -1
+    VIS 0 1 1
+    LANEHEIGHT 0 0
+    ARM 0
+    DEFSHAPE 0 -1 -1
+  >
+  <TEMPOENVEX
+    EGUID {A644BAAD-F907-D696-4805-1B73308179FE}
+    ACT 1 -1
+    VIS 1 0 1
+    LANEHEIGHT 0 0
+    ARM 0
+    DEFSHAPE 1 -1 -1
+  >
+  RULERHEIGHT 86 86
+  RULERLANE 1 4 "" 0 -1 0
+  RULERLANE 2 8 "" 0 -1 0
+  <PROJBAY
+  >
+  <TRACK {C3A6D3ED-C399-0DE5-2D9F-02A79B62DC45}
+    NAME "bass notes"
+    PEAKCOL 16576
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {C3A6D3ED-C399-0DE5-2D9F-02A79B62DC45}
+    PERF 0
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 0
+      SNAPOFFS 0
+      LENGTH 7
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {F115749C-B330-2DC5-52F5-6C9ED2C12B47}
+      IID 1
+      NAME ""
+      VOLPAN 1 0 1 -1
+      SOFFS 0 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      CHANMODE 0
+      GUID {DEFB9110-C940-222E-ABF9-3F3644AB3EC5}
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        CCINTERP 32
+        POOLEDEVTS {BA4CAD49-540B-EB0B-4E03-381FECB486E0}
+        E 960 90 28 64
+        E 1344 e0 00 40
+        ENV 1 0 0
+        E 1152 e0 00 60
+        E 1920 e0 00 40
+        E 384 80 28 00
+        E 384 90 2b 60
+        E 1536 80 2b 00
+        E 384 90 2d 64
+        E 1920 80 2d 00
+        E 384 90 28 5c
+        E 1920 80 28 00
+        E 1152 b0 7b 00
+        CCINTERP 32
+        CHASE_CC_TAKEOFFS 1
+        GUID {C77829D6-8718-A7D2-76E8-C752AA76FD79}
+        IGNTEMPO 0 120 4 4
+        SRCCOLOR 0
+        EVTFILTER 0 -1 -1 -1 -1 0 0 0 0 -1 -1 -1 -1 0 -1 0 -1 -1
+      >
+    >
+  >
+  <TRACK {599CD069-3BC5-1DDC-B93B-9B4EF013611F}
+    NAME bass
+    PEAKCOL 16576
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {599CD069-3BC5-1DDC-B93B-9B4EF013611F}
+    PERF 0
+    AUXRECV 0 0 1 0 0 0 0 -1 0 -1:U 0 -1 ''
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <FXCHAIN
+      SHOW 0
+      LASTSEL 0
+      DOCKED 0
+      BYPASS 0 0 0
+      <CLAP "CLAPi: enth (enth)" dev.enth.synth ""
+        CFG 4 0 0 ""
+        <STATE
+          bA4AAAAAAAB7InZlcnNpb24iOiIwLjAuMCIsInBhcmFtcyI6eyJtYWNyb18xIjp7ImYzMiI6MC4yfSwibWFjcm9fMiI6eyJmMzIiOjAuNX0sIm1hY3JvXzMiOnsiZjMy
+          IjowLjB9LCJtYWNyb180Ijp7ImYzMiI6MC4wfSwibWFjcm9fNSI6eyJmMzIiOjAuMH0sIm1hY3JvXzYiOnsiZjMyIjowLjB9LCJtYWNyb183Ijp7ImYzMiI6MC4wfSwi
+          bWFjcm9fOCI6eyJmMzIiOjAuMH0sInNsb3RfMSI6eyJmMzIiOjAuNX0sInNsb3RfMTAiOnsiZjMyIjowLjV9LCJzbG90XzExIjp7ImYzMiI6MC41fSwic2xvdF8xMiI6
+          eyJmMzIiOjAuNX0sInNsb3RfMTMiOnsiZjMyIjowLjV9LCJzbG90XzE0Ijp7ImYzMiI6MC41fSwic2xvdF8xNSI6eyJmMzIiOjAuNX0sInNsb3RfMTYiOnsiZjMyIjow
+          LjV9LCJzbG90XzE3Ijp7ImYzMiI6MC41fSwic2xvdF8xOCI6eyJmMzIiOjAuNX0sInNsb3RfMTkiOnsiZjMyIjowLjV9LCJzbG90XzIiOnsiZjMyIjowLjV9LCJzbG90
+          XzIwIjp7ImYzMiI6MC41fSwic2xvdF8yMSI6eyJmMzIiOjAuNX0sInNsb3RfMjIiOnsiZjMyIjowLjV9LCJzbG90XzIzIjp7ImYzMiI6MC41fSwic2xvdF8yNCI6eyJm
+          MzIiOjAuNX0sInNsb3RfMjUiOnsiZjMyIjowLjV9LCJzbG90XzI2Ijp7ImYzMiI6MC41fSwic2xvdF8yNyI6eyJmMzIiOjAuNX0sInNsb3RfMjgiOnsiZjMyIjowLjV9
+          LCJzbG90XzI5Ijp7ImYzMiI6MC41fSwic2xvdF8zIjp7ImYzMiI6MC41fSwic2xvdF8zMCI6eyJmMzIiOjAuNX0sInNsb3RfMzEiOnsiZjMyIjowLjV9LCJzbG90XzMy
+          Ijp7ImYzMiI6MC41fSwic2xvdF8zMyI6eyJmMzIiOjAuNX0sInNsb3RfMzQiOnsiZjMyIjowLjV9LCJzbG90XzM1Ijp7ImYzMiI6MC41fSwic2xvdF8zNiI6eyJmMzIi
+          OjAuNX0sInNsb3RfMzciOnsiZjMyIjowLjV9LCJzbG90XzM4Ijp7ImYzMiI6MC41fSwic2xvdF8zOSI6eyJmMzIiOjAuNX0sInNsb3RfNCI6eyJmMzIiOjAuNX0sInNs
+          b3RfNDAiOnsiZjMyIjowLjV9LCJzbG90XzQxIjp7ImYzMiI6MC41fSwic2xvdF80MiI6eyJmMzIiOjAuNX0sInNsb3RfNDMiOnsiZjMyIjowLjV9LCJzbG90XzQ0Ijp7
+          ImYzMiI6MC41fSwic2xvdF80NSI6eyJmMzIiOjAuNX0sInNsb3RfNDYiOnsiZjMyIjowLjV9LCJzbG90XzQ3Ijp7ImYzMiI6MC41fSwic2xvdF80OCI6eyJmMzIiOjAu
+          NX0sInNsb3RfNDkiOnsiZjMyIjowLjV9LCJzbG90XzUiOnsiZjMyIjowLjV9LCJzbG90XzUwIjp7ImYzMiI6MC41fSwic2xvdF81MSI6eyJmMzIiOjAuNX0sInNsb3Rf
+          NTIiOnsiZjMyIjowLjV9LCJzbG90XzUzIjp7ImYzMiI6MC41fSwic2xvdF81NCI6eyJmMzIiOjAuNX0sInNsb3RfNTUiOnsiZjMyIjowLjV9LCJzbG90XzU2Ijp7ImYz
+          MiI6MC41fSwic2xvdF81NyI6eyJmMzIiOjAuNX0sInNsb3RfNTgiOnsiZjMyIjowLjV9LCJzbG90XzU5Ijp7ImYzMiI6MC41fSwic2xvdF82Ijp7ImYzMiI6MC41fSwi
+          c2xvdF82MCI6eyJmMzIiOjAuNX0sInNsb3RfNjEiOnsiZjMyIjowLjV9LCJzbG90XzYyIjp7ImYzMiI6MC41fSwic2xvdF82MyI6eyJmMzIiOjAuNX0sInNsb3RfNjQi
+          OnsiZjMyIjowLjV9LCJzbG90XzciOnsiZjMyIjowLjV9LCJzbG90XzgiOnsiZjMyIjowLjV9LCJzbG90XzkiOnsiZjMyIjowLjV9fSwiZmllbGRzIjp7ImVudGgiOiJ7
+          XCJzY2hlbWFcIjpcImVudGgucGx1Z2luLXN0YXRlLzFcIixcIm1vbml0b3JcIjp7XCJmeF9ieXBhc3NcIjpmYWxzZX0sXCJ1aVwiOntcImxheW91dFwiOlwibGFuZXNc
+          IixcInNjYWxlX3BlcmNlbnRcIjoxMDAsXCJhZHZhbmNlZFwiOmZhbHNlfX0iLCJwYXRjaCI6IntcInNjaGVtYVwiOjEsXCJlbmdpbmVcIjpcIjAuNC4wXCIsXCJtZXRh
+          XCI6e1wibmFtZVwiOlwicmVhcGVyLXRlc3Qgc29uZyBiYXNzXCIsXCJhdXRob3JcIjpcImVudGhcIixcImRlc2NyaXB0aW9uXCI6XCJMb2FkZWQgaW50byBlbnRoLXBs
+          dWdpbiBieSBjYXJnbyB4dGFzayByZWFwZXItdGVzdCAoc29uZy1yb3VuZHRyaXAsIGxhbmUgRE9HKTogdHdvIHNhd3MgYW5kIGEgc3ViIHRocm91Z2ggYSBsb3ctcGFz
+          czsgbWFjcm8gMSAoRWRnZSkgb3BlbnMgdGhlIGxvdy1wYXNzLCBtYWNybyAyIChUaWRlKSB0dXJucyB0aGUgc3ViIGRvd24uIEl0cyBlbnZlbG9wZXMgc3RhcnQgd2hl
+          cmUgdGhlIG1hY3JvcyBzdGFuZCwgc28gUkVBUEVSIHB1dHRpbmcgdGhlaXIgdmFsdWVzIGluIGRvZXMgbm90IGNoYW5nZSB0aGUgcGF0Y2guXCIsXCJ0YWdzXCI6W1wi
+          YmFzc1wiLFwidGVzdFwiXX0sXCJ2b2ljZVwiOntcIm1vZGVcIjpcInBvbHlcIixcInBvbHlwaG9ueVwiOjguMCxcImdsaWRlXCI6MC4wLFwiZ2xpZGVfbW9kZVwiOlwi
+          YWx3YXlzXCIsXCJwYW5cIjowLjAsXCJhbXBfZW52XCI6XCJlbnYxXCJ9LFwibWFzdGVyXCI6e1wibGV2ZWxcIjotNi4wfSxcImdlbmVyYXRvcnNcIjpbe1wiaWRcIjpc
+          Im9zYzFcIixcImtpbmRcIjpcIm9zY1wiLFwicGFyYW1zXCI6e1wid2F2ZVwiOlwic2F3XCIsXCJzZW1pXCI6MC4wLFwiZmluZVwiOi03LjAsXCJsZXZlbFwiOjcwLjAs
+          XCJwd1wiOjUwLjAsXCJzeW5jXCI6ZmFsc2UsXCJ0YWJsZVwiOlwiYmFzaWNcIixcInBvc2l0aW9uXCI6MC4wLFwicGhhc2VfbW9kZVwiOlwicmVzZXRcIixcInBoYXNl
+          XCI6MC4wLFwic2VlZFwiOjAuMH19LHtcImlkXCI6XCJvc2MyXCIsXCJraW5kXCI6XCJvc2NcIixcInBhcmFtc1wiOntcIndhdmVcIjpcInNhd1wiLFwic2VtaVwiOjAu
+          MCxcImZpbmVcIjo3LjAsXCJsZXZlbFwiOjcwLjAsXCJwd1wiOjUwLjAsXCJzeW5jXCI6ZmFsc2UsXCJ0YWJsZVwiOlwiYmFzaWNcIixcInBvc2l0aW9uXCI6MC4wLFwi
+          cGhhc2VfbW9kZVwiOlwicmVzZXRcIixcInBoYXNlXCI6OTAuMCxcInNlZWRcIjowLjB9fSx7XCJpZFwiOlwib3NjM1wiLFwia2luZFwiOlwib3NjXCIsXCJwYXJhbXNc
+          Ijp7XCJ3YXZlXCI6XCJzaW5lXCIsXCJzZW1pXCI6LTEyLjAsXCJmaW5lXCI6MC4wLFwibGV2ZWxcIjo4MC4wLFwicHdcIjo1MC4wLFwic3luY1wiOmZhbHNlLFwidGFi
+          bGVcIjpcImJhc2ljXCIsXCJwb3NpdGlvblwiOjAuMCxcInBoYXNlX21vZGVcIjpcInJlc2V0XCIsXCJwaGFzZVwiOjAuMCxcInNlZWRcIjowLjB9fV0sXCJ2b2ljZV9m
+          eFwiOlt7XCJpZFwiOlwiZmlsdGVyMVwiLFwia2luZFwiOlwic3ZmXCIsXCJwYXJhbXNcIjp7XCJtb2RlXCI6XCJscFwiLFwiY3V0b2ZmXCI6MzAwLjAsXCJyZXNvbmFu
+          Y2VcIjoyMC4wLFwia2V5dHJhY2tcIjowLjAsXCJkcml2ZVwiOjAuMH19XSxcImZ4XCI6W10sXCJtb2R1bGF0b3JzXCI6W3tcImlkXCI6XCJlbnYxXCIsXCJraW5kXCI6
+          XCJhZHNyXCIsXCJwYXJhbXNcIjp7XCJhdHRhY2tcIjozLjAsXCJkZWNheVwiOjQwMC4wLFwic3VzdGFpblwiOjg1LjAsXCJyZWxlYXNlXCI6MTUwLjAsXCJ2ZWxvY2l0
+          eVwiOjAuMH19XSxcInJvdXRlc1wiOlt7XCJzcmNcIjpcIm1hY3JvMVwiLFwiZHN0XCI6XCJmaWx0ZXIxLmN1dG9mZlwiLFwiZGVwdGhcIjo0MC4wfSx7XCJzcmNcIjpc
+          Im1hY3JvMlwiLFwiZHN0XCI6XCJvc2MzLmxldmVsXCIsXCJkZXB0aFwiOi02MC4wfV0sXCJtYWNyb3NcIjpbe1widmFsdWVcIjowLjIsXCJuYW1lXCI6XCJFZGdlXCJ9
+          LHtcInZhbHVlXCI6MC41LFwibmFtZVwiOlwiVGlkZVwifSx7XCJ2YWx1ZVwiOjAuMH0se1widmFsdWVcIjowLjB9LHtcInZhbHVlXCI6MC4wfSx7XCJ2YWx1ZVwiOjAu
+          MH0se1widmFsdWVcIjowLjB9LHtcInZhbHVlXCI6MC4wfV0sXCJzbG90c1wiOnt9fSJ9fQ==
+        >
+      >
+      MULTIFXLINK 0
+      FLOATPOS 0 0 0 0
+      FXID {2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}
+      <PARMENV 0:825615486 0 1 0.5 "Edge / enth"
+        EGUID {701C640F-FC31-AFF3-C1D3-EE26899B9FC2}
+        ACT 1 -1
+        VIS 1 1 1
+        LANEHEIGHT 0 0
+        ARM 1
+        DEFSHAPE 0 -1 -1
+        PT 0 0.2 0
+        PT 2 0.2 0
+        PT 4 0.7 0
+        PT 6.5 0.3 0
+      >
+      <PARMENV 1:825615487 0 1 0.5 "Tide / enth"
+        EGUID {A981969D-4229-9EF2-EAB5-94E09A50EDE0}
+        ACT 1 -1
+        VIS 1 1 1
+        LANEHEIGHT 0 0
+        ARM 1
+        DEFSHAPE 0 -1 -1
+        PT 0 0.5 1
+        PT 3.2 0.8 2
+        PT 5.5 0.3 0
+      >
+      WAK 0 0
+      BYPASS 0 0 0
+      <JS utility/volume ""
+        3 0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      >
+      MULTIFXLINK 0
+      FLOATPOS 0 0 0 0
+      FXID {49AB6967-8AEE-08B7-5E1D-AB40F2A7EAB8}
+      WAK 0 0
+      BYPASS 0 0 0
+      <JS loser/Saturation ""
+        100 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      >
+      MULTIFXLINK 0
+      FLOATPOS 0 0 0 0
+      FXID {2AFDE299-AAA9-D4F2-DF7C-4E63BE954D42}
+      WAK 0 0
+    >
+  >
+  <TRACK {41449B6B-D02E-620C-2A2D-6B7BCF78685F}
+    NAME lead
+    PEAKCOL 16576
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {41449B6B-D02E-620C-2A2D-6B7BCF78685F}
+    PERF 0
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <FXCHAIN
+      SHOW 0
+      LASTSEL 0
+      DOCKED 0
+      BYPASS 0 0 0
+      <CLAP "CLAPi: enth (enth)" dev.enth.synth ""
+        CFG 4 0 0 ""
+        <STATE
+          yQ4AAAAAAAB7InZlcnNpb24iOiIwLjAuMCIsInBhcmFtcyI6eyJtYWNyb18xIjp7ImYzMiI6MC4wfSwibWFjcm9fMiI6eyJmMzIiOjAuMH0sIm1hY3JvXzMiOnsiZjMy
+          IjowLjB9LCJtYWNyb180Ijp7ImYzMiI6MC4wfSwibWFjcm9fNSI6eyJmMzIiOjAuMH0sIm1hY3JvXzYiOnsiZjMyIjowLjB9LCJtYWNyb183Ijp7ImYzMiI6MC4wfSwi
+          bWFjcm9fOCI6eyJmMzIiOjAuMH0sInNsb3RfMSI6eyJmMzIiOjAuNX0sInNsb3RfMTAiOnsiZjMyIjowLjV9LCJzbG90XzExIjp7ImYzMiI6MC41fSwic2xvdF8xMiI6
+          eyJmMzIiOjAuNX0sInNsb3RfMTMiOnsiZjMyIjowLjV9LCJzbG90XzE0Ijp7ImYzMiI6MC41fSwic2xvdF8xNSI6eyJmMzIiOjAuNX0sInNsb3RfMTYiOnsiZjMyIjow
+          LjV9LCJzbG90XzE3Ijp7ImYzMiI6MC41fSwic2xvdF8xOCI6eyJmMzIiOjAuNX0sInNsb3RfMTkiOnsiZjMyIjowLjV9LCJzbG90XzIiOnsiZjMyIjowLjV9LCJzbG90
+          XzIwIjp7ImYzMiI6MC41fSwic2xvdF8yMSI6eyJmMzIiOjAuNX0sInNsb3RfMjIiOnsiZjMyIjowLjV9LCJzbG90XzIzIjp7ImYzMiI6MC41fSwic2xvdF8yNCI6eyJm
+          MzIiOjAuNX0sInNsb3RfMjUiOnsiZjMyIjowLjV9LCJzbG90XzI2Ijp7ImYzMiI6MC41fSwic2xvdF8yNyI6eyJmMzIiOjAuNX0sInNsb3RfMjgiOnsiZjMyIjowLjV9
+          LCJzbG90XzI5Ijp7ImYzMiI6MC41fSwic2xvdF8zIjp7ImYzMiI6MC41fSwic2xvdF8zMCI6eyJmMzIiOjAuNX0sInNsb3RfMzEiOnsiZjMyIjowLjV9LCJzbG90XzMy
+          Ijp7ImYzMiI6MC41fSwic2xvdF8zMyI6eyJmMzIiOjAuNX0sInNsb3RfMzQiOnsiZjMyIjowLjV9LCJzbG90XzM1Ijp7ImYzMiI6MC41fSwic2xvdF8zNiI6eyJmMzIi
+          OjAuNX0sInNsb3RfMzciOnsiZjMyIjowLjV9LCJzbG90XzM4Ijp7ImYzMiI6MC41fSwic2xvdF8zOSI6eyJmMzIiOjAuNX0sInNsb3RfNCI6eyJmMzIiOjAuNX0sInNs
+          b3RfNDAiOnsiZjMyIjowLjV9LCJzbG90XzQxIjp7ImYzMiI6MC41fSwic2xvdF80MiI6eyJmMzIiOjAuNX0sInNsb3RfNDMiOnsiZjMyIjowLjV9LCJzbG90XzQ0Ijp7
+          ImYzMiI6MC41fSwic2xvdF80NSI6eyJmMzIiOjAuNX0sInNsb3RfNDYiOnsiZjMyIjowLjV9LCJzbG90XzQ3Ijp7ImYzMiI6MC41fSwic2xvdF80OCI6eyJmMzIiOjAu
+          NX0sInNsb3RfNDkiOnsiZjMyIjowLjV9LCJzbG90XzUiOnsiZjMyIjowLjV9LCJzbG90XzUwIjp7ImYzMiI6MC41fSwic2xvdF81MSI6eyJmMzIiOjAuNX0sInNsb3Rf
+          NTIiOnsiZjMyIjowLjV9LCJzbG90XzUzIjp7ImYzMiI6MC41fSwic2xvdF81NCI6eyJmMzIiOjAuNX0sInNsb3RfNTUiOnsiZjMyIjowLjV9LCJzbG90XzU2Ijp7ImYz
+          MiI6MC41fSwic2xvdF81NyI6eyJmMzIiOjAuNX0sInNsb3RfNTgiOnsiZjMyIjowLjV9LCJzbG90XzU5Ijp7ImYzMiI6MC41fSwic2xvdF82Ijp7ImYzMiI6MC41fSwi
+          c2xvdF82MCI6eyJmMzIiOjAuNX0sInNsb3RfNjEiOnsiZjMyIjowLjV9LCJzbG90XzYyIjp7ImYzMiI6MC41fSwic2xvdF82MyI6eyJmMzIiOjAuNX0sInNsb3RfNjQi
+          OnsiZjMyIjowLjV9LCJzbG90XzciOnsiZjMyIjowLjV9LCJzbG90XzgiOnsiZjMyIjowLjV9LCJzbG90XzkiOnsiZjMyIjowLjV9fSwiZmllbGRzIjp7ImVudGgiOiJ7
+          XCJzY2hlbWFcIjpcImVudGgucGx1Z2luLXN0YXRlLzFcIixcIm1vbml0b3JcIjp7XCJmeF9ieXBhc3NcIjpmYWxzZX0sXCJ1aVwiOntcImxheW91dFwiOlwibGFuZXNc
+          IixcInNjYWxlX3BlcmNlbnRcIjoxMDAsXCJhZHZhbmNlZFwiOmZhbHNlfX0iLCJwYXRjaCI6IntcInNjaGVtYVwiOjEsXCJlbmdpbmVcIjpcIjAuNC4wXCIsXCJtZXRh
+          XCI6e1wibmFtZVwiOlwicmVhcGVyLXRlc3Qgc29uZyBsZWFkXCIsXCJhdXRob3JcIjpcImVudGhcIixcImRlc2NyaXB0aW9uXCI6XCJMb2FkZWQgaW50byBlbnRoLXBs
+          dWdpbiBieSBjYXJnbyB4dGFzayByZWFwZXItdGVzdCAoc29uZy1yb3VuZHRyaXAsIGxhbmUgRE9HKTogdGhlIGhpZGRlbiBnbG90dGlzIHNvdXJjZSBpbnRvIHRoZSBo
+          aWRkZW4gdm9jYWwgZmlsdGVyOyBtYWNybyAxIChWb3dlbCkgbW92ZXMgRjEgYW5kIEYyIGZyb20gYW4gW3VdIHRvd2FyZHMgYW4gW2FdLCBtYWNybyAyIChBaXIpIGFk
+          ZHMgYnJlYXRoLiBJdHMgZW52ZWxvcGUgc3RhcnRzIHdoZXJlIG1hY3JvIDEgc3RhbmRzLlwiLFwidGFnc1wiOltcImxlYWRcIixcInRlc3RcIl19LFwidm9pY2VcIjp7
+          XCJtb2RlXCI6XCJwb2x5XCIsXCJwb2x5cGhvbnlcIjo4LjAsXCJnbGlkZVwiOjAuMCxcImdsaWRlX21vZGVcIjpcImFsd2F5c1wiLFwicGFuXCI6MC4wLFwiYW1wX2Vu
+          dlwiOlwiZW52MVwifSxcIm1hc3RlclwiOntcImxldmVsXCI6LTYuMH0sXCJnZW5lcmF0b3JzXCI6W3tcImlkXCI6XCJnbG90dGlzMVwiLFwia2luZFwiOlwiZ2xvdHRp
+          c1wiLFwicGFyYW1zXCI6e1wicmRcIjoxLjAsXCJzZW1pXCI6MC4wLFwiZmluZVwiOjAuMCxcImxldmVsXCI6MTAwLjAsXCJ0aWx0XCI6MC4wLFwiYnJlYXRoXCI6NC4w
+          LFwiYnJlYXRoX3B1bHNlXCI6NTAuMCxcImZsdXR0ZXJcIjoyMC4wLFwiaml0dGVyXCI6MC4zLFwic2hpbW1lclwiOjAuMixcInBoYXNlX21vZGVcIjpcInJlc2V0XCIs
+          XCJwaGFzZVwiOjAuMCxcInNlZWRcIjowLjB9fV0sXCJ2b2ljZV9meFwiOlt7XCJpZFwiOlwidm9jYWwxXCIsXCJraW5kXCI6XCJ2b2NhbFwiLFwicGFyYW1zXCI6e1wi
+          ZjFcIjozMjAuMCxcImYyXCI6ODAwLjAsXCJmM1wiOjI1MDAuMCxcInNoaWZ0XCI6MC4wLFwicmVzb25hbmNlXCI6NTAuMCxcInN0cnVjdHVyZVwiOlwicGFyYWxsZWxc
+          IixcImJhbmR3aWR0aFwiOlwic3BlZWNoXCIsXCJsZXZlbDFcIjowLjAsXCJsZXZlbDJcIjowLjAsXCJsZXZlbDNcIjowLjAsXCJicmVhdGhcIjowLjAsXCJjb25zb25h
+          bnRcIjowLjAsXCJjb25zb25hbnRfZnJlcVwiOjYwMDAuMCxcImNvbnNvbmFudF93aWR0aFwiOjQuMCxcIm1peFwiOjEwMC4wfX1dLFwiZnhcIjpbXSxcIm1vZHVsYXRv
+          cnNcIjpbe1wiaWRcIjpcImVudjFcIixcImtpbmRcIjpcImFkc3JcIixcInBhcmFtc1wiOntcImF0dGFja1wiOjIwLjAsXCJkZWNheVwiOjAuMCxcInN1c3RhaW5cIjox
+          MDAuMCxcInJlbGVhc2VcIjoyMDAuMCxcInZlbG9jaXR5XCI6MC4wfX0se1wiaWRcIjpcImxmbzFcIixcImtpbmRcIjpcImxmb1wiLFwicGFyYW1zXCI6e1wic2hhcGVc
+          IjpcInNpbmVcIixcInJhdGVcIjo1LjUsXCJwb2xhcml0eVwiOlwiYmlwb2xhclwiLFwic2NvcGVcIjpcInZvaWNlXCIsXCJwaGFzZV9tb2RlXCI6XCJyZXNldFwiLFwi
+          cGhhc2VcIjowLjAsXCJzZWVkXCI6MC4wLFwic3luY1wiOmZhbHNlLFwiYmVhdHNcIjpcInF1YXJ0ZXJcIixcIm9uZV9zaG90XCI6ZmFsc2V9fV0sXCJyb3V0ZXNcIjpb
+          e1wic3JjXCI6XCJtYWNybzFcIixcImRzdFwiOlwidm9jYWwxLmYxXCIsXCJkZXB0aFwiOjQ1LjB9LHtcInNyY1wiOlwibWFjcm8xXCIsXCJkc3RcIjpcInZvY2FsMS5m
+          MlwiLFwiZGVwdGhcIjoyNS4wfSx7XCJzcmNcIjpcIm1hY3JvMlwiLFwiZHN0XCI6XCJnbG90dGlzMS5icmVhdGhcIixcImRlcHRoXCI6MjAuMH0se1wic3JjXCI6XCJs
+          Zm8xXCIsXCJkc3RcIjpcImdsb3R0aXMxLmZpbmVcIixcImRlcHRoXCI6NS4wfV0sXCJtYWNyb3NcIjpbe1widmFsdWVcIjowLjAsXCJuYW1lXCI6XCJWb3dlbFwifSx7
+          XCJ2YWx1ZVwiOjAuMCxcIm5hbWVcIjpcIkFpclwifSx7XCJ2YWx1ZVwiOjAuMH0se1widmFsdWVcIjowLjB9LHtcInZhbHVlXCI6MC4wfSx7XCJ2YWx1ZVwiOjAuMH0s
+          e1widmFsdWVcIjowLjB9LHtcInZhbHVlXCI6MC4wfV0sXCJzbG90c1wiOnt9fSJ9fQ==
+        >
+      >
+      MULTIFXLINK 0
+      FLOATPOS 0 0 0 0
+      FXID {9B09BE89-BD7D-8710-6E23-F7ECA5CCCBAE}
+      <PARMENV 0:825615486 0 1 0.5 "Vowel / enth"
+        EGUID {5E171A0D-DC73-D0AB-CD24-90EEB1D641EC}
+        ACT 1 -1
+        VIS 1 1 1
+        LANEHEIGHT 0 0
+        ARM 1
+        DEFSHAPE 0 -1 -1
+        PT 0 0 0
+        PT 1 0 0
+        PT 5 1 0
+      >
+      WAK 0 0
+    >
+    <ITEM
+      POSITION 0.8
+      SNAPOFFS 0
+      LENGTH 5.8
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {C6946DAB-B241-C5DF-948D-3F0687CCA1D2}
+      IID 2
+      NAME ""
+      VOLPAN 1 0 1 -1
+      SOFFS 0 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      CHANMODE 0
+      GUID {6042C741-3CC4-ECC4-A3EC-1B8EFACC94D4}
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        CCINTERP 32
+        POOLEDEVTS {74D4AAF1-E7F8-35A3-AF82-381D32DC905A}
+        E 384 90 43 5a
+        E 2688 80 43 00
+        E 384 90 45 5a
+        E 1920 80 45 00
+        E 384 90 48 60
+        E 3840 80 48 00
+        E 1536 b0 7b 00
+        CCINTERP 32
+        CHASE_CC_TAKEOFFS 1
+        GUID {83D163D9-7454-0A85-FFCF-A69E9B9DF953}
+        IGNTEMPO 0 120 4 4
+        SRCCOLOR 1
+        EVTFILTER 0 -1 -1 -1 -1 0 0 0 0 -1 -1 -1 -1 0 -1 0 -1 -1
+      >
+    >
+  >
+  <TRACK {EB29DFC7-EFE4-877F-A196-EBFFD8728A59}
+    NAME singer
+    PEAKCOL 16576
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {EB29DFC7-EFE4-877F-A196-EBFFD8728A59}
+    PERF 0
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 0
+      SNAPOFFS 0
+      LENGTH 8
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {2900D791-9844-44EB-FF55-8918E36AD517}
+      IID 3
+      NAME ""
+      VOLPAN 1 0 1 -1
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      CHANMODE 0
+      GUID {1FBE48F8-524E-714E-97B1-5AF2098F0DA2}
+      <SOURCE WAVE
+        FILE "song-clap-singer.wav"
+      >
+    >
+  >
+  <TRACK {D4FF4E3C-67A2-22E5-DBD1-E5BFFD24357F}
+    NAME drums
+    PEAKCOL 16576
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {D4FF4E3C-67A2-22E5-DBD1-E5BFFD24357F}
+    PERF 0
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 0
+      SNAPOFFS 0
+      LENGTH 8
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {4280DB8A-F668-E628-475B-5BFB8743D279}
+      IID 4
+      NAME ""
+      VOLPAN 1 0 1 -1
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      CHANMODE 0
+      GUID {2E3CA34F-B5DE-16BD-A881-DEFFCF7D3852}
+      <SOURCE WAVE
+        FILE "song-clap-drums.wav"
+      >
+    >
+  >
+>

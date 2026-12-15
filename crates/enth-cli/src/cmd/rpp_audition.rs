@@ -10,6 +10,10 @@
 //!                   [--keep-copies]
 //! ```
 //!
+//! With `--performance RECEIPT.json` (lane DOG), `--fx`, `--start` and `--end` default to the receipt's instance and
+//! span, and `--pre` to its lead-in when that is longer than the default, so the renders start where the performance
+//! does; a note says where its time 0 sits in them.
+//!
 //! The safe route: the project is read and never written. For every patch (the baseline, the project's own, first)
 //! and source, a copy of the project is written beside it (where its relative media paths still resolve) with the
 //! patch in the instance (`rpp::write_patch`, as `enth rpp apply` writes it) and its render settings set by
@@ -118,6 +122,53 @@ pub(super) fn read_performance(path: &Path, guid: Option<&str>) -> Result<HostPe
     }
 }
 
+/// What a receipt says about time (lane DOG): its span and where its performance starts, in project seconds.
+#[derive(Clone, Copy)]
+struct ReceiptTimes {
+    span: (f64, f64),
+    /// The performance's start (its time 0), the span's start less the lead-in.
+    perf_start_s: f64,
+    lead_in_s: f64,
+}
+
+/// The span, lead-in and instance of `--performance` when it is a receipt (`None` for a performance file or anything
+/// else: [`read_performance`] gives the errors later).
+fn receipt_times(path: &Path) -> (Option<ReceiptTimes>, Option<String>) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return (None, None);
+    };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return (None, None);
+    };
+    if v.get("schema").and_then(serde_json::Value::as_str) != Some(ids::PERF_FROM_REAPER) {
+        return (None, None);
+    }
+    let num = |a: &str, b: &str| {
+        v.get(a)
+            .and_then(|x| x.get(b))
+            .and_then(serde_json::Value::as_f64)
+    };
+    let guid = v
+        .get("instance")
+        .and_then(|i| i.get("fx_guid"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let times = match (
+        num("span", "start_s"),
+        num("span", "end_s"),
+        num("window", "start_s"),
+        v.get("lead_in_s").and_then(serde_json::Value::as_f64),
+    ) {
+        (Some(a), Some(b), Some(w), Some(l)) => Some(ReceiptTimes {
+            span: (a, b),
+            perf_start_s: w,
+            lead_in_s: l,
+        }),
+        _ => None,
+    };
+    (times, guid)
+}
+
 /// At most this many candidates beside the baseline.
 pub const MAX_CANDIDATES: usize = 3;
 /// `--pre` and `--tail` when not given (s).
@@ -139,16 +190,19 @@ pub struct Args {
     /// Up to three candidate patches, each rendered in the instance's place (none: the project's patch alone).
     #[arg(value_name = "CANDIDATE.patch.json")]
     pub candidates: Vec<PathBuf>,
-    /// Which instance: its number in `enth rpp list` (from 1) or its FX GUID (`{…}`). Needed when there are several.
+    /// Which instance: its number in `enth rpp list` (from 1) or its FX GUID (`{…}`). Needed when there are several,
+    /// unless `--performance` is a receipt (its instance).
     #[arg(long, value_name = "N|{GUID}")]
     pub fx: Option<String>,
-    /// The passage's start in the project (`12.5`, `12.5s`, `800ms`).
+    /// The passage's start in the project (`12.5`, `12.5s`, `800ms`). Default: the span of the `--performance`
+    /// receipt.
     #[arg(long, value_name = "TIME")]
-    pub start: String,
-    /// The passage's end in the project.
+    pub start: Option<String>,
+    /// The passage's end in the project. Default: the span of the `--performance` receipt.
     #[arg(long, value_name = "TIME")]
-    pub end: String,
-    /// Render this much before the start, so the window starts before the passage (default 0.5 s, at most 10 s).
+    pub end: Option<String>,
+    /// Render this much before the start, so the window starts before the passage (default 0.5 s, or the receipt's
+    /// lead-in when it is longer, so a note held into the passage sounds from its own note-on; at most 10 s).
     #[arg(long, value_name = "TIME")]
     pub pre: Option<String>,
     /// Render this much after the end, so the window carries the release and the effects' tails (default 1.5 s).
@@ -528,12 +582,41 @@ pub fn run(a: &Args) -> Res {
             "write -cfgfile {config} where REAPER's options go, and give --reaper-config FILE.ini; or neither",
         ));
     }
-    let start = seconds("start", &a.start)?;
-    let end = seconds("end", &a.end)?;
-    let pre = a
-        .pre
-        .as_deref()
-        .map_or(Ok(DEFAULT_PRE_S), |t| seconds("pre", t))?;
+    // A receipt (lane DOG) gives the span, the lead-in and the instance, so they need not be typed again.
+    let (receipt, receipt_guid) = a.performance.as_deref().map_or((None, None), receipt_times);
+    let (start, end) = match (&a.start, &a.end, &receipt) {
+        (Some(s), Some(e), _) => (seconds("start", s)?, seconds("end", e)?),
+        (None, None, Some(r)) => r.span,
+        (s, e, Some(r)) => (
+            s.as_deref().map_or(Ok(r.span.0), |t| seconds("start", t))?,
+            e.as_deref().map_or(Ok(r.span.1), |t| seconds("end", t))?,
+        ),
+        _ => {
+            return Err(error::usage(
+                "bad_span",
+                "which passage? neither --start and --end nor a receipt was given",
+                "give --start and --end in project seconds, or --performance <fx-guid>.receipt.json (the export action's, made with a time selection), whose span they default to",
+            ));
+        }
+    };
+    // The receipt's lead-in counts only for its own span.
+    let lead_in = receipt.filter(|r| {
+        same_span(
+            &HostSpanOut {
+                start_s: r.span.0,
+                end_s: r.span.1,
+            },
+            &HostSpanOut {
+                start_s: start,
+                end_s: end,
+            },
+        )
+    });
+    let pre = match (&a.pre, lead_in) {
+        (Some(t), _) => seconds("pre", t)?,
+        (None, Some(r)) if r.lead_in_s > DEFAULT_PRE_S => r.lead_in_s.min(MAX_MARGIN_S),
+        (None, _) => DEFAULT_PRE_S,
+    };
     let tail = a
         .tail
         .as_deref()
@@ -631,7 +714,7 @@ pub fn run(a: &Args) -> Res {
     // The project, as it is now.
     let original = patchio::read_bytes(&a.project)?;
     let p: Project = read(&a.project)?;
-    let k = pick(&p, a.fx.as_deref())?;
+    let k = pick(&p, a.fx.as_deref().or(receipt_guid.as_deref()))?;
     let inst: &Instance = &p.instances[k];
     if inst.chain != "track" && asked.iter().any(|s| *s != Source::Mix) {
         return Err(error::usage(
@@ -662,6 +745,24 @@ pub fn run(a: &Args) -> Res {
                     "the performance was captured over {}-{} s and the clips cover {start}-{end} s: enth rpp check compares performances of the same span only",
                     span.start_s, span.end_s
                 ));
+            }
+            if let Some(r) = lead_in {
+                // Where the performance's time 0 sits in every render, for `enth phrase` and `enth gesture`.
+                let at = ns(r.perf_start_s - from);
+                if at >= -5e-4 {
+                    let at = at.max(0.0);
+                    notes.push(format!(
+                        "the performance's time 0 ({} s in the project, {} s before the span) is {at} s into every render: give it to enth phrase as target_offset_s, or to enth gesture as --target RENDER.wav@{at}",
+                        ns(r.perf_start_s),
+                        ns(r.lead_in_s)
+                    ));
+                } else {
+                    notes.push(format!(
+                        "a note held into the span started {} s before it, before the window: REAPER plays it from the window's start (an attack the performance does not have), so the clips and the capture differ there; give --pre {} or more",
+                        ns(r.lead_in_s),
+                        ns(r.lead_in_s)
+                    ));
+                }
             }
             if let Some(fp) = &perf.patch_fingerprint
                 && *fp != inst.fingerprint()
