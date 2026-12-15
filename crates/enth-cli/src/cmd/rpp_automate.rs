@@ -638,6 +638,8 @@ pub fn run(a: &Args) -> Res {
         let plan = RppAutomationPlan {
             schema: ids::RPP_AUTOMATION.to_owned(),
             fx_guid: guid.to_owned(),
+            base: fingerprint_before.clone(),
+            written_at: super::journal::now_utc(),
             performance: patchio::show(&a.perf),
             perf_fingerprint: crate::capture::perf_fingerprint(&file),
             from_s: from,
@@ -660,6 +662,11 @@ pub fn run(a: &Args) -> Res {
         let text = serde_json::to_string_pretty(&plan).unwrap_or_else(|e| unreachable!("{e}"));
         std::fs::write(&path, format!("{text}\n"))
             .map_err(|e| error::write_failed(&patchio::show(&path), &e))?;
+        // Lane FXA (review F6): where the plan went, and where the action will look for it.
+        notes.push(format!(
+            "the plan is in {}: \"enth: write automation\" reads <fx-guid>.automation.json from the folder REAPER's ExtState enth/exchange_dir names when that is set (a sandboxed REAPER's setup sets it), else from enth-exchange beside the open project, else from REAPER's resource folder; give --exchange-dir that folder when it is not this one. The action refuses the plan once the instance's patch is no longer {fingerprint_before}, and renames a plan it wrote to <fx-guid>.automation.done.json",
+            patchio::show(&dir)
+        ));
         (None, None, Some(patchio::show(&path)))
     } else {
         let out = if a.in_place {

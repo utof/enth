@@ -156,7 +156,7 @@ pub mod ids {
     /// `enth rpp scripts`: the REAPER scripts written into a folder.
     pub const RPP_SCRIPTS: &str = "enth.rpp-scripts/1";
     /// What `enth rpp automate --live` writes for the "enth: write automation" action (lane ENV).
-    pub const RPP_AUTOMATION: &str = "enth.rpp-automation/1";
+    pub const RPP_AUTOMATION: &str = "enth.rpp-automation/2";
     /// `enth spectrum` (lane SNP).
     pub const SPECTRUM: &str = "enth.spectrum/1";
     /// `enth journal` (lane JRN): one decision, a line of the journal file. Version 2 (lane FIX, 2026-12-15): a patch

@@ -660,8 +660,24 @@ fn a_macro_without_an_envelope_gets_one_and_the_guards_refuse_first() {
     let plan: Value =
         serde_json::from_slice(&std::fs::read(song.join(live["plan"].as_str().unwrap())).unwrap())
             .unwrap();
-    assert_eq!(plan["schema"], "enth.rpp-automation/1");
+    assert_eq!(plan["schema"], "enth.rpp-automation/2");
     assert_eq!(plan["fx_guid"], BASS);
+    // Lane FXA (review F6): the patch the plan was made for and when, for the action's checks and its report.
+    assert_eq!(plan["base"], live["fingerprint_before"]);
+    assert!(
+        plan["written_at"]
+            .as_str()
+            .is_some_and(|t| t.len() == 20 && t.ends_with('Z')),
+        "{plan}"
+    );
+    // The output says which folder the plan is in and how the action looks for it.
+    let notes = live["notes"].to_string();
+    assert!(
+        notes.contains("the plan is in enth-exchange")
+            && notes.contains("exchange_dir")
+            && notes.contains("beside the open project"),
+        "{notes}"
+    );
     assert_eq!(
         (plan["from_s"].as_f64(), plan["to_s"].as_f64()),
         (Some(0.5), Some(6.0))

@@ -1,9 +1,13 @@
 -- enth: apply patch (lane PRF). Writes <fx-guid>.patch.json from the exchange folder into the selected enth instance,
--- as one undo step ("enth: apply patch"), if the instance still has the patch it had at the export (its fingerprint in
--- <fx-guid>.exchange.json). If the sound was changed in REAPER since, nothing is written: export again and merge. Set
--- the ExtState "enth"/"apply_force" to "1" to write anyway. After the apply it keeps watching the instance while the
+-- as one undo step ("enth: apply patch"), if the instance still has the patch the agent's patch was made from (the
+-- `base` in <fx-guid>.exchange.json: the last export's or apply's). If the sound was changed in REAPER since (an edit,
+-- an undo, another apply), nothing is written: export again, and have the agent rebuild its patch from that export.
+-- Set the ExtState "enth"/"apply_force" to "1" to write anyway. If the plugin cannot load the patch (a module kind or
+-- a parameter its build does not know), it plays its init patch: the action says so, with the plugin's reason, never
+-- "applied", and Edit > Undo brings the old patch back. After the apply it keeps watching the instance while the
 -- project stays open, so an undo (or a later edit) is written into <fx-guid>.exchange.json (lane ENV: `undone`,
--- `changed`); running it again ends the old watch. See enth_exchange.lua for the details.
+-- `changed`); running it again ends the old watch, and running it when the file holds the instance's patch already
+-- (nothing new from the agent) only stops the watch. See enth_exchange.lua for the details.
 --
 -- Load: Actions > Show action list > New action > Load ReaScript, with enth_exchange.lua in the same folder (REAPER 6.71
 -- or later).
@@ -20,17 +24,32 @@ if not track then
   return
 end
 local force = reaper.GetExtState("enth", "apply_force") == "1"
-local applied, why = X.apply_from(X.exchange_dir(), track, fx, force)
+local dir = X.exchange_dir()
+-- A run of this action ends the watch of the last one (REAPER 7.03 or later ends that run itself, see above).
+reaper.SetExtState("enth", "watch:" .. X.id(track, fx), "", false)
+local applied, why, same = X.apply_from(dir, track, fx, force)
 if not applied then
-  reaper.ShowConsoleMsg("enth: not applied: " .. why .. "\n")
+  if same then
+    reaper.ShowConsoleMsg("enth: nothing to apply: " .. why .. "; stopped watching the instance\n")
+  else
+    reaper.ShowConsoleMsg("enth: not applied: " .. why .. "\n")
+  end
   return
 end
 local t0 = reaper.time_precise()
 local function poll()
-  local ok, fingerprint, exact = X.finish_apply(track, fx, applied)
-  if ok then
-    reaper.ShowConsoleMsg(string.format("enth: applied (undo: '%s'); fingerprint %s%s\n", X.UNDO_NAME, fingerprint,
-      exact and "" or " (the plugin rewrote the file in its own form)"))
+  local ok, fingerprint, exact, unloaded = X.finish_apply(track, fx, applied)
+  if ok and unloaded then
+    -- Lane FXA (review F2): the plugin kept the text but plays its init patch.
+    reaper.ShowConsoleMsg(string.format("enth: not applied: the plugin could not load the patch in %s.patch.json "
+      .. "(%s: %s); it plays its init patch now, and its saved state keeps the patch as text. Edit > Undo ('%s') brings "
+      .. "the old patch back. %s (plugin engine %s, %s module kinds)\n", applied.base, unloaded.code, unloaded.error,
+      X.UNDO_NAME, unloaded.hint, unloaded.engine, tostring(unloaded.kinds or "?")))
+    X.watch(track, fx, applied)
+  elseif ok then
+    reaper.ShowConsoleMsg(string.format("enth: applied (undo: '%s'); fingerprint %s%s; watching the instance for an "
+      .. "undo or an edit while the project is open (run this action again with no new patch to stop)\n",
+      X.UNDO_NAME, fingerprint, exact and "" or " (the plugin rewrote the file in its own form)"))
     X.watch(track, fx, applied)
   elseif reaper.time_precise() - t0 < 3 then
     reaper.defer(poll)

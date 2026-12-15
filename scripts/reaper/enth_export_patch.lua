@@ -28,6 +28,12 @@ if not done then
 end
 reaper.ShowConsoleMsg(string.format("enth: exported %s (%s)\n  fingerprint %s\n  edit or replace that file, then run 'enth: apply patch'\n",
   done.patch_file, done.format, done.fingerprint))
+if done.unloaded then
+  -- Lane FXA (review F2): the instance holds a patch its plugin could not load; the record says so (`not_loaded`).
+  reaper.ShowConsoleMsg(string.format("enth: note: the plugin could not load this patch (%s: %s) and plays its init "
+    .. "patch; %s (plugin engine %s, %s module kinds)\n", done.unloaded.code, done.unloaded.error, done.unloaded.hint,
+    done.unloaded.engine, tostring(done.unloaded.kinds or "?")))
+end
 
 local span_start, span_end = reaper.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
 if span_end > span_start then
