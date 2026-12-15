@@ -14,7 +14,9 @@
 //! (the session neither folds the restored host values during the load nor lets the engine keep remembered host
 //! slot values), and [`crate::Shared::rebaseline`] makes `process()` adopt the restored host values without sending
 //! them. Then the shell shows the loaded patch's macro and slot values on the parameters and asks the host to re-read
-//! them (lane PLG, `ShellRequest::ShowPatch`), so the host shows what plays. A save folds the host's values into the patch first (only values that changed since the session last saw
+//! them (lane PLG, `ShellRequest::ShowPatch`), so the host shows what plays; a restored value that already means the
+//! patch's value, and an empty slot's, stays as restored (lane VAL), so a saved state reloads with the host values it
+//! saved (clap-validator's state-reproducibility tests). A save folds the host's values into the patch first (only values that changed since the session last saw
 //! them, and only on a true difference), so the saved parameters and the saved patch agree.
 
 use std::sync::Arc;
@@ -64,7 +66,7 @@ impl PersistentField<'_, Box<RawValue>> for PatchField {
     fn set(&self, new_value: Box<RawValue>) {
         // nice-plug has set the parameters already: these are the restored values.
         let restored = self.shared.host_values();
-        let (_report, host) = self.shared.with_session(|s| {
+        let (_report, host) = self.shared.with_state_load(|s| {
             // Before the plan goes out (and under the session lock, which every writer of `restored` holds): a
             // `process()` that already saw the restored values sends them to the old plan, whose remembered slot
             // values the new plan forgets; the next one takes exactly these values as sent.
@@ -72,9 +74,10 @@ impl PersistentField<'_, Box<RawValue>> for PatchField {
                 self.shared.restored.store(restored);
             }
             self.shared.rebaseline.store(true, Ordering::Release);
-            // The load asks the shell to show the patch's values on the parameters (lane PLG): `with_session` sets
+            // The load asks the shell to show the patch's values on the parameters (lane PLG): `with_state_load` sets
             // them, takes them as sent and records them as the session's baseline before unlocking, so only a value
-            // the host changes after that (an automation lane's first value) reaches the engine or the patch.
+            // the host changes after that (an automation lane's first value) reaches the engine or the patch. A
+            // restored value that already means the patch's, and an empty slot's, stays as restored (lane VAL).
             s.load_patch(new_value.get())
         });
         debug_assert_eq!(host.len(), 0, "a load makes no host writes");

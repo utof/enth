@@ -50,35 +50,35 @@ Every error object has `error`, `message`, `exit`, `hint` and `did_you_mean` (po
 | `enth schema [patch\|ops\|perf\|describe\|check\|…]` | JSON Schemas for files and outputs (the list without a name) |
 | `enth modules` / `enth params <kind\|voice\|master\|id> [--patch p]` | Catalogue: module kinds; params with units, ranges (shown prominently: agents in the Phase 0 probe were surprised by range limits), defaults, accepted spellings, one-line descriptions, perceptual effect, and `reads_as` where a knob and its descriptor differ (2026-10-20: `envelope.release_ms` reads about half the `release` knob). A module id (`filter1`) resolves to its kind |
 | `enth new --template <name> --out p.patch.json` / `enth new --list` | Start from a template (`init`, `pluck_1osc`, `pad_2osc`, `bass_sub`); the file is written dense and stamped with the engine version |
-| `enth random --seed 7 --difficulty 0.4 [--amounts filter=0.5,effects=0] [--musical 0.8] --out t.patch.json` | Generate a Recreate target with the same randomizer as the game ([design.md §9](design.md#9-randomizer-and-difficulty)) |
+| `enth random --seed 7 --difficulty 0.4 [--amounts filter=0.5,effects=0] [--musical 0.8] --out t.patch.json` | Generate a Recreate target with the same randomizer as the game ([design.md §9](design.md#9-randomizer-and-difficulty)) *Not built (checked 2026-12-15, lane DOC: `enth random` is an unknown command); `enth challenge new` makes the game's targets.* |
 | `enth apply p.patch.json --ops '<json>' \| --set k=v[,…] [--out p2.patch.json] [--dry-run]` | Apply ops (`--set` is sugar for `set` ops; both may be given, ops first); in place without `--out`. Prints the applied changes in real units (a route change adds `means`: what its depth does to the destination, at that point in the op list), `ranges` and `combined` (where the touched routes take their destinations on the patch after every op), the resolved ops and the inverse ops (exact). `--ops` takes inline JSON, `@file.json` or `-` (stdin) |
 | `enth get p.patch.json [addr…] [--plain]` / `enth diff a.patch.json b.patch.json [--describe]` | Read values (unit strings; numbers with `--plain`; `filter1`, `voice`, `master`, `routes`, `modules`, `meta` as well as addresses; no address gives a summary of what differs from the defaults); compare patches (the changes, and ops that turn `a` into `b`, verified by applying them) |
 | `enth render p.patch.json [--note C3 --vel 100 --hold 1.5 --dur 3 \| --perf perf.json] [--out p.wav] [--bits f32\|16\|24] [--seed n] [--bpm 140]` | Deterministic render; `--bpm` (20 to 999, a beat is a quarter note) is the tempo a tempo-synced module follows (an `lfo`, `mseg`, `chorus`, `phaser` or `delay` with `sync` on), and changes nothing for a patch with no synced module; `describe`, `check` and `step` take the same flag since 2026-11-29 (lane INT-S2a), so a synced patch is judged at the tempo it is rendered at (default: the performance's `bpm`, else 140, lane PRF; a WAV ignores it; no output shape changed). Writes a stereo 32-bit float WAV with an `enth` chunk holding the performance (`--bits 16\|24` for integer PCM, same chunk); reports `peak_dbfs`, `true_peak_dbtp`, `clipped_pct` and `clipping` over both channels. A patch with the hidden `safety` stage (lane SAF, 2026-12-14: `--ops '{"add": "safety"}'`, then `safety1.ceiling`, default −1 dB) also gets a `safety` object: `ceiling_db`, `max_reduction_db` (the deepest gain reduction), `reduced_s` and `reduced_pct` (how long it acted) and `non_finite`; it is left out otherwise ([dsp/safety.md](dsp/safety.md)). A note on stderr says when the engine replaced NaN or infinity by silence |
 | `enth describe <wav\|patch> [--perf perf.json] [--bpm 140]` | Perceptual descriptors (renders first if given a patch). A WAV needs its performance. Precedence: `--perf`, then the `enth` chunk that `render` wrote, then an inferred note-off (`perf.source` says which: `flag`, `default`, `wav`, `inferred`, `none`); otherwise decay, sustain and release come back null, and `missing` says why for every null descriptor |
 | `enth check <wav\|patch> --expect '<list>' [--perf perf.json] [--no-fix] [--fix-budget 16] [--bpm 140]` | Pass/fail per expectation with its margin and noise, and one measured multi-parameter `fix` for all the failures |
-| `enth compare <patch> --target <patch\|wav>` / `--code <code>` / `--challenge FILE` | Distance to a reference (patch or WAV) with the perceptual differences, or the Recreate score against a challenge (`enth.compare/2`) |
+| `enth compare <patch> --target <patch\|wav> [--perf …]` / `--code <code>` / `--challenge FILE` | Distance to a reference (patch or WAV) with the perceptual differences, or the Recreate score against a challenge (`enth.compare/2`) |
 | `enth suggest p.patch.json --code <code> [--level 1..4]` | The game's hint button: which aspect is off, which module, which parameter and which way, a range; never the target's values at levels 1 to 3 (`enth.suggest/1`) |
 | `enth match --target <wav\|patch\|code> [--start p] [--free <addrs>\|--level N] [--budget N] [--workers N] [--stop-at D] --out p2.patch.json` | Optimiser fine-tunes only the freed params; the same result for any worker count (`enth.match/1`) |
 | `enth gesture <patch> --target <file[@start]\|patch> [--perf …] [--controls macro1,filter1.cutoff] [--at 0.5=open,1.9=air \| --auto N] [--pin C@T=V] [--tolerance 3] [--max-points N] [--max-loss D] [--fit causal\|held] [--sweeps 3] [--out DIR]` | A target's moments as editable automation: the controls fitted at each moment and along a grid, each curve simplified to a few points, the performance with the moves merged (other controls' moves kept) or an MSEG proposal, the largest deviations, what the simplification loses and the `enth audition` command (`enth.gesture/2`; [Gestures from moments](#gestures-from-moments-enth-gesture)) |
-| `enth step p.patch.json --ops '<json>' \| --set k=v[,…] [--expect …\|--target …] --out p2.patch.json [--wav p2.wav \| --no-wav]` | apply + render + describe + check/compare in one call (fewest round trips). It echoes only the features named in `--expect` plus a headline, unless `--full`; `--no-wav` saves the patch and reports the same readings without writing a WAV |
+| `enth step p.patch.json --ops '<json>' \| --set k=v[,…] [--expect …] --out p2.patch.json [--wav p2.wav \| --no-wav]` | apply + render + describe + check/compare in one call (fewest round trips). It echoes only the features named in `--expect` plus a headline, unless `--full`; `--no-wav` saves the patch and reports the same readings without writing a WAV |
 | `enth explain <addr\|module\|kind> [--patch p]` | Plain text and JSON from the catalogue for a parameter, a module or a kind; with `--patch`, what a just-noticeable step of the parameter does in that patch (`enth.explain/1`) |
 | `enth challenge new\|show\|decode` | Make, regenerate and read Recreate challenges and their codes (`enth.challenge-new/2`, `enth.challenge-show/2`, `enth.challenge-decode/1`) |
 | `enth lesson list\|show\|start\|check\|hint\|closest <pack> …` | A lesson pack's lessons and steps; what a step loads; one do step's check against a patch file; a step's hint; a round's nearest passing patch (`enth.lesson-list/1`, `-show/1`, `-start/1`, `-check/1`, `-hint/1`, `-closest/1`; [below](#lessons-on-the-command-line-enth-lesson)) |
 | `enth create --target <wav\|flac\|ogg\|mp3> [--mode flash\|quality] [--candidates K] [--seconds S] [--budget N] [--stop-at D] [--score-seconds S] [--bank F [--bank F2]] [--model M] [--perf …] [--out P] [--record F]` | Patches that sound like a recording: the intake finds the sound in the file, a portfolio of starts is screened, K branches are refined by the robust distance; K candidates with their provenance and traces, every start as a patch, and what to do next (`enth.create/1`; [below](#creating-patches-from-a-sound-enth-create)) |
-| `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`) |
+| `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` / `enth duel start <code> [--out p]` / `enth duel open <text>… (--mine p \| --gave-up) [--out p] [--ops-out f]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer; a round's start patch from its code; a friend's answer opened after your own submit, with the ops that load it as one undo step ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`, `enth.duel-start/1`, `enth.duel-open/1`) |
 | `enth ear list` / `enth ear start --game G [--level N] [--seed S] [--count N] [--out DIR] [--rate HZ]` / `enth ear check … --answers 0,2,-` | Ear games (R4): the games this build has; a set's questions without their keys, the clips as WAVs; the answers judged, with the keys ([below](#ear-games-on-the-command-line-enth-ear); `enth.ear-list/1`, `enth.ear/1`, `enth.ear-check/1`) |
 | `enth audition <SOURCE[@START]>… [--labels A,B] [--signals synth,mix,…] [--perf …\|--note --vel --hold] [--dur T] [--bpm 140] [--seed N] [--rate 24000] [--no-match] [--gain DB] [--band LO-HI] [--side] [--concat [--gap S]] [--out DIR] [--embed] [--workers N]` | Listening clips for a model that hears audio (or a person): patches rendered with one performance and sound files from a start, as labelled mono 16-bit WAVs of one length, level-matched with each clip's gain reported; written to `DIR` with `audition.json` and/or embedded as `data:audio/wav;base64,…`; each clip says what kind of sound it is and, for a patch, what makes it again (`enth.audition/2`; [below](#listening-clips-enth-audition)) |
 | `enth perf from-midi <FILE.mid> [--start T] [--dur T] [--track N\|NAME] [--bend-range 2] [--mpe off\|lower\|upper\|lower=N,upper=M] [--held-notes drop\|start] [--out perf.json]` | A performance (`enth.perf/1`) from a Standard MIDI File: notes and velocities at exact times through the file's tempo map, pitch bend, the mod wheel (CC 1) and the tempo at the window's start; what it cannot carry is listed (`enth.perf-from-midi/1`, lane PRF; [below](#phrases-from-a-daw-enth-perf-from-midi)) |
+| `enth perf from-reaper <CAPTURE.json> [--out perf.json] [--receipt RECEIPT.json] [--previous RECEIPT.json]` | The performance an instance played over a REAPER time selection, from the capture the "enth: export patch" action writes, and a receipt of what it cannot carry (`enth.perf-from-reaper/1`; [below](#the-passage-an-instance-played-enth-perf-from-reaper)) |
 | `enth rpp list\|export\|apply <PROJECT.rpp> ...` | The enth instances in a REAPER project (track, FX index, format, GUID, envelopes, fingerprint); one instance's patch out as a `.patch.json`; a candidate patch written back into a copy of the project, only if the fingerprint is still the project's (`enth.rpp-list/2`, `enth.rpp-export/2`, `enth.rpp-apply/2`, lane PRF; [below](#patches-in-a-reaper-project-enth-rpp)) |
 | `enth rpp check <AUDITION> [--project P.rpp \| --exchange FX.exchange.json] [--performance RECEIPT.json]` | Whether an audition's clips still stand for the project, clip by clip: fresh, or stale because the patch, the performance (or what the project plays the instance) or the span changed (`enth.rpp-check/2`, lane EXC, ENV; [below](#are-the-clips-still-current-enth-rpp-check)) |
 | `enth rpp audition <PROJECT.rpp> [CANDIDATE…] (--start S --end E\|--performance RECEIPT.json) (--reaper PATH\|--reaper-command 'T {project}') --out DIR [--fx N] [--sources synth,track,mix] [--pre S] [--tail S] [--labels A,B] [--wine] [--path-map POSIX=WINDOWS] [--reaper-config FILE.ini]` | A passage rendered by REAPER itself from copies of the project (never the project), with its patch and up to three candidates, as the synth, its track or the mix, handed to `enth audition` as aligned clips with REAPER's level beside each gain (`enth.rpp-audition/3`, lane CAP; [below](#a-passage-rendered-by-reaper-enth-rpp-audition)) |
+| `enth rpp automate <PROJECT.rpp> <PERF.json> (--performance RECEIPT.json \| --at S --fx N) [--controls …] [--replace] [--from S --to S] [--out P \| --in-place \| --live]` | A performance's timed macro moves (the curve `enth gesture` fits) as the instance's macro envelopes in a copy of the project, or as a plan the "enth: write automation" action writes (`enth.rpp-automate/1`; [below](#macro-moves-into-a-reaper-project-enth-rpp-automate)) |
 | `enth spectrum <FILE[@START]> [--window 250ms] [--note C3\|--hz 130.8] [--tolerance 20ct] [--into spectrum1.a] [--partials [ID]] [--decay-at TIME]` | A harmonic snapshot of a short window of a sound: the levels of harmonics 1 to 24 of its pitch (detected or given), whether each tracks the pitch, the noise beside them, the peaks off their grid, a confidence with its reasons, and the list, op and `--set` text that put the levels into a `spectrum` module's A or B (or a `pad`'s); with `--partials`, also the strongest 16 peaks as a `partials` bank (ratios, levels, decays from a second window) and its three lists' ops (`enth.spectrum/1`, lane SNP; [below](#a-spectrum-from-a-sound-enth-spectrum)) |
 | `enth journal add\|list\|find\|show\|forget [--journal FILE]` | An optional, local, append-only record of listening decisions (`enth-journal.jsonl`, JSON Lines): `add` the take chosen, those it was chosen over, the reason, tags, the passage and the fingerprints (`--from` an `enth audition` or `enth rpp audition` manifest, or by hand); `list` newest first by tag, patch fingerprint, project, file or a word of the reason; `find` what was decided before about a patch, a performance or an overlapping passage; `show` one entry and whether its files are still there; `forget` withdraws one by appending a line (`enth.journal-entry/1`, `-withdraw/1`, `-add/1`, `-list/1`, `-show/1`, `-forget/1`, lane JRN; [below](#a-record-of-listening-decisions-enth-journal)) |
 | `enth phrase judge <patch> \| rank <patch>… \| refine <patch> --spec SPEC [--target F] [--offset S] [--perf P] [--reference R] [--full] [--workers N]` (judge: `[--listen DIR]`; refine: `[--free …] [--protect …] [--macro-base …] [--macro NAME\|N] [--bounds penalty\|constraints] [--budget 200] [--seed N] [--stop-at D] [--max-seconds S] [--out P]`) | A patch judged over several windows of one played phrase against a target that may be a full mix, listening only where the instrument lives (a band, or narrow bands following the harmonics of the played pitch; mid or side), with reward and protect windows, the target's evidence, other-source warnings and guards against winning by gain, changed notes or drowning; several ranked with why each loses; one refined with the judge as the objective (`enth.phrase-judge/3`, `-rank/3`, `-refine/4`, lanes PHR, JDG, GFT and GFD; [below](#judging-a-patch-in-a-phrase-enth-phrase)) |
 | `enth asset list\|add\|verify\|extract\|strip <PATCH> …` | The audio assets a patch carries (an attack layer's or a grain source's sound, lane TEX): `add` a sound file as mono 16-bit (`SOUND[@START] [--length T]`, provenance with `--name`, `--source`, `--licence`, a module with `--to`), which also puts a missing asset's data back; `list` them; `verify` that each one's data is there and hashes to its id (exit 1 if not); `extract` one as a WAV, exactly; `strip` the data to share a patch without the sound (`enth.asset-list/1`, `-add/1`, `-verify/1`, `-extract/1`, `-strip/1`; [below](#audio-assets-in-a-patch-enth-asset)) |
-
-| `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` / `enth duel start <code> [--out p]` / `enth duel open <text>… (--mine p \| --gave-up) [--out p] [--ops-out f]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer; a round's start patch from its code; a friend's answer opened after your own submit, with the ops that load it as one undo step ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`, `enth.duel-start/1`, `enth.duel-open/1`) |
-| `enth validate` / `enth migrate` | Check and upgrade patch files |
+| `enth validate` / `enth migrate` | Check and upgrade patch files. *Not built (checked 2026-12-15, lane DOC: both are unknown commands).* |
 | `enth bench [--patch p] [--voices 8] [--seconds 10]` | Engine speed: ×realtime per core, ns per voice per frame (wall-clock, information only; the regression gate is instruction counts in `xtask`) |
 
 **CLI v0 (P1a) is 13 commands:** `schema`, `modules`, `params`, `new`, `apply`, `get`, `diff`, `render`, `describe`, `check`, `step`, `guide` and `bench`, each with a defined output shape. R1 adds `challenge`, `compare`, `suggest`, `match` and `explain` (below); `random`, `validate` and `migrate` come later (`challenge new` already generates targets with the game's randomizer).
@@ -186,34 +186,35 @@ Envelope descriptors are measured on a beat-corrected envelope: the beat rate is
 | `pitch.stability` | 0–1 | 1 = steady pitch |
 | `envelope.attack_ms`, `decay_ms`, `sustain_db`, `release_ms`, `duration_ms` | ms, dB | Estimated amplitude envelope on the beat-corrected curve (a tremolo is fitted out too when there is no beat). `decay_ms` is the time until the level settles within a dB threshold of the sustain (not the ADSR parameter, and not the spike's "90 % of the way"). `release_ms` is extrapolated when the clip ends first |
 | `envelope.beat_corrected`, `ripple_db`, `release_extrapolated` | bool, dB, bool | Honesty fields. `beat_corrected` is false when a beat was found but is too slow to remove (less than one period in the held part), so the sustain may be off by a few dB |
-| `envelope.shape` | word | `pluck`, `stab`, `pad`, `swell`, `drone`, `percussive` |
+| `envelope.shape` | word | `pluck`, `stab`, `pad`, `swell`, `drone`, `percussive`. *Not measured (lane DOC, 2026-12-15): `enth.describe/2` has no such field, and an expectation naming it is `unknown_feature` (exit 3).* |
 | `spectrum.centroid_hz` | Hz | Brightness |
 | `spectrum.centroid_track_hz` | [start, mid, end] Hz | Brightness over time (reveals filter envelopes) |
-| `spectrum.rolloff85_hz`, `flatness`, `tilt_db_oct` | Hz, 0–1, dB/oct | Spectral shape |
-| `spectrum.harmonics_db`, `odd_even_ratio` | dB list, ratio | Harmonic recipe (square-ish vs saw-ish) |
+| `spectrum.rolloff85_hz`, `flatness`, `tilt_db_oct` | Hz, 0–1, dB/oct | Spectral shape. *Not measured (lane DOC, 2026-12-15): `enth.describe/2` has no such field, and an expectation naming it is `unknown_feature` (exit 3).* |
+| `spectrum.harmonics_db`, `odd_even_ratio` | dB list, ratio | Harmonic recipe (square-ish vs saw-ish). *Not measured (lane DOC, 2026-12-15): `enth.describe/2` has no such field, and an expectation naming it is `unknown_feature` (exit 3).* `enth spectrum FILE@START` reads a sound's harmonics instead ([below](#a-spectrum-from-a-sound-enth-spectrum)). |
 | `noise_ratio` | 0–1 | Noise vs tone |
-| `modulation.pitch_lfo`, `modulation.amp_lfo` | `{hz, depth}` or null | Detected vibrato / tremolo (depth in cents / dB) |
+| `modulation.pitch_lfo`, `modulation.amp_lfo` | `{hz, depth}` or null | Detected vibrato / tremolo (depth in cents / dB). *`pitch_lfo` is not measured (lane DOC, 2026-12-15); `amp_lfo` is `{hz, depth_db}`.* |
 | `modulation.filter_sweep` | `{kind, dir, ms, hz, depth_oct}` or null | Built 2026-10-20, from the spectral centroid over time. `kind`: `env` (one-shot, `dir` up/down, `ms` onset to 90 % of the change) or `lfo` (cyclic, `hz` rate); `depth_oct` the swing or change in octaves; unused fields are null. A tremolo does not move it. Expectations: `filter_lfo` (`.hz`), `filter_sweep` (`.depth_oct`), `sweep_ms` (`.ms`) |
-| `detune.beating_hz`, `detune.depth_db`, `detune.voices_est` | Hz, dB, count | Chorus/unison thickness. `beating_hz` comes from a multi-harmonic estimator (0.15–25 Hz) that tells detune from a tremolo LFO; it is null below that band |
-| `stereo.width`, `stereo.corr` | 0–1, −1–1 | Stereo image |
+| `detune.beating_hz`, `detune.depth_db`, `detune.voices_est` | Hz, dB, count | Chorus/unison thickness. `beating_hz` comes from a multi-harmonic estimator (0.15–25 Hz) that tells detune from a tremolo LFO; it is null below that band. *`voices_est` is not measured (lane DOC, 2026-12-15).* |
+| `stereo.width`, `stereo.corr` | 0–1, −1–1 | Stereo image. *Not measured (lane DOC, 2026-12-15): `enth.describe/2` has no such field, and an expectation naming it is `unknown_feature` (exit 3).* `enth audition … --side` plays the side signal. |
 | `loudness.lufs_i`, `peak_dbfs`, `true_peak_dbtp`, `clipped_pct`, `clipping` | LUFS, dBFS, dBTP, %, bool | Level, measured on the engine's float render, so `peak_dbfs` can be above 0. `clipped_pct` is the share of samples at or beyond full scale; `clipping` is true when it is above 0. Clipping bends brightness (a centroid read 24 % high in one case, 116 % in another), so it is reported and fixed first: the patch's `master.level` (dB) undoes it without retuning every module (agents in the probe had no way back from clipping) |
 | `perf.source` | word | Where the performance came from: `flag`, `default` (the CLI's default performance; patches store none), `wav` (the `enth` chunk), `inferred` or `none` |
-| `words` | list | Controlled vocabulary: `bright`, `dark`, `plucky`, `wide`, `detuned`, `noisy`, `hollow`… |
+| `words` | list | Controlled vocabulary: `bright`, `dark`, `plucky`, `wide`, `detuned`, `noisy`, `hollow`… *Not measured (lane DOC, 2026-12-15): `enth.describe/2` has no such field, and an expectation naming it is `unknown_feature` (exit 3).* |
 
-Example output (~300 tokens):
+Example output: `enth describe p1.wav` of a render of `pluck_1osc` (lane DOC, 2026-12-15, release build; `missing` shortened):
 
 ```json
-{"schema":"enth.describe/2","file":"p1.wav","dur_s":3.0,
- "pitch":{"f0_hz":130.8,"note":"C3","cents_dev":-2,"stability":0.98},
- "tonal":{"f0_hz":130.9,"note":"C3","cents_dev":-1},
- "perf":{"source":"default","dur_s":3,"notes":[{"note":"C3","vel":100,"on_s":0,"off_s":1.5}]},
- "envelope":{"attack_ms":4,"decay_ms":310,"sustain_db":-9.5,"release_ms":420,"shape":"pluck","beat_corrected":true},
- "spectrum":{"centroid_hz":1840,"centroid_track_hz":[3100,1500,900],"rolloff85_hz":5200,"flatness":0.07,
-             "tilt_db_oct":-5.1,"harmonics_db":[0,-6.1,-9.4,-12.2,-14.0,-16.3],"odd_even_ratio":1.0},
- "noise_ratio":0.04,"modulation":{"amp_lfo":null,"filter_sweep":{"kind":"env","dir":"down","ms":400,"hz":null,"depth_oct":1.4}},
- "detune":{"beating_hz":1.8,"voices_est":3},"stereo":{"width":0.18,"corr":0.91},
- "loudness":{"lufs_i":-14.2,"peak_dbfs":-1.1,"true_peak_dbtp":-0.9,"clipped_pct":0,"clipping":false},
- "words":["bright","plucky","slightly detuned","narrow"]}
+{"schema":"enth.describe/2","source":"p1.wav","dur_s":3,"sample_rate":48000,"silent":false,
+ "pitch":{"f0_hz":130.8,"note":"C3","cents_dev":-0.3223,"stability":0.9603},
+ "tonal":{"f0_hz":130.7,"note":"C3","cents_dev":-1.17},
+ "perf":{"source":"wav","dur_s":3,"notes":[{"note":"C3","vel":100,"on_s":0,"off_s":1.5}]},
+ "envelope":{"attack_ms":32,"decay_ms":146,"sustain_db":-80,"release_ms":0,"duration_ms":218,"ripple_db":0.8148,
+             "beat_corrected":true,"release_extrapolated":false,"duration_truncated":false},
+ "spectrum":{"centroid_hz":1042,"centroid_track_hz":[1169,707.8,666.5]},
+ "noise_ratio":0.0006061,"modulation":{"amp_lfo":null,"filter_sweep":{"kind":"env","dir":"down","ms":106.7,"hz":null,"depth_oct":0.7036}},
+ "detune":null,
+ "loudness":{"lufs_i":-19.05,"peak_dbfs":-1.616,"true_peak_dbtp":-1.616,"clipped_pct":0,"clipping":false},
+ "missing":{"detune.beating_hz":"no detune beating was found: it needs detuned oscillators beating between 0.15 and 25 Hz, …",
+            "modulation.amp_lfo.hz":"no amplitude LFO was found", "…":"…"}}
 ```
 
 ## Expectations (`enth check`)
@@ -221,26 +222,30 @@ Example output (~300 tokens):
 A comma-separated list of `<feature> <op> <value>`. Operators: `<`, `<=`, `>`, `>=`, `~` (within tolerance, e.g. `pitch.note ~ C3`), `in [a,b]`, `!= null`, `== null`.
 
 ```bash
-enth check p1.wav --expect 'envelope.attack_ms > 200, spectrum.centroid_hz < 1500, stereo.width > 0.5, modulation.filter_sweep != null'
+enth check p.patch.json --expect 'envelope.attack_ms > 200, spectrum.centroid_hz < 1500, detune.beating_hz > 2, modulation.filter_sweep != null'
 ```
+
+Real output (lane DOC, 2026-12-15, release build; `p.patch.json` is `pluck_1osc`; exit 1; trimmed):
 
 ```json
-{"schema":"enth.check/2","pass":false,"passed":2,"failed":2,"thin":0,
+{"schema":"enth.check/2","source":"p.patch.json","pass":false,"passed":2,"failed":2,"thin":0,
  "results":[
-  {"expect":"envelope.attack_ms > 200","got":540,"unit":"ms","pass":true,"margin":340,"noise":3},
-  {"expect":"spectrum.centroid_hz < 1500","got":2310,"unit":"Hz","pass":false,"margin":-810,"noise":6},
-  {"expect":"stereo.width > 0.5","got":0.18,"pass":false,"margin":-0.32,"noise":0.01,
-   "hint":{"text":"No unison or stereo effect in the patch. Add osc unison with spread, or a chorus in fx.","measured":false}},
-  {"expect":"modulation.filter_sweep != null","got":{"kind":"lfo","dir":null,"ms":null,"hz":0.2},"pass":true}],
- "fix":{"measured":true,"pass_all":false,"renders":14,
-        "ops":[{"set":"filter1.cutoff","to":"1.2kHz"}],
-        "after":{"spectrum.centroid_hz":1420,"envelope.attack_ms":540},
-        "single_param_enough":true,
-        "note":"apply these ops together; stereo.width still fails, see blocked"},
- "blocked":[{"expect":"stereo.width > 0.5","why":"no module in the patch can widen the stereo image","at_bound":[]}]}
+  {"expect":"envelope.attack_ms > 200","got":32,"unit":"ms","pass":false,"margin":-168,"margin_pct":-84,"noise":3,"thin":false},
+  {"expect":"spectrum.centroid_hz < 1500","got":1042,"unit":"Hz","pass":true,"margin":457.5,"margin_pct":30.5,"noise":0.3834,"thin":false},
+  {"expect":"detune.beating_hz > 2","got":null,"unit":"Hz","pass":false,"margin":null,"noise":null,
+   "why":"no detune beating was found: …",
+   "hint":{"text":"Beating needs two oscillators detuned against each other. Add a second one: --ops '[{\"add\":\"osc\",\"params\":{\"wave\":\"saw\",\"fine\":\"7ct\"}}]'.","measured":false}},
+  {"expect":"modulation.filter_sweep.depth_oct != null","got":0.7036,"unit":"oct","pass":true,"margin":null,"noise":0.001616}],
+ "fix":{"measured":true,"pass_all":false,"renders":12,"single_param_enough":false,
+        "ops":[{"set":"env1.attack","to":"273ms"}],
+        "after":{"envelope.attack_ms":201,"spectrum.centroid_hz":697,"modulation.filter_sweep.depth_oct":0.6535},
+        "note":"apply these ops together; 1 of 4 items still fail after them (detune.beating_hz > 2); see blocked for what cannot be done"},
+ "blocked":[{"expect":"detune.beating_hz > 2","reason":"absent","at_bound":[],"conflicts_with":[],
+             "why":"detune.beating_hz is absent (…); moving osc1.fine did not make it appear, so the patch structure is the limit: the patch has 1 enabled oscillator (osc1); beating needs two detuned against each other"}],
+ "perf":{"source":"default","dur_s":3,"notes":[{"note":"C3","vel":100,"on_s":0,"off_s":1.5}]}}
 ```
 
-The numbers are illustrative. A `fix` is one move for the whole list, rendered and measured: `after` holds real values from a render, not predictions. Structural suggestions (`"measured": false`, for example "add a second oscillator with detune") stay on the result, because no parameter of the current structure can create the missing descriptor. `check` still exits 1 when it offers a fix.
+Until 2026-12-15 this example named `stereo.width`, which `check` does not measure (lane DOC). A `fix` is one move for the whole list, rendered and measured: `after` holds real values from a render, not predictions. Structural suggestions (`"measured": false`, for example "add a second oscillator with detune") stay on the result, because no parameter of the current structure can create the missing descriptor. `check` still exits 1 when it offers a fix.
 
 - **Margins and noise.** Every result carries `margin`: how far the measured value is inside (positive) or outside (negative) the threshold, in the feature's unit (`margin_pct` as well for Hz and ms features), and `noise`: the largest change of the reading over two nuisance re-renders (a common phase shift of the oscillators, plus a different inter-oscillator phase when they are detuned). A result is `thin: true` when |margin| ≤ 2 × noise. A pass at 3,211 Hz against `> 3 kHz` is thin, and agents need to see that: in the trial re-judged with the corrected descriptors, a 9 ms attack against `> 8 ms` had a noise of 1–2 ms. Two renders plus a describe cost about 50 ms on the toy synth.
 - **One hint solves all failing items at once.** A one-parameter hint can break an item that already passes (in the probe, "lower detune" for decay pushed the beating out of its window). So `check` takes a least-squares step on the finite-difference Jacobian it measures, across every failing item, constrained to keep passing items passing, and returns it as one multi-parameter `fix` ([design.md §7](design.md#7-how-far-were-your-knobs-when-many-answers-are-right)). `pass_all` says whether it satisfies the whole list, and `single_param_enough` whether one parameter would have done. The probes use the goal's performance whenever the list has an envelope or beating item. `--fix-budget` caps the renders (default 16); `--no-fix` turns it off for scripts.
@@ -266,7 +271,8 @@ A challenge is named by `--code <code>` (what the game shows; case, hyphens and 
 ```sh
 enth challenge new --level 2 --seed 7        # code 1080-1000-0000-7N, "preset":"Level 2", "form":"short"
 enth challenge new --level 3 --seed 9 --amount filter=50,effects=0 --musical 60
-                                             # code H000-G000-0000-0000-9CKR-0000-8075-4DC0-94S0-0Q, "preset":null
+                                             # code H000-G000-0000-0000-9CKR-0000-G075-4DC0-94S0-0Z, "preset":null
+                                             # (engine 0.4.0; a long code carries the engine: 0.2.0 gave …-8075-4DC0-94S0-0Q)
 enth challenge decode 1080-1000-0000-7N
 ```
 
@@ -329,7 +335,7 @@ At level 1 the object has `aspect`, `difference` and `text` only; level 2 adds `
 
 ```sh
 enth match --target 1080-1000-0000-7N --free filter1.cutoff,osc1.wave --budget 40 --out matched.patch.json
-enth match --target t.wav --start p.patch.json --free filter1,env1.release --out p2.patch.json
+enth match --target t.wav --start p.patch.json --free filter1,env1.release --out p2.patch.json   # t.wav from enth render; any other WAV needs --perf
 enth match --target t.patch.json --level 2 --stop-at 0.005
 enth match --target 1080-1000-0000-7N --free drawn --budget 600
 ```
@@ -402,7 +408,7 @@ enth lesson check content/lessons/example --lesson cutoff --step try content/les
 
 Errors: `unknown_lesson` and `unknown_step` (exit 2, with `did_you_mean` and `known`), `not_checkable` (exit 2: a read, listen, choose or recreate step has no patch check; a recreate step is scored with `enth compare --challenge`), `not_a_pack` (exit 3: a folder with neither `pack.toml` nor `pack.json`), a render that fails exit 4, a missing file exit 5.
 
-**A lesson, step by step** (lane EV3; what an agent does, and the agent lesson track measures, [agent-evals.md](agent-evals.md#the-lesson-track)):
+**A lesson, step by step** (lane EV3; what an agent does, and the agent lesson track measures, [agent-evals.md](agent-evals.md#the-lesson-track-r2-lane-ev3)):
 
 ```sh
 enth lesson list content/lessons                       # which lessons there are
@@ -796,7 +802,7 @@ Lane CAP (2026-12-14), item 2 of [the Sola recreation wishlist](sola-recreation-
 ```sh
 enth rpp audition song.rpp brighter.patch.json --fx 2 --start 174.31 --end 180.66 \
     --reaper /opt/reaper/reaper --out clips                          # baseline and candidate, synth/track/mix: 6 clips
-enth rpp audition song.rpp a.patch.json b.patch.json --labels a,b --sources track,mix --start 12 --end 18 \
+enth rpp audition song.rpp a.patch.json b.patch.json --fx 2 --labels a,b --sources track,mix --start 12 --end 18 \
     --reaper-command 'xvfb-run -a /opt/reaper/reaper -nosplash -newinst -renderproject {project}' --out clips
 enth rpp audition song.rpp brighter.patch.json --performance enth-exchange/{guid}.receipt.json \
     --reaper /opt/reaper/reaper --out clips                          # the instance, span and lead-in from a capture
@@ -960,7 +966,7 @@ Lane MOM (2026-12-15), item 4 of [the Sola wishlist](sola-recreation-wishlist.md
 ```sh
 enth gesture voice.patch.json --target lead.wav@12.4 --perf phrase.perf.json \
     --controls Vowel,Breath --at '0.5=open vowel,1.2=closing,1.9=air,2.4' --out g    # marked moments
-enth gesture voice.patch.json --target lead.wav --auto 4 --out g                    # moments picked, with why
+enth gesture voice.patch.json --target lead.wav --perf phrase.perf.json --auto 4 --out g   # moments picked, with why
 enth gesture voice.patch.json --target ref.patch.json --target-perf drawn.perf.json \
     --controls macro1,filter1.cutoff --pin macro1@1.2=0.3 --max-points 6 --max-loss 0.02
 ```
@@ -1253,15 +1259,15 @@ enth asset extract p.patch.json 3f0c12ab --out click-again.wav   # the samples e
 **Text goal** ("make a warm evolving pad"):
 
 1. `enth guide` once; `enth modules` if needed.
-2. LLM writes expectations: `envelope.attack_ms > 300, spectrum.centroid_hz < 1500, stereo.width > 0.5, modulation.filter_sweep != null`.
+2. LLM writes expectations: `envelope.attack_ms > 300, spectrum.centroid_hz < 1500, detune.beating_hz > 1, modulation.filter_sweep != null` (until 2026-12-15 this named `stereo.width`, which is not measured).
 3. `enth new --template pad_2osc`, then `enth step` with ops + `--expect` until `pass: true` or the render budget runs out.
 4. `enth explain` to describe what it built.
 
 **Reference sound** ("make this"):
 
 1. `enth describe target.wav` → LLM picks a template and structure.
-2. `enth step` with ops for the coarse moves, then `enth compare p.patch.json --target target.wav` for the distance and the descriptors that differ (`ours is brighter than the target`); repeat until the differences are small.
-3. `enth match --target target.wav --start p.patch.json --free <params> --out p2.patch.json` to fine-tune only the parameters the LLM freed; `--stop-at 0.005` ends it at a close match.
+2. `enth step` with ops for the coarse moves, then `enth compare p.patch.json --target target.wav --perf note=A2,hold=1.5s,dur=3s` (the notes the recording plays: a WAV that `enth render` did not write carries none, and without them it is `perf_required`) for the distance and the descriptors that differ (`ours is brighter than the target`); repeat until the differences are small.
+3. `enth match --target target.wav --perf note=A2,hold=1.5s,dur=3s --start p.patch.json --free <params> --out p2.patch.json` to fine-tune only the parameters the LLM freed; `--stop-at 0.005` ends it at a close match.
 
 **Recording to patch** ("make a patch that sounds like this recording"): `enth create --target kick.wav --out kick.patch.json --record run.json` gives K candidates and the closest as a patch; `enth render kick.patch.json --perf "$(jq -c .played run.json)"` plays it the way it was made; `enth compare` against the recording says which descriptors differ, and `enth match --start kick.patch.json` fine-tunes (the section above has the commands). If `intake.warnings` or `intake.perf` read the wrong note or hold, rerun with `--note` or `--hold`.
 

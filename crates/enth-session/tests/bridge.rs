@@ -9,9 +9,9 @@ use enth_patch::model::SLOTS;
 use enth_patch::ops::canonical_value;
 use enth_patch::{CATALOGUE, Op, Patch};
 use enth_session::bridge::{
-    Fold, HOST_PARAM_IDS, HOST_PARAMS, fold_against, fold_value, free_slot, host_layout_changed,
-    host_norm, host_param_name, host_param_names, host_updates, host_values, slot_target,
-    slots_for, slots_written,
+    EmptySlots, Fold, HOST_PARAM_IDS, HOST_PARAMS, fold_against, fold_value, free_slot,
+    host_layout_changed, host_norm, host_param_name, host_param_names, host_updates, host_values,
+    shown_values, slot_target, slots_for, slots_written,
 };
 use enth_session::{HostParam, HostValues, Session};
 
@@ -209,6 +209,126 @@ fn host_values_follow_the_patch() {
     assert_eq!(v.slots[0], spec.to_norm(1234.5));
     assert_eq!(v.slots[2], 0.5, "an empty slot shows its default");
     assert_eq!(v, Session::new(patch).host_values());
+}
+
+/// `custom_patch` with two slots more on targets the patch quantises or wraps: an enumeration and a periodic angle.
+fn quantising_patch() -> Patch {
+    let mut patch = common::custom_patch();
+    for (slot, addr) in [(3, "osc1.wave"), (4, "osc1.phase")] {
+        enth_patch::apply(
+            &mut patch,
+            Op::SetSlot {
+                slot: common::slot(slot),
+                addr: Some(common::addr(addr)),
+            },
+        )
+        .unwrap();
+    }
+    patch
+}
+
+/// Bits of all 72 values, for exact comparisons.
+fn bits(v: &HostValues) -> Vec<u32> {
+    HostParam::all().map(|p| v.get(p).to_bits()).collect()
+}
+
+#[test]
+fn a_saved_state_shows_its_saved_host_values_exactly() {
+    // Lane VAL (clap-validator's state-reproducibility tests): whatever the host held, a save folds it, and after a
+    // host state load of that save the host shows exactly what it held, every one of the 72, though the patch rounds
+    // an enumeration's value, wraps the angle and stores `from_norm` of a continuous one.
+    let mut session = Session::new(quantising_patch());
+    let _ = session.fold_host(&HostValues::default());
+    let mut x = 7u64;
+    for round in 0..64 {
+        let mut held = HostValues::default();
+        for p in HostParam::all() {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            // Ends included now and then: 0, 1 and everything between.
+            let v = match (x >> 33) % 16 {
+                0 => 0.0,
+                1 => 1.0,
+                _ => (x >> 40) as f32 / (1u64 << 24) as f32,
+            };
+            held.set(p, v);
+        }
+        let text = session.save_patch(Some(&held));
+        let loaded = enth_patch::file::load(&text).unwrap().patch;
+        let shown = shown_values(&loaded, &held, EmptySlots::Keep);
+        assert_eq!(bits(&shown), bits(&held), "round {round}");
+        // After an editor load an empty slot shows its default instead; the rest is the same.
+        let shown = shown_values(&loaded, &held, EmptySlots::Default);
+        for p in HostParam::all() {
+            let want = match p {
+                HostParam::Slot(s) if loaded.slots[s.get()].is_none() => 0.5,
+                _ => held.get(p),
+            };
+            assert_eq!(
+                shown.get(p).to_bits(),
+                want.to_bits(),
+                "round {round}, {}",
+                p.id()
+            );
+        }
+    }
+}
+
+#[test]
+fn values_that_do_not_mean_the_patchs_show_the_patchs() {
+    // Lane PLG's rule where the host's value says something else: the patch's own value (a load of another patch, a
+    // state saved before every load showed the patch). A value that already means it stays (lane VAL).
+    let patch = quantising_patch();
+    let want = host_values(&patch);
+    let (m1, m2) = (
+        HostParam::Macro(common::macro_index(1)),
+        HostParam::Macro(common::macro_index(2)),
+    );
+    let (cutoff, empty) = (
+        HostParam::Slot(common::slot(1)),
+        HostParam::Slot(common::slot(5)),
+    );
+    let wave = HostParam::Slot(common::slot(3));
+    let mut now = HostValues {
+        macros: [0.9; 8],
+        slots: [0.123; 64],
+    };
+    now.set(m2, 0.0); // macro 2 is 0 in the patch: kept
+    let spec = patch.spec(&common::addr("osc1.wave")).unwrap();
+    let plain = patch.value(&common::addr("osc1.wave")).unwrap();
+    // Not `to_norm` of the enumeration's value, but it rounds to it.
+    let near = spec.to_norm(plain) + 0.01;
+    assert_eq!(fold_value(spec, near, plain), Fold::Keep);
+    now.set(wave, near);
+    for empty_slots in [EmptySlots::Keep, EmptySlots::Default] {
+        let shown = shown_values(&patch, &now, empty_slots);
+        assert_eq!(shown.get(m1), 0.25, "the patch's macro 1");
+        assert_eq!(shown.get(m2), 0.0);
+        assert_eq!(shown.get(cutoff), want.get(cutoff), "to_norm of the cutoff");
+        assert_eq!(shown.get(wave), near, "already means the patch's wave");
+        let e = if empty_slots == EmptySlots::Keep {
+            0.123
+        } else {
+            0.5
+        };
+        assert_eq!(shown.get(empty), e, "{empty_slots:?}");
+    }
+    // Values a host should never send are never kept.
+    now.set(m2, f32::NAN);
+    now.set(empty, f32::INFINITY);
+    let shown = shown_values(&patch, &now, EmptySlots::Keep);
+    assert_eq!(shown.get(m2), 0.0);
+    assert_eq!(shown.get(empty), 0.5);
+    // The patch's own values are a fixed point.
+    assert_eq!(
+        bits(&shown_values(&patch, &want, EmptySlots::Default)),
+        bits(&want)
+    );
+    assert_eq!(
+        bits(&Session::new(patch.clone()).shown_values(&now, EmptySlots::Keep)),
+        bits(&shown_values(&patch, &now, EmptySlots::Keep))
+    );
 }
 
 #[test]

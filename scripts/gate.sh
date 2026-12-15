@@ -12,6 +12,8 @@
 #                                     `lesson-check --cross --solve` on the packs it touches. When it touches the
 #                                     ear generator, the ear files or `sound/1` (enth-music, the challenge crate's ear
 #                                     files, tools/lesson/src/ear*), also `cargo xtask ear-check` (R4, lane ECK).
+#                                     When `enth-plugin` is affected, also `cargo xtask validate` (the pinned
+#                                     clap-validator on the debug bundle; lane VAL).
 #   scripts/gate.sh full <worktree>   Everything, for the coordinator before a merge: the lane checks with the
 #                                     whole workspace's tests (and `test-features` always), plus cargo-deny (bans,
 #                                     licenses, sources), golden,
@@ -146,6 +148,14 @@ if [ "$mode" = lane ]; then
       step test-features cargo test --locked "${feature_packages[@]}" --all-features
       test_totals test-features
     fi
+    # Lane VAL (2026-12-15): when `enth-plugin` is affected (a change to it, to `enth-session` or to anything they
+    # build on), the pinned clap-validator on the debug bundle, as CI's `validate` job runs it. Lane PLG's change passed
+    # this gate and failed the validator's three state-reproducibility tests in CI. The bundle reuses what the `test`
+    # step built: measured on isaac after a change to `enth-session`, the step took 3 s (2.2 s for the bundle); the first
+    # run in a fresh target also downloads the pinned validator (1.5 MB).
+    case " ${names[*]} " in
+      *" enth-plugin "*) step validate cargo xtask validate ;;
+    esac
   fi
   # R2 lane LCK: a change under content/lessons/ (against the same base as `affected`: committed, uncommitted and
   # untracked) runs `lesson-check`: the files and the playthrough of every pack, then `--cross --solve` on each pack

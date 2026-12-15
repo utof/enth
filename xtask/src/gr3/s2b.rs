@@ -246,9 +246,12 @@ pub fn check_freeze(dir: &Path) -> Result<String, String> {
     sha256_file(&dir.join("sets.toml"))
 }
 
-/// The bytes a GR3 **dev** preset target was frozen with: its file when it still has the listed SHA-256, otherwise
-/// `git show <frozen_at_commit>:<file>` written once under `<tdir>/gr3/frozen/` (content/gr3/check.py's rule: "dev
-/// runs use the frozen bytes"). A test target never comes here: its bytes are copies in `content/gr3/presets/`.
+/// The bytes a GR3 **dev** preset target was frozen with: its file when it still has the listed SHA-256, otherwise its
+/// byte copy in `content/gr3/dev-presets/` (same file name, checked against the listed SHA-256; lane VAL, 2026-12-15),
+/// and only for a target with neither, `git show <frozen_at_commit>:<file>` written once under `<tdir>/gr3/frozen/`
+/// (content/gr3/check.py's rule: "dev runs use the frozen bytes"). The copies make the frozen bytes independent of
+/// the history: a shallow clone (CI's checkout) has no `frozen_at_commit`. A test target never comes here: its bytes
+/// are copies in `content/gr3/presets/`.
 pub fn frozen_dev_file(
     root: &Path,
     tdir: &Path,
@@ -259,6 +262,12 @@ pub fn frozen_dev_file(
     let here = root.join(file);
     if sha256_file(&here).is_ok_and(|h| h == sha) {
         return Ok(here);
+    }
+    if let Some(name) = Path::new(file).file_name() {
+        let copy = runs::gr3_dir(root).join("dev-presets").join(name);
+        if sha256_file(&copy).is_ok_and(|h| h == sha) {
+            return Ok(copy);
+        }
     }
     let out = tdir.join(format!("gr3/frozen/{sha}.patch.json"));
     if sha256_file(&out).is_ok_and(|h| h == sha) {
@@ -989,6 +998,28 @@ mod tests {
             }
         }
         assert!(n >= 20, "{n} test presets checked");
+    }
+
+    /// Lane VAL: every GR3 dev preset target resolves to its frozen bytes **without the history** (no
+    /// `frozen_at_commit`, as in CI's shallow checkout), from its file when it has not moved and from its copy in
+    /// `content/gr3/dev-presets/` when it has (all five had by 2026-12-15), never from `git show`.
+    #[test]
+    fn every_gr3_dev_preset_resolves_without_the_history() {
+        let r = root();
+        let tdir = std::env::temp_dir().join(format!("enth-s2b-nogit-{}", std::process::id()));
+        let (_, gr3) = real();
+        let mut n = 0;
+        for t in gr3.targets.iter().filter(|t| t.split == "dev") {
+            if let (Some(f), Some(sha)) = (&t.file, &t.sha256) {
+                let got = frozen_dev_file(&r, &tdir, f, sha, None)
+                    .unwrap_or_else(|e| panic!("{}: {e}", t.id));
+                assert_eq!(&sha256_file(&got).unwrap(), sha, "{}", t.id);
+                assert!(!got.starts_with(&tdir), "{}: came from git", t.id);
+                n += 1;
+            }
+        }
+        assert_eq!(n, 10, "5 dev presets x 2 notes");
+        assert!(!tdir.exists(), "nothing was written under the tool dir");
     }
 
     #[test]

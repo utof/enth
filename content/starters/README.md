@@ -39,13 +39,13 @@ Into a REAPER project (the instance's patch only; MIDI, envelopes and slots stay
 ```sh
 enth rpp list song.rpp                                          # the instances and their fingerprints
 enth rpp apply song.rpp content/starters/bent-bass.patch.json --fx 2 --fingerprint fp2:...   # writes song.enth.rpp
-enth rpp audition song.rpp --fx 2 --start 32 --end 48 --out clips/in-song content/starters/bent-bass.patch.json
+enth rpp audition song.rpp --fx 2 --start 32 --end 48 --reaper /path/to/reaper --out clips/in-song content/starters/bent-bass.patch.json
 ```
 
 To judge a patch inside a phrase of the song, and to fit a gesture to a target, see `enth phrase judge --help` and
 `enth gesture --help` (and `docs/agent-cli.md`): for example `enth phrase judge --spec phrase.json
-content/starters/sung-lead.patch.json`, or `enth gesture --target take.wav@12.5 --controls macro1,macro3
-content/starters/sung-lead.patch.json`, which turns a sung take's vowel and effort into macro moves.
+content/starters/sung-lead.patch.json`, or `enth gesture --target take.wav@12.5 --perf take.perf.json --controls macro1,macro3
+content/starters/sung-lead.patch.json` (the notes the take sings, for example from `enth perf from-midi`), which turns a sung take's vowel and effort into macro moves.
 
 **Pitch bend range.** The plugin reads MIDI pitch bend with its instance's range (2 semitones unless the instance's
 state or an RPN 0 message sets another); a patch cannot carry it. The demos use 2. For deeper bass scoops set the

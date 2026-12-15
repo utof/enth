@@ -297,6 +297,52 @@ pub fn host_values(patch: &Patch) -> HostValues {
     v
 }
 
+/// What an empty slot shows after a load ([`shown_values`]): it has no patch value to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmptySlots {
+    /// Keep the host's value: after a **host state load**, where the host has just restored its own values with the
+    /// state, so a saved project reloads exactly (clap-validator's state-reproducibility tests; lane VAL).
+    Keep,
+    /// Show the slot default ([`SLOT_DEFAULT_NORM`]): after every other whole-patch load (an editor preset load, its
+    /// undo and redo, a Recreate round's or a lesson's seat), so an undo brings back what the host showed (lane PLG).
+    Default,
+}
+
+/// The values the host's parameters should show after a whole-patch load (lane PLG's
+/// [`ShellRequest::ShowPatch`](crate::model::ShellRequest::ShowPatch)), given what they show now (`now`). A value that
+/// already means the patch's value is **kept**: a macro whose value folds to the patch's macro, a slot whose value
+/// folds to its target's current value ([`fold_value`] keeps the patch: bit-equal to `to_norm` of it, or
+/// `from_norm` of it is the patch's value). Every other value shows [`host_values`]'s (the macro's value, `to_norm`
+/// of the target's value). An empty slot follows `empty`. Non-finite or out-of-range values are never kept.
+///
+/// So the host shows what plays after every load, and a state that a save wrote (which folds the host's values into
+/// the patch first, [`Session::save_patch`]) reloads with every host value exactly as saved, even one the patch
+/// quantises (a discrete target) or one `to_norm` would not give back bit for bit (lane VAL: clap-validator randomises
+/// the 72 values, saves, reloads into a new instance and compares; showing [`host_values`] instead failed all 72).
+pub fn shown_values(patch: &Patch, now: &HostValues, empty: EmptySlots) -> HostValues {
+    let usable = |n: f32| n.is_finite() && (0.0..=1.0).contains(&n);
+    let mut shown = host_values(patch);
+    for p in HostParam::all() {
+        let n = now.get(p);
+        let keep = usable(n)
+            && match p {
+                HostParam::Macro(i) => {
+                    fold_value(&MACRO_VALUE, n, patch.macros[i.get()].value) == Fold::Keep
+                }
+                HostParam::Slot(s) => match slot_target(patch, s)
+                    .and_then(|t| patch.value(&t.addr).map(|plain| (t.spec, plain)))
+                {
+                    Some((spec, plain)) => fold_value(spec, n, plain) == Fold::Keep,
+                    None => empty == EmptySlots::Keep,
+                },
+            };
+        if keep {
+            shown.set(p, n);
+        }
+    }
+    shown
+}
+
 /// The host writes an applied editor op implies, as (parameter, normalised value) pairs, appended to `out`, read
 /// against the patch **after** the op: a `SetParam` on a slotted address sets each of its slots; a `SetMacro` sets
 /// its macro; a `SetSlot` sets the slot to its new target's value (a reassignment sets at most one host value; a
@@ -521,6 +567,12 @@ impl Session {
     /// The value each host parameter should show for the current patch ([`host_values`]).
     pub fn host_values(&self) -> HostValues {
         host_values(&self.patch)
+    }
+
+    /// What the host's parameters should show after a load of the current patch, given what they show now
+    /// ([`shown_values`]): the shell's answer to [`ShellRequest::ShowPatch`](crate::model::ShellRequest::ShowPatch).
+    pub fn shown_values(&self, now: &HostValues, empty: EmptySlots) -> HostValues {
+        shown_values(&self.patch, now, empty)
     }
 
     /// Forget what the host showed: the next [`Session::fold_host`] only records (the patch wins). Called by every
