@@ -1,7 +1,10 @@
-//! Sound files dropped on cards (lane UIC, `editor::sounds`): through the real editor and session, with egui's
-//! dropped-file input as a host hands it over. A drop on an `attack` or a `grain` stores the sound as `enth asset add
-//! PATCH FILE --to <module>` stores it (the same patch bytes), in one undo step; a second drop replaces it; "Remove
-//! sound" takes it away; the errors are the CLI's lines; a lesson's lock refuses a drop; a drop elsewhere does nothing.
+//! Sound files dropped on cards (lane UIC, `editor::sounds`): through the real editor and session, with egui's input
+//! frame by frame as egui-baseview hands an X11 or a Windows drag over (fork patches 11 and 14: the hovered files, and
+//! the pointer at the drag's position; [`enter`], [`drag_to`], [`release`], [`leave`]). The areas under a hovering file
+//! light up and the status line says what a drop does; a drop on an `attack` or a `grain` stores the sound as `enth
+//! asset add PATCH FILE --to <module>` stores it (the same patch bytes), in one undo step; a second drop replaces it;
+//! "Remove sound" takes it away; the errors are the CLI's lines; a lesson's lock refuses a drop; a drop elsewhere does
+//! nothing. A host that gives no position (macOS, where patch 14 forwards none) has its own test, the fallback's.
 //! The sounds are synthesised here and written to Cargo's scratch folder (no recording is committed). The reader is
 //! synchronous ([`ReadNow`]): the plugin's runs the same `enth_import::run` on its own thread.
 #![allow(
@@ -171,20 +174,53 @@ fn editor(patch: Patch) -> Harness<'static, App> {
         )
 }
 
-/// Hovers `at` with `path` dragged over the window, then drops it there, as egui-baseview hands a drop over.
-fn drop_at(h: &mut Harness<'_, App>, at: Pos2, path: &Path) {
-    h.hover_at(at);
+// A file drag, frame by frame, as egui-baseview hands an X11 or a Windows drag to egui (fork patches 11 and 14): what
+// one baseview drag event gives egui lands in one frame, as in the plugin's window. During an OS drag the window gets
+// no cursor moves, so the pointer egui knows is the drag's.
+
+/// The drag of `path` enters the window at `at`: the pointer, which had left the window for the file's source, and the
+/// hovered file come in one frame.
+fn enter(h: &mut Harness<'_, App>, at: Pos2, path: &Path) {
+    h.event(egui::Event::PointerGone);
     h.step();
-    h.input_mut().hovered_files.push(egui::HoveredFile {
+    let input = h.input_mut();
+    input.events.push(egui::Event::PointerMoved(at));
+    input.hovered_files.push(egui::HoveredFile {
         path: Some(path.to_path_buf()),
         ..Default::default()
     });
     h.step();
-    h.input_mut().hovered_files.clear();
-    h.input_mut()
+}
+
+/// The drag moves to `at`: a pointer move; the hovered files stay.
+fn drag_to(h: &mut Harness<'_, App>, at: Pos2) {
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.step();
+}
+
+/// The drag is dropped where it is: the dropped file comes and the hovered ones go, and the pointer stays at the drop
+/// point (the drop's position is the last move's, so no new move comes with it).
+fn release(h: &mut Harness<'_, App>, path: &Path) {
+    let input = h.input_mut();
+    input.hovered_files.clear();
+    input
         .dropped_files
         .push(Arc::new(Dropped(path.to_path_buf())));
     h.run_steps(3);
+}
+
+/// The drag leaves the window, or is cancelled: the pointer goes, and the hovered files with it.
+fn leave(h: &mut Harness<'_, App>) {
+    let input = h.input_mut();
+    input.events.push(egui::Event::PointerGone);
+    input.hovered_files.clear();
+    h.step();
+}
+
+/// `path` dragged onto `at` from outside the window and dropped there.
+fn drop_at(h: &mut Harness<'_, App>, at: Pos2, path: &Path) {
+    enter(h, at, path);
+    release(h, path);
 }
 
 /// The middle of the drop area of `title`'s `target`.
@@ -530,6 +566,61 @@ fn a_drop_in_recreate_mode_is_refused_and_taken_again_after_it() {
     );
 }
 
+/// The normal path (X11 and Windows, fork patch 14): while a file hovers, the drop area under it is lit and the status
+/// line says what a drop there does, following the drag from card to card; it lands on the card under the pointer when
+/// released, and a drag that leaves the window leaves nothing lit and drops nothing.
+#[test]
+fn a_hovering_file_lights_the_area_under_it_and_lands_where_it_is_released() {
+    let dir = scratch("follow");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let start = patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    let attack = area(&h, "Attack 1", Target::Sound);
+    let grain = area(&h, "Grain 1", Target::Sound);
+    let header = h.get_by_label("Undo").rect().center();
+    let says = |h: &Harness<'_, App>, card: &str| {
+        let line = status(h);
+        line.contains("Drop to store this sound") && line.contains(card)
+    };
+    enter(&mut h, attack, &wav);
+    assert!(says(&h, "Attack 1"), "{}", status(&h));
+    drag_to(&mut h, grain);
+    assert!(says(&h, "Grain 1"), "{}", status(&h));
+    // Over the header no area takes the file: the status line is the header's.
+    drag_to(&mut h, header);
+    assert!(!status(&h).contains("Drop to"), "{}", status(&h));
+    drag_to(&mut h, grain);
+    assert!(says(&h, "Grain 1"), "{}", status(&h));
+    release(&mut h, &wav);
+    let uses = &h.state().session.patch().assets.uses;
+    assert!(uses.contains_key(&id("grain1")), "the grain took it");
+    assert!(!uses.contains_key(&id("attack1")), "the attack did not");
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        cli_store(&start, &wav, "grain1").to_json_pretty()
+    );
+    h.state_mut().session.undo().unwrap();
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        start.to_json_pretty()
+    );
+    // A drag that enters over the attack and leaves the window: nothing lit, nothing read, nothing dropped.
+    enter(&mut h, attack, &wav);
+    assert!(says(&h, "Attack 1"), "{}", status(&h));
+    leave(&mut h);
+    h.run_steps(3);
+    assert!(!status(&h).contains("Drop to"), "{}", status(&h));
+    assert!(!h.state().editor.sounds().busy());
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        start.to_json_pretty()
+    );
+}
+
+/// The fallback, for a host that hands over a drop with no position (macOS, where fork patch 14 forwards none): the drop
+/// waits for the pointer's first position, then is let go.
 #[test]
 fn a_drop_without_a_pointer_position_waits_for_one_then_is_let_go() {
     let dir = scratch("no_position");
@@ -539,7 +630,7 @@ fn a_drop_without_a_pointer_position_waits_for_one_then_is_let_go() {
     let mut h = editor(start.clone());
     h.run_steps(3);
     let at = area(&h, "Attack 1", Target::Sound);
-    // The pointer left the window before the drag (on X11 the drag's source holds it until the drop).
+    // The pointer left the window for the file's source, and the drag's events say nothing of where it is.
     h.event(egui::Event::PointerGone);
     h.step();
     h.input_mut()
