@@ -53,7 +53,8 @@
 //! before. Lane SPC's hidden `spectrum` (2026-12-14) has its pass and no link yet: `osc` ~ `spectrum` and `wt` ~
 //! `spectrum` (the tuning, level and phase keys) are the listing lane's call. Lane GLO's hidden `glottis`
 //! (2026-12-15) likewise: its pass, no link (`osc` ~ `glottis` would share the tuning, level and phase keys). So for
-//! lane SNP's hidden `partials` (2026-12-15).
+//! lane SNP's hidden `partials` (2026-12-15) and lane PAD's hidden `pad` (2026-12-15; `spectrum` ~ `pad` would share
+//! every key but `phases` and `phase`).
 //!
 //! The credits are beta, like the tolerances: GR1's disputes tune them. They are ordered, not measured: a close
 //! link keeps the role and most of the controls, a related one keeps the role, a loose one keeps only the slot.
@@ -61,7 +62,7 @@
 use enth_patch::catalogue::ModuleKind;
 use enth_patch::catalogue::ModuleKind::{
     Adsr, Chorus, Comb, Comp, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Modal,
-    Mseg, Noise, Osc, Ott, Partials, Phaser, Reverb, ReverbSend, Safety, Spectrum, Svf, Vocal,
+    Mseg, Noise, Osc, Ott, Pad, Partials, Phaser, Reverb, ReverbSend, Safety, Spectrum, Svf, Vocal,
     Width, Wt,
 };
 
@@ -199,7 +200,7 @@ pub const LINKS: &[Link] = &[
 ];
 
 /// The generators, in the order their passes run (the first two are generator v1's).
-pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt, Spectrum, Glottis, Partials];
+pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt, Spectrum, Glottis, Partials, Pad];
 
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's;
 /// lane RES's hidden `modal` and lane STR's hidden `string`, linked to nothing; lane SAF's hidden `safety` last, linked

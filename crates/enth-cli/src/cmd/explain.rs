@@ -703,6 +703,9 @@ fn spectra_paragraph(subject: &Subject, patch: &Patch) -> String {
     let Some((_, m)) = patch.find(id) else {
         return String::new();
     };
+    if m.kind == ModuleKind::Pad {
+        return pad_paragraph(id, &m.values);
+    }
     if m.kind != ModuleKind::Spectrum {
         return String::new();
     }
@@ -729,6 +732,41 @@ fn spectra_paragraph(subject: &Subject, patch: &Patch) -> String {
         show(SpectrumParam::OddEven),
         show(SpectrumParam::FormantGain),
         show(SpectrumParam::Formant),
+    );
+    t
+}
+
+/// What a `pad` module's two profiles are (lane PAD): `spectrum`'s lists and words (its levels are the same
+/// parameters), then the band law, the morph and the spread.
+fn pad_paragraph(id: &ModuleId, values: &[f32]) -> String {
+    use enth_patch::catalogue::PadParam;
+    use enth_patch::spectra::{self, Which};
+    let v = |p: PadParam| values.get(p.index()).copied().unwrap_or(p.spec().default);
+    let show = |p: PadParam| p.spec().display(v(p)).to_string();
+    let mut t = format!(
+        "\nIts two profiles, levels in dB from harmonic 1 (`enth get <patch> {id}.a` prints one, `enth apply <patch> --set '{id}.a=0 -6 -9.5 off'` sets one; the harmonics after the list are off):\n"
+    );
+    for which in [Which::A, Which::B] {
+        let _ = writeln!(
+            t,
+            "  {}: {}\n     {}.",
+            which.key().to_uppercase(),
+            spectra::text(values, which),
+            spectra::summary(values, which)
+        );
+    }
+    let _ = writeln!(
+        t,
+        "Every harmonic is spread into a band {} wide at the fundamental (width scale {}: 1 keeps the cents for every harmonic, 0 the hertz), with random phases from seed {}; morph is {} (0 % plays A, 100 % B, at a steady loudness), spread {} (0 % mono, 100 % two unrelated ensembles); both profiles are shaped by tilt {} per octave, odd/even {}, a formant bump of {} at harmonic {}.",
+        show(PadParam::Width),
+        show(PadParam::WidthScale),
+        show(PadParam::Seed),
+        show(PadParam::Morph),
+        show(PadParam::Spread),
+        show(PadParam::Tilt),
+        show(PadParam::OddEven),
+        show(PadParam::FormantGain),
+        show(PadParam::Formant),
     );
     t
 }

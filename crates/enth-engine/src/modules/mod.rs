@@ -83,6 +83,8 @@ pub mod wt;
 pub mod delay_send;
 pub mod reverb_send;
 pub mod width;
+// Lane PAD (2026-12-15).
+pub mod pad;
 
 #[cfg(test)]
 pub(crate) mod pair_test;
@@ -105,6 +107,7 @@ pub use mseg::Mseg;
 pub use noise::Noise;
 pub use osc::Osc;
 pub use ott::Ott;
+pub use pad::Pad;
 pub use partials::Partials;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
@@ -173,6 +176,8 @@ pub enum VoiceProcessorImpl {
     Partials(Partials),
     /// `modal` (lane RES, hidden).
     Modal(Modal),
+    /// `pad` (lane PAD, hidden).
+    Pad(Pad),
     /// `string` (lane STR, hidden).
     String(StringLoop),
 }
@@ -298,6 +303,9 @@ impl ModuleImpl {
             ModuleKind::Modal => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Modal(Modal::new(values, cfg)))
             }
+            ModuleKind::Pad => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Pad(Pad::new(values, cfg)))
+            }
             ModuleKind::String => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::String(StringLoop::new(values, cfg)))
             }
@@ -396,11 +404,26 @@ impl ModuleImpl {
 }
 
 impl VoiceProcessorImpl {
-    /// Whether this generator makes a stereo signal per voice (lane UNI: a `wt` with `unison` ≥ 2). In a plan with the
-    /// stereo voice path it is given a right channel (`VoiceCx::io_r`); every other module is mono.
+    /// Whether this generator makes a stereo signal per voice (lane UNI: a `wt` with `unison` ≥ 2; lane PAD: a `pad`).
+    /// In a plan with the stereo voice path it is given a right channel (`VoiceCx::io_r`); every other module is mono.
     #[must_use]
     pub fn is_stereo(&self) -> bool {
-        matches!(self, VoiceProcessorImpl::Wt(wt) if wt.is_stereo())
+        match self {
+            VoiceProcessorImpl::Wt(wt) => wt.is_stereo(),
+            VoiceProcessorImpl::Pad(pad) => pad.is_stereo(),
+            _ => false,
+        }
+    }
+
+    /// A key of the noise this generator plays (lane PAD: a `pad`'s random phases and bin layout,
+    /// [`Pad::texture`]); 0 for every other module. A change of it between two plans is a structural edit that the
+    /// swap crossfades, as a change of [`copies`](Self::copies) is.
+    #[must_use]
+    pub fn texture(&self) -> u64 {
+        match self {
+            VoiceProcessorImpl::Pad(pad) => pad.texture(),
+            _ => 0,
+        }
     }
 
     /// How many copies of its signal this generator renders per voice: a `wt`'s `unison`, 1 for every other module.
@@ -430,6 +453,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Glottis(_) => ModuleKind::Glottis,
             VoiceProcessorImpl::Partials(_) => ModuleKind::Partials,
             VoiceProcessorImpl::Modal(_) => ModuleKind::Modal,
+            VoiceProcessorImpl::Pad(_) => ModuleKind::Pad,
             VoiceProcessorImpl::String(_) => ModuleKind::String,
         }
     }
@@ -458,6 +482,7 @@ impl VoiceProcessorImpl {
                 a.copy_state_from(b);
             }
             (VoiceProcessorImpl::Modal(a), VoiceProcessorImpl::Modal(b)) => a.copy_state_from(b),
+            (VoiceProcessorImpl::Pad(a), VoiceProcessorImpl::Pad(b)) => a.copy_state_from(b),
             (VoiceProcessorImpl::String(a), VoiceProcessorImpl::String(b)) => a.copy_state_from(b),
             _ => return false,
         }
@@ -480,6 +505,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Glottis(m) => m.start_voice(start),
             VoiceProcessorImpl::Partials(m) => m.start_voice(start),
             VoiceProcessorImpl::Modal(m) => m.start_voice(start),
+            VoiceProcessorImpl::Pad(m) => m.start_voice(start),
             VoiceProcessorImpl::String(m) => m.start_voice(start),
         }
     }
@@ -500,6 +526,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Glottis(m) => m.process(cx),
             VoiceProcessorImpl::Partials(m) => m.process(cx),
             VoiceProcessorImpl::Modal(m) => m.process(cx),
+            VoiceProcessorImpl::Pad(m) => m.process(cx),
             VoiceProcessorImpl::String(m) => m.process(cx),
         }
     }
@@ -546,6 +573,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Glottis(m) => m.subnormals(),
             VoiceProcessorImpl::Partials(m) => m.subnormals(),
             VoiceProcessorImpl::Modal(m) => m.subnormals(),
+            VoiceProcessorImpl::Pad(m) => m.subnormals(),
             VoiceProcessorImpl::String(m) => m.subnormals(),
         }
     }
@@ -921,6 +949,8 @@ mod tests {
             (Role::VoiceProcessor, ModuleKind::Partials),
             // Lane RES's hidden kind.
             (Role::VoiceProcessor, ModuleKind::Modal),
+            // Lane PAD's hidden kind.
+            (Role::VoiceProcessor, ModuleKind::Pad),
             // Lane STR's hidden kind.
             (Role::VoiceProcessor, ModuleKind::String),
         ]

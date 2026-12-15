@@ -6261,9 +6261,1530 @@ expression: reserved
     "time_based": false
   },
   {
+    "desc": "One voice that sounds like many: every harmonic of a profile spread into a narrow band of detuned copies, baked into a long loop, for choirs, string sections and slow, shimmering pads.",
+    "id_prefix": "pad",
+    "index": 27,
+    "key": "pad",
+    "name": "PADsynth pad",
+    "params": [
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Where between the two profiles to play: 0 % is A, 100 % is B; every harmonic fades between its two levels at a steady loudness.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "morph",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Morph",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "Transposition in semitones from the played note.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "semi",
+        "kind": {
+          "k": null,
+          "max": 48.0,
+          "min": -48.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Semitones",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "semitones"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Fine tuning in cents.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fine",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Fine",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "cents"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Output level into the voice, as a linear percentage.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Tilts both profiles by this many dB per octave above the fundamental: negative is darker, positive brighter.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "tilt",
+        "kind": {
+          "k": null,
+          "max": 12.0,
+          "min": -12.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Tilt",
+        "perceptual": "spectrum.tilt_db_oct",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Thins out one family of harmonics in both profiles: toward -100 % the even ones fade (hollow), toward +100 % the odd ones above the fundamental (an octave up).",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "odd_even",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Odd/even",
+        "perceptual": "spectrum.odd_even_ratio",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 6.0,
+        "default_text": "6",
+        "desc": "The harmonic the formant bump is centred on (it moves with the note); formant gain sets how strong it is.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "formant",
+        "kind": {
+          "k": null,
+          "max": 24.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Formant",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Boosts (or cuts) the harmonics around formant by up to this many dB in both profiles, half an octave wide: a vocal or nasal resonance.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "formant_gain",
+        "kind": {
+          "k": null,
+          "max": 24.0,
+          "min": -24.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Formant gain",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "db"
+      },
+      {
+        "default": 25.0,
+        "default_text": "+25ct",
+        "desc": "How far each harmonic spreads, in cents at the fundamental: a few cents is a slow, gentle shimmer, 20 to 50 a choir or a string section, more a breathy, noisy wash. 0 is one plain tone.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "width",
+        "kind": {
+          "k": 2.0,
+          "max": 200.0,
+          "min": 0.0,
+          "scale": "power",
+          "type": "float"
+        },
+        "name": "Width",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "free",
+        "desc": "Where in the loop each note starts: free (random per note, from the render seed), reset (the start knob, the same every note) or seeded (from seed, the same every render).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "phase_mode",
+        "kind": {
+          "items": [
+            {
+              "desc": "Each note starts at a random phase that changes with the render seed, like a free-running analog oscillator.",
+              "key": "free",
+              "name": "Free"
+            },
+            {
+              "desc": "Every note starts at the phase knob, so attacks are identical and phase relationships are fixed.",
+              "key": "reset",
+              "name": "Reset"
+            },
+            {
+              "desc": "Each note starts at a random phase drawn from this module's seed, so the patch itself fixes it.",
+              "key": "seeded",
+              "name": "Seeded"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Start mode",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Where in the loop a note starts in reset mode, as a share of the loop.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": true,
+          "structural": false
+        },
+        "key": "start",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Start",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0",
+        "desc": "The random seed of the table's phases (another seed is another ensemble with the same spectrum) and of each note's start in seeded mode.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "seed",
+        "kind": {
+          "max": 65535,
+          "min": 0,
+          "type": "int"
+        },
+        "name": "Seed",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Profile A's fundamental, in dB; -60 dB is off. Levels are relative: each profile is played at the same loudness.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a1",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 1",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -6.0,
+        "default_text": "-6dB",
+        "desc": "Profile A's harmonic 2 (2× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a2",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 2",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -9.5,
+        "default_text": "-9.5dB",
+        "desc": "Profile A's harmonic 3 (3× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a3",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 3",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -12.0,
+        "default_text": "-12dB",
+        "desc": "Profile A's harmonic 4 (4× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a4",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 4",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -14.0,
+        "default_text": "-14dB",
+        "desc": "Profile A's harmonic 5 (5× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a5",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 5",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -15.600000381469727,
+        "default_text": "-15.6dB",
+        "desc": "Profile A's harmonic 6 (6× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a6",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 6",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -16.899999618530273,
+        "default_text": "-16.9dB",
+        "desc": "Profile A's harmonic 7 (7× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a7",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 7",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -18.100000381469727,
+        "default_text": "-18.1dB",
+        "desc": "Profile A's harmonic 8 (8× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a8",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 8",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -19.100000381469727,
+        "default_text": "-19.1dB",
+        "desc": "Profile A's harmonic 9 (9× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a9",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 9",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.0,
+        "default_text": "-20dB",
+        "desc": "Profile A's harmonic 10 (10× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a10",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 10",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.799999237060547,
+        "default_text": "-20.8dB",
+        "desc": "Profile A's harmonic 11 (11× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a11",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 11",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -21.600000381469727,
+        "default_text": "-21.6dB",
+        "desc": "Profile A's harmonic 12 (12× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a12",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 12",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -22.299999237060547,
+        "default_text": "-22.3dB",
+        "desc": "Profile A's harmonic 13 (13× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a13",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 13",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -22.899999618530273,
+        "default_text": "-22.9dB",
+        "desc": "Profile A's harmonic 14 (14× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a14",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 14",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -23.5,
+        "default_text": "-23.5dB",
+        "desc": "Profile A's harmonic 15 (15× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a15",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 15",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -24.100000381469727,
+        "default_text": "-24.1dB",
+        "desc": "Profile A's harmonic 16 (16× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a16",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 16",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -24.600000381469727,
+        "default_text": "-24.6dB",
+        "desc": "Profile A's harmonic 17 (17× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a17",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 17",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -25.100000381469727,
+        "default_text": "-25.1dB",
+        "desc": "Profile A's harmonic 18 (18× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a18",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 18",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -25.600000381469727,
+        "default_text": "-25.6dB",
+        "desc": "Profile A's harmonic 19 (19× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a19",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 19",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -26.0,
+        "default_text": "-26dB",
+        "desc": "Profile A's harmonic 20 (20× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a20",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 20",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -26.399999618530273,
+        "default_text": "-26.4dB",
+        "desc": "Profile A's harmonic 21 (21× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a21",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 21",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -26.799999237060547,
+        "default_text": "-26.8dB",
+        "desc": "Profile A's harmonic 22 (22× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a22",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 22",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -27.200000762939453,
+        "default_text": "-27.2dB",
+        "desc": "Profile A's harmonic 23 (23× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a23",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 23",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -27.600000381469727,
+        "default_text": "-27.6dB",
+        "desc": "Profile A's harmonic 24 (24× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "a24",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 24",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Profile B's fundamental, in dB; -60 dB is off. Levels are relative: each profile is played at the same loudness.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b1",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 1",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 2 (2× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b2",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 2",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -9.5,
+        "default_text": "-9.5dB",
+        "desc": "Profile B's harmonic 3 (3× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b3",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 3",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 4 (4× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b4",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 4",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -14.0,
+        "default_text": "-14dB",
+        "desc": "Profile B's harmonic 5 (5× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b5",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 5",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 6 (6× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b6",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 6",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -16.899999618530273,
+        "default_text": "-16.9dB",
+        "desc": "Profile B's harmonic 7 (7× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b7",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 7",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 8 (8× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b8",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 8",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -19.100000381469727,
+        "default_text": "-19.1dB",
+        "desc": "Profile B's harmonic 9 (9× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b9",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 9",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 10 (10× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b10",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 10",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.799999237060547,
+        "default_text": "-20.8dB",
+        "desc": "Profile B's harmonic 11 (11× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b11",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 11",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 12 (12× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b12",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 12",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -22.299999237060547,
+        "default_text": "-22.3dB",
+        "desc": "Profile B's harmonic 13 (13× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b13",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 13",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 14 (14× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b14",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 14",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -23.5,
+        "default_text": "-23.5dB",
+        "desc": "Profile B's harmonic 15 (15× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b15",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 15",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 16 (16× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b16",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 16",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -24.600000381469727,
+        "default_text": "-24.6dB",
+        "desc": "Profile B's harmonic 17 (17× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b17",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 17",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 18 (18× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b18",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 18",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -25.600000381469727,
+        "default_text": "-25.6dB",
+        "desc": "Profile B's harmonic 19 (19× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b19",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 19",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 20 (20× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b20",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 20",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -26.399999618530273,
+        "default_text": "-26.4dB",
+        "desc": "Profile B's harmonic 21 (21× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b21",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 21",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 22 (22× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b22",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 22",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -27.200000762939453,
+        "default_text": "-27.2dB",
+        "desc": "Profile B's harmonic 23 (23× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b23",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 23",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Profile B's harmonic 24 (24× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "b24",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 24",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": 1.0,
+        "default_text": "1",
+        "desc": "How the spread grows with the harmonic number: 1 gives every harmonic the same width in cents (an ensemble's natural spread), 0 the same width in hertz (the upper harmonics stay purer), 2 much wider upper harmonics (airy).",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "width_scale",
+        "kind": {
+          "k": null,
+          "max": 2.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Width scale",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 50.0,
+        "default_text": "50%",
+        "desc": "How different the left and right channels are: 0 % is mono, 100 % two unrelated ensembles; every harmonic keeps its level in both, and the mono sum never combs.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "spread",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Spread",
+        "perceptual": "stereo.width",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      }
+    ],
+    "section": "generators",
+    "tier": "advanced",
+    "time_based": false
+  },
+  {
     "desc": "A plucked or struck string per voice that the voice's own sound excites: guitar, harp and piano-like notes that ring at the note, with a decay time, damping, stiffness and a pick position.",
     "id_prefix": "string",
-    "index": 27,
+    "index": 28,
     "key": "string",
     "name": "String",
     "params": [

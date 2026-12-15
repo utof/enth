@@ -112,6 +112,11 @@ use enth_patch::catalogue::ModalParam;
 
 param_index!(ModalParam);
 
+// Lane PAD (the hidden `pad` kind).
+use enth_patch::catalogue::PadParam;
+
+param_index!(PadParam);
+
 // Lane STR (the hidden `string` kind).
 use enth_patch::catalogue::StringParam;
 

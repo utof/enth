@@ -264,6 +264,8 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     ("partials", ModuleAlias::Kind(ModuleKind::Partials)),
     // Lane RES's hidden kind: its key only, likewise.
     ("modal", ModuleAlias::Kind(ModuleKind::Modal)),
+    // Lane PAD's hidden kind: its key only, likewise.
+    ("pad", ModuleAlias::Kind(ModuleKind::Pad)),
     // Lane STR's hidden kind: its key only, likewise.
     ("string", ModuleAlias::Kind(ModuleKind::String)),
 ];
