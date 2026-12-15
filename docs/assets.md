@@ -1,0 +1,109 @@
+# Audio assets in a patch (lane TEX)
+
+- **Status (2026-12-15):** Stage 0, the design, with the evidence that it holds; the parts land below it as they are
+  built. The decision is [ADR-0008](adr/0008-patch-assets.md). Nobody has listened to anything an asset plays.
+- **What for.** The wishlist's "evolving textures" ([sola-recreation-wishlist.md](sola-recreation-wishlist.md)): a short
+  attack layered over a synthesised sustain, imported cycles, a short grain source with deterministic position and
+  pitch. Single cycles need no asset at all: their harmonics are parameters (`enth spectrum --cycle`, below).
+
+## The file
+
+```json
+{
+  "schema": 1,
+  "generators": [
+    { "id": "osc1", "kind": "osc", "params": { "wave": "saw" } },
+    { "id": "attack1", "kind": "attack", "asset": "3f0c…64 hex…", "params": { "level": 80.0 } }
+  ],
+  "…": "…",
+  "assets": [
+    { "id": "3f0c…", "rate": 48000, "frames": 4800, "name": "click", "source": "synthesised: noise burst and click, enth content/tex",
+      "licence": "CC0-1.0", "pcm16": "AAAB…" }
+  ]
+}
+```
+
+- **`assets`** is the last field of the file, written only when the patch has an entry, entries sorted by id. An
+  entry: `id` (64 lower-case hex), `rate` (Hz, 8,000–192,000), `frames` (1–131,072), optional `name` (≤ 64 bytes),
+  `source` and `licence` (≤ 256 bytes each), and `pcm16`, the samples: RFC 4648 base64 with padding of the
+  little-endian `i16` samples. Reading skips ASCII whitespace inside `pcm16` (a hand-wrapped string); writing never
+  emits any. An entry without `pcm16` is a **reference**: the asset is missing.
+- **`asset`** on a module names the entry it plays, written only on a module that has one. Only the asset kinds take
+  one (`ModuleKind::takes_asset`).
+- **The id** is SHA-256 of the bytes `enth-asset-a1`, `rate` and `frames` as `u32` little-endian, then the samples as
+  `i16` little-endian. It is the canonical PCM's hash, not the source file's: the same sound read from a WAV or a FLAC
+  has one id, and so does a sound that went out through `enth asset extract` and came back.
+- **Caps** (`enth_patch::asset`): 8 entries, 131,072 frames per entry and **131,072 embedded frames per patch**
+  (256 KiB of PCM; 341 KiB of base64), so the plugin's `patch` field stays far below the session's 1 MiB limit with the
+  rest of a patch beside it. References do not count.
+
+## Missing and damaged assets
+
+- An entry whose `pcm16` is absent, or whose data does not decode to `frames` samples that hash to `id`, loads as a
+  **reference** (the second case is *damaged*; the bad data is dropped). The patch is valid: it loads, renders,
+  saves and hashes. A module whose asset is a reference plays **silence** and costs nothing.
+- Every CLI command that reads a patch adds a note per missing asset: its id, which modules play it, and the recovery
+  command. `enth asset verify` lists them and exits 4 when one is missing.
+- **Recovery** is by content: `enth asset add PATCH SOUND` decodes the sound, makes its canonical PCM, and if a reference
+  in the patch has that id, fills it in. Any other sound is a new entry (bind it with `--to MODULE`).
+
+## In memory, ops and hashes
+
+- `Patch::assets` is an [`Assets`](../crates/enth-patch/src/asset.rs): `entries` (id → `Arc<Asset>`) and `uses`
+  (module id → asset id). An `Asset` keeps its id, rate and frames private (made only from PCM, which computes the
+  id, or as a reference) and its provenance public. A patch clone, an undo entry and an op share the samples.
+- **Ops** (appended to `Op`): `SetAsset { id, asset: Option<Arc<Asset>> }` puts, replaces or removes an entry
+  (removing one a module uses is `asset_in_use`; an asset whose id is not `id` is `bad_asset`; the caps are
+  `too_many`); `UseAsset { module, asset: Option<AssetId> }` binds or unbinds (`unknown_asset`, `no_asset_input` for a
+  kind without one). `RemoveModule` drops the module's binding; its inverse ends with a `UseAsset`. The wire verbs
+  are `{"asset": "<id>", "to": {entry} | null}` and `{"use_asset": "attack1", "to": "<id>" | null}`; ids in input
+  may be a unique prefix of 8 or more hex digits.
+- **Effects:** `UseAsset`, and a `SetAsset` on an entry a module uses, recompile the plan; a `SetAsset` on an unused
+  entry changes nothing audible.
+- **`exact_hash` / `canonical_hash`:** the encoding is unchanged for a patch without assets. With assets, after the
+  routes: `assets`, the entry count, each entry's 32 id bytes and a present flag; the binding count and each binding
+  (module id, asset id). `canonicalise` drops unused entries and the bindings of disabled modules, relabels bindings
+  with the module ids, and folds a module's asset id into its colour. Provenance only enters `identical`.
+
+## Playing an asset (enth-dsp `sample`)
+
+- **At plan compile, never on the audio thread:** the samples (`i16 / 32768`, exact) are upsampled 2× with a
+  linear-phase Kaiser FIR (pass to 0.45 of the asset's rate, 90 dB), then each **mip level** is the previous one
+  low-passed at half its band and decimated by 2, so level `k` holds the content below `0.45·rate/2^k` at
+  `2·rate/2^k` samples per second: every level is 2× oversampled. `f64` and the pinned `libm`, a fixed order, rounded
+  to `f32` once: the same bits on every target. Cached per thread by (asset id, nothing else) and shared by every
+  module and plan that plays it, like `pad`'s tables.
+- **The read:** a 32.32 fixed-point position in the asset's own frames, an increment per output sample of
+  `ratio · asset_rate / sample_rate`, ramped per sample over a segment; the level is the finest whose step is at most
+  2 of its frames (a coarser level a step past it, back a semitone below: no flicker), a level change cross-fades
+  over one 32-sample segment; Niemitalo's 6-point 5th-order "optimal 2×" polynomial (2001), about 50 operations
+  per sample, the same whatever the pitch.
+
+## Stage 0: does the design hold? (evidence from the code)
+
+1. **Where an asset lives.** In the patch (above). The plugin's state is the patch text (`enth-plugin/src/state.rs`,
+   docs/plugin.md "State"), so a state carries its assets with no plugin change. Sizes: the session refuses a
+   `patch` field over 1 MiB (`enth-session/src/state.rs:59`, `MAX_FIELD_BYTES`); the cap of 131,072 frames gives at
+   most 341 KiB of base64. CLAP saves through `clap_ostream` and VST3 through `IBStream`, neither with a limit; nice-plug
+   wraps the field as raw JSON (no second escape).
+2. **Nothing existing moves.** `PatchFile::assets` and `ModuleFile::asset` are `skip_serializing_if` empty / `None`, so
+   `to_json` of a patch without assets is the same bytes; `fp2:` is FNV-1a of that text, so it does not move; the hash
+   encodings append only when the patch has assets (the existing parts are length-prefixed, so a suffix cannot make two
+   encodings collide); no kind gains a parameter and the two new kinds are appended and hidden, so layout 1 and 2, the
+   S2a bank (template 1's JSON hash), the answer code's rows and `mask_v1.rs` do not change. The proof is the existing
+   pinned tests passing unchanged: `enth-patch`'s `migrate` (fixture texts and `expected/*.hashes.txt`), `pre_f1m`,
+   `canon`, the template and bank tests in `enth-solver`, every golden (`cargo xtask golden`, x86_64 and wasm32) and
+   `cli-equal`, plus a property test that a patch round-trips to the same text and hashes with and without the new code
+   path.
+3. **The plugin.** Decoding happens in `enth_patch::file::load` (the host's main thread on a state load,
+   docs/plugin.md); buffers are built in `enth_engine::plan::compile`, which already allocates and runs off the audio
+   thread; retired plans go back on the return ring and are dropped off it. Undo holds ops with `Arc<Asset>`, and
+   `History::begin_gesture` / `apply_all` clone patches whose entries are `Arc`s: no edit copies samples.
+4. **Determinism.** Integer decoding; `f64` filter design and filtering with the pinned `libm` and a fixed loop
+   order; `f32` reads with `+ − ×` only (no FMA: Rust never contracts); a fixed-point position; grain draws from
+   `derive(voice seed, grain serial)`. All of it builds for wasm32 (`cargo xtask wasm-check`) and is pinned by goldens.
+5. **Licence and provenance.** Each entry carries `source` and `licence`; `enth asset add` takes `--source`,
+   `--licence`, and warns (`provenance_missing`) without them; `enth asset list` shows them. No bundled third-party
+   samples: every asset in the repo is synthesised by enth's own code, its recipe in its `source`.
+
+None of 1 to 4 needs an existing hash or a frozen layout to move, so the lane builds.
