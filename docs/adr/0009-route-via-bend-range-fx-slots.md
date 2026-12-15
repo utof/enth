@@ -204,3 +204,9 @@ effects against `MAX_VOICE_FX` 4), the CLI guide's `fx (at most 8)`, `docs/dsp/c
 it stays in layout 1): its effects lane scrolls by 1362 px at 1200 x 800 (440 with four), its snapshot is unchanged
 (the lane's first cards are the same), and a new test adds effects from the header until there are eight and finds the
 ninth disabled (`tests/add_module.rs`).
+
+The starter that uses the fifth slot is `morph-lead`: a chorus before the standard ending on a new Chorus macro (mix 0
+to 50 %; side against mid -12.8 to -9.2 dB, correlation 0.92 to 0.80, level -2.2 LU, `content/starters/README.md`).
+The choir pad was tried first (an ensemble chorus on its Ensemble macro): on its PADsynth voices the chorus moved no
+measure beyond what the pad's own spread does (side against mid, correlation and spectral movement within 0.1 of
+main's), so it was left as it was.

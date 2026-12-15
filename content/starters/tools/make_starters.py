@@ -239,6 +239,10 @@ def morph_lead():
         route("macro3", "filter1.resonance", 25),
         route("macro4", "env1.attack", 35),
         route("velocity", "filter1.cutoff", depth("filter1.cutoff", 400, 566)),
+        # Chorus (lane VIA: a fifth global effect, MAX_FX 8): a stereo chorus before the ending, 0 to 50 % mix. Its
+        # output is (dry + taps) / 2, so it costs about 2 LU at 50 %; a compensation on the source's level would change
+        # how hard Edge drives the filter, so the macro keeps that cost (measured in the README).
+        route("macro5", "chorus1.mix", 50),
     ]
     return patch(
         "Morph Lead", "A lead between two measured spectra (harmonic 3 handing over to harmonic 4) on a macro and the "
@@ -248,8 +252,10 @@ def morph_lead():
         [{"id": "spectrum1", "kind": "spectrum", "params": sp}],
         [{"id": "filter1", "kind": "svf", "params": {"mode": "lp", "cutoff": 400, "resonance": 12, "keytrack": 50}}],
         mods, routes,
-        [("Morph", 0.0), ("Tone", 0.5), ("Edge", 0.2), ("Attack", 0.0)],
-        ending(width={"stereoize": 25, "high_width": 110}),
+        [("Morph", 0.0), ("Tone", 0.5), ("Edge", 0.2), ("Attack", 0.0), ("Chorus", 0.3)],
+        [{"id": "chorus1", "kind": "chorus", "params": {"mode": "chorus", "rate": 0.8, "depth": 40, "delay": 9,
+                                                         "mix": 0}},
+         *ending(width={"stereoize": 25, "high_width": 110})],
     )
 
 
@@ -421,7 +427,7 @@ PATCHES = {"sung-lead": sung_lead, "choir-pad": choir_pad, "morph-lead": morph_l
 
 
 # master.level (dB) per patch: each patch's reference phrase (measure/ref.py) at -23 LUFS (measure/level_match.py).
-LEVELS = {"sung-lead": -9.3, "choir-pad": -13.1, "morph-lead": -9.1, "bent-bass": -8.4, "bell-glass": -11.2, "mallet": 0.4, "plucked-string": 0.0}
+LEVELS = {"sung-lead": -9.3, "choir-pad": -13.1, "morph-lead": -8.4, "bent-bass": -8.4, "bell-glass": -11.2, "mallet": 0.4, "plucked-string": 0.0}
 
 
 def main():
