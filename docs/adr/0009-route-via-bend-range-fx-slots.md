@@ -157,3 +157,38 @@ a fifth. `MAX_VOICE_FX` stays 4 (per-voice cost; not asked).
   optional via offset).
 - A host or a user is surprised that a preset load changed the bend range, or that a project reload did not.
 - The editor's effect column with eight cards is unusable at the default size.
+
+## As built
+
+### A. `via` (lane VIA, 2026-12-15)
+
+Built as decided above; what the code does, where:
+
+- **Patch** (`enth-patch`): `Patch::vias` and `Patch::via` / `via_of`; the file's `RouteFile::via`; `validate::check_via`
+  (codes at `routes[i].via`: `unknown_module`, `bad_index`, `not_a_source`, `via_on_audio_route` (new code),
+  `route_rate_mismatch`; an orphan entry is `no_such_route` at `vias`); `Op::SetVia` and its wire forms; the
+  `RemoveModule`, `RemoveRoute` and `scope` paths of A5; `ops_between`; the `vias` hash part and the canonical form's
+  edge labels (`canon.rs`); `modulation_range` over the product's corners.
+- **Engine** (`plan.rs`, `modulation.rs`): `Matrix::vias` beside the terms, `Dest::via` per destination; the old loop
+  for every destination without a via. `tests/via.rs` (engine) checks, under `assert_no_alloc`, that a macro via at
+  1 renders the plain route's bits and at 0 the bits of a route whose source is 0, a wheel and a pressure via, a
+  disabled via, a global via on a reverb send, and repeatability.
+- **Goldens:** four new cases, nothing else moved (`enth-golden` reports the 231 earlier cases `ok`, and `--update`
+  wrote only the new files): `via-modwheel-vibrato` (an LFO on pitch through the wheel, the wheel moving),
+  `via-envelope-sum` (A13: two macros and the wheel into an envelope's sustain, the envelope the via),
+  `via-pressure` (MPE: one note's pressure scales its own vibrato, the other note's stays still),
+  `via-global` (a chorus's mix through a macro and its rate through the wheel). The render-resume test covers them.
+- **CLI:** `RouteOut::via` and the product's swing (`get … routes`, `apply`'s `ranges`, `combined`), the `via`
+  change's `means`, `explain`'s via paragraph, the judge's pitch movers; schema ids kept (new optional fields).
+- **Editor:** the grid cell of a route with a via draws `×` in its corner and says "Scaled by …" on hover; the route
+  list writes `LFO 1 ×Wheel`; both right-click menus have "Scale by" (the sources the route can take: a global row
+  offers only global ones) and "Not scaled"; one undo step (`tests/modulation.rs`).
+- **Cost** (callgrind, `enth render`, 16 voices held 2 s, 8 routes into per-voice parameters): 370,638,530
+  instructions without vias, 375,819,138 with a via on all 8 routes, +1.4 %: about 13 instructions per route with a via
+  per voice per 32-frame segment. A patch without vias runs the code it ran before (its goldens are bit-identical).
+- **Clicks:** a macro and a mod-wheel jump 0 → 1 → 0 through a via (a held envelope at 1 as the source, the control
+  as the via) render the same samples, bit for bit, as the same jump on a direct route from the control: the largest
+  sample step after either jump equals the steady sine's (0.0102 at 220 Hz, -6 dB); the controls' own smoothing
+  carries over.
+- **Not built:** CLAP's per-voice macro offsets reach a macro via exactly as they reach a macro source (the same
+  `Src::Macro` read); no test plays one through the plugin.

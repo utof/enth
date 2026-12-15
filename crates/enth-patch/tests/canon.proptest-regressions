@@ -5,3 +5,7 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc abc62428801109eeba1d1e08e22733c5dfc15abc13b07c560f185dd4f2c66283 # shrinks to setup = [(60, 159, 6, 218302), (60, 112, 0, 0), (20, 25, 157, 453246976), (23, 97, 0, 1048576), (20, 108, 20, 0), (129, 178, 176, 2133895168)], pick = 12320, bits = 80128032
+cc bb7097f7666e391bd40a20c5342b5c2754cbf543376eb624330387fefcad0645 # shrinks to setup = [(0, 0, 0, 0), (189, 0, 44, 1969260544), (193, 0, 7, 124008272)], seed = 0
+cc 65e7e53291ba9cdfbbdcc474ca29d3b813d5799ab0b31a867b067beae32d6f74 # shrinks to setup = [(63, 104, 0, 1048576), (209, 0, 134, 3066538141), (93, 0, 103, 1310195344)], bits = 0, seed = 0
+cc c6bbb12b042b319b2e7011fa300bd3d5edba6e75584b9df5f2c79c57e136cff6 # shrinks to setup = [(0, 24, 0, 0), (60, 9, 48, 8041435), (29, 9, 20, 300362053), (20, 24, 0, 41397918), (73, 172, 77, 993399568)], bits = 0, extra = 1, seed = 0
+cc 28983a2c560a39b71619f65fd1cca4266ccd2803c55ddf92c25766cc82c5d8a2 # shrinks to setup = [(223, 20, 0, 1048576), (0, 65, 128, 0), (69, 0, 30, 125274112), (0, 0, 11, 0), (60, 1, 27, 520806144), (33, 1, 5, 912639632)], pick = 0, bits = 0

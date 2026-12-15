@@ -388,6 +388,7 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
     let mut codes: BTreeMap<&str, u32> = BTreeMap::new();
     let (mut routes, mut slots, mut named, mut labelled, mut multi, mut remove_with_routes) =
         (0, 0, 0, 0, 0, 0);
+    let (mut with_via, mut remove_with_via) = (0, 0);
     let cases = 3000;
     for _ in 0..cases {
         let (setup, r) = (raws(0..60), raw())
@@ -408,7 +409,13 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
                 p.routes.iter().any(|r| r.dst.module_id() == Some(id))
                     || p.slots.iter().flatten().any(|a| a.module_id() == Some(id)),
             );
+            remove_with_via += u32::from(
+                p.vias
+                    .values()
+                    .any(|v| matches!(v, enth_patch::addr::ModSource::Module(s) if s == id)),
+            );
         }
+        with_via += u32::from(!p.vias.is_empty());
         match apply(&mut q, &op) {
             Ok(_) => *ok.entry(op.name()).or_default() += 1,
             Err(e) => {
@@ -436,6 +443,7 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
         "SetLabel",
         "SetMeta",
         "SetMacroName",
+        "SetVia",
     ] {
         assert!(
             ok.get(name).copied().unwrap_or(0) >= 5,
@@ -467,6 +475,11 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
     assert!(
         remove_with_routes >= 5,
         "RemoveModule rarely has routes or slots to restore: {remove_with_routes}"
+    );
+    eprintln!("patches with a via {with_via}; removals of a via module {remove_with_via}");
+    assert!(
+        with_via > cases / 40 && remove_with_via >= 1,
+        "vias are rare: {with_via} patches, {remove_with_via} removals"
     );
     for code in [
         "out_of_range",

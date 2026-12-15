@@ -1,0 +1,36 @@
+description = "Lane VIA (ADR-0009): the documented recipe for a via driven by several controls at once. env2 is an adsr with attack 0, decay 0 and sustain 0, so it holds whatever its sustain is driven to: macro4 (+40 %), the mod wheel (+60 %) and velocity (+20 %) route into env2.sustain, and env2 is the via of a 6 Hz triangle LFO into osc1.fine (30 %). macro4 starts at 0.5 (the patch's value), rises to 1.0 at 0.35 s; the wheel goes to 1.0 at 0.6 s. A third route, a per-voice via on a voice filter (env3 -> filter1.cutoff via key), guards a via that has one value per voice. Two notes at different velocities and keys."
+sample_rate = 48000
+seconds = 1.2
+
+[source]
+kind = "patch"
+notes = [
+    { key = 48, velocity = 1.0, on_s = 0.0, off_s = 1.0 },
+    { key = 67, velocity = 0.4, on_s = 0.1, off_s = 1.0 },
+]
+controls = [
+    { time_s = 0.35, source = "macro4", value = 1.0 },
+    { time_s = 0.6, source = "modwheel", value = 1.0 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "filter1", kind = "svf", params = { cutoff = 900, resonance = 30 } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 2, decay = 0, sustain = 100, release = 60 } },
+    { id = "env2", kind = "adsr", params = { attack = 0, decay = 0, sustain = 0, release = 200 } },
+    { id = "env3", kind = "adsr", params = { attack = 120, decay = 300, sustain = 30, release = 100 } },
+    { id = "lfo1", kind = "lfo", params = { shape = "triangle", rate = 6.0 } },
+]
+routes = [
+    { src = "macro4", dst = "env2.sustain", depth = 40.0 },
+    { src = "modwheel", dst = "env2.sustain", depth = 60.0 },
+    { src = "velocity", dst = "env2.sustain", depth = 20.0 },
+    { src = "lfo1", dst = "osc1.fine", depth = 30.0, via = "env2" },
+    { src = "env3", dst = "filter1.cutoff", depth = 50.0, via = "key" },
+]
+macros = [{ value = 0.0 }, { value = 0.0 }, { value = 0.0 }, { value = 0.5 }]

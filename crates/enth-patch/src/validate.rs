@@ -25,6 +25,10 @@
 //!    hard-sync master feed it (`audio_into_sync_master`, F1m S4: the rule `plan::compile` applies to the enabled
 //!    generators' routes of nonzero depth, through the same [`sync_master_blocked`]; unreachable while no `osc`
 //!    parameter is an audio input). The depth of an audio route is the same −100..100 %.
+//!    **Vias** (lane VIA, ADR-0009), reported at `routes[i].via`: the via source exists and is a modulator or a
+//!    built-in (`unknown_module`, `not_a_source`), the route is a control route (`via_on_audio_route`), and a per-voice
+//!    via scales only a route into a per-voice destination (`route_rate_mismatch`). A via entry whose route is gone is
+//!    `no_such_route` at `vias` (only a patch changed outside the ops can have one).
 //! 5. **The amplitude envelope** `voice.amp_env` names an `adsr` in `modulators` (`unknown_module`, `wrong_kind`)
 //!    that is **enabled** (`in_use_as_amp_env`): a disabled amp envelope would leave voices that never end.
 //! 6. **Slots** point at existing `automatable` parameters (`unknown_module`, `unknown_param`, `not_automatable`);
@@ -228,6 +232,21 @@ fn violations_with(p: &Patch, master_kind: ModuleKind) -> Vec<Violation> {
                     route: key.to_string(),
                     src: Rate::Voice,
                     dst: Rate::Global,
+                },
+            ));
+        }
+        if let Some(via) = p.vias.get(&key)
+            && let Some(e) = check_via(p, r, via, check.kind)
+        {
+            out.push(Violation::new(format!("{at}.via"), e));
+        }
+    }
+    for route in p.vias.keys() {
+        if !routes.contains(route) {
+            out.push(Violation::new(
+                "vias",
+                PatchError::NoSuchRoute {
+                    route: route.to_string(),
                 },
             ));
         }
@@ -499,6 +518,46 @@ fn not_modulatable(r: &Route) -> PatchError {
     PatchError::NotModulatable {
         addr: r.dst.to_string(),
     }
+}
+
+/// What is wrong with `via` as the via of route `r` (lane VIA, ADR-0009), given the route's kind from
+/// [`check_route_ends`] (`None` when an end is wrong: then only the via itself is checked). The via exists and is a
+/// modulator or a built-in source (`unknown_module`, `not_a_source`); the route is not an audio route
+/// (`via_on_audio_route`); a per-voice via scales only a route into a per-voice destination (`route_rate_mismatch`).
+/// `validate` and the `SetVia` op share it.
+pub fn check_via(
+    p: &Patch,
+    r: &Route,
+    via: &ModSource,
+    kind: Option<RouteKind>,
+) -> Option<PatchError> {
+    if let ModSource::Module(id) = via {
+        match locate(p, id) {
+            Err(e) => return Some(e),
+            Ok((pos, m)) if pos.section != Section::Modulators => {
+                return Some(PatchError::NotASource {
+                    id: id.to_string(),
+                    kind: m.kind,
+                });
+            }
+            Ok(_) => {}
+        }
+    }
+    if kind == Some(RouteKind::Audio) {
+        return Some(PatchError::ViaOnAudioRoute {
+            route: route_label(r),
+        });
+    }
+    if let (Some(Rate::Voice), Some(Rate::Global)) =
+        (p.source_rate(via), p.target_rate(r.dst.target()))
+    {
+        return Some(PatchError::RouteRateMismatch {
+            route: format!("{} via {via}", route_label(r)),
+            src: Rate::Voice,
+            dst: Rate::Global,
+        });
+    }
+    None
 }
 
 /// `src -> dst`, as the errors write a route.
