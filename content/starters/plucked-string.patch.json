@@ -1,0 +1,230 @@
+{
+ "schema": 1,
+ "engine": "0.4.0",
+ "meta": {
+  "name": "Plucked String",
+  "description": "A plucked string (the hidden `string`, an extended Karplus-Strong loop) taking the first 4 ms of a saw and a short noise burst as its pick, with a body of fixed low resonances to blend in.",
+  "tags": [
+   "pluck",
+   "guitar"
+  ]
+ },
+ "voice": {
+  "mode": "poly",
+  "polyphony": 8,
+  "amp_env": "env1"
+ },
+ "master": {
+  "level": 0.0
+ },
+ "generators": [
+  {
+   "id": "osc1",
+   "kind": "osc",
+   "params": {
+    "wave": "saw",
+    "level": 100,
+    "phase_mode": "reset"
+   }
+  },
+  {
+   "id": "noise1",
+   "kind": "noise",
+   "params": {
+    "color": "white",
+    "level": 0
+   }
+  }
+ ],
+ "voice_fx": [
+  {
+   "id": "string1",
+   "kind": "string",
+   "params": {
+    "strike": 4,
+    "decay": 3000,
+    "damping": 30,
+    "position": 10,
+    "excite": 3000,
+    "gain": 0,
+    "stiffness": 25
+   }
+  },
+  {
+   "id": "modal1",
+   "kind": "modal",
+   "params": {
+    "strike": 10000,
+    "gain": -30,
+    "mix": 0,
+    "structure": 0,
+    "brightness": 50,
+    "damping": 0,
+    "position": 0,
+    "keytrack": 0,
+    "semi": -12,
+    "r1": 0.76,
+    "r2": 1.53,
+    "r3": 1.91,
+    "r4": 3.06,
+    "r5": 4.2,
+    "l1": 0.0,
+    "l2": -3.0,
+    "l3": -2.0,
+    "l4": -6.0,
+    "l5": -9.0,
+    "l6": -60.0,
+    "l7": -60.0,
+    "l8": -60.0,
+    "l9": -60.0,
+    "l10": -60.0,
+    "l11": -60.0,
+    "l12": -60.0,
+    "l13": -60.0,
+    "l14": -60.0,
+    "l15": -60.0,
+    "l16": -60.0,
+    "d1": 120.0,
+    "d2": 90.0,
+    "d3": 80.0,
+    "d4": 60.0,
+    "d5": 45.0
+   }
+  }
+ ],
+ "fx": [
+  {
+   "id": "width1",
+   "kind": "width",
+   "params": {
+    "crossover": 160,
+    "low_width": 0,
+    "high_width": 100,
+    "stereoize": 30
+   }
+  },
+  {
+   "id": "reverb_send1",
+   "kind": "reverb_send",
+   "params": {
+    "dry": 0,
+    "wet": -18,
+    "room": 70,
+    "decay": 2200,
+    "low_cut": 180,
+    "high_cut": 7000,
+    "pre_delay": 35,
+    "duck": 9,
+    "duck_threshold": -30,
+    "duck_release": 350
+   }
+  },
+  {
+   "id": "delay_send1",
+   "kind": "delay_send",
+   "params": {
+    "sync": true,
+    "beats": "eighth_dotted",
+    "feedback": 22,
+    "low_cut": 300,
+    "high_cut": 4500,
+    "duck": 12,
+    "duck_threshold": -30,
+    "duck_release": 300,
+    "mix": 8
+   }
+  },
+  {
+   "id": "safety1",
+   "kind": "safety",
+   "params": {}
+  }
+ ],
+ "modulators": [
+  {
+   "id": "env1",
+   "kind": "adsr",
+   "params": {
+    "attack": 0,
+    "decay": 0,
+    "sustain": 100,
+    "release": 900,
+    "velocity": 60
+   }
+  },
+  {
+   "id": "env2",
+   "kind": "adsr",
+   "params": {
+    "attack": 0,
+    "decay": 8,
+    "sustain": 0,
+    "release": 0,
+    "velocity": 0
+   }
+  }
+ ],
+ "routes": [
+  {
+   "src": "env2",
+   "dst": "noise1.level",
+   "depth": 25
+  },
+  {
+   "src": "velocity",
+   "dst": "string1.excite",
+   "depth": 20.74
+  },
+  {
+   "src": "macro1",
+   "dst": "string1.position",
+   "depth": 40
+  },
+  {
+   "src": "macro2",
+   "dst": "string1.damping",
+   "depth": 70
+  },
+  {
+   "src": "macro3",
+   "dst": "string1.stiffness",
+   "depth": 60
+  },
+  {
+   "src": "macro4",
+   "dst": "modal1.mix",
+   "depth": 60
+  }
+ ],
+ "macros": [
+  {
+   "value": 0.2,
+   "name": "Position"
+  },
+  {
+   "value": 0.2,
+   "name": "Damping"
+  },
+  {
+   "value": 0.0,
+   "name": "Stiffness"
+  },
+  {
+   "value": 0.3,
+   "name": "Body"
+  },
+  {
+   "value": 0.0
+  },
+  {
+   "value": 0.0
+  },
+  {
+   "value": 0.0
+  },
+  {
+   "value": 0.0
+  }
+ ],
+ "slots": {}
+}
