@@ -184,7 +184,8 @@ pub mod ids {
     pub const PHRASE_RANK: &str = "enth.phrase-rank/4";
     /// `enth phrase refine` (lane PHR; `/2` lane JDG: `free.macro_base`, the drowning bound; `/3` lane GFT:
     /// `settings.bounds`, `settings.macros`, `feasible`, `broken`, `macros`; `/4` lane GFD: `guard_penalty` and
-    /// `objective` in `start_score` and `score`; `/5` lane FXJ: the judge's `/4` scores).
+    /// `objective` in `start_score` and `score`; `/5` lane FXJ: the judge's `/4` scores, `reference_from`,
+    /// `as_judged`).
     pub const PHRASE_REFINE: &str = "enth.phrase-refine/5";
     /// `enth asset list` (lane TEX).
     pub const ASSET_LIST: &str = "enth.asset-list/1";

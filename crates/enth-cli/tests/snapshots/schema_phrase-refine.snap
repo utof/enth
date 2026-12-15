@@ -236,6 +236,25 @@ expression: v
       ],
       "type": "object"
     },
+    "PhraseAsJudgedOut": {
+      "additionalProperties": false,
+      "description": "The start and the best patch as `enth phrase judge` judges them without a reference (refine's `as_judged`).",
+      "properties": {
+        "score": {
+          "$ref": "#/$defs/PhraseScoreOut",
+          "description": "The best patch's."
+        },
+        "start_score": {
+          "$ref": "#/$defs/PhraseScoreOut",
+          "description": "The start's `overall`, as `enth phrase judge START --spec SPEC` prints it."
+        }
+      },
+      "required": [
+        "start_score",
+        "score"
+      ],
+      "type": "object"
+    },
     "PhraseFreeOut": {
       "additionalProperties": false,
       "description": "What a refine could move.",
@@ -668,6 +687,17 @@ expression: v
   "additionalProperties": false,
   "description": "`enth.phrase-refine/5`: a patch refined with the phrase judge as the objective.",
   "properties": {
+    "as_judged": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PhraseAsJudgedOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "With `reference_from` `start` and no protect window (lane FXJ, `/5`): the start and the best patch as `enth\nphrase judge` judges them with the spec as it is (no reference: the notes as written, drowning and loudness\nagainst the target alone). Absent otherwise (with a reference refine's scores are the judge's already; a\nprotect window needs one)."
+    },
     "broken": {
       "description": "The rejecting guards the best patch breaks, each with its value and limit (lane GFT).",
       "items": {
@@ -723,7 +753,11 @@ expression: v
       "description": "The performance (never changed by the search)."
     },
     "reference": {
-      "description": "What protect windows keep: the spec's reference, or the start patch.",
+      "description": "What the search judged against (protect windows keep it, the notes guard and drowning compare with it): the\nspec's reference, or without one the start patch (`reference_from`).",
+      "type": "string"
+    },
+    "reference_from": {
+      "description": "`spec` (the spec's or `--reference`'s patch) or `start` (the spec has none: refine judged against its start, so\nits scores are `enth phrase judge --reference START`'s, not `enth phrase judge`'s without one; `as_judged`\ngives those). `/5`, lane FXJ.",
       "type": "string"
     },
     "renders": {
@@ -740,7 +774,7 @@ expression: v
     },
     "schema": {
       "const": "enth.phrase-refine/5",
-      "description": "`enth.phrase-refine/5` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,\n`macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`; `/5`, lane FXJ: the\njudge's `/4` scores).",
+      "description": "`enth.phrase-refine/5` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,\n`macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`; `/5`, lane FXJ: the\njudge's `/4` scores, `reference_from`, `as_judged`).",
       "type": "string"
     },
     "score": {
@@ -756,7 +790,7 @@ expression: v
       "type": "string"
     },
     "start_objective": {
-      "description": "The start's objective (`start_score.objective`, the same number as `enth phrase judge`'s `overall.objective`\nfor the start).",
+      "description": "The start's objective (`start_score.objective`): the same number as `enth phrase judge START --reference R`'s\n`overall.objective`, R being `reference` (with `reference_from` `start`, the start itself; `as_judged` has the\njudge's without a reference).",
       "format": "double",
       "type": "number"
     },
@@ -797,6 +831,7 @@ expression: v
     "target",
     "perf",
     "reference",
+    "reference_from",
     "free",
     "settings",
     "stop",

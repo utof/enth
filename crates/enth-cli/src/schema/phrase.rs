@@ -735,13 +735,23 @@ pub struct RefineWindowOut {
     pub flags: Vec<String>,
 }
 
+/// The start and the best patch as `enth phrase judge` judges them without a reference (refine's `as_judged`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhraseAsJudgedOut {
+    /// The start's `overall`, as `enth phrase judge START --spec SPEC` prints it.
+    pub start_score: PhraseScoreOut,
+    /// The best patch's.
+    pub score: PhraseScoreOut,
+}
+
 /// `enth.phrase-refine/5`: a patch refined with the phrase judge as the objective.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseRefineOut {
     /// `enth.phrase-refine/5` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,
     /// `macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`; `/5`, lane FXJ: the
-    /// judge's `/4` scores).
+    /// judge's `/4` scores, `reference_from`, `as_judged`).
     pub schema: String,
     /// The start patch.
     pub start: String,
@@ -749,8 +759,13 @@ pub struct PhraseRefineOut {
     pub target: PhraseTargetOut,
     /// The performance (never changed by the search).
     pub perf: PhrasePerfOut,
-    /// What protect windows keep: the spec's reference, or the start patch.
+    /// What the search judged against (protect windows keep it, the notes guard and drowning compare with it): the
+    /// spec's reference, or without one the start patch (`reference_from`).
     pub reference: String,
+    /// `spec` (the spec's or `--reference`'s patch) or `start` (the spec has none: refine judged against its start, so
+    /// its scores are `enth phrase judge --reference START`'s, not `enth phrase judge`'s without one; `as_judged`
+    /// gives those). `/5`, lane FXJ.
+    pub reference_from: String,
     /// What could move and what was pinned.
     pub free: PhraseFreeOut,
     /// The settings that shaped the result.
@@ -766,8 +781,9 @@ pub struct PhraseRefineOut {
     /// penalty`. With `--bounds constraints` the search ranked by the reward distance (`score.reward`) with the bounds
     /// kept; this is still the penalised value, to compare the two.
     pub objective: f64,
-    /// The start's objective (`start_score.objective`, the same number as `enth phrase judge`'s `overall.objective`
-    /// for the start).
+    /// The start's objective (`start_score.objective`): the same number as `enth phrase judge START --reference R`'s
+    /// `overall.objective`, R being `reference` (with `reference_from` `start`, the start itself; `as_judged` has the
+    /// judge's without a reference).
     pub start_objective: f64,
     /// Whether the best patch keeps every rejecting guard (its verdict is not `rejected`; lane GFT).
     pub feasible: bool,
@@ -779,6 +795,12 @@ pub struct PhraseRefineOut {
     pub start_score: PhraseScoreOut,
     /// The best patch's judgement.
     pub score: PhraseScoreOut,
+    /// With `reference_from` `start` and no protect window (lane FXJ, `/5`): the start and the best patch as `enth
+    /// phrase judge` judges them with the spec as it is (no reference: the notes as written, drowning and loudness
+    /// against the target alone). Absent otherwise (with a reference refine's scores are the judge's already; a
+    /// protect window needs one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_judged: Option<PhraseAsJudgedOut>,
     /// Per window, before and after.
     pub windows: Vec<RefineWindowOut>,
     /// What the best patch changes, in real units.

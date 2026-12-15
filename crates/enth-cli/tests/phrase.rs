@@ -2361,6 +2361,54 @@ fn the_octaves_neighbours_and_its_mirror() {
     assert!(wrong.is_empty(), "wrong verdicts: {wrong:#?}");
 }
 
+/// F3 (rv3): `phrase refine` without a reference in the spec judges against its own start, while `phrase judge`
+/// judges absolutely; the schema promised refine's `start_objective` is judge's `overall.objective`. A start the
+/// judge rejects (+45 cents) must not be reported as a feasible start by refine without saying so.
+#[test]
+fn refine_without_a_reference_says_what_it_judged_against() {
+    let s = Scratch::new("phrase_refine_bare");
+    let k = kit(&s);
+    let bare = s.write(
+        "bare.phrase.json",
+        &bass_spec(&k).replace(&format!(r#""reference":"{}","#, k.start), ""),
+    );
+    let o = run(&["phrase", "judge", &k.notes, "--spec", &bare]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let j = json(&o);
+    eprintln!(
+        "PHRASE: bare judge +45: {} {} objective {}",
+        j["overall"]["verdict"], j["overall"]["flags"], j["overall"]["objective"]
+    );
+    assert_eq!(j["overall"]["verdict"], "rejected");
+    let o = run(&[
+        "phrase", "refine", &k.notes, "--spec", &bare, "--free", "filter1.cutoff", "--budget", "2",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r = json(&o);
+    eprintln!(
+        "PHRASE: bare refine +45: start_score {} {} start_objective {} reference {} reference_from {} as_judged {}",
+        r["start_score"]["verdict"],
+        r["start_score"]["flags"],
+        r["start_objective"],
+        r["reference"],
+        r["reference_from"],
+        r["as_judged"]
+    );
+    // Either refine judges as judge does, or it says (in fields) that it judged against the start and what judge
+    // says of the start.
+    let same = r["start_objective"] == j["overall"]["objective"]
+        && r["start_score"]["verdict"] == j["overall"]["verdict"];
+    let said = r["reference_from"] == "start"
+        && r["as_judged"]["start_score"] == j["overall"];
+    assert!(same || said, "{}", o.stdout);
+    // Against the start as the reference, the start's numbers are judge's with --reference START.
+    let o = run(&[
+        "phrase", "judge", &k.notes, "--spec", &bare, "--reference", &k.notes,
+    ]);
+    let jr = json(&o);
+    assert_eq!(r["start_score"], jr["overall"], "{}", o.stdout);
+}
+
 /// F8 (rv3): the output schema said `drown_db` "0 or more drowns it", while the guard fires at 3 dB (and, with a
 /// reference, 3 dB over the reference's).
 #[test]

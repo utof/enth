@@ -54,7 +54,7 @@ use crate::perf::{MAX_DUR_S, Perf, PerfArgs, note_name};
 use crate::schema::{
     BrokenBoundOut, CollisionOut, EvidenceOut, FamilyOut, FocusFile, FreeOut, GuardsOut,
     MacroBaseOut, MacroSweepOut, OtherOut, OwnOut, PerfRefFile, PhraseFocusOut, PhraseFreeOut,
-    PhraseJudgeOut, PhrasePerfOut, PhraseRankOut, PhraseRankedOut, PhraseRefineOut,
+    PhraseAsJudgedOut, PhraseJudgeOut, PhrasePerfOut, PhraseRankOut, PhraseRankedOut, PhraseRefineOut,
     PhraseRefineSettingsOut, PhraseScoreOut, PhraseSpecFile, PhraseTargetOut, PhraseWindowHeadOut,
     PhraseWindowOut, PinnedOut, ProtectOut, RefineMacroOut, RefineWindowOut, RenderSettingsOut,
     WindowBestOut, WindowDetailOut, WindowListenOut, ids,
@@ -2267,15 +2267,18 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
     let start_name = patchio::show(&a.start);
     let macros = refine_macros(a, &l, &start)?;
     let (free, free_out, pinned, bases) = refine_free(a, &start, &macros)?;
+    // The windows as `enth phrase judge` places them without a reference (lane FXJ, rv3 F3: `as_judged`).
+    let mut bare_windows = None;
     let (ref_name, ref_patch) = if let Some((n, p)) = &l.reference {
         (n.clone(), p.clone())
     } else {
         // The start is the reference: the windows follow its partials.
         let (windows, placed) = place(&l.plan, Some(&start));
-        l.windows = windows;
+        bare_windows = Some(std::mem::replace(&mut l.windows, windows));
         l.notes.extend(placed);
         (start_name.clone(), start.clone())
     };
+    let reference_from = if bare_windows.is_some() { "start" } else { "spec" };
     let ev = Evaluator::new(
         &cut_perf(&l),
         l.seed,
@@ -2319,9 +2322,42 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
             let best_j = judge_patch(&l, &s, &ev, &found.best)?;
             Ok((found, start_j, best_j))
         })??;
+    // Without a reference in the spec, refine judged against its start; what `enth phrase judge` says of the start
+    // and of the best patch with the spec as it is (it needs a reference with a protect window, so then nothing).
+    let as_judged = match bare_windows {
+        Some(bare) if !bare.iter().any(|w| w.spec.role == Role::Protect) => {
+            let placed = std::mem::replace(&mut l.windows, bare);
+            let judged = game::with_workers(a.common.workers, || -> Result<_, CliError> {
+                let s = sides(&l, &ev, None)?;
+                Ok((
+                    judge_patch(&l, &s, &ev, &start)?,
+                    judge_patch(&l, &s, &ev, &found.best)?,
+                ))
+            });
+            l.windows = placed;
+            let (sj, bj) = judged??;
+            Some(PhraseAsJudgedOut {
+                start_score: score_out(&sj),
+                score: score_out(&bj),
+            })
+        }
+        _ => None,
+    };
     let mut notes = l.notes.clone();
     notes.extend(snotes);
     notes.extend(pitch_source_note(&start_name, &start));
+    if let Some(aj) = &as_judged
+        && (aj.start_score.verdict != score_out(&start_j).verdict
+            || aj.score.verdict != score_out(&best_j).verdict)
+    {
+        notes.push(format!(
+            "the spec has no reference, so refine judged against the start ({start_name}): `enth phrase judge` without one says the start is {} ({}) and the best patch {} ({}), see as_judged; give the spec a reference (or --reference) to judge against it",
+            aj.start_score.verdict,
+            if aj.start_score.flags.is_empty() { "no flags".to_owned() } else { aj.start_score.flags.join(", ") },
+            aj.score.verdict,
+            if aj.score.flags.is_empty() { "no flags".to_owned() } else { aj.score.flags.join(", ") },
+        ));
+    }
     if found.stop == StopCause::Cancelled {
         notes.push(format!(
             "stopped at the --max-seconds cap after {} renders; the result depends on this machine's speed: --budget {} in place of --max-seconds repeats it on any machine",
@@ -2431,6 +2467,7 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
         target: l.target_out.clone(),
         perf: l.perf_out.clone(),
         reference: ref_name,
+        reference_from: reference_from.to_owned(),
         free: PhraseFreeOut {
             free: free_out,
             pinned,
@@ -2460,6 +2497,7 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
         macros: macros_out,
         start_score: score_out(&start_j),
         score: score_out(&best_j),
+        as_judged,
         windows,
         changes: changes(&start, &ops),
         ops: as_array(wire::to_json(&start, &ops)),
