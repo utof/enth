@@ -116,6 +116,47 @@ fn the_design_puts_the_fundamental_on_the_note_and_the_decay() {
     assert!(worst_t60 < 0.01, "{worst_t60} %");
 }
 
+/// The per-note limits. The design page expected the stiffness to be clamped at the top of the keyboard, where the
+/// period is short; it never is: the sections' and the loss filter's delays fit the period everywhere in the
+/// string's range at 44.1, 48 and 96 kHz (the stiffness solve matches the highest partial below 0.45·fs, so high
+/// notes ask the sections for little), so both budget clamps are guards only. The limit that does act is at the
+/// bottom: below about C1 (48 kHz) high `stiffness` asks for more stretch than four sections can make, and the
+/// coefficient stays at [`STIFF_MIN`]. The test prints the highest note where that happens.
+#[test]
+fn the_budget_clamps_never_act_in_range() {
+    let mut report = String::new();
+    for &sr in &[44_100.0f32, SR, 96_000.0] {
+        let mut highest = [0.0f64; 3];
+        let mut note = 12.0;
+        while note <= 127.0 {
+            for &t60 in &[0.01f32, 0.2, 3.0, 60.0] {
+                for &damping in &[0.0f32, 0.3, 1.0] {
+                    for (i, &stiff) in [0.63f32, 0.8, 1.0].iter().enumerate() {
+                        let d = design(note_hz(note) as f32, t60, damping, inharmonicity(stiff), sr);
+                        let at = format!("{sr} Hz, note {note}, {t60} s, damping {damping}, stiffness {stiff}");
+                        assert!(!d.loss_clamped, "{at}");
+                        if d.stiff_clamped {
+                            assert_eq!(d.stiff.to_bits(), STIFF_MIN.to_bits(), "{at}: a = {}", d.stiff);
+                            highest[i] = highest[i].max(note);
+                        }
+                    }
+                }
+            }
+            note += 1.0;
+        }
+        let _ = writeln!(
+            report,
+            "{sr} Hz: a at its stiffest up to note {} / {} / {} at stiffness 63 / 80 / 100 %",
+            highest[0], highest[1], highest[2]
+        );
+        assert!(highest[2] < if sr > 50_000.0 { 36.0 } else { 24.0 }, "{report}");
+    }
+    let top = design(note_hz(108.0) as f32, 2.0, 0.0, inharmonicity(1.0), SR);
+    let _ = writeln!(report, "C8 at stiffness 100 %: a = {:.3}", top.stiff);
+    print!("{report}");
+    assert!(top.stiff > -0.1, "{}", top.stiff);
+}
+
 /// The page's reason for solving `η` exactly at the note: the low-frequency Thiran formula's phase delay at `f₀`,
 /// at `Δ` of 0.5 and 1.5, against the exact one.
 #[test]
