@@ -85,6 +85,8 @@ pub struct FileState {
     pub reading: Option<(String, Target)>,
     /// The last reading's error: the CLI's message and hint.
     pub error: Option<(String, String)>,
+    /// Where the drop that failed was aimed.
+    pub error_on: Option<Target>,
 }
 
 /// How long a drop with no pointer position waits for one (s of egui's input time).
@@ -115,7 +117,7 @@ pub struct Sounds {
     pending: BTreeMap<ModuleId, Pending>,
     /// Results that wait while a drag holds a gesture open.
     ready: Vec<(Ticket, Result<Read, ImportError>)>,
-    errors: BTreeMap<ModuleId, (String, String)>,
+    errors: BTreeMap<ModuleId, (String, String, Target)>,
     waiting: Option<Waiting>,
     /// Something the cards show changed since the last frame (a job started or ended, an error line came or went).
     changed: bool,
@@ -171,7 +173,11 @@ impl Sounds {
     pub fn file_state(&self, module: &ModuleId) -> Option<FileState> {
         self.available().then(|| FileState {
             reading: self.pending.get(module).map(|p| (p.file.clone(), p.target)),
-            error: self.errors.get(module).cloned(),
+            error: self
+                .errors
+                .get(module)
+                .map(|(line, hint, _)| (line.clone(), hint.clone())),
+            error_on: self.errors.get(module).map(|e| e.2),
         })
     }
 
@@ -259,9 +265,15 @@ impl Sounds {
     }
 
     /// A drop the editor refuses: its reason on the card.
-    pub(crate) fn refuse(&mut self, module: &ModuleId, message: String, hint: String) {
+    pub(crate) fn refuse(
+        &mut self,
+        module: &ModuleId,
+        target: Target,
+        message: String,
+        hint: String,
+    ) {
         self.changed = true;
-        self.errors.insert(module.clone(), (message, hint));
+        self.errors.insert(module.clone(), (message, hint, target));
     }
 
     /// Clear `module`'s error line.
@@ -296,8 +308,8 @@ impl Sounds {
             };
             match outcome {
                 Ok(line) => said = line.or(said),
-                Err(line) => {
-                    self.errors.insert(module, line);
+                Err((line, hint)) => {
+                    self.errors.insert(module, (line, hint, pending.target));
                 }
             }
         }
@@ -492,6 +504,57 @@ pub(crate) fn target(
             path,
         }));
     }
+}
+
+/// A card's file line for `target` (lane UIC), drawn in `rect` at `align`: "Reading piano.wav…" while a file dropped
+/// there is read, or the error of the last one in the error colour (the status line reads its hint, a click clears it).
+/// Whether it drew one; `false` leaves `rect` to what it shows otherwise. The waveform body draws its own (its line).
+pub(crate) fn file_line(
+    ui: &Ui,
+    t: &Theme,
+    view: &CardView,
+    rect: Rect,
+    target: Target,
+    align: egui::Align2,
+    out: &mut Intents,
+) -> bool {
+    let (Some(file), CardKey::Module(module)) = (&view.file, &view.key) else {
+        return false;
+    };
+    let (line, hint) = match (&file.reading, &file.error, file.error_on) {
+        (Some((name, on)), _, _) if *on == target => (reading_text(name), None),
+        (None, Some((line, hint)), Some(on)) if on == target => (line.clone(), Some(hint.clone())),
+        _ => return false,
+    };
+    let c = &t.color;
+    let painter = ui.painter().with_clip_rect(rect);
+    let at = align.pos_in_rect(&rect.shrink2(egui::vec2(t.space.tight, 0.0)));
+    let ink = if hint.is_some() {
+        c.score.bad
+    } else {
+        c.text.label
+    };
+    let galley = painter.layout_no_wrap(line.clone(), t.text.label.clone(), ink);
+    let text = align.anchor_size(at, galley.size());
+    painter.rect_filled(text.expand(t.space.tight), t.radius.small, c.surface.card);
+    painter.galley(text.min, galley, ink);
+    let response = ui.interact(
+        text,
+        super::cards::ids::card(&view.key).with(("file line", area_index(target))),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &line));
+    if response.hovered() {
+        out.hovered = Some(Hovered {
+            path: view.title.clone(),
+            value: line,
+            modulation: hint.clone().unwrap_or_default(),
+        });
+    }
+    if hint.is_some() && response.clicked() {
+        out.push(Intent::Sound(SoundIntent::Dismiss(module.clone())));
+    }
+    true
 }
 
 /// The name of a card's drop area: "Attack 1 sound", "Spectrum 1 profile A", "Partials 1 partials".

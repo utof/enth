@@ -573,3 +573,49 @@ fn a_card_without_a_sound_says_so_and_how_to_store_one() {
         hovered.modulation
     );
 }
+
+/// The fills' drop areas (lane UIC): a file hovering over a `spectrum`'s profile B, and over a `partials` table.
+#[test]
+fn fill_drop_snapshots() {
+    let mut results = SnapshotResults::new();
+    for (name, module, kind, title, target) in [
+        (
+            "body_spectrum_drop",
+            "spectrum1",
+            ModuleKind::Spectrum,
+            "Spectrum 1",
+            Target::Profile(true),
+        ),
+        (
+            "body_partials_drop",
+            "partials1",
+            ModuleKind::Partials,
+            "Partials 1",
+            Target::Bank,
+        ),
+    ] {
+        let mut patch = Patch::init();
+        patch.generators = vec![ModuleInstance::new(id(module), kind)];
+        let mut h = alone(module_view(&patch, module));
+        h.run_steps(2);
+        let at = h.get_by_label(&area_label(title, target)).rect().center();
+        h.hover_at(at);
+        for _ in 0..2 {
+            h.input_mut().hovered_files.push(egui::HoveredFile {
+                path: Some("tone.wav".into()),
+                ..Default::default()
+            });
+            h.step();
+        }
+        let hovered = h.state().hovered.clone().expect("a reading");
+        assert!(hovered.modulation.starts_with("Drop to"), "{hovered:?}");
+        h.input_mut().hovered_files.push(egui::HoveredFile {
+            path: Some("tone.wav".into()),
+            ..Default::default()
+        });
+        h.fit_contents();
+        h.snapshot(name);
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}

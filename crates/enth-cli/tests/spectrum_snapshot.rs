@@ -343,3 +343,63 @@ fn errors_teach() {
         round_trip(&run(&["spectrum", &format!("{wav}@0.1"), "--hz", "130.8"]));
     assert_eq!(out.pitch.from, "hz");
 }
+
+/// Lane UIC: a sound file dropped on a `spectrum`'s profile or a `partials` table in the editor is measured by
+/// `enth_import::run`, the code this command runs: the lists it prints are the ones the editor sets (the editor's side,
+/// that it sets the shared code's lists in one undo step, is enth-ui's `tests/sounds.rs`).
+#[test]
+fn the_editors_drops_set_the_lists_this_command_prints() {
+    let s = Scratch::new("spectrum_editor_drops");
+    let harmonic = s.path("tone.wav");
+    let partials: Vec<(f64, f64)> = (1..=8)
+        .map(|k| (f64::from(k), -3.0 * f64::from(k - 1)))
+        .collect();
+    write_wav(&harmonic, &tone(220.0, &partials, 0.0, 1.0));
+    let out: SpectrumSnapshotOut =
+        round_trip(&run(&["spectrum", &harmonic, "--into", "spectrum1.b"]));
+    let job = enth_import::Job::Harmonics {
+        path: harmonic.clone().into(),
+        start_s: 0.0,
+    };
+    match enth_import::run(&job, &|| false).unwrap() {
+        enth_import::Read::Harmonics { list, moment } => {
+            assert_eq!(list, out.list);
+            assert!((moment.f0_hz - out.pitch.f0_hz).abs() < 0.01, "{moment:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // A struck glass: its peaks decay, so the second window gives the decays.
+    let glass = s.path("glass.wav");
+    let ring: Vec<f32> = tone(
+        523.25,
+        &[(1.0, 0.0), (2.32, -4.0), (4.25, -8.0), (6.63, -14.0)],
+        0.0,
+        1.5,
+    )
+    .iter()
+    .enumerate()
+    .map(|(i, v)| v * (-(i as f32) / 48_000.0 / 0.6).exp())
+    .collect();
+    write_wav(&glass, &ring);
+    let out: SpectrumSnapshotOut =
+        round_trip(&run(&["spectrum", &glass, "--partials", "partials1"]));
+    let bank = out.partials.expect("a bank");
+    let job = enth_import::Job::Bank {
+        path: glass.clone().into(),
+        start_s: 0.0,
+    };
+    match enth_import::run(&job, &|| false).unwrap() {
+        enth_import::Read::Bank {
+            ratios,
+            levels,
+            decays,
+            ..
+        } => {
+            assert_eq!(ratios, bank.ratios);
+            assert_eq!(levels, bank.levels);
+            assert_eq!(decays, bank.decays);
+            assert!(decays.is_some(), "the second window read the decays");
+        }
+        other => panic!("{other:?}"),
+    }
+}

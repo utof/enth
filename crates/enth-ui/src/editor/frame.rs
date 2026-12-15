@@ -1238,7 +1238,7 @@ impl Editor {
                 let refused =
                     self.with_overlay(|o| refusal(session.patch(), o, restricted, module, *target));
                 match refused {
-                    Some((line, hint)) => self.sounds.refuse(module, line, hint),
+                    Some((line, hint)) => self.sounds.refuse(module, *target, line, hint),
                     None => self.sounds.start(module, *target, path.clone()),
                 }
             }

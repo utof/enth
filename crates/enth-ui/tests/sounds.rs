@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use egui::{Pos2, UiBuilder};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use enth_import::asset::Provenance;
 use enth_patch::{ModuleId, ModuleInstance, ModuleKind, Patch};
 use enth_session::Session;
@@ -521,4 +521,187 @@ fn a_drop_without_a_pointer_position_waits_for_one_then_is_let_go() {
             .uses
             .contains_key(&id("grain1"))
     );
+}
+
+/// The init patch with a `spectrum1`, a `pad1` and a `partials1` (fills, lane UIC).
+fn fill_patch() -> Patch {
+    let mut p = Patch::init();
+    for (s, kind) in [
+        ("spectrum1", ModuleKind::Spectrum),
+        ("pad1", ModuleKind::Pad),
+        ("partials1", ModuleKind::Partials),
+    ] {
+        p.generators.push(ModuleInstance::new(id(s), kind));
+    }
+    p
+}
+
+/// The status line's text.
+fn status(h: &Harness<'_, App>) -> String {
+    h.query_by_label_contains("Status: ")
+        .and_then(|n| n.accesskit_node().label())
+        .unwrap_or_default()
+}
+
+fn values(patch: &Patch, module: &str, prefix: char, n: usize) -> Vec<f32> {
+    (1..=n)
+        .map(|k| {
+            patch
+                .value(&format!("{module}.{prefix}{k}").parse().unwrap())
+                .unwrap()
+        })
+        .collect()
+}
+
+/// What `enth spectrum FILE` measures (enth-cli's `tests/spectrum_snapshot.rs` checks it prints these lists).
+fn cli_read(job: &enth_import::Job) -> enth_import::Read {
+    enth_import::run(job, &|| false).unwrap()
+}
+
+#[test]
+fn a_drop_on_profile_a_or_b_sets_its_24_levels_as_enth_spectrum_does_in_one_undo_step() {
+    use enth_patch::spectra::{self, Which};
+    let dir = scratch("profiles");
+    let wav = dir.join("tone.wav");
+    write_wav(&wav, 48_000, &tone(48_000, 1.0, 220.0));
+    let enth_import::Read::Harmonics { list, .. } = cli_read(&enth_import::Job::Harmonics {
+        path: wav.clone(),
+        start_s: 0.0,
+    }) else {
+        panic!("harmonics")
+    };
+    for (title, module, b) in [("Spectrum 1", "spectrum1", false), ("Pad 1", "pad1", true)] {
+        let start = fill_patch();
+        let mut h = editor(start.clone());
+        h.run_steps(3);
+        let at = area(&h, title, Target::Profile(b));
+        drop_at(&mut h, at, &wav);
+        let which = if b { Which::B } else { Which::A };
+        let want = spectra::parse(which, &serde_json::Value::String(list.clone())).unwrap();
+        let patch = h.state().session.patch().clone();
+        let (set, other) = if b { ('b', 'a') } else { ('a', 'b') };
+        assert_eq!(values(&patch, module, set, 24), want.to_vec(), "{module}");
+        assert_eq!(
+            values(&patch, module, other, 24),
+            values(&start, module, other, 24),
+            "{module}: the other profile stays"
+        );
+        assert_ne!(
+            values(&patch, module, set, 24),
+            values(&start, module, set, 24)
+        );
+        // The status line names the file, the moment and the fundamental.
+        let said = status(&h);
+        assert!(said.contains("Measured tone.wav at 0.00 s"), "{said}");
+        assert!(said.contains("220.0 Hz, A3"), "{said}");
+        // One undo step restores the profile.
+        let app = h.state_mut();
+        assert!(app.session.undo().unwrap());
+        assert!(
+            enth_patch::canon::identical(&start, app.session.patch()),
+            "{module}"
+        );
+        assert!(!app.session.history().can_undo(), "{module}: one step");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_drop_on_a_partial_table_sets_its_ratios_levels_and_decays_in_one_undo_step() {
+    use enth_patch::catalogue::{PARTIALS, PartialField};
+    use enth_patch::partial_lists;
+    let dir = scratch("bank");
+    let wav = dir.join("glass.wav");
+    // A struck glass: four inharmonic partials ringing down over 1.5 s.
+    let rate = 48_000;
+    let samples: Vec<i16> = (0..rate * 3 / 2)
+        .map(|i| {
+            let t = f64::from(i) / f64::from(rate);
+            let s: f64 = [(1.0, 1.0), (2.32, 0.6), (4.25, 0.4), (6.63, 0.2)]
+                .iter()
+                .map(|(r, a)| a * (std::f64::consts::TAU * 523.25 * r * t).sin())
+                .sum();
+            (s * 0.3 * (-t / 0.6).exp() * 32767.0) as i16
+        })
+        .collect();
+    write_wav(&wav, rate, &samples);
+    let enth_import::Read::Bank {
+        ratios,
+        levels,
+        decays,
+        ..
+    } = cli_read(&enth_import::Job::Bank {
+        path: wav.clone(),
+        start_s: 0.0,
+    })
+    else {
+        panic!("a bank")
+    };
+    let decays = decays.expect("the second window read the decays");
+    let start = fill_patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    let at = area(&h, "Partials 1", Target::Bank);
+    drop_at(&mut h, at, &wav);
+    let patch = h.state().session.patch().clone();
+    for (field, prefix, list) in [
+        (PartialField::Ratio, 'r', &ratios),
+        (PartialField::Level, 'l', &levels),
+        (PartialField::Decay, 'd', &decays),
+    ] {
+        let want = partial_lists::parse(field, &serde_json::Value::String(list.clone())).unwrap();
+        assert_eq!(
+            values(&patch, "partials1", prefix, PARTIALS),
+            want.to_vec(),
+            "{prefix}"
+        );
+    }
+    assert!(
+        status(&h).contains("Measured glass.wav at 0.00 s"),
+        "{}",
+        status(&h)
+    );
+    let app = h.state_mut();
+    assert!(app.session.undo().unwrap());
+    assert!(enth_patch::canon::identical(&start, app.session.patch()));
+    assert!(!app.session.history().can_undo(), "one step");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_profile_that_cannot_be_measured_says_the_clis_line_on_its_card_and_changes_nothing() {
+    let dir = scratch("silent");
+    let wav = dir.join("silence.wav");
+    write_wav(&wav, 48_000, &vec![0; 48_000]);
+    let cli = enth_import::run(
+        &enth_import::Job::Harmonics {
+            path: wav.clone(),
+            start_s: 0.0,
+        },
+        &|| false,
+    )
+    .unwrap_err();
+    let start = fill_patch();
+    let mut h = editor(start.clone());
+    h.run_steps(3);
+    let at = area(&h, "Spectrum 1", Target::Profile(true));
+    drop_at(&mut h, at, &wav);
+    let state = h
+        .state()
+        .editor
+        .sounds()
+        .file_state(&id("spectrum1"))
+        .unwrap();
+    assert_eq!(
+        state.error.as_ref().map(|e| e.0.as_str()),
+        Some(cli.message.as_str())
+    );
+    assert_eq!(state.error_on, Some(Target::Profile(true)));
+    // The line is on the card.
+    assert!(h.query_by_label(&cli.message).is_some(), "{}", cli.message);
+    assert!(enth_patch::canon::identical(
+        &start,
+        h.state().session.patch()
+    ));
+    let _ = std::fs::remove_dir_all(dir);
 }
