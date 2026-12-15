@@ -34,6 +34,8 @@ pub mod safety;
 pub mod send;
 pub mod smoothing;
 pub mod spectral;
+// Lane STR (2026-12-15): the `string` voice effect's extended Karplus-Strong loop.
+pub mod string;
 pub mod svf;
 pub mod util;
 pub mod vocal;
