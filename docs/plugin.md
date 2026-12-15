@@ -30,7 +30,7 @@
 | `src/tests_duel.rs` | with `duel`: a duel between two real instances and their workers; the REAPER fixture's check | SKD |
 | `packs/*.enthpack` | the packs the `learn` build bundles (`include_bytes!`), rebuilt from `content/lessons/` by a test | SKL |
 | `clippy.toml` | the workspace's bans, minus I/O, plus `GuiContext::set_state`/`get_state`, `execute_gui` and `VoiceID::id_or_fallback` | SK |
-| `tests/cli-equal.profile.toml` | the engine goldens `cli-equal` renders through the plugin (all of them since PL, `mod-controls` included, and the 14 `wt-*` cases since SKS); `cargo xtask host-render` runs it since INT | SK, PL, SKS |
+| `tests/cli-equal.profile.toml` | what `cli-equal` does not compare: since TST it plays every engine golden through the plugin (a new case too) except the `[exclude]`d ones, each with its reason (a render seed, a source other than a patch, automation of an engine address; 24 of 235 at TST), and reports any `[differs]` case with its measured difference; a case neither compared nor excluded fails the run, and the floor is the cases minus the exclusions (it was an allow-list of 100 names with a floor of 60 before). `cargo xtask host-render` runs it since INT | SK, PL, SKS, TST |
 | `tests/presets.rs` | every `content/presets/*.patch.json` is exactly `Patch::to_json()` of a current patch, so the plugin saves it back unchanged ([Presets](#presets)) | INT |
 
 The plugin-level golden is `tools/test-host/golden/enth-plugin.toml` with its inputs `enth-plugin.patch.json`, `enth-plugin.bypass.state.json`, `enth-plugin.reverb-off.patch.json` and (SKS) `enth-plugin.wt.patch.json`; the REAPER scenarios' patches are the `xtask/reaper/enth-*.patch.json` files ([REAPER scenarios](#reaper-scenarios)).

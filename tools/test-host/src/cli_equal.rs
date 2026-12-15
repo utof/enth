@@ -43,8 +43,19 @@
 //! engine address (the plugin's host parameters are macros and slots; a profile gives the automation for a case
 //! as host parameter events, `[automation]` in the profile file). At least `--min-compared` cases must be
 //! compared, so a run in which everything was skipped cannot pass.
+//!
+//! A profile says which cases are left out, and why (lane TST, 2026-12-15: the profile used to be a hand-kept list of
+//! the cases to run, and every other case was dropped without a word, so no module kind added after the list was
+//! written was ever compared). `[exclude]` names a case and the reason it is not rendered (reported as `excluded`);
+//! `[differs]` names a case that is known to differ from the engine and is under investigation, with the measured
+//! difference: it is still rendered and reported as `known-differs`, which does not fail the run, and once it is equal
+//! again the run fails until the entry is removed. A name in either table that is no case is an error. With
+//! `--every-case` a case that is neither compared nor excluded fails the run (a skip of the host's own rules must be
+//! listed under `[exclude]` with its reason), and the floor is every case that is not excluded. `--engine-samples DIR`
+//! (the engine's renders as raw little-endian `f32`, written by `enth-golden --dump DIR`) adds to each case that is not
+//! equal how its samples differ: how many, the largest difference and where the difference starts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 
@@ -388,7 +399,11 @@ pub fn engine_hash(sample_rate: u32, channels: u16, samples: &[f32]) -> String {
 /// ```toml
 /// state_field = "patch"                 # the persisted field the patch goes in
 /// blocks = [1, 64, 100, 4096]           # host block sizes to render at
-/// cases = ["osc-saw-440", "adsr-pad"]   # only these cases
+/// cases = ["osc-saw-440", "adsr-pad"]   # only these cases (the others are reported as skipped)
+/// [exclude]                             # never rendered, each with its reason (not with `cases`)
+/// voice-mono = "render seed 11: the plugin always renders with the default seed"
+/// [differs]                             # known to differ, under investigation: rendered, reported, not failing
+/// pad-choir = "differs from frame 0: 96000 of 192000 samples, largest 0.03"
 /// [automation]                          # host parameter events standing in for a case's automation
 /// engine-chord = "Slot 1=0.3@0.4003, Slot 2=0.9@0.5"
 /// ```
@@ -397,7 +412,29 @@ pub struct Profile {
     pub state_field: Option<String>,
     pub blocks: Option<Vec<u32>>,
     pub cases: Option<Vec<String>>,
+    /// Cases left out, each with the reason (lane TST).
+    pub exclude: BTreeMap<String, String>,
+    /// Cases known to differ from the engine and under investigation, each with what was measured (lane TST).
+    pub differs: BTreeMap<String, String>,
     pub automation: BTreeMap<String, String>,
+}
+
+/// A profile table of case names and reasons: every value a string that says something.
+fn reasons(doc: &Value, table: &str) -> Result<BTreeMap<String, String>, String> {
+    let Some(object) = doc.get(table) else {
+        return Ok(BTreeMap::new());
+    };
+    object
+        .as_object()
+        .ok_or_else(|| format!("`{table}` is not a table of case names and reasons"))?
+        .iter()
+        .map(|(name, reason)| match reason.as_str() {
+            Some(r) if !r.trim().is_empty() => Ok((name.clone(), r.to_owned())),
+            _ => Err(format!(
+                "[{table}] {name}: the reason must be a string that says why"
+            )),
+        })
+        .collect()
 }
 
 pub fn parse_profile(text: &str) -> Result<Profile, String> {
@@ -444,10 +481,23 @@ pub fn parse_profile(text: &str) -> Result<Profile, String> {
         })
         .transpose()?
         .unwrap_or_default();
+    let exclude = reasons(&doc, "exclude")?;
+    let differs = reasons(&doc, "differs")?;
+    if let Some(both) = exclude.keys().find(|name| differs.contains_key(*name)) {
+        return Err(format!("{both} is under both [exclude] and [differs]"));
+    }
+    if cases.is_some() && !(exclude.is_empty() && differs.is_empty()) {
+        return Err(
+            "a profile names the cases to run (`cases`) or the ones it leaves out ([exclude], [differs]), not both"
+                .to_owned(),
+        );
+    }
     Ok(Profile {
         state_field: doc["state_field"].as_str().map(str::to_owned),
         blocks,
         cases,
+        exclude,
+        differs,
         automation,
     })
 }
@@ -784,6 +834,19 @@ pub fn render_case(
     block: u32,
     inject: Inject,
 ) -> Result<Rendered, String> {
+    render_case_samples(entry, id, case, events, state_bytes, block, inject).map(|(r, ..)| r)
+}
+
+/// [`render_case`], keeping the samples (channels interleaved) and the channel count.
+pub fn render_case_samples(
+    entry: &PluginEntry,
+    id: &CStr,
+    case: &Case,
+    events: &Schedule,
+    state_bytes: &[u8],
+    block: u32,
+    inject: Inject,
+) -> Result<(Rendered, Vec<f32>, usize), String> {
     let frames = case.frames();
     let blocks = frames.div_ceil(block as usize);
     let config = RenderConfig {
@@ -805,12 +868,156 @@ pub fn render_case(
         *first = f32::from_bits(first.to_bits() ^ 1);
     }
     let s = stats(&samples, channels);
-    Ok(Rendered {
+    let rendered = Rendered {
         block,
         sha256: engine_hash(case.sample_rate, channels as u16, &samples),
         peak: s.peak,
         non_finite: s.non_finite,
-    })
+    };
+    Ok((rendered, samples, channels))
+}
+
+/// How a plugin's render differs from the engine's, sample by sample (lane TST): what stands behind a `differs`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Difference {
+    pub engine_channels: usize,
+    pub plugin_channels: usize,
+    /// Frames compared: the shorter of the two.
+    pub frames: usize,
+    /// Samples whose bits differ, over the channels both have.
+    pub differing: usize,
+    pub first_frame: Option<usize>,
+    pub last_frame: Option<usize>,
+    /// The largest absolute difference (infinite where one side is not finite) and its frame.
+    pub largest: f32,
+    pub largest_frame: usize,
+    pub engine_peak: f32,
+    pub plugin_peak: f32,
+}
+
+/// Compares two interleaved renders sample by sample.
+pub fn difference(
+    engine: &[f32],
+    engine_channels: usize,
+    plugin: &[f32],
+    plugin_channels: usize,
+) -> Difference {
+    let (ec, pc) = (engine_channels.max(1), plugin_channels.max(1));
+    let frames = (engine.len() / ec).min(plugin.len() / pc);
+    let channels = ec.min(pc);
+    let peak = |v: &[f32]| v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    let mut d = Difference {
+        engine_channels: ec,
+        plugin_channels: pc,
+        frames,
+        differing: 0,
+        first_frame: None,
+        last_frame: None,
+        largest: 0.0,
+        largest_frame: 0,
+        engine_peak: peak(engine),
+        plugin_peak: peak(plugin),
+    };
+    for f in 0..frames {
+        for c in 0..channels {
+            let (e, p) = (engine[f * ec + c], plugin[f * pc + c]);
+            if e.to_bits() == p.to_bits() {
+                continue;
+            }
+            d.differing += 1;
+            d.first_frame.get_or_insert(f);
+            d.last_frame = Some(f);
+            let gap = if e.is_finite() && p.is_finite() {
+                (e - p).abs()
+            } else {
+                f32::INFINITY
+            };
+            if gap > d.largest {
+                d.largest = gap;
+                d.largest_frame = f;
+            }
+        }
+    }
+    d
+}
+
+impl Difference {
+    /// One line for a report and a profile entry.
+    pub fn describe(&self, sample_rate: u32) -> String {
+        use std::fmt::Write as _;
+        let sr = f64::from(sample_rate);
+        let mut text = String::new();
+        if self.engine_channels != self.plugin_channels {
+            let _ = write!(
+                text,
+                "engine {} channels, plugin {}; ",
+                self.engine_channels, self.plugin_channels
+            );
+        }
+        match (self.first_frame, self.last_frame) {
+            (Some(first), Some(last)) => {
+                let db = if self.engine_peak > 0.0 && self.largest > 0.0 {
+                    format!(
+                        " ({:.1} dB re the engine's peak {:.4})",
+                        20.0 * f64::from(self.largest / self.engine_peak).log10(),
+                        self.engine_peak
+                    )
+                } else {
+                    String::new()
+                };
+                let _ = write!(
+                    text,
+                    "{} of {} samples differ, from frame {first} ({:.4} s) to frame {last} ({:.4} s); largest {:e} at frame {} ({:.4} s){db}",
+                    self.differing,
+                    self.frames * self.engine_channels.min(self.plugin_channels),
+                    first as f64 / sr,
+                    last as f64 / sr,
+                    self.largest,
+                    self.largest_frame,
+                    self.largest_frame as f64 / sr,
+                );
+            }
+            _ => {
+                let _ = write!(
+                    text,
+                    "every one of the {} shared frames is equal",
+                    self.frames
+                );
+            }
+        }
+        text
+    }
+
+    fn to_json(&self, sample_rate: u32) -> Value {
+        json!({
+            "engine_channels": self.engine_channels,
+            "plugin_channels": self.plugin_channels,
+            "frames": self.frames,
+            "differing_samples": self.differing,
+            "first_frame": self.first_frame,
+            "last_frame": self.last_frame,
+            "largest": self.largest,
+            "largest_frame": self.largest_frame,
+            "engine_peak": self.engine_peak,
+            "plugin_peak": self.plugin_peak,
+            "text": self.describe(sample_rate),
+        })
+    }
+}
+
+/// The engine's render of `name` as `enth-golden --dump DIR` writes it: raw little-endian `f32`, channels interleaved.
+pub fn read_engine_samples(dir: &Path, name: &str) -> Result<Vec<f32>, String> {
+    let path = dir.join(format!("{name}.f32"));
+    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() % 4 != 0 {
+        return Err(format!("{}: not a whole number of f32", path.display()));
+    }
+    Ok(bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -824,6 +1031,10 @@ pub enum Status {
     Skipped,
     /// The case could not be run (the plugin refused the state, `process()` failed, a bad file).
     Error,
+    /// Left out by the profile's `[exclude]`, with its reason; not rendered.
+    Excluded,
+    /// Listed under the profile's `[differs]` and still not equal: rendered and reported, not failing the run.
+    KnownDiffers,
 }
 
 impl Status {
@@ -834,6 +1045,8 @@ impl Status {
             Status::BlockDependent => "block-dependent",
             Status::Skipped => "skipped",
             Status::Error => "error",
+            Status::Excluded => "excluded",
+            Status::KnownDiffers => "known-differs",
         }
     }
 }
@@ -846,17 +1059,24 @@ pub struct CaseReport {
     pub renders: Vec<Rendered>,
     pub expected: Option<String>,
     pub frames: usize,
+    /// With `--engine-samples`, for a case that is not equal: how the samples differ (the JSON of [`Difference`]).
+    pub difference: Option<Value>,
 }
 
 impl CaseReport {
     fn skipped(name: &str, reason: impl Into<String>) -> Self {
+        Self::not_rendered(name, Status::Skipped, reason)
+    }
+
+    fn not_rendered(name: &str, status: Status, reason: impl Into<String>) -> Self {
         Self {
             name: name.to_owned(),
-            status: Status::Skipped,
+            status,
             reason: Some(reason.into()),
             renders: Vec::new(),
             expected: None,
             frames: 0,
+            difference: None,
         }
     }
 
@@ -867,6 +1087,7 @@ impl CaseReport {
             "reason": self.reason,
             "frames": self.frames,
             "expected": self.expected,
+            "difference": self.difference,
             "renders": self.renders.iter().map(|r| json!({
                 "block": r.block, "sha256": r.sha256, "peak": r.peak, "non_finite_samples": r.non_finite,
             })).collect::<Vec<_>>(),
@@ -888,6 +1109,11 @@ pub struct Options {
     /// Write `<name>.toml` expected files from this plugin's own render (the first block size).
     pub write_expected: Option<PathBuf>,
     pub inject: Inject,
+    /// Every case is compared or excluded by the profile with a reason; anything else fails the run, and the floor
+    /// is every case that is not excluded (lane TST).
+    pub every_case: bool,
+    /// The engine's renders (`enth-golden --dump`): a case that is not equal gets its measured difference.
+    pub engine_samples: Option<PathBuf>,
 }
 
 pub struct Report {
@@ -904,7 +1130,7 @@ impl Report {
     pub fn compared(&self) -> usize {
         self.cases
             .iter()
-            .filter(|c| c.status != Status::Skipped && c.status != Status::Error)
+            .filter(|c| !matches!(c.status, Status::Skipped | Status::Error | Status::Excluded))
             .count()
     }
 
@@ -921,6 +1147,8 @@ impl Report {
             "differs": self.count(&Status::Differs),
             "block_dependent": self.count(&Status::BlockDependent),
             "skipped": self.count(&Status::Skipped),
+            "excluded": self.count(&Status::Excluded),
+            "known_differs": self.count(&Status::KnownDiffers),
             "errors": self.count(&Status::Error),
             "compared": self.compared(),
             "min_compared": self.min_compared,
@@ -985,6 +1213,19 @@ pub fn run(entry: &PluginEntry, id: &CStr, opts: &Options) -> Result<Report, Str
         Session::open_bare(entry, id, None, config)?.params
     };
     let resolve = |name: &str| query::resolve_param(&params, name);
+    // A name the profile leaves out or knows to differ must be a case: a stale entry would hide nothing and say
+    // something false.
+    let found: BTreeSet<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    for (table, names) in [
+        ("exclude", &opts.profile.exclude),
+        ("differs", &opts.profile.differs),
+    ] {
+        if let Some(stale) = names.keys().find(|name| !found.contains(name.as_str())) {
+            return Err(format!(
+                "the profile's [{table}] names {stale:?}, which is no case here: remove it"
+            ));
+        }
+    }
     let mut reports = Vec::new();
     for (name, path) in files {
         if !opts.only.is_empty() && !opts.only.contains(&name) {
@@ -993,16 +1234,66 @@ pub fn run(entry: &PluginEntry, id: &CStr, opts: &Options) -> Result<Report, Str
         if let Some(allowed) = &opts.profile.cases
             && !allowed.contains(&name)
         {
+            // Reported, never dropped silently (lane TST).
+            reports.push(CaseReport::skipped(&name, "not in the profile's `cases`"));
             continue;
         }
-        reports.push(run_one(entry, id, opts, &version, &resolve, &name, &path));
+        if let Some(reason) = opts.profile.exclude.get(&name) {
+            reports.push(CaseReport::not_rendered(
+                &name,
+                Status::Excluded,
+                format!("excluded by the profile: {reason}"),
+            ));
+            continue;
+        }
+        let mut report = run_one(entry, id, opts, &version, &resolve, &name, &path);
+        if opts.every_case && report.status == Status::Skipped {
+            report.status = Status::Error;
+            report.reason = Some(format!(
+                "skipped ({}) without being excluded: with --every-case a case is compared, or listed under the \
+                 profile's [exclude] with this reason",
+                report.reason.as_deref().unwrap_or("no reason")
+            ));
+        }
+        if let Some(known) = opts.profile.differs.get(&name) {
+            match report.status {
+                Status::Differs | Status::BlockDependent => {
+                    report.reason = Some(format!(
+                        "{}: {}; under investigation (the profile's [differs]: {known})",
+                        report.status.name(),
+                        report.reason.as_deref().unwrap_or("")
+                    ));
+                    report.status = Status::KnownDiffers;
+                }
+                Status::Equal => {
+                    report.status = Status::Error;
+                    report.reason = Some(
+                        "listed under the profile's [differs], but the plugin now gives the engine's hash at every \
+                         block size: remove it from [differs]"
+                            .to_owned(),
+                    );
+                }
+                _ => {}
+            }
+        }
+        reports.push(report);
     }
     if reports.is_empty() {
         return Err("no case matched; check --cases, --only and the profile's `cases`".to_owned());
     }
+    // With --every-case the floor is every case that is not excluded: nothing may be skipped quietly.
+    let floor = if opts.every_case {
+        reports
+            .iter()
+            .filter(|r| r.status != Status::Excluded)
+            .count()
+            .max(opts.min_compared)
+    } else {
+        opts.min_compared
+    };
     Ok(Report {
         cases: reports,
-        min_compared: opts.min_compared,
+        min_compared: floor,
     })
 }
 
@@ -1015,14 +1306,7 @@ fn run_one(
     name: &str,
     path: &Path,
 ) -> CaseReport {
-    let error = |reason: String| CaseReport {
-        name: name.to_owned(),
-        status: Status::Error,
-        reason: Some(reason),
-        renders: Vec::new(),
-        expected: None,
-        frames: 0,
-    };
+    let error = |reason: String| CaseReport::not_rendered(name, Status::Error, reason);
     let case = match std::fs::read_to_string(path)
         .map_err(|e| format!("{}: {e}", path.display()))
         .and_then(|text| parse_case(name, &text))
@@ -1198,9 +1482,16 @@ fn run_one(
     }
 
     let mut renders = Vec::new();
+    // The first block size's samples, kept for the measured difference.
+    let mut first_samples = None;
     for &block in &opts.blocks {
-        match render_case(entry, id, &case, &events, &state_bytes, block, opts.inject) {
-            Ok(r) => renders.push(r),
+        match render_case_samples(entry, id, &case, &events, &state_bytes, block, opts.inject) {
+            Ok((r, samples, channels)) => {
+                if first_samples.is_none() && opts.engine_samples.is_some() {
+                    first_samples = Some((samples, channels));
+                }
+                renders.push(r);
+            }
             Err(e) => return error(format!("block {block}: {e}")),
         }
     }
@@ -1229,6 +1520,30 @@ fn run_one(
     {
         return error(e);
     }
+    let mut reason = reason;
+    let mut difference = None;
+    if status != Status::Equal
+        && let (Some(dir), Some((samples, channels))) = (&opts.engine_samples, &first_samples)
+    {
+        match read_engine_samples(dir, name) {
+            Ok(engine) => {
+                let d = self::difference(&engine, engine.len() / frames.max(1), samples, *channels);
+                reason = Some(format!(
+                    "{}; block {}: {}",
+                    reason.unwrap_or_default(),
+                    opts.blocks[0],
+                    d.describe(case.sample_rate)
+                ));
+                difference = Some(d.to_json(case.sample_rate));
+            }
+            Err(e) => {
+                reason = Some(format!(
+                    "{}; no measured difference: {e}",
+                    reason.unwrap_or_default()
+                ));
+            }
+        }
+    }
     CaseReport {
         name: name.to_owned(),
         status,
@@ -1236,6 +1551,7 @@ fn run_one(
         renders,
         expected: expected_hash,
         frames,
+        difference,
     }
 }
 
