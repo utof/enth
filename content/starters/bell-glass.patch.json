@@ -15,7 +15,7 @@
   "amp_env": "env1"
  },
  "master": {
-  "level": -11.2
+  "level": -11.0
  },
  "generators": [
   {
@@ -70,6 +70,15 @@
    "params": {
     "mode": "lp",
     "cutoff": 1200,
+    "resonance": 0
+   }
+  },
+  {
+   "id": "filter2",
+   "kind": "svf",
+   "params": {
+    "mode": "lp",
+    "cutoff": 14000,
     "resonance": 0
    }
   },
@@ -233,6 +242,11 @@
    "src": "macro4",
    "dst": "modal1.semi",
    "depth": -12.5
+  },
+  {
+   "src": "key",
+   "dst": "filter2.cutoff",
+   "depth": -100
   }
  ],
  "macros": [
