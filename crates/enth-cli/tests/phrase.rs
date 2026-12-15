@@ -2078,3 +2078,41 @@ fn refine_bounds_ab() {
         }
     }
 }
+
+/// Lane FIX (2026-12-15): a refine the `--max-seconds` cap stopped says how to repeat it (`--budget N` in place of the
+/// cap), and that repeats it.
+#[test]
+fn a_capped_refine_says_how_to_repeat_it() {
+    let s = Scratch::new("phrase_refine_capped");
+    let k = kit(&s);
+    let spec = refine_spec(&s, &k);
+    let base = [
+        "phrase",
+        "refine",
+        &k.start,
+        "--spec",
+        &spec,
+        "--free",
+        "filter1.cutoff,filter1.resonance",
+        "--budget",
+        "200",
+    ];
+    let mut capped = base.to_vec();
+    capped.extend(["--max-seconds", "0.000001"]);
+    let o = run(&capped);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let a: PhraseRefineOut = round_trip(&o);
+    let repeat = format!("--budget {} in place of --max-seconds", a.renders);
+    assert!(a.notes.iter().any(|n| n.contains(&repeat)), "{:?}", a.notes);
+    assert!(a.hint.contains(&repeat), "{}", a.hint);
+    let n = a.renders.to_string();
+    let mut again = base.to_vec();
+    *again.last_mut().unwrap() = &n;
+    let b: PhraseRefineOut = round_trip(&run(&again));
+    assert_eq!(b.renders, a.renders);
+    assert_eq!(
+        serde_json::to_value(&b.ops).unwrap(),
+        serde_json::to_value(&a.ops).unwrap()
+    );
+    assert_eq!(b.objective, a.objective);
+}
