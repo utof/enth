@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "go(&[\"add\", \"--prefer\", &v, \"--reject\", &v, \"--reason\", \"x\"], 2, \"same_take\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "same_take",
+  "exit": 2,
+  "hint": "reject only the alternatives",
+  "message": "\"v\" is both the take chosen and one rejected",
+  "schema": "enth.error/1"
+}
+--- stderr

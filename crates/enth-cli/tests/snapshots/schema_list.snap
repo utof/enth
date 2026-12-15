@@ -262,6 +262,36 @@ exit: 0
       "describes": "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
       "id": "enth.spectrum/1",
       "name": "spectrum"
+    },
+    {
+      "describes": "a line of the journal file enth journal keeps (one listening decision: the preferred take, the rejected ones, the reason, the excerpt and the fingerprints)",
+      "id": "enth.journal-entry/1",
+      "name": "journal-entry"
+    },
+    {
+      "describes": "a line of the journal file that withdraws an earlier entry",
+      "id": "enth.journal-withdraw/1",
+      "name": "journal-withdraw"
+    },
+    {
+      "describes": "the output of enth journal add (the entry appended)",
+      "id": "enth.journal-add/1",
+      "name": "journal-add"
+    },
+    {
+      "describes": "the output of enth journal list and find (entries newest first, with why each matches)",
+      "id": "enth.journal-list/1",
+      "name": "journal-list"
+    },
+    {
+      "describes": "the output of enth journal show (one entry and the state of the files it names)",
+      "id": "enth.journal-show/1",
+      "name": "journal-show"
+    },
+    {
+      "describes": "the output of enth journal forget (the withdrawal appended)",
+      "id": "enth.journal-forget/1",
+      "name": "journal-forget"
     }
   ]
 }

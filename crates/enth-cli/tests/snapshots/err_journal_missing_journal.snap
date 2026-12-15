@@ -1,0 +1,16 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "go(&[\"list\"], 5, \"file_not_found\")"
+---
+exit: 5
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "file_not_found",
+  "exit": 5,
+  "file": "[TMP]/enth-journal.jsonl",
+  "hint": "`enth journal add --prefer v2.patch.json --reason \"…\"` starts one; --journal FILE names another",
+  "message": "no journal at [TMP]/enth-journal.jsonl",
+  "schema": "enth.error/1"
+}
+--- stderr

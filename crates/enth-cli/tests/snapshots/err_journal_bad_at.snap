@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "go(&[\"add\", \"--prefer\", &v, \"--reason\", \"x\", \"--at\", \"yesterday\"], 2,\n\"bad_at\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_at",
+  "exit": 2,
+  "hint": "write it as 2026-12-15T09:30:00Z, or leave --at out for now",
+  "message": "--at \"yesterday\" is not a UTC time",
+  "schema": "enth.error/1"
+}
+--- stderr

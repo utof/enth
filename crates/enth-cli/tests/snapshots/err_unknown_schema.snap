@@ -62,7 +62,13 @@ exit: 3
     "rpp-apply",
     "rpp-audition",
     "rpp-check",
-    "spectrum"
+    "spectrum",
+    "journal-entry",
+    "journal-withdraw",
+    "journal-add",
+    "journal-list",
+    "journal-show",
+    "journal-forget"
   ],
   "message": "no schema named 'chek'",
   "schema": "enth.error/1"

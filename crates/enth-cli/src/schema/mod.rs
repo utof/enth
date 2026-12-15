@@ -13,6 +13,7 @@ pub mod ear;
 pub mod game;
 pub mod gesture;
 pub mod handoff;
+pub mod journal;
 pub mod lesson;
 pub mod rpp_audition;
 pub mod spectrum;
@@ -30,6 +31,7 @@ pub use ear::*;
 pub use game::*;
 pub use gesture::*;
 pub use handoff::*;
+pub use journal::*;
 pub use lesson::*;
 pub use rpp_audition::*;
 pub use spectrum::*;
@@ -136,6 +138,18 @@ pub mod ids {
     pub const RPP_CHECK: &str = "enth.rpp-check/1";
     /// `enth spectrum` (lane SNP).
     pub const SPECTRUM: &str = "enth.spectrum/1";
+    /// `enth journal` (lane JRN): one decision, a line of the journal file.
+    pub const JOURNAL_ENTRY: &str = "enth.journal-entry/1";
+    /// `enth journal`: the line that withdraws an entry.
+    pub const JOURNAL_WITHDRAW: &str = "enth.journal-withdraw/1";
+    /// `enth journal add`.
+    pub const JOURNAL_ADD: &str = "enth.journal-add/1";
+    /// `enth journal list` and `find`.
+    pub const JOURNAL_LIST: &str = "enth.journal-list/1";
+    /// `enth journal show`.
+    pub const JOURNAL_SHOW: &str = "enth.journal-show/1";
+    /// `enth journal forget`.
+    pub const JOURNAL_FORGET: &str = "enth.journal-forget/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -474,6 +488,42 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::SPECTRUM,
         describes: "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
         generate: gen_schema::<SpectrumSnapshotOut>,
+    },
+    Entry {
+        name: "journal-entry",
+        id: ids::JOURNAL_ENTRY,
+        describes: "a line of the journal file enth journal keeps (one listening decision: the preferred take, the rejected ones, the reason, the excerpt and the fingerprints)",
+        generate: gen_schema::<JournalEntry>,
+    },
+    Entry {
+        name: "journal-withdraw",
+        id: ids::JOURNAL_WITHDRAW,
+        describes: "a line of the journal file that withdraws an earlier entry",
+        generate: gen_schema::<JournalWithdraw>,
+    },
+    Entry {
+        name: "journal-add",
+        id: ids::JOURNAL_ADD,
+        describes: "the output of enth journal add (the entry appended)",
+        generate: gen_schema::<JournalAddOut>,
+    },
+    Entry {
+        name: "journal-list",
+        id: ids::JOURNAL_LIST,
+        describes: "the output of enth journal list and find (entries newest first, with why each matches)",
+        generate: gen_schema::<JournalListOut>,
+    },
+    Entry {
+        name: "journal-show",
+        id: ids::JOURNAL_SHOW,
+        describes: "the output of enth journal show (one entry and the state of the files it names)",
+        generate: gen_schema::<JournalShowOut>,
+    },
+    Entry {
+        name: "journal-forget",
+        id: ids::JOURNAL_FORGET,
+        describes: "the output of enth journal forget (the withdrawal appended)",
+        generate: gen_schema::<JournalForgetOut>,
     },
 ];
 

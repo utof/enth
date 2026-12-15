@@ -73,6 +73,7 @@ Every error object has `error`, `message`, `exit`, `hint` and `did_you_mean` (po
 | `enth rpp check <AUDITION> [--project P.rpp \| --exchange FX.exchange.json] [--performance RECEIPT.json]` | Whether an audition's clips still stand for the project, clip by clip: fresh, or stale because the patch, the performance or the span changed (`enth.rpp-check/1`, lane EXC; [below](#are-the-clips-still-current-enth-rpp-check)) |
 | `enth rpp audition <PROJECT.rpp> [CANDIDATE…] --start S --end E (--reaper PATH\|--reaper-command 'T {project}') --out DIR [--fx N] [--sources synth,track,mix] [--pre S] [--tail S] [--labels A,B] [--wine] [--path-map POSIX=WINDOWS] [--reaper-config FILE.ini] [--performance RECEIPT.json]` | A passage rendered by REAPER itself from copies of the project (never the project), with its patch and up to three candidates, as the synth, its track or the mix, handed to `enth audition` as aligned clips with REAPER's level beside each gain (`enth.rpp-audition/2`, lane CAP; [below](#a-passage-rendered-by-reaper-enth-rpp-audition)) |
 | `enth spectrum <FILE[@START]> [--window 250ms] [--note C3\|--hz 130.8] [--tolerance 20ct] [--into spectrum1.a] [--partials [ID]] [--decay-at TIME]` | A harmonic snapshot of a short window of a sound: the levels of harmonics 1 to 24 of its pitch (detected or given), whether each tracks the pitch, the noise beside them, the peaks off their grid, a confidence with its reasons, and the list, op and `--set` text that put the levels into a `spectrum` module's A or B; with `--partials`, also the strongest 16 peaks as a `partials` bank (ratios, levels, decays from a second window) and its three lists' ops (`enth.spectrum/1`, lane SNP; [below](#a-spectrum-from-a-sound-enth-spectrum)) |
+| `enth journal add\|list\|find\|show\|forget [--journal FILE]` | An optional, local, append-only record of listening decisions (`enth-journal.jsonl`, JSON Lines): `add` the take chosen, those it was chosen over, the reason, tags, the passage and the fingerprints (`--from` an `enth audition` or `enth rpp audition` manifest, or by hand); `list` newest first by tag, patch fingerprint, project, file or a word of the reason; `find` what was decided before about a patch, a performance or an overlapping passage; `show` one entry and whether its files are still there; `forget` withdraws one by appending a line (`enth.journal-entry/1`, `-withdraw/1`, `-add/1`, `-list/1`, `-show/1`, `-forget/1`, lane JRN; [below](#a-record-of-listening-decisions-enth-journal)) |
 
 | `enth duel result <patch> --code <code> [--submits N] [--seconds S] [--hints N] [--salt HEX]` / `enth duel verify <text>… [--mine p] [--out p]` / `enth duel start <code> [--out p]` / `enth duel open <text>… (--mine p \| --gave-up) [--out p] [--ops-out f]` | Duels (R5a): a played patch's scorecard and answer code; a friend's pasted message checked on this computer; a round's start patch from its code; a friend's answer opened after your own submit, with the ops that load it as one undo step ([below](#duels-on-the-command-line-enth-duel)) (`enth.duel-result/1`, `enth.duel-verify/1`, `enth.duel-start/1`, `enth.duel-open/1`) |
 | `enth validate` / `enth migrate` | Check and upgrade patch files |
@@ -950,6 +951,38 @@ Choices and limits, so nobody has to rediscover them:
 - **A static setting per window.** A frame's fit holds the controls still across its window; a control that moves fast inside 120 ms is fitted to its middle, and the played dense curve (`distances.dense`) is usually closer than the static fits (`distances.fit`). A path-dependent sound (a long reverb tail, a delay's echoes of the gesture) is fitted less well.
 - **One note at a time for the descriptors.** `harmonic N` needs one sounding note; a chord's windows report level, centroid and the metric only.
 - **REAPER envelopes are not written.** Writing the curves into a project needs: the receipt's span and lead-in to turn performance time into project time; the macro's host parameter index (the receipt's `envelopes` already map it); one `PARMENV` per macro on the instance with `PT time value shape` points (shape 0 for the ramps, the first point's hold as a point at the span's start), active and visible, replacing only the points inside the span; a carrier's ops applied to the instance's patch first (`enth rpp apply`), which changes the patch fingerprint, as adding an envelope changes the set of host-driven macros it leaves out; and in a running REAPER, a ReaScript doing the same with `InsertEnvelopePoint` and one undo block. The mod wheel stays MIDI CC in its item.
+
+## A record of listening decisions (`enth journal`)
+
+Lane JRN (2026-12-15), the wishlist's "repeated sessions". An audition ends with a choice, and the reason ("more edge in the gap, less under the singer") is lost when the session ends. `enth journal` keeps it in one local file that nothing else in the CLI reads or needs; it is optional and holds no personal field (the reason and tags are the listener's own words), and it makes no network request.
+
+```sh
+# after: enth audition v1.patch.json v2.patch.json ref.wav --note A2 --out clips
+enth journal add --from clips --prefer "B: v2.patch.json" --reason "more edge in the gap, less under the singer" --tag edge,gap
+# or by hand: the take chosen and the ones it beat, as patch and sound files joined by commas
+enth journal add --prefer v2.patch.json,v2.wav --reject v1.patch.json,v1.wav --reason "less mud" \
+     --file take.wav --start 2:42 --len 4 --performance p.perf.json
+enth journal list --tag edge                  # newest first; --patch fp2:… | FILE, --project, --file, --text, --limit, --full
+enth journal find --patch v3.patch.json       # "what did we decide about this patch before?" (fingerprint)
+enth journal find --file take.wav --start 2:44 --len 2   # … about this passage (overlap in seconds)
+enth journal show j-0123456789                # whole, with each file's state: ok, changed, missing
+enth journal forget j-0123456789 --reason "wrong take"
+```
+
+**The file** is `enth-journal.jsonl` in the current folder (beside the project for `add --project` or an `enth rpp audition` manifest, which names one; a read with `--project` falls back to the one beside it), or `--journal FILE`. Each line is one record: a decision (`enth.journal-entry/1`) or a withdrawal (`enth.journal-withdraw/1`). A line is appended under an exclusive file lock in one write (two writers do not interleave; a line torn by a crashed writer is closed before the next one). Nothing is rewritten: `forget` appends a withdrawal, `list` hides the entry (`--withdrawn` shows it). A line that cannot be read, or one of a newer schema, is skipped and reported (`damaged`, and on stderr); a file an entry names that is gone is `missing` in `show`, never an error. Recorded paths are relative to the journal's folder when under it, else absolute, so a project folder with its journal moves as one.
+
+**What an entry holds.** The preferred take and the rejected ones, each a label, a patch (file and `fp2:` fingerprint) and its clips (file and a content hash); the reason; sorted tags; the passage (project or file, start, length); the performance's fingerprint; the manifest it came from; an id (`j-` and ten hex digits of the entry's own FNV-1a 64) and the time (UTC; `--at` sets it for scripts and tests). Fingerprints are taken by the command, never typed: a patch's is `enth rpp`'s definition over its text (the same `fp2:` an `enth rpp audition` records for a candidate), a performance's is the receipt's `fingerprints.perf` or the performance file's (`fnv1a64:`), a clip's is FNV-1a 64 of its bytes. From an `enth.audition/2` manifest, each clip is a take (a `reference` clip is the target and is not recorded as rejected unless named; the first sound-file clip gives the passage); from an `enth.rpp-audition/2` one, each patch is a take with its clips, `--prefer` takes a patch label or a clip label, and the passage is the span asked for, with the audition's performance. Flags override what the manifest gave.
+
+**`find`** matches a patch fingerprint (whole, or its first 8 digits or more) against the preferred and the rejected patches (`patch preferred: v2`, `patch rejected: v1`), a performance fingerprint (`same performance`), and a passage in the same project or file whose seconds overlap `--start`/`--len` (`excerpt overlaps 2 s`; without a window, any passage of that file). Newest first, withdrawn entries left out.
+
+| Exit | Codes | Meaning |
+| --- | --- | --- |
+| 2 | `no_choice`, `empty_reason`, `bad_tag`, `bad_at`, `bad_time`, `bad_excerpt`, `same_take`, `nothing_to_find`, `bad_limit`, `duplicate_entry`, `already_withdrawn` | Something to say first, a malformed flag, or nothing to do |
+| 3 | `unknown_label`, `unknown_entry`, `bad_manifest`, the patch codes | A label or id the manifest or journal lacks; a manifest or patch that cannot be read |
+| 4 | `write_failed` | The journal cannot be written |
+| 5 | `file_not_found` | A journal, patch or clip given by hand is missing |
+
+Left out on purpose: scores or ranking, any sync, a database, and a field for who listened (the file is the listener's). Nothing has been listened to for this lane: it records what a listener says, it does not judge it.
 
 ## Three typical workflows
 
