@@ -164,12 +164,13 @@ pub mod ids {
     pub const JOURNAL_FORGET: &str = "enth.journal-forget/1";
     /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).
     pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
-    /// `enth phrase judge` (lane PHR).
-    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/1";
-    /// `enth phrase rank` (lane PHR).
-    pub const PHRASE_RANK: &str = "enth.phrase-rank/1";
-    /// `enth phrase refine` (lane PHR).
-    pub const PHRASE_REFINE: &str = "enth.phrase-refine/1";
+    /// `enth phrase judge` (lane PHR; `/2` lane JDG: the notes guard's knowledge, shared and processing per window,
+    /// the drowning bound of a protect window).
+    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/2";
+    /// `enth phrase rank` (lane PHR; `/2` lane JDG, as the judge's).
+    pub const PHRASE_RANK: &str = "enth.phrase-rank/2";
+    /// `enth phrase refine` (lane PHR; `/2` lane JDG: `free.macro_base`, the drowning bound).
+    pub const PHRASE_REFINE: &str = "enth.phrase-refine/2";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
