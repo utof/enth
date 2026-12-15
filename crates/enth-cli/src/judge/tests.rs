@@ -28,6 +28,7 @@ fn spec(role: Role, partials: bool, lo: f64, hi: f64) -> WindowSpec {
         weight: 1.0,
         bound_db: 1.5,
         level_bound_db: 1.0,
+        drown_bound_db: 3.0,
         focus: Focus {
             lo_hz: lo,
             hi_hz: hi,
@@ -73,6 +74,33 @@ fn mix(a: &[f32], b: &[f32], gb: f32) -> Vec<f32> {
     a.iter().zip(b).map(|(x, y)| x + gb * y).collect()
 }
 
+/// Nothing known of the instrument.
+static NOTHING: Knowledge = Knowledge {
+    reference: None,
+    alone: false,
+    fx_after: Vec::new(),
+};
+
+/// The target alone (a track).
+static ALONE: Knowledge = Knowledge {
+    reference: None,
+    alone: true,
+    fx_after: Vec::new(),
+};
+
+fn rich() -> Read<'static> {
+    Read::Rich {
+        knowledge: &NOTHING,
+        reference: None,
+    }
+}
+
+fn estimate() -> Notes {
+    Notes::Estimate {
+        differs: Vec::new(),
+    }
+}
+
 fn window(role: Role, partials: bool) -> Window {
     prepare(&[spec(role, partials, 30.0, 16_000.0)], &[voice(F0)])
         .pop()
@@ -83,7 +111,7 @@ fn window(role: Role, partials: bool) -> Window {
 fn identical_is_zero_and_gain_moves_only_the_level() {
     let w = window(Role::Reward, true);
     let x = tone(F0, saw);
-    let a = against(&w, &x, true);
+    let a = against(&w, &x, rich());
     let same = read(&w, &a, &x);
     assert!(same.distance.is_some_and(|d| d < 1e-9), "{same:?}");
     assert!(same.level_db.is_some_and(|l| l.abs() < 1e-6));
@@ -104,14 +132,14 @@ fn identical_is_zero_and_gain_moves_only_the_level() {
 fn a_detuned_candidate_changes_the_notes() {
     let w = window(Role::Reward, true);
     let x = tone(F0, saw);
-    let a = against(&w, &x, true);
+    let a = against(&w, &x, rich());
     let right = read(&w, &a, &x);
     let p = right.pitch.unwrap_or_else(|| unreachable!("pitched"));
     assert!(p.offset_cents.abs() < 3.0 && !p.sub_octave, "{p:?}");
     let off = read(&w, &a, &tone(F0 * math::exp2(40.0 / 1200.0), saw));
     let q = off.pitch.unwrap_or_else(|| unreachable!("pitched"));
     assert!((q.offset_cents - 40.0).abs() < 5.0, "{q:?}");
-    let j = verdict(std::slice::from_ref(&w), vec![off], None);
+    let j = verdict(std::slice::from_ref(&w), vec![off], None, estimate());
     assert!(j.flags.contains(&Flag::NotesChanged), "{:?}", j.flags);
     assert_eq!(j.verdict, Verdict::Rejected);
     assert!(j.guard_penalty > 0.0);
@@ -126,7 +154,7 @@ fn a_second_family_is_found_and_named() {
     let bass = tone(F0, dull);
     let singer = tone(196.0, |k| if k <= 12 { 1.0 } else { 0.0 });
     let x = mix(&bass, &singer, 2.0);
-    let a = against(&w, &x, true);
+    let a = against(&w, &x, rich());
     let o = a.other.as_ref().unwrap_or_else(|| unreachable!("rich"));
     let f = o
         .family
@@ -141,7 +169,7 @@ fn a_second_family_is_found_and_named() {
         "{o:?}"
     );
     // The bass alone: no family, no warning.
-    let a = against(&w, &bass, true);
+    let a = against(&w, &bass, rich());
     let o = a.other.as_ref().unwrap_or_else(|| unreachable!("rich"));
     assert!(o.family.is_none() && !o.dominates, "{o:?}");
 }
@@ -151,7 +179,7 @@ fn band_focus_reads_the_band_and_flags_loudness() {
     let w = prepare(&[spec(Role::Reward, false, 1000.0, 4000.0)], &[]).remove(0);
     assert!(!w.follows_partials());
     let x = tone(F0, saw);
-    let a = against(&w, &x, true);
+    let a = against(&w, &x, rich());
     let same = read(&w, &a, &x);
     assert!(same.distance.is_some_and(|d| d < 1e-9));
     // Energy below the band does not count.
@@ -165,7 +193,7 @@ fn band_focus_reads_the_band_and_flags_loudness() {
         r.drown_db.is_none() && r.distance.is_some_and(|d| d < 1e-6),
         "{r:?}"
     );
-    let j = verdict(std::slice::from_ref(&w), vec![r], None);
+    let j = verdict(std::slice::from_ref(&w), vec![r], None, estimate());
     assert_eq!(j.flags, vec![Flag::Louder]);
     assert_eq!(j.verdict, Verdict::Flagged);
 }
@@ -174,14 +202,20 @@ fn band_focus_reads_the_band_and_flags_loudness() {
 fn protect_holds_the_reference_and_penalises_leaving_it() {
     let w = window(Role::Protect, true);
     let x = tone(F0, saw);
-    let a = against(&w, &x, false);
-    let inside = verdict(std::slice::from_ref(&w), vec![read(&w, &a, &x)], None);
+    let a = against(&w, &x, Read::Plain);
+    let inside = verdict(
+        std::slice::from_ref(&w),
+        vec![read(&w, &a, &x)],
+        None,
+        estimate(),
+    );
     assert_eq!(inside.windows[0].protect_ok, Some(true));
     assert!(inside.penalty.abs() < 1e-12 && inside.verdict == Verdict::Ok);
     let out = verdict(
         std::slice::from_ref(&w),
         vec![read(&w, &a, &tone(F0, dull))],
         None,
+        estimate(),
     );
     assert_eq!(out.windows[0].protect_ok, Some(false));
     assert!(out.penalty > 0.0 && out.verdict == Verdict::Rejected);
@@ -192,12 +226,124 @@ fn the_readings_are_deterministic() {
     let w = window(Role::Reward, true);
     let x = mix(&tone(F0, saw), &tone(196.0, dull), 0.5);
     let y = tone(F0, dull);
-    let a1 = against(&w, &x, true);
-    let a2 = against(&w, &x, true);
+    let a1 = against(&w, &x, rich());
+    let a2 = against(&w, &x, rich());
     // Debug strings: a cell with no gaps has a NaN floor, and NaN != NaN.
     assert_eq!(format!("{a1:?}"), format!("{a2:?}"));
     assert_eq!(
         format!("{:?}", read(&w, &a1, &y)),
         format!("{:?}", read(&w, &a2, &y))
     );
+}
+
+#[test]
+fn a_family_under_the_notes_is_the_instruments_own_only_when_known() {
+    // A sub layer an octave under, made harmonic (a saturator after the instrument does that): its even partials
+    // are every played partial. At 176 Hz the FFT has 15 bins between the played partials, so the family's partials
+    // half-way between them stand clear of their bands (at 110 Hz it has 9.4, and the search's troughs fall inside
+    // them).
+    let hz = 176.0;
+    let w = prepare(&[spec(Role::Reward, true, 30.0, 16_000.0)], &[voice(hz)])
+        .pop()
+        .unwrap_or_else(|| unreachable!("one window"));
+    let x = mix(&tone(hz, saw), &tone(hz / 2.0, saw), 0.5);
+    // Nothing known: another source that follows the notes, its shared partials left out.
+    let a = against(&w, &x, rich());
+    let o = a.other.as_ref().unwrap_or_else(|| unreachable!("rich"));
+    let f = o.family.as_ref().unwrap_or_else(|| {
+        unreachable!("a family: {o:?}, {} of {} ambiguous", a.ambiguous, a.cells)
+    });
+    assert_eq!(f.follows, Some(2), "{f:?}");
+    assert!(a.ambiguous * 2 > a.cells, "{} of {}", a.ambiguous, a.cells);
+    assert!(o.own.is_none(), "{o:?}");
+    let words = o.words.as_deref().unwrap_or("");
+    assert!(
+        words.contains("an octave under the played notes"),
+        "{words}"
+    );
+    // The target is the instrument alone: its own layer, scored.
+    let a = against(
+        &w,
+        &x,
+        Read::Rich {
+            knowledge: &ALONE,
+            reference: None,
+        },
+    );
+    let o = a.other.as_ref().unwrap_or_else(|| unreachable!("rich"));
+    let own = o
+        .own
+        .as_ref()
+        .unwrap_or_else(|| unreachable!("its own: {o:?}"));
+    assert_eq!(own.under, 2, "{own:?}");
+    assert!(o.family.is_none(), "{o:?}");
+    assert_eq!(a.ambiguous, 0);
+    // The reference's own render has it too: the instrument's own, nothing after it.
+    let a = against(
+        &w,
+        &x,
+        Read::Rich {
+            knowledge: &NOTHING,
+            reference: Some(&x),
+        },
+    );
+    let o = a.other.as_ref().unwrap_or_else(|| unreachable!("rich"));
+    assert!(o.own.as_ref().is_some_and(|x| !x.made_after), "{o:?}");
+    assert!(!o.processing && a.ambiguous == 0, "{o:?}");
+    // A reference without it: processing after the instrument may be present.
+    let a = against(
+        &w,
+        &x,
+        Read::Rich {
+            knowledge: &ALONE,
+            reference: Some(&tone(hz, saw)),
+        },
+    );
+    let o = a.other.as_ref().unwrap_or_else(|| unreachable!("rich"));
+    assert!(o.processing, "{o:?}");
+    assert!(
+        o.words
+            .as_deref()
+            .is_some_and(|t| t.contains("processing after the instrument may be present")),
+        "{o:?}"
+    );
+}
+
+#[test]
+fn a_tuning_that_is_the_references_keeps_the_notes() {
+    let w = window(Role::Reward, true);
+    let x = tone(F0, saw);
+    let a = against(&w, &x, rich());
+    // Its patch says it plays the notes: whatever the estimate reads, the notes are kept.
+    let off = read(&w, &a, &tone(F0 * math::exp2(40.0 / 1200.0), saw));
+    let j = verdict(
+        std::slice::from_ref(&w),
+        vec![off.clone()],
+        None,
+        Notes::Kept,
+    );
+    assert!(!j.flags.contains(&Flag::NotesChanged), "{:?}", j.flags);
+    let j = verdict(std::slice::from_ref(&w), vec![off], None, estimate());
+    assert!(j.flags.contains(&Flag::NotesChanged), "{:?}", j.flags);
+}
+
+#[test]
+fn a_protect_window_catches_drowning() {
+    let w = window(Role::Protect, true);
+    let x = tone(F0, saw);
+    let a = against(&w, &x, Read::Plain);
+    let same = verdict(
+        std::slice::from_ref(&w),
+        vec![read(&w, &a, &x)],
+        None,
+        estimate(),
+    );
+    assert!(!same.flags.contains(&Flag::Drowns), "{:?}", same.flags);
+    // A tone a fifth up, 6 dB under: half its partials fall half-way between the played ones.
+    let fill = mix(&x, &tone(F0 * 1.5, saw), 0.5);
+    let r = read(&w, &a, &fill);
+    assert!(r.drown_db.is_some_and(|d| d > 3.0), "{r:?}");
+    let j = verdict(std::slice::from_ref(&w), vec![r], None, estimate());
+    assert!(j.flags.contains(&Flag::Drowns), "{:?}", j.flags);
+    assert_eq!(j.verdict, Verdict::Rejected);
 }
