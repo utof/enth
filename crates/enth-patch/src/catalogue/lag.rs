@@ -7,7 +7,7 @@
 //! - `linear`: a constant rate; `rise` is the time a full-range rise (0 → 100 % of `input`) takes, a smaller step
 //!   proportionally less. The output arrives exactly.
 //! - `exponential`: a one-pole approach with time constant `rise / ln 1000`; `rise` is the time any step takes to come
-//!   within 0.1 % (60 dB) of its target (SuperCollider's `Lag`/`LagUD` convention).
+//!   within 0.1 % (60 dB) of its target (the `Lag`/`LagUD` convention of `SuperCollider`).
 //!
 //! Neutral as added (rule 3): `input` 0 and no route, so the output is 0 and nothing moves until it is routed. The
 //! times run 1 ms to 10 s on a log taper (100 ms at the knob's middle, 5 to 500 ms in its middle half). `input` has no
