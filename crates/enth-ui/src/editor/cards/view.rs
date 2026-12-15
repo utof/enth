@@ -2,7 +2,10 @@
 //! whole editor's at about 5 % of a frame, so nothing is cached). A card is a module instance or a built-in; a
 //! parameter is a `ParamSpec` with its address and plain value. Nothing here is written per module kind.
 
+use std::sync::Arc;
+
 use enth_params::{ParamSpec, Tier};
+use enth_patch::asset::Asset;
 use enth_patch::catalogue::Builtin;
 use enth_patch::{
     ModSource, ModuleId, ModuleInstance, ModuleKind, ParamAddr, Patch, Section, SlotIndex, Target,
@@ -12,6 +15,7 @@ use super::present;
 use crate::editor::add_module::Place;
 use crate::editor::modulate::DropCheck;
 use crate::editor::overlay::{Emphasis, Pointer};
+use crate::editor::sounds::FileState;
 use crate::theme::{Category, Score};
 
 /// Which card: a module by its id, or one of the built-ins. Stable across moves, relabels and layouts.
@@ -132,6 +136,12 @@ pub struct CardView {
     /// One line the card says where its display would be (lane UIB): an asset kind (`attack`, `grain`) with no sound
     /// stored for it, or whose stored sound's data is missing, plays silence, and its card says so.
     pub note: Option<Note>,
+    /// The sound an asset kind plays, when its data is in the patch (lane UIC): the waveform body draws it.
+    pub sound: Option<Arc<Asset>>,
+    /// The card's sound files (lane UIC, [`sounds`](crate::editor::sounds)): what is being read for it and the last
+    /// error. `None` where the editor takes no files (the shell gave it no reader) and on the built-ins; the editor
+    /// fills it in.
+    pub file: Option<FileState>,
 }
 
 /// What a card's one-line note says (lane UIB, [`CardView::note`]).
@@ -168,10 +178,10 @@ impl Note {
     pub fn help(self, module: &ModuleId) -> String {
         match self {
             Note::NoSound => format!(
-                "It plays silence until a sound is stored: enth asset add PATCH SOUND --to {module}"
+                "It plays silence until a sound is stored: drop a sound file here (WAV, AIFF, FLAC, Ogg Vorbis, MP3), or enth asset add PATCH SOUND --to {module}"
             ),
             Note::SoundMissing => format!(
-                "The patch names a sound whose data it does not hold: it plays silence until the sound is added again (enth asset add PATCH SOUND --to {module})"
+                "The patch names a sound whose data it does not hold: it plays silence until the sound is added again (drop the file here, or enth asset add PATCH SOUND --to {module})"
             ),
         }
     }
@@ -211,6 +221,12 @@ impl CardView {
             highlighted: false,
             locked: false,
             note: Note::of(patch, module),
+            sound: module
+                .kind
+                .takes_asset()
+                .then(|| crate::editor::sounds::sound_of(patch, &module.id))
+                .flatten(),
+            file: None,
         }
     }
 
@@ -256,6 +272,8 @@ impl CardView {
             highlighted: false,
             locked: false,
             note: None,
+            sound: None,
+            file: None,
         }
     }
 

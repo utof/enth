@@ -51,6 +51,7 @@ use crate::crash;
 use crate::game;
 use crate::params::EnthParams;
 use crate::presets::{FsStore, Os, SystemEnv};
+use crate::sounds::{SoundWorker, SoundWorkerOwner};
 
 /// The editor nice-plug spawns (the window's size comes from the theme's `size.window.default` token).
 pub fn create(
@@ -62,6 +63,9 @@ pub fn create(
     let theme = Theme::dark();
     let mut glue = Glue::new(&theme);
     glue.presets_mut().set_store(Box::new(FsStore::from_env()));
+    // Lane UIC: sound files dropped on the cards are read on the `enth-sounds` thread.
+    let sounds = SoundWorker::new();
+    glue.sounds_mut().set_reader(Box::new(sounds.clone()));
     create_egui_editor(
         state,
         repaint,
@@ -72,6 +76,7 @@ pub fn create(
             glue,
             theme,
             gui: None,
+            sounds: SoundWorkerOwner(sounds),
         },
     )
 }
@@ -323,6 +328,11 @@ impl Glue {
     pub fn presets_mut(&mut self) -> &mut Presets {
         self.editor.presets_mut()
     }
+
+    /// The editor's sound drops (lane UIC): its reader.
+    pub fn sounds_mut(&mut self) -> &mut enth_ui::editor::sounds::Sounds {
+        self.editor.sounds_mut()
+    }
 }
 
 /// The crash files not offered yet, in the crash folder ([`crash::crash_dir`]), for the editor's notice (lane PBU):
@@ -403,6 +413,8 @@ pub struct EditorApp {
     theme: Theme,
     gui: Option<GuiContext>,
     glue: Glue,
+    /// The `enth-sounds` thread (lane UIC): stopped and joined when the app drops.
+    sounds: SoundWorkerOwner,
 }
 
 /// Forward host writes to nice-plug, **with the session unlocked**: `ParamSetter` may call into the host, which
@@ -440,6 +452,8 @@ impl NiceEguiApp for EditorApp {
         // So does the create thread (lane SK3).
         #[cfg(feature = "create")]
         self.shared.create.set_repaint(Some(egui_ctx.clone()));
+        // And the sound reader (lane UIC).
+        self.sounds.0.set_repaint(Some(egui_ctx.clone()));
         let env = layout_from_env();
         let glue = &mut self.glue;
         let theme = &self.theme;
@@ -471,6 +485,7 @@ impl NiceEguiApp for EditorApp {
         self.shared.game.set_repaint(None);
         #[cfg(feature = "create")]
         self.shared.create.set_repaint(None);
+        self.sounds.0.set_repaint(None);
         glue.close();
         if let Some(gui) = self.gui.take() {
             forward(&gui, &self.params, writes);

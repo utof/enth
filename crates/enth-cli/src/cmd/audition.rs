@@ -285,23 +285,10 @@ fn wav_meta(path: &Path) -> Option<WavMeta> {
 }
 
 pub(crate) fn from_decode(path: &Path, e: &decode::DecodeError) -> CliError {
-    let shown = patchio::show(path);
-    match e.code {
-        "io" => CliError::new(
-            error::EXIT_NOT_FOUND,
-            "file_not_found",
-            e.message.clone(),
-            e.hint.clone(),
-        )
-        .in_file(&shown),
-        "unknown_format" => error::invalid(
-            e.code,
-            format!("{shown} is neither a patch nor a sound file this build reads"),
-            "give patches (*.patch.json) and sound files (WAV, AIFF, FLAC, Ogg Vorbis or MP3)",
-        )
-        .in_file(&shown),
-        code => error::invalid(code, e.message.clone(), e.hint.clone()).in_file(&shown),
-    }
+    error::from_import(enth_import::ImportError::from_decode(
+        &patchio::show(path),
+        e,
+    ))
 }
 
 /// One source as given: its path, start, label and whether it is a patch.

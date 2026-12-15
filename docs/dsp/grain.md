@@ -3,6 +3,7 @@
 - Kind `grain`, discriminant 30 (appended after `attack`, 29), section `generators`, id prefix `grain` (grain1, grain2…), rate voice, **stereo** (an enabled `grain` turns the plan's stereo voice path on, as a `pad` does), 13 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page.
 - The second kind that plays an **audio asset** of the patch (lane TEX part 4, 2026-12-15; [ADR-0008](../adr/0008-patch-assets.md), [assets.md](../assets.md)): it reads a short sound kept inside the patch as a cloud of short grains, for evolving textures, shimmer and smeared pads. The reader is `attack`'s ([attack.md](attack.md), "The reader"); the module is `enth-engine/src/modules/grain.rs`, the parameters `enth-patch/src/catalogue/grain.rs`.
 - **Nobody has listened to it yet.** Everything below is measured, not heard; the comparison kit is [`content/tex/`](../../content/tex/README.md).
+- **In the editor** (lane UIC): drop a sound file on the card to store it (as `enth asset add … --to grain1`); the card draws the sound with `position`, the spread and the grain's size (`length`) as markers to drag ([editor.md](../editor.md#the-waveform-attack-grain-lane-uic)).
 
 ## From the CLI
 

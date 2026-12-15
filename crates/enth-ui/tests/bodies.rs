@@ -842,7 +842,7 @@ fn a_body_kind_is_offered_only_in_the_experimental_section_and_never_generated_o
         .iter()
         .flat_map(|b| b.kinds.iter().copied())
         .collect();
-    assert_eq!(kinds.len(), 4, "{kinds:?}");
+    assert_eq!(kinds.len(), 6, "{kinds:?}");
     for kind in &kinds {
         assert!(kind.is_hidden(), "{kind:?} is listed");
     }

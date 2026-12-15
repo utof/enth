@@ -113,6 +113,22 @@ pub fn failed(code: &str, message: impl Into<String>, hint: impl Into<String>) -
     CliError::new(EXIT_RENDER, code, message, hint)
 }
 
+/// A sound file's error from the code the CLI shares with the editor (`enth-import`, lane UIC), one to one: its kind
+/// is the exit code, and its code, message, hint and file are kept.
+pub fn from_import(e: enth_import::ImportError) -> CliError {
+    let exit = match e.kind {
+        enth_import::Kind::Usage => EXIT_USAGE,
+        enth_import::Kind::Invalid => EXIT_VALIDATION,
+        enth_import::Kind::Failed => EXIT_RENDER,
+        enth_import::Kind::NotFound => EXIT_NOT_FOUND,
+    };
+    let err = CliError::new(exit, &e.code, e.message, e.hint);
+    match e.file {
+        Some(file) => err.in_file(file),
+        None => err,
+    }
+}
+
 /// An input file that cannot be read (exit 5).
 pub fn not_found(path: &str, why: &std::io::Error) -> CliError {
     let missing = why.kind() == std::io::ErrorKind::NotFound;

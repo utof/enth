@@ -5,6 +5,7 @@
 - **The editor** (lane UIB): its card draws the bank as a table of ratio, level and decay per partial (drag a cell, or double-click it to type a value), a plot of the partials at their stretched ratios, and the global controls as knobs (docs/editor.md, "Card bodies").
 - A bank of 16 real sine partials per voice, each with its own **ratio** to the note (0.25 to 32, any value: a glass's 2.32, a bell's doublet 1.0019), **level** (dB) and **decay** (the time to fall 60 dB, or hold), and three global controls: `stretch` (inharmonicity, cents per octave of ratio), `decay_tilt` (higher partials die sooner) and `detune` (a seeded spread per partial). It plays what a single-cycle table cannot: partials that are not harmonics, each dying at its own rate. `spectrum` ([spectrum.md](spectrum.md)) stays the tool for harmonic spectra and morphs between them.
 - Sources: none ported. The complex-rotator recurrence and its renormalisation are textbook; the glass and bell ratios in the kit are from the Csound manual's "Modal Frequency Ratios" (Appendix E, contributed by Scott Lindroth, compiled by John Bower), used as data. The research behind the work is `_local/research/2026-12-14-18-additive-spectral-and-wavetable.md` (local, not in the repo).
+- **In the editor** (lane UIC): a sound file dropped on the table sets its ratios, levels and decays as `enth spectrum FILE --partials partials1` does, one undo step ([editor.md](../editor.md#sound-files-lane-uic)).
 
 ## From the CLI
 
