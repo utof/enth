@@ -750,6 +750,11 @@ impl Voice {
     }
 
     /// Render `N` frames into `out`.
+    ///
+    /// Kept out of line: whether the compiler inlines it into the engine's `Glottis::process` depends on how the
+    /// engine crate falls into codegen units, and inlined it ran 6 % more instructions (the `glottis` cost case,
+    /// 118.6 M against 111.8 M; lane TEX, 2026-12-15, after two new kinds moved it). The same bits either way.
+    #[inline(never)]
     pub fn render<const N: usize>(&mut self, s: &Segment<'_, N>, out: &mut [f32; N]) {
         // 1. The flutter factor at the segment's start (the last segment's end) and end.
         let f0 = if self.flutter_factor.is_nan() {
