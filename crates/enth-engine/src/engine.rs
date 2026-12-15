@@ -70,7 +70,9 @@ const CROSSFADE_SEGMENTS: usize = CROSSFADE_FRAMES / SEG;
 /// `max(1, round(20 · sr / 1000 / 32))` segments, 30 at 48 kHz.
 pub const MONITOR_BYPASS_FADE_MS: f32 = 20.0;
 
-/// Scratch buses, boxed so the engine stays small to move.
+/// Scratch buses, boxed so the engine stays small to move. `Clone` for [`Engine::snapshot`] (the per-voice macro
+/// offsets in `poly` are state; the rest is scratch, copied with it).
+#[derive(Clone)]
 struct Buses {
     voice: VoiceBus,
     /// The right channel of the voice bus, used only while a plan's stereo flag is set (lane SVP).
@@ -273,6 +275,90 @@ impl Engine {
         let (audio, link) = rings(capacity, epoch);
         engine.link = Some(audio);
         (engine, link)
+    }
+
+    /// An offline copy of this engine as it stands between two `process` calls (lane HOK): the plan with every
+    /// module's state (oscillator phases, filter and delay memories, the reverb's lines, every random stream's
+    /// position), the voices, the notes, glides, pitch offsets and expression lanes, the smoothers and the route depth
+    /// ramps, the modulator outputs, the per-voice macro offsets, the tempo, the segment grid and its position, the
+    /// one-segment FIFO and the events still waiting for their segment boundary, and the counters. Fed the same blocks
+    /// and events from here on, the copy renders exactly the bits this engine would; it can be copied again, any number
+    /// of times.
+    ///
+    /// Immutable tables (wavetables, a `pad`'s bank, a `spectrum`'s or a `glottis`'s tables) are shared, not copied.
+    /// The copy has no command ring and no telemetry tap: it is an offline engine, as [`Engine::new`] builds (a
+    /// crossfade in progress runs to its end, and its replaced plan stays held). **Allocates** (the plan, the buses,
+    /// the event queue): call it from the main thread or an offline render, never from the audio thread. Nothing in
+    /// [`Engine::process`] changes for it.
+    #[must_use]
+    pub fn snapshot(&self) -> Engine {
+        // Every field by name, so a field added later does not compile until this says how it is copied.
+        let Self {
+            render_seed,
+            plan,
+            old,
+            xfade_seg,
+            link: _,
+            voices,
+            notes,
+            glide,
+            key_pitch,
+            pitch,
+            expression,
+            zones,
+            buses,
+            fifo,
+            queue,
+            position,
+            next_segment,
+            segments,
+            monitor_bypass,
+            bypass_level,
+            bypass_segments,
+            host_slots,
+            tempo_bpm,
+            poly_active,
+            poly_dirty,
+            tap: _,
+            tap_silent,
+            stale_events,
+            swaps,
+            crossfades,
+            non_finite,
+        } = self;
+        Engine {
+            render_seed: *render_seed,
+            plan: plan.clone(),
+            old: old.clone(),
+            xfade_seg: *xfade_seg,
+            link: None,
+            voices: voices.clone(),
+            notes: notes.clone(),
+            glide: glide.clone(),
+            key_pitch: key_pitch.clone(),
+            pitch: pitch.clone(),
+            expression: expression.clone(),
+            zones: *zones,
+            buses: buses.clone(),
+            fifo: fifo.clone(),
+            queue: queue.clone(),
+            position: *position,
+            next_segment: *next_segment,
+            segments: *segments,
+            monitor_bypass: *monitor_bypass,
+            bypass_level: *bypass_level,
+            bypass_segments: *bypass_segments,
+            host_slots: *host_slots,
+            tempo_bpm: *tempo_bpm,
+            poly_active: *poly_active,
+            poly_dirty: *poly_dirty,
+            tap: None,
+            tap_silent: *tap_silent,
+            stale_events: *stale_events,
+            swaps: *swaps,
+            crossfades: *crossfades,
+            non_finite: *non_finite,
+        }
     }
 
     /// Attach a telemetry tap ([`crate::tap`]), replacing any previous one. **Main thread**, before the engine goes

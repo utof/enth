@@ -9,11 +9,16 @@
 //!   move on it, so the search fixes it per run and switches it between runs
 //!   ([`neighbours`](FreeSet::neighbours)).
 //!
-//! A point becomes a patch only through ops (`Op::SetParam`, applied as one transaction), as AGENTS.md requires, so
-//! a candidate is always a valid patch.
+//! - A **macro axis** (lane HOK, [`FreeSet::new_with_macros`]) is a macro knob's position, 0–1 ([`MACRO_VALUE`],
+//!   linear), searched like a continuous parameter. Macro axes come after the continuous parameters in a point's
+//!   continuous vector, in the order given; a set without them is exactly the set it always was.
+//!
+//! A point becomes a patch only through ops (`Op::SetParam`, and `Op::SetMacro` for a macro, applied as one
+//! transaction), as AGENTS.md requires, so a candidate is always a valid patch.
 
 use enth_params::{Kind, ParamSpec};
-use enth_patch::{Op, ParamAddr, Patch, apply_all};
+use enth_patch::catalogue::MACRO_VALUE;
+use enth_patch::{MacroIndex, Op, ParamAddr, Patch, apply_all};
 
 use super::SearchError;
 
@@ -46,22 +51,42 @@ pub struct Axis {
     pub start: f32,
 }
 
+/// One free macro knob (lane HOK): searched on its position, 0–1, like a continuous parameter, and set with
+/// `Op::SetMacro`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MacroAxis {
+    /// Which macro.
+    pub index: MacroIndex,
+    /// Its position in the start patch.
+    pub start: f32,
+}
+
+impl MacroAxis {
+    /// The range and scale it is searched on: the macro value's own ([`MACRO_VALUE`]: 0–1, linear).
+    #[must_use]
+    pub fn spec(&self) -> &'static ParamSpec {
+        &MACRO_VALUE
+    }
+}
+
 /// A point of the search space: the normalised position on every continuous axis and the chosen value index on
 /// every categorical axis, each in [`FreeSet`] order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Point {
-    /// Normalised positions, one per continuous axis.
+    /// Normalised positions, one per continuous axis: the continuous parameters, then the macro axes.
     pub cont: Vec<f64>,
     /// Indices into [`AxisKind::Categorical::values`], one per categorical axis.
     pub cat: Vec<usize>,
 }
 
-/// The parameters a match may move, in the order they were given (duplicates dropped).
+/// The parameters a match may move, in the order they were given (duplicates dropped), and the macro knobs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FreeSet {
     axes: Vec<Axis>,
     cont: Vec<usize>,
     cat: Vec<usize>,
+    /// The macro axes, after the continuous parameters in a point's continuous vector.
+    macros: Vec<MacroAxis>,
     /// Per categorical axis (in [`categorical`](Self::categorical) order): for an **interval axis** ([`FreeSet::with_intervals`]),
     /// the value indices the probe tries first; `None` for an ordinary categorical axis, whose every value is probed.
     probe: Vec<Option<Vec<usize>>>,
@@ -98,6 +123,20 @@ impl FreeSet {
     /// [`SearchError::UnknownParam`] for an address `start` lacks, [`SearchError::NoFreeParameters`] for an empty
     /// list.
     pub fn new(start: &Patch, addrs: &[ParamAddr]) -> Result<FreeSet, SearchError> {
+        FreeSet::new_with_macros(start, addrs, &[])
+    }
+
+    /// The free set of `addrs` and the macro knobs `macros` in `start` (lane HOK): as [`FreeSet::new`], plus a
+    /// macro axis per macro (duplicates dropped), each searched on its position like a continuous parameter, after
+    /// the continuous parameters in a point. Either list may be empty, not both. With no macros, `FreeSet::new`.
+    ///
+    /// # Errors
+    /// As [`FreeSet::new`]; [`SearchError::NoFreeParameters`] when both lists are empty.
+    pub fn new_with_macros(
+        start: &Patch,
+        addrs: &[ParamAddr],
+        macros: &[MacroIndex],
+    ) -> Result<FreeSet, SearchError> {
         let mut axes: Vec<Axis> = Vec::new();
         for addr in addrs {
             if axes.iter().any(|a| &a.addr == addr) {
@@ -119,7 +158,17 @@ impl FreeSet {
                 start: value,
             });
         }
-        if axes.is_empty() {
+        let mut knobs: Vec<MacroAxis> = Vec::new();
+        for &index in macros {
+            if knobs.iter().any(|m| m.index == index) {
+                continue;
+            }
+            knobs.push(MacroAxis {
+                index,
+                start: start.macros[index.get()].value,
+            });
+        }
+        if axes.is_empty() && knobs.is_empty() {
             return Err(SearchError::NoFreeParameters);
         }
         let cont = (0..axes.len())
@@ -133,6 +182,7 @@ impl FreeSet {
             axes,
             cont,
             cat,
+            macros: knobs,
             probe,
         })
     }
@@ -202,6 +252,7 @@ impl FreeSet {
             axes,
             cont,
             cat,
+            macros: self.macros.clone(),
             probe,
         }
     }
@@ -232,10 +283,35 @@ impl FreeSet {
         FreeSet::new(start, &addrs)
     }
 
-    /// Every axis, in order.
+    /// Every parameter axis, in order (the macro axes are [`macros`](Self::macros)).
     #[must_use]
     pub fn axes(&self) -> &[Axis] {
         &self.axes
+    }
+
+    /// The macro axes, in order: continuous axes `continuous().len()..n_continuous()` of a point.
+    #[must_use]
+    pub fn macros(&self) -> &[MacroAxis] {
+        &self.macros
+    }
+
+    /// The length of a point's continuous vector: the continuous parameters, then the macro axes.
+    #[must_use]
+    pub fn n_continuous(&self) -> usize {
+        self.cont.len() + self.macros.len()
+    }
+
+    /// The range and scale of continuous axis `k` of a point (`k < n_continuous()`), and its parameter's address
+    /// (`None` for a macro axis).
+    #[must_use]
+    pub fn continuous_axis(&self, k: usize) -> Option<(&'static ParamSpec, Option<&ParamAddr>)> {
+        match self.cont.get(k) {
+            Some(&i) => Some((self.axes[i].spec, Some(&self.axes[i].addr))),
+            None => self
+                .macros
+                .get(k - self.cont.len())
+                .map(|m| (m.spec(), None)),
+        }
     }
 
     /// The addresses, in order.
@@ -249,19 +325,20 @@ impl FreeSet {
         self.axes.iter().any(|a| &a.addr == addr)
     }
 
-    /// How many axes.
+    /// How many axes: parameters and macros.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.axes.len()
+        self.axes.len() + self.macros.len()
     }
 
     /// Always false: a free set has at least one axis.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.axes.is_empty()
+        self.len() == 0
     }
 
-    /// The continuous axes (indices into [`axes`](Self::axes)), in order.
+    /// The continuous parameter axes (indices into [`axes`](Self::axes)), in order; the macro axes follow them in a
+    /// point ([`n_continuous`](Self::n_continuous)).
     #[must_use]
     pub fn continuous(&self) -> &[usize] {
         &self.cont
@@ -283,6 +360,11 @@ impl FreeSet {
                 .cont
                 .iter()
                 .map(|&i| f64::from(self.axes[i].spec.to_norm(value(&self.axes[i]))))
+                .chain(
+                    self.macros
+                        .iter()
+                        .map(|m| f64::from(m.spec().to_norm(patch.macros[m.index.get()].value))),
+                )
                 .collect(),
             cat: self
                 .cat
@@ -310,6 +392,11 @@ impl FreeSet {
                 .cont
                 .iter()
                 .map(|&i| f64::from(self.axes[i].spec.to_norm(value(i))))
+                .chain(
+                    self.macros
+                        .iter()
+                        .map(|m| f64::from(m.spec().to_norm(m.start))),
+                )
                 .collect(),
             cat: self
                 .cat
@@ -324,12 +411,12 @@ impl FreeSet {
         }
     }
 
-    /// The patch for a point: `base` with every free parameter set through one transaction of `SetParam` ops.
-    /// `None` if the transaction fails (the point names a value the patch refuses; cannot happen for points made by
-    /// this set from the patch it was built on).
+    /// The patch for a point: `base` with every free parameter set through one transaction of `SetParam` ops (and
+    /// `SetMacro` for the macro axes, after them). `None` if the transaction fails (the point names a value the
+    /// patch refuses; cannot happen for points made by this set from the patch it was built on).
     #[must_use]
     pub fn apply(&self, base: &Patch, point: &Point) -> Option<Patch> {
-        let mut ops = Vec::with_capacity(self.axes.len());
+        let mut ops = Vec::with_capacity(self.len());
         for (k, &i) in self.cont.iter().enumerate() {
             let a = &self.axes[i];
             let u = point.cont.get(k).copied().unwrap_or(0.5).clamp(0.0, 1.0) as f32;
@@ -355,6 +442,22 @@ impl FreeSet {
                     value: *v,
                 });
             }
+        }
+        for (m, knob) in self.macros.iter().enumerate() {
+            let u = point
+                .cont
+                .get(self.cont.len() + m)
+                .copied()
+                .unwrap_or(0.5)
+                .clamp(0.0, 1.0) as f32;
+            // As a parameter: a macro at its base position keeps its exact value.
+            if knob.spec().to_norm(base.macros[knob.index.get()].value) == u {
+                continue;
+            }
+            ops.push(Op::SetMacro {
+                index: knob.index,
+                value: knob.spec().from_norm(u),
+            });
         }
         let mut patch = base.clone();
         apply_all(&mut patch, &ops).ok()?;
@@ -496,6 +599,73 @@ mod tests {
             .unwrap();
         assert_eq!(clamped.value(&addr("osc1.semi")), Some(48.0));
         assert_eq!(clamped.value(&addr("env1.attack")), Some(0.0));
+    }
+
+    #[test]
+    fn a_macro_axis_is_continuous_and_comes_after_the_parameters() {
+        let mut p = Patch::init();
+        p.macros[2].value = 0.25;
+        let m = |i: usize| MacroIndex::new(i).unwrap();
+        let addrs = [addr("osc1.wave"), addr("osc1.semi"), addr("env1.attack")];
+        // Without macros, the set `new` gives.
+        assert_eq!(
+            FreeSet::new_with_macros(&p, &addrs, &[]).unwrap(),
+            FreeSet::new(&p, &addrs).unwrap()
+        );
+        let free = FreeSet::new_with_macros(&p, &addrs, &[m(2), m(0), m(2)]).unwrap();
+        // The duplicate is dropped; the parameters keep their places; the macros follow the continuous ones.
+        assert_eq!(free.len(), 5);
+        assert_eq!(free.continuous(), &[1, 2]);
+        assert_eq!(free.categorical(), &[0]);
+        assert_eq!(free.n_continuous(), 4);
+        assert_eq!(
+            free.macros(),
+            &[
+                MacroAxis {
+                    index: m(2),
+                    start: 0.25
+                },
+                MacroAxis {
+                    index: m(0),
+                    start: 0.0
+                }
+            ]
+        );
+        // Its range: the macro value's, 0–1 linear.
+        let (spec, at) = free.continuous_axis(2).unwrap();
+        assert_eq!((spec.key, at), ("value", None));
+        assert_eq!((spec.to_norm(0.25), spec.from_norm(0.75)), (0.25, 0.75));
+        assert_eq!(
+            free.continuous_axis(1).unwrap().1,
+            Some(&addr("env1.attack"))
+        );
+        assert!(free.continuous_axis(4).is_none());
+        let pt = free.start_point();
+        assert_eq!(pt, free.point_of(&p));
+        assert_eq!(&pt.cont[2..], &[0.25, 0.0]);
+        // The start round-trips with no op for a macro left in place; a moved one is `SetMacro`, clamped to 0–1.
+        assert_eq!(free.apply(&p, &pt).unwrap(), p);
+        let mut moved_pt = pt.clone();
+        moved_pt.cont[2] = 0.6;
+        moved_pt.cont[3] = 1.7;
+        let moved = free.apply(&p, &moved_pt).unwrap();
+        assert_eq!((moved.macros[2].value, moved.macros[0].value), (0.6, 1.0));
+        assert_eq!(moved.macros[1], p.macros[1]);
+        assert_eq!(free.point_of(&moved).cont[2], f64::from(0.6f32));
+        let mut same = p.clone();
+        same.macros[2].value = 0.6;
+        same.macros[0].value = 1.0;
+        assert_eq!(moved, same, "the parameters stay where they were");
+        // Macros alone are a set; nothing at all is not.
+        let only = FreeSet::new_with_macros(&p, &[], &[m(7)]).unwrap();
+        assert_eq!((only.len(), only.n_continuous()), (1, 1));
+        assert!(only.axes().is_empty() && !only.is_empty());
+        assert_eq!(
+            FreeSet::new_with_macros(&p, &[], &[]).unwrap_err(),
+            SearchError::NoFreeParameters
+        );
+        // Interval axes keep the macros.
+        assert_eq!(free.with_intervals(&[]).macros(), free.macros());
     }
 
     #[test]

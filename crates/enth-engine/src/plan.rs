@@ -60,6 +60,7 @@ use crate::stereo::{StartCx, StereoMode, StereoPath};
 static MACRO_SPECS: [ParamSpec; MACRO_SOURCES] = [MACRO_VALUE; MACRO_SOURCES];
 
 /// One module in a plan, with what the engine needs to run it.
+#[derive(Clone)]
 pub(crate) struct Slot<M> {
     pub module: M,
     /// The module id (for state carry and diagnostics).
@@ -147,7 +148,10 @@ impl Output {
     }
 }
 
-/// A compiled patch: what the audio thread runs. Build one with [`compile`].
+/// A compiled patch: what the audio thread runs. Build one with [`compile`]. `Clone` copies every module's state and
+/// shares the immutable tables (lane HOK: [`Engine::snapshot`](crate::Engine::snapshot)); it allocates, so never on
+/// the audio thread.
+#[derive(Clone)]
 pub struct Plan {
     pub(crate) cfg: PrepareCfg,
     /// Set by [`Link::send_plan`](crate::swap::Link::send_plan); 0 for a plan the engine starts with.

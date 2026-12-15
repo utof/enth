@@ -24,6 +24,10 @@
 //! - **The four DSP rules** (AGENTS.md): transcendentals only through `enth_dsp::util::math` (pinned `libm`); no
 //!   `mul_add`; a fixed summation order; denormals flushed in code (`enth_dsp::util::flush::flush` on every write
 //!   into a feedback path or recursive state, at least once per segment). Never read or set FTZ/DAZ.
+//! - **State is `Clone`** (lane HOK): the offline renderer's snapshot ([`Engine::snapshot`](crate::Engine::snapshot))
+//!   clones the plan, and a clone must render exactly what the original would. So a module holds its state by value
+//!   (no cell, no shared mutable buffer); a large table it never writes after `new` goes behind an `Arc` and is
+//!   shared. The dispatch enums derive `Clone`, so a kind whose type is not `Clone` does not compile.
 //! - **Generators overwrite** `io[v]` for every active voice (the engine sums them in patch order); per-voice
 //!   effects transform `io[v]` in place; global processors transform `left`/`right` in place.
 
