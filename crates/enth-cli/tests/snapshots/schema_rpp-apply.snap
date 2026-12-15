@@ -1,5 +1,6 @@
 ---
 source: crates/enth-cli/tests/schemas.rs
+assertion_line: 36
 expression: v
 ---
 {
@@ -15,6 +16,15 @@ expression: v
         "chain": {
           "description": "Which chain holds it: `track`, `take`, `input` (record input FX), `master` or `chain` (an FX chain file).",
           "type": "string"
+        },
+        "container": {
+          "description": "When it is inside a REAPER 7 FX container: the FX index of each container around it in its chain, outermost\nfirst (`[1]`: inside the container that is FX 1 of the track's chain). Left out when it is in none (lane FXB,\n2026-12-15, additive within version 2). `rpp apply`, `automate` and `audition` refuse such an instance\n(`in_container`) until the format is checked against REAPER.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
         },
         "envelopes": {
           "description": "The parameters its automation envelopes drive, as the project names them (`0:macro_1`, …): they keep\nplaying over whatever patch is written.",
@@ -39,7 +49,7 @@ expression: v
           ]
         },
         "fx_index": {
-          "description": "Its place in its chain, from 0 (REAPER's FX index on a track).",
+          "description": "Its place in its chain, from 0 (REAPER's FX index on a track); inside an FX container, its place in the\ncontainer.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -172,6 +182,13 @@ expression: v
     "lines": {
       "$ref": "#/$defs/RppLinesOut",
       "description": "The lines of the file replaced (`first` from 1, how many before and after); every other line is the project's."
+    },
+    "new_kinds": {
+      "description": "The module kinds the candidate uses that the instance's patch did not, sorted (`[\"chorus\", \"wt\"]`): the plugin\nin the project must be a build that knows them, or it plays its init patch while this apply still reads back as\nverified (F2 of the second review). Left out when there are none (lane FXB, 2026-12-15, additive within\nversion 2).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "notes": {
       "description": "What the owner should know.",

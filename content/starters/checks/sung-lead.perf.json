@@ -43,6 +43,11 @@
    "value": 0.75
   },
   {
+   "control": "macro5",
+   "time_s": 0.8,
+   "value": 0.75
+  },
+  {
    "control": "modwheel",
    "time_s": 0.9,
    "value": 0.7559055089950562
