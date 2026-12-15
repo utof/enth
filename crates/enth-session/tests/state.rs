@@ -1049,3 +1049,36 @@ fn the_mpe_mode_is_saved_only_when_it_is_on() {
         );
     }
 }
+
+/// Lane UIA: the editor's "Experimental modules" switch is `ui.experimental`, an optional field with a default
+/// (state version 1): omitted while off, so every state that never turned it on keeps its bytes (the v1 fixtures
+/// above are unchanged); written as `"experimental":true` when on, read back, and ignored by an older build (unknown
+/// fields are). Turning it on through `SessionEdit` marks the project dirty once, like the MIDI menu; setting what is
+/// already set is not a change.
+#[test]
+fn the_experimental_switch_is_saved_only_when_on() {
+    let off = InstanceState::default();
+    assert!(!off.ui.experimental);
+    assert!(!off.to_json().contains("experimental"), "{}", off.to_json());
+    let mut on = InstanceState::default();
+    on.ui.experimental = true;
+    let text = on.to_json();
+    assert!(text.contains(r#""advanced":false,"experimental":true}"#), "{text}");
+    let (back, version) = InstanceState::from_json(&text).unwrap();
+    assert_eq!((back, version), (on.clone(), 1));
+    // A state from before the field reads as off.
+    let (old, _) = InstanceState::from_json(&read(STATE_VERSION, "default", "enth")).unwrap();
+    assert!(!old.ui.experimental);
+
+    let mut session = Session::default();
+    session.drain_requests().for_each(drop);
+    let mut ui = session.instance().ui.clone();
+    ui.experimental = true;
+    enth_session::SessionEdit::set_ui(&mut session, ui.clone());
+    let requests: Vec<ShellRequest> = session.drain_requests().collect();
+    assert_eq!(requests, vec![ShellRequest::InstanceEdited]);
+    assert!(session.save_instance().contains(r#""experimental":true"#));
+    enth_session::SessionEdit::set_ui(&mut session, ui);
+    assert_eq!(session.drain_requests().count(), 0, "no change, no request");
+    assert!(!session.history().can_undo(), "not an undo step");
+}

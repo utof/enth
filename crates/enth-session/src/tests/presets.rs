@@ -104,6 +104,44 @@ fn a_preset_load_is_one_undo_step_whatever_it_changes() {
     }
 }
 
+/// Lane UIA: every starting patch (`content/starters`, a preset source of its own) loads through a store exactly like a
+/// factory preset: one undo step, no host write, the host shown the patch's values (lane PLG), the project marked
+/// dirty, the bookmark on its `starter:` key.
+#[test]
+fn every_starter_loads_like_a_factory_preset() {
+    use crate::presets::{MemStore, PresetStore, Source, load_from, parse_preset, starter_files};
+    let store = MemStore::default();
+    let keys: Vec<PresetKey> = starter_files().into_iter().map(|f| f.key).collect();
+    assert!(keys.len() >= 7, "{keys:?}");
+    for key in keys {
+        assert_eq!(key.source, Source::Starter);
+        let (mut session, _engine) = live(patch());
+        session.drain_requests().for_each(drop);
+        let start = session.patch().clone();
+        let loaded = load_from(&mut session, &store, &key).unwrap();
+        assert!(loaded.changed && loaded.undoable, "{key}");
+        assert_eq!(loaded.applied.host_writes, 0, "{key}");
+        let requests = kinds(&mut session);
+        assert!(requests.contains(&"show"), "{key}: {requests:?}");
+        assert!(requests.contains(&"dirty"), "{key}: {requests:?}");
+        assert!(!requests.contains(&"host"), "{key}: {requests:?}");
+        let mut want = parse_preset(&key, &store.read_text(&key).unwrap()).unwrap();
+        want.engine.clone_from(&start.engine);
+        assert!(same(session.patch(), &want), "{key}: the patch is the starter");
+        assert_eq!(
+            session
+                .instance()
+                .preset
+                .as_ref()
+                .and_then(crate::presets::PresetState::last_key),
+            Some(key.clone())
+        );
+        assert_eq!(session.undo(), Ok(true), "{key}");
+        assert!(same(session.patch(), &start), "{key}: one undo step");
+        assert!(!session.history().can_undo(), "{key}");
+    }
+}
+
 #[test]
 fn a_load_its_undo_and_its_redo_make_no_host_writes_and_mark_the_project_dirty() {
     let (mut session, _engine) = live(patch());

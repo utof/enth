@@ -129,6 +129,10 @@ pub struct CardView {
     /// A lesson step locks this module as a whole (lane LUI): the lock glyph on its title row; every parameter is
     /// locked too. False outside a lesson.
     pub locked: bool,
+    /// An `attack` or `grain` module without its sound (lane UIA): silent. Its title row says "No sound" (or "Sound
+    /// missing") where other cards name their kind, and its tooltip names the command that adds one. `None` for every
+    /// other module and for one whose sound is there.
+    pub sound: Option<crate::editor::experimental::SoundState>,
 }
 
 impl CardView {
@@ -164,6 +168,7 @@ impl CardView {
             hinted: false,
             highlighted: false,
             locked: false,
+            sound: crate::editor::experimental::sound_state(patch, module),
         }
     }
 
@@ -208,6 +213,7 @@ impl CardView {
             hinted: false,
             highlighted: false,
             locked: false,
+            sound: None,
         }
     }
 
@@ -260,8 +266,11 @@ impl CardView {
     }
 
     /// The text after the title: the header enum's item ("Saw", "Low-pass"), or "Amp env" for the amplitude
-    /// envelope.
+    /// envelope; "No sound" or "Sound missing" for a silent `attack` or `grain` (lane UIA, [`CardView::sound`]).
     pub fn kind_text(&self) -> Option<&'static str> {
+        if let Some(sound) = self.sound {
+            return Some(sound.label());
+        }
         if self.amp_env {
             return Some("Amp env");
         }

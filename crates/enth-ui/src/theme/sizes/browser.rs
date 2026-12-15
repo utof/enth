@@ -22,6 +22,9 @@ pub struct BrowserSizes {
     pub folder_column: f32,
     /// The author column, at the right end; the tags take what is left between the folder and the author.
     pub author_column: f32,
+    /// The Starters tab's macros column ("Vowel, Breath, Effort, Vibrato"; lane UIA), where the other tabs put the
+    /// folder; the plain line takes the rest of the row.
+    pub macros_column: f32,
     /// The Save dialog's card, centred over the body.
     pub dialog_width: f32,
     /// The crash notice in the body's lower right corner ("enth stopped unexpectedly last time").
@@ -37,6 +40,7 @@ impl BrowserSizes {
             name_column: 240.0,
             folder_column: 140.0,
             author_column: 140.0,
+            macros_column: 300.0,
             dialog_width: 480.0,
             notice_width: 380.0,
         }

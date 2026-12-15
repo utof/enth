@@ -1086,10 +1086,141 @@ fn the_embedded_factory_presets_are_the_files_of_content_presets() {
         assert_eq!(presets::factory_text(&file.key), Some(file.text.as_str()));
     }
     assert_eq!(presets::factory_text(&PresetKey::user("Init")), None);
-    // The default store serves exactly these.
+    // The default store serves exactly these as its factory presets (and the starters beside them, lane UIA).
     let lib = MemStore::default().scan();
-    assert_eq!(lib.entries().len() + lib.problems().len(), embedded.len());
+    let factory = lib
+        .entries()
+        .iter()
+        .filter(|e| e.key.source == Source::Factory)
+        .count();
+    assert_eq!(factory, embedded.len());
     assert_eq!(lib.problems(), []);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The starting patches (lane UIA): a source of their own, never among the factory presets
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The starters on disk, read at test time (lane VIA changes their bytes; nothing here pins them): (file stem, text).
+fn starters_on_disk() -> Vec<(String, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/starters");
+    let mut files: Vec<(String, String)> = fs::read_dir(&root)
+        .expect("content/starters exists")
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let stem = name.strip_suffix(presets::FILE_SUFFIX)?.to_owned();
+            (!name.starts_with('.') && e.path().is_file())
+                .then(|| (stem, fs::read_to_string(e.path()).unwrap()))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn the_starters_are_embedded_as_their_own_source_and_never_as_factory_presets() {
+    let disk = starters_on_disk();
+    assert!(disk.len() >= 7, "the seven starting patches: {disk:?}");
+    let embedded = presets::starter_files();
+    let keys: Vec<String> = embedded.iter().map(|f| f.key.path.clone()).collect();
+    let stems: Vec<String> = disk.iter().map(|(s, _)| s.clone()).collect();
+    assert_eq!(keys, stems, "build.rs embeds content/starters/*.patch.json, the top level only");
+    for (file, (_, text)) in embedded.iter().zip(&disk) {
+        assert_eq!(file.key.source, Source::Starter);
+        assert_eq!(&file.text, text, "{}", file.key);
+        assert_eq!(presets::starter_text(&file.key), Some(text.as_str()));
+        assert_eq!(presets::factory_text(&PresetKey::factory(&file.key.path)), None);
+        let patch = presets::parse_preset(&file.key, &file.text).unwrap();
+        let named = patch.macros.iter().filter(|m| m.name.is_some()).count();
+        assert!(named >= 4, "{}: {named} named macros", file.key);
+    }
+    // The factory list is exactly content/presets: no starter, and no hidden module kind in any factory preset, so
+    // nothing that draws from it (the Init patch, the lessons' studies, the tools) can meet one.
+    for file in presets::factory_files() {
+        assert_eq!(file.key.source, Source::Factory);
+        assert!(!keys.contains(&file.key.path), "{} is a starter", file.key);
+        let patch = presets::parse_preset(&file.key, &file.text).unwrap();
+        for (_, m) in patch.modules() {
+            assert!(!m.kind.is_hidden(), "{}: {} is hidden", file.key, m.kind);
+        }
+    }
+    assert_eq!(presets::starter_text(&PresetKey::factory("sung-lead")), None);
+    assert_eq!(presets::starter_text(&PresetKey::user("sung-lead")), None);
+}
+
+#[test]
+fn starter_keys_have_one_text_form_and_cannot_be_written() {
+    let key = PresetKey::parse("starter:sung-lead").unwrap();
+    assert_eq!(key, PresetKey::starter("sung-lead"));
+    assert_eq!(key.to_text(), "starter:sung-lead");
+    assert!(Source::Starter.read_only());
+    assert_eq!(Source::Starter.label(), "Starters");
+    let mut store = MemStore::default();
+    assert_eq!(
+        store.write_text(&key, "x", true),
+        Err(PresetError::ReadOnly { key: key.clone() })
+    );
+    assert!(store.read_text(&key).is_ok(), "the default store serves the embedded starters");
+    // A store made with its own factory list has no starters until it is given some.
+    let bare = MemStore::with_factory(Vec::new());
+    assert_eq!(bare.read_text(&key), Err(PresetError::NotFound { key }));
+    // Favorites keep a starter's key like any other.
+    let mut favorites = Favorites::default();
+    favorites.set(&PresetKey::starter("mallet"), true);
+    let text = favorites.to_json();
+    assert!(text.contains("\"starter:mallet\""), "{text}");
+    assert_eq!(Favorites::from_json(&text).unwrap(), favorites);
+}
+
+#[test]
+fn the_library_lists_factory_then_starters_then_user_and_finds_a_starter_by_macro() {
+    let mut store = MemStore::default();
+    store.put_user("Mine/Wobble", &init_patch().to_json());
+    let lib = store.scan();
+    let sources: Vec<Source> = lib.entries().iter().map(|e| e.key.source).collect();
+    let mut sorted = sources.clone();
+    sorted.sort();
+    assert_eq!(sources, sorted, "factory, then starters, then the user's");
+    assert!(sources.contains(&Source::Starter));
+    // Each starter's entry carries its named macros, in macro order, read from the file.
+    for (stem, text) in starters_on_disk() {
+        let key = PresetKey::starter(&stem);
+        let entry = lib.get(&key).unwrap_or_else(|| panic!("{key} is listed"));
+        let patch = enth_patch::file::load(&text).unwrap().patch;
+        let named: Vec<String> = patch.macros.iter().filter_map(|m| m.name.clone()).collect();
+        assert_eq!(entry.macros, named, "{key}");
+        // By name, and by each macro's name.
+        let by_name = lib.search(&Query {
+            text: entry.title().to_owned(),
+            ..Query::default()
+        });
+        assert_eq!(by_name.first().map(|e| &e.key), Some(&key), "{key} by name");
+        for name in &entry.macros {
+            let hits = lib.search(&Query {
+                text: name.clone(),
+                source: Some(Source::Starter),
+                ..Query::default()
+            });
+            assert!(
+                hits.iter().any(|e| e.key == key),
+                "{key} by its macro {name:?}: {:?}",
+                titles(&hits)
+            );
+        }
+    }
+    // The source filter keeps the starters apart.
+    let only = lib.search(&Query {
+        source: Some(Source::Starter),
+        ..Query::default()
+    });
+    assert!(only.iter().all(|e| e.key.source == Source::Starter));
+    assert_eq!(only.len(), starters_on_disk().len());
+    let factory = lib.search(&Query {
+        source: Some(Source::Factory),
+        ..Query::default()
+    });
+    assert!(factory.iter().all(|e| e.key.source == Source::Factory));
 }
 
 fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) {

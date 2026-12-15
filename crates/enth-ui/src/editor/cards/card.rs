@@ -200,9 +200,17 @@ impl<'a> Card<'a> {
                 out,
             );
             add_module::rename_field(ui, t, view, response.header.rect, out);
+            // Lane UIA: a silent `attack` or `grain` says on its title row's tooltip why, and the command that adds a
+            // sound.
+            let header = match (view.sound, &view.key) {
+                (Some(sound), CardKey::Module(module)) => response
+                    .header
+                    .on_hover_text(crate::editor::experimental::sound_hint(sound, module)),
+                _ => response.header,
+            };
             CardOutput {
                 rect: response.rect,
-                header: response.header,
+                header,
                 menu: response.menu,
             }
         })

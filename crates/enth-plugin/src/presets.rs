@@ -24,7 +24,8 @@
 //! # The folder store
 //!
 //! [`FsStore`] scans the user folder for `*.patch.json` (recursively, a bounded number of files, folders and bytes;
-//! dot files, dot folders and symbolic links to folders are skipped), serves the embedded factory presets read-only,
+//! dot files, dot folders and symbolic links to folders are skipped), serves the embedded factory presets and starting
+//! patches read-only (lane UIA: the starters are their own source, `starter:<name>`),
 //! and writes a saved preset as exactly `Patch::to_json()`: into a temporary dot file beside the target, then a
 //! rename, so a crash mid-write leaves the old file or none. Favorites are `favorites.json` in the user folder
 //! (beside the presets, not a preset). A name that matches an existing file ignoring case counts as existing on every
@@ -37,7 +38,7 @@ use std::path::{Path, PathBuf};
 
 use enth_session::presets::{
     FAVORITES_FILE, FILE_SUFFIX, Favorites, Library, PresetError, PresetKey, PresetStore,
-    RawPreset, Source, factory_files, factory_text, valid_path,
+    RawPreset, Source, factory_files, factory_text, starter_files, starter_text, valid_path,
 };
 
 /// How deep the scan goes below the user folder.
@@ -377,6 +378,7 @@ fn write_atomic(target: &Path, text: &str) -> io::Result<()> {
 impl PresetStore for FsStore {
     fn scan(&mut self) -> Library {
         let mut files = factory_files();
+        files.extend(starter_files());
         if let Some(dir) = &self.dir {
             FsStore::walk(dir, "", 0, &mut files);
             self.favorites = FsStore::read_favorites(dir);
@@ -387,6 +389,11 @@ impl PresetStore for FsStore {
     fn read_text(&self, key: &PresetKey) -> Result<String, PresetError> {
         if key.source == Source::Factory {
             return factory_text(key)
+                .map(str::to_owned)
+                .ok_or_else(|| PresetError::NotFound { key: key.clone() });
+        }
+        if key.source == Source::Starter {
+            return starter_text(key)
                 .map(str::to_owned)
                 .ok_or_else(|| PresetError::NotFound { key: key.clone() });
         }
@@ -771,7 +778,10 @@ mod tests {
             store.read_text(&PresetKey::user("x")),
             Err(PresetError::NoUserFolder)
         );
-        assert_eq!(store.scan().entries().len(), factory_files().len());
+        assert_eq!(
+            store.scan().entries().len(),
+            factory_files().len() + starter_files().len()
+        );
     }
 
     #[test]
@@ -938,6 +948,22 @@ mod tests {
         assert_eq!(
             store.read_text(&factory),
             Err(PresetError::NotFound { key: factory })
+        );
+        // The starting patches (lane UIA) are served from the build, never from the folder, and are read-only.
+        for file in starter_files() {
+            assert_eq!(store.read_text(&file.key).as_deref(), Ok(file.text.as_str()));
+            assert_eq!(
+                store.write_text(&file.key, "x", true),
+                Err(PresetError::ReadOnly {
+                    key: file.key.clone()
+                })
+            );
+            assert!(store.scan().get(&file.key).is_some(), "{} is listed", file.key);
+        }
+        let gone = PresetKey::starter("no-such-starter");
+        assert_eq!(
+            store.read_text(&gone),
+            Err(PresetError::NotFound { key: gone })
         );
         for bad in ["../escape", "a/../../b", "/abs", "a\\b", ""] {
             let key = PresetKey::user(bad);

@@ -1886,6 +1886,7 @@ fn prefs() -> enth_session::UiState {
         layout: "grid".to_owned(),
         scale_percent: 150,
         advanced: true,
+        experimental: false,
     }
 }
 

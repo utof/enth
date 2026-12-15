@@ -216,6 +216,12 @@ pub struct UiState {
     pub scale_percent: u16,
     /// Show advanced-tier parameters.
     pub advanced: bool,
+    /// The Add menus also offer the hidden module kinds, in their own "Experimental" part (lane UIA): the Synth
+    /// editor only, never in Recreate mode or a lesson, and never anything a generator, a challenge or the bank sees.
+    /// Off by default and **omitted when off**, so a state that never turned it on saves the same bytes as before the
+    /// field existed (state version 1: an optional field with a default), and older builds ignore it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub experimental: bool,
 }
 
 impl Default for UiState {
@@ -224,6 +230,7 @@ impl Default for UiState {
             layout: "lanes".to_owned(),
             scale_percent: 100,
             advanced: false,
+            experimental: false,
         }
     }
 }

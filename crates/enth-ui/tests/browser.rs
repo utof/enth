@@ -726,3 +726,159 @@ fn reaper_points_hit_their_controls() {
     assert_eq!(h.state().session.patch().meta.name, "reaper-test roundtrip");
     assert_eq!(h.state().host_writes(), 0);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The starting patches (lane UIA): a tab of their own, found by name and by a macro's name, loaded like a preset,
+// kept out of Recreate mode and lessons. The patches are the embedded ones (`content/starters`, read by the build);
+// nothing here pins their names or macros, which lane VIA may change.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The test store with the embedded starting patches beside its own presets.
+fn starters_store() -> MemStore {
+    store().with_starters(enth_session::presets::starter_files())
+}
+
+/// The starters' entries, as the browser's library lists them.
+fn starter_entries(h: &Harness<'_, App>) -> Vec<enth_session::PresetEntry> {
+    h.state()
+        .editor
+        .presets()
+        .library()
+        .unwrap()
+        .entries()
+        .iter()
+        .filter(|e| e.key.source == enth_session::Source::Starter)
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn the_starters_tab_lists_each_starter_with_its_macros_and_a_plain_line() {
+    use enth_ui::editor::browser::starters;
+    let mut h = harness_with(starters_store(), false);
+    browse(&mut h);
+    let entries = starter_entries(&h);
+    assert_eq!(entries.len(), enth_session::presets::starter_files().len());
+    assert!(entries.len() >= 7, "the seven starting patches");
+    click(&mut h, "Starters");
+    assert_eq!(h.state().editor.presets().tab(), Tab::Starters);
+    let shown: Vec<PresetKey> = h
+        .state_mut()
+        .editor
+        .presets_mut()
+        .list()
+        .iter()
+        .map(|e| e.key.clone())
+        .collect();
+    let keys: Vec<PresetKey> = entries.iter().map(|e| e.key.clone()).collect();
+    assert_eq!(shown, keys, "the tab holds the starters, in browsing order");
+    for entry in &entries {
+        assert!(entry.macros.len() >= 4, "{}: {:?}", entry.key, entry.macros);
+        assert_eq!(starters::macros(entry), entry.macros.join(", "));
+        let line = starters::line(entry).unwrap();
+        assert!(!line.is_empty(), "{}", entry.key);
+        assert!(
+            h.query_by_label(entry.title()).is_some(),
+            "{}: a row by its name",
+            entry.key
+        );
+    }
+    // The seven of 2026-12-15 have a plain line written for them, not the patch's own description.
+    for path in [
+        "bell-glass",
+        "bent-bass",
+        "choir-pad",
+        "mallet",
+        "morph-lead",
+        "plucked-string",
+        "sung-lead",
+    ] {
+        assert!(starters::has_line(path), "{path}");
+    }
+    // A store without starters has no such tab.
+    let mut bare = harness();
+    browse(&mut bare);
+    assert!(bare.query_by_label("Starters").is_none());
+}
+
+#[test]
+fn search_finds_a_starter_by_its_name_and_by_a_macros_name() {
+    let mut h = harness_with(starters_store(), false);
+    browse(&mut h);
+    for entry in starter_entries(&h) {
+        search(&mut h, entry.title());
+        let first = h.state_mut().editor.presets_mut().list().first().cloned();
+        assert_eq!(first.map(|e| e.key), Some(entry.key.clone()), "by name");
+        for name in &entry.macros {
+            search(&mut h, name);
+            let found = h
+                .state_mut()
+                .editor
+                .presets_mut()
+                .list()
+                .iter()
+                .any(|e| e.key == entry.key);
+            assert!(found, "{} by its macro {name:?}", entry.key);
+        }
+    }
+}
+
+#[test]
+fn a_starter_loads_like_a_preset_in_one_undo_step_with_no_host_writes() {
+    let mut h = harness_with(starters_store(), false);
+    browse(&mut h);
+    click(&mut h, "Starters");
+    let entry = starter_entries(&h).into_iter().next().unwrap();
+    let start = h.state().session.patch().clone();
+    h.state_mut().requests.clear();
+    click(&mut h, entry.title());
+    assert_eq!(h.state().last(), Some(entry.key.clone()));
+    assert_eq!(h.state().session.patch().meta.name, entry.meta.name);
+    assert_eq!(h.state_mut().depth(), 1, "one undo step");
+    assert_eq!(h.state().host_writes(), 0);
+    assert_eq!(h.state().edited(), 1, "the project is dirty");
+    assert!(
+        h.state().requests.contains(&ShellRequest::ShowPatch),
+        "the host is shown the patch's values (lane PLG)"
+    );
+    assert!(h.query_by_label(&format!("Preset {}", entry.title())).is_some());
+    h.state_mut().session.undo().unwrap();
+    assert!(enth_patch::canon::identical(h.state().session.patch(), &start));
+}
+
+#[test]
+fn a_restricted_browser_lists_no_starter_and_refuses_to_load_one() {
+    let mut h = harness_with(starters_store(), false);
+    browse(&mut h);
+    click(&mut h, "Starters");
+    let key = starter_entries(&h)[0].key.clone();
+    let before = h.state().session.patch().clone();
+    // What the editor does each frame in Recreate mode or a lesson (tests/recreate.rs and tests/learn_panel.rs show
+    // that it does): here directly, with no frame between.
+    let app = h.state_mut();
+    let presets = app.editor.presets_mut();
+    presets.set_restricted(true);
+    assert_eq!(presets.tab(), Tab::All, "the Starters tab gives way");
+    assert!(!presets.tabs().contains(&Tab::Starters));
+    assert!(
+        presets
+            .list()
+            .iter()
+            .all(|e| e.key.source != enth_session::Source::Starter)
+    );
+    for intent in [
+        PresetIntent::Load {
+            key: key.clone(),
+            close: false,
+        },
+        PresetIntent::Audition(key.clone()),
+    ] {
+        app.editor
+            .apply(&mut app.session, vec![enth_ui::editor::cards::Intent::Preset(intent)], true);
+        assert!(app.editor.presets().message().is_some_and(|m| m.error));
+    }
+    assert!(enth_patch::canon::identical(app.session.patch(), &before));
+    // Unrestricted again, the tab and the load are back.
+    app.editor.presets_mut().set_restricted(false);
+    assert!(app.editor.presets().tabs().contains(&Tab::Starters));
+}

@@ -433,3 +433,45 @@ fn reaper_points_hit_their_controls() {
     );
     hits(&h, "Next", NEXT);
 }
+
+/// Lane UIA: a live lesson ignores the instance's "Experimental modules" switch. With it on, the lesson's Add menu is
+/// the regular one (the whole accessibility tree with the menu open is the one the switch off gives: no switch, no
+/// "Experimental" submenu), and the browser keeps the starters out.
+#[test]
+fn a_lesson_ignores_the_experimental_switch() {
+    use enth_ui::editor::experimental;
+    let mut trees = Vec::new();
+    for on in [false, true] {
+        let mut h = harness();
+        if on {
+            h.state_mut().session.set_ui(enth_session::UiState {
+                experimental: true,
+                ..enth_session::UiState::default()
+            });
+        }
+        start(&mut h);
+        assert!(h.state().editor.presets().restricted(), "a live lesson");
+        click(&mut h, "+ Add");
+        let tree: Vec<String> = h
+            .query_all_by(|_| true)
+            .map(|n| {
+                let n = n.accesskit_node();
+                format!(
+                    "{:?} {:?} {:?} {}",
+                    n.role(),
+                    n.label(),
+                    n.value(),
+                    n.is_disabled()
+                )
+            })
+            .collect();
+        for word in [experimental::HEADING, experimental::SWITCH] {
+            assert!(
+                !tree.iter().any(|n| n.contains(&format!("{word:?}"))),
+                "switch {on}: {word:?} in a lesson's Add menu"
+            );
+        }
+        trees.push(tree);
+    }
+    assert_eq!(trees[0], trees[1], "a lesson's Add menu, switch off and on");
+}

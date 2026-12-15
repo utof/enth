@@ -1,7 +1,7 @@
 //! Component snapshots of the preset browser (lane PBU), rendered on lavapipe only (tests/common): the header's
 //! "◀ Name ▶ Browse Save" with an edited preset, the browse panel and the Save dialog over the body at the default
-//! window, 1200 × 800. One PNG each; the interactions are asserted on the session in `tests/browser.rs`, never on
-//! these pixels.
+//! window, 1200 × 800, and (lane UIA) the Starters tab. One PNG each; the interactions are asserted on the session in
+//! `tests/browser.rs`, never on these pixels.
 //!
 //! Update after a deliberate change, then look at every changed PNG:
 //! `UPDATE_SNAPSHOTS=1 cargo test -p enth-ui --test browser_snapshots`.
@@ -71,12 +71,88 @@ fn store() -> MemStore {
     store
 }
 
+/// The starting patches as of 2026-12-15 (name, tags, macro names), as a fixture: the Starters tab's snapshot shows
+/// these, so a later change to the real files (`content/starters`, lane VIA) changes no picture here. Their keys are
+/// the real ones, so the rows show the plain lines the browser keeps for them.
+const STARTERS: [(&str, &str, &[&str], [&str; 4]); 7] = [
+    (
+        "bell-glass",
+        "Bell Glass",
+        &["bell", "keys"],
+        ["Hardness", "Damping", "Inharmonic", "Size"],
+    ),
+    (
+        "bent-bass",
+        "Bent Bass",
+        &["bass"],
+        ["Edge", "Sub", "Pluck", "Tone"],
+    ),
+    (
+        "choir-pad",
+        "Choir Pad",
+        &["pad", "vocal"],
+        ["Vowel", "Ensemble", "Brightness", "Swell"],
+    ),
+    (
+        "mallet",
+        "Mallet",
+        &["pluck", "keys"],
+        ["Position", "Damping", "Stiffness", "Body"],
+    ),
+    (
+        "morph-lead",
+        "Morph Lead",
+        &["lead"],
+        ["Morph", "Tone", "Edge", "Attack"],
+    ),
+    (
+        "plucked-string",
+        "Plucked String",
+        &["pluck", "guitar"],
+        ["Position", "Damping", "Stiffness", "Body"],
+    ),
+    (
+        "sung-lead",
+        "Sung Lead",
+        &["lead", "vocal"],
+        ["Vowel", "Breath", "Effort", "Vibrato"],
+    ),
+];
+
+/// The fixture starters, as files of the `starter:` source.
+fn starters() -> Vec<RawPreset> {
+    STARTERS
+        .iter()
+        .map(|(path, name, tags, macros)| {
+            let mut patch = preset(name, tags, "enth", "");
+            for (m, macro_name) in patch.macros.iter_mut().zip(macros) {
+                m.name = Some((*macro_name).to_owned());
+            }
+            RawPreset {
+                key: PresetKey::starter(*path),
+                text: patch.to_json(),
+            }
+        })
+        .collect()
+}
+
 /// The whole editor at the default window with a preset loaded and then edited, after `intents` were applied.
 fn editor_snapshot(results: &mut SnapshotResults, name: &str, intents: Vec<PresetIntent>) {
+    editor_snapshot_of(results, name, store(), intents, None);
+}
+
+/// [`editor_snapshot`] over `store`, then a click on the control labelled `click` (a tab) when one is given.
+fn editor_snapshot_of(
+    results: &mut SnapshotResults,
+    name: &str,
+    store: MemStore,
+    intents: Vec<PresetIntent>,
+    click: Option<&str>,
+) {
     let theme = Theme::dark();
     let t = theme.clone();
     let mut editor = Editor::new(&theme);
-    editor.presets_mut().set_store(Box::new(store()));
+    editor.presets_mut().set_store(Box::new(store));
     let mut session = Session::new(Patch::init());
     let apply = |editor: &mut Editor, session: &mut Session, intents: Vec<PresetIntent>| {
         editor.apply(
@@ -121,6 +197,10 @@ fn editor_snapshot(results: &mut SnapshotResults, name: &str, intents: Vec<Prese
         (editor, session),
     );
     h.run();
+    if let Some(label) = click {
+        egui_kittest::kittest::Queryable::get_by_label(&h, label).click();
+        h.run();
+    }
     h.snapshot(name);
     results.extend_harness(&mut h);
 }
@@ -173,5 +253,13 @@ fn browser_snapshots() {
         vec![PresetIntent::Browse(true)],
     );
     editor_snapshot(&mut results, "browser_save", vec![PresetIntent::OpenSave]);
+    // Lane UIA: the Starters tab, a row per starter with its macros and its plain line.
+    editor_snapshot_of(
+        &mut results,
+        "browser_starters",
+        store().with_starters(starters()),
+        vec![PresetIntent::Browse(true)],
+        Some("Starters"),
+    );
     results.unwrap();
 }
