@@ -1,6 +1,6 @@
 //! **Owner: lane PHR** (2026-12-15). The spec `enth phrase` reads (`enth.phrase-spec/1`) and the objects its three
-//! subcommands print: `enth.phrase-judge/3` (one patch over the windows), `enth.phrase-rank/3` (several, in order,
-//! with why each loses) and `enth.phrase-refine/4` (a search with the judge as its objective). The judge itself is
+//! subcommands print: `enth.phrase-judge/4` (one patch over the windows), `enth.phrase-rank/4` (several, in order,
+//! with why each loses) and `enth.phrase-refine/5` (a search with the judge as its objective). The judge itself is
 //! `crate::judge` (its docs give the readings and their thresholds). Numbers are rounded to 4 significant digits as
 //! everywhere except `ops`, which replays exactly.
 //!
@@ -10,6 +10,10 @@
 //! another source's (`other.own`), protect windows have a drowning bound (`drown_bound_db`), and refine lists the
 //! bases it moved under a macro (`free.macro_base`). The spec stays `/1`: `target_fx_after` and a window's
 //! `drown_bound_db` are optional, so every `/1` spec reads as before.
+//!
+//! **Lane FXJ** (2026-12-15, the judging review's findings) made judge and rank `/4` and refine `/5`: the notes guard
+//! can be decided by the patch's own tuning (`notes` `exact`, `notes_cents`), and a window's guards say whether the
+//! patch sounds an octave over the notes (`octave_up`).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -341,6 +345,9 @@ pub struct GuardsOut {
     pub pitch_offset_cents: Option<f64>,
     /// The patch has energy half-way between the harmonics: it sounds an octave under the notes too.
     pub sub_octave: Option<bool>,
+    /// The notes' odd harmonics (the fundamental, 3, 5, ...) sit 20 dB or more under their even ones in the patch: it
+    /// sounds an octave over the notes (`/4`, lane FXJ). Read on the notes' harmonics, not with a model (false there).
+    pub octave_up: Option<bool>,
     /// The reference's pitch offset (cents).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference_pitch_offset_cents: Option<f64>,
@@ -461,8 +468,14 @@ pub struct PhraseScoreOut {
     /// Every flag, once.
     pub flags: Vec<String>,
     /// What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as
-    /// written, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).
+    /// written, so `notes_changed` never fires), `exact` (`/4`, lane FXJ: its own tuning sizes how far every note
+    /// moved, `notes_cents`, whatever the estimate reads) or `estimate` (the pitch read from its sound).
     pub notes: String,
+    /// With `notes` `exact`: how far its own tuning moves every note, cents (from the reference's, or without one
+    /// from the performance's; an octave up is +1200). `notes_changed` fires past 20; the guard adds half a point per
+    /// cent past 20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes_cents: Option<f64>,
     /// What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tuning_differs: Vec<String>,
@@ -472,11 +485,12 @@ pub struct PhraseScoreOut {
 // The three objects
 // ---------------------------------------------------------------------------------------------------------------
 
-/// `enth.phrase-judge/3`: one patch over the windows of a phrase.
+/// `enth.phrase-judge/4`: one patch over the windows of a phrase.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseJudgeOut {
-    /// `enth.phrase-judge/3` (`/3`, lane GFD: `guard_penalty` and `objective` in `overall` and `reference_score`).
+    /// `enth.phrase-judge/4` (`/3`, lane GFD: `guard_penalty` and `objective` in `overall` and `reference_score`;
+    /// `/4`, lane FXJ: `notes` `exact` with `notes_cents`, `guards.octave_up`).
     pub schema: String,
     /// The patch judged.
     pub patch: String,
@@ -555,11 +569,12 @@ pub struct WindowBestOut {
     pub distance: Option<f64>,
 }
 
-/// `enth.phrase-rank/3`: several patches over the windows, best first, with why each loses.
+/// `enth.phrase-rank/4`: several patches over the windows, best first, with why each loses.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseRankOut {
-    /// `enth.phrase-rank/3` (`/3`, lane GFD: `guard_penalty` and `objective` in every `overall`).
+    /// `enth.phrase-rank/4` (`/3`, lane GFD: `guard_penalty` and `objective` in every `overall`; `/4`, lane FXJ, as
+    /// the judge's).
     pub schema: String,
     /// The target.
     pub target: PhraseTargetOut,
@@ -720,12 +735,13 @@ pub struct RefineWindowOut {
     pub flags: Vec<String>,
 }
 
-/// `enth.phrase-refine/4`: a patch refined with the phrase judge as the objective.
+/// `enth.phrase-refine/5`: a patch refined with the phrase judge as the objective.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseRefineOut {
-    /// `enth.phrase-refine/4` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,
-    /// `macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`).
+    /// `enth.phrase-refine/5` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,
+    /// `macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`; `/5`, lane FXJ: the
+    /// judge's `/4` scores).
     pub schema: String,
     /// The start patch.
     pub start: String,

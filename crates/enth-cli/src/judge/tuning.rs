@@ -63,6 +63,8 @@ enum Size {
     Sign,
     /// No size (a toggle, a wobble).
     Plain,
+    /// No size of its own: what it does is in its layer's `cents` (an `osc`'s `sync` to the first).
+    InLayer,
     /// Whether a component sounds (`heard`) or rings (`rings`): 0 or 1.
     Heard,
 }
@@ -102,7 +104,7 @@ impl Entry {
                 "{:+} cents: below 0 it rings an octave under",
                 if v < 0.0 { -1200.0 } else { 1200.0 }
             )),
-            Size::Hz | Size::Plain | Size::Heard => None,
+            Size::Hz | Size::Plain | Size::InLayer | Size::Heard => None,
         };
         match size {
             Some(s) => format!("{} {w} -> {v} ({s})", self.addr),
@@ -235,6 +237,7 @@ impl Tuning {
                     },
                     // The master ignores its own sync.
                     How::SyncToFirst if master.is_some_and(|x| x.id == m.id) => continue,
+                    How::SyncToFirst => Size::InLayer,
                     How::Wobble => {
                         if on && v != 0.0 {
                             wobbles.push(format!(
@@ -565,6 +568,66 @@ impl Tuning {
             .map(|l| format!("{} ({} cents)", l.id, l.cents.round()))
             .collect()
     }
+
+    /// How far `self` (a candidate) moves every note from where `other` (the reference) plays it, in cents, when the
+    /// two patches say so exactly (lane FXJ, rv3 F1): every layer moved by one size (`osc1.semi 0 -> 12`: +1200), or
+    /// else the layers' common fundamental moved (a saw and its octave layer both an octave up). `None` when nothing
+    /// sizes the move: a kind the table does not classify, a route, glide or wobble that differs, a value of no size
+    /// that differs, or layers with no common fundamental. A layer added an octave over the note moves nothing (0).
+    pub fn exact_move(&self, other: &Tuning) -> Option<f64> {
+        if !self.unknown.is_empty() || !other.unknown.is_empty() || self.movers != other.movers {
+            return None;
+        }
+        let sized = |a: &Tuning, b: &Tuning| {
+            a.values.iter().all(|v| {
+                v.size != Size::Plain || b.values.iter().find(|w| w.addr == v.addr).is_none_or(|w| v.same(w))
+            })
+        };
+        if !sized(self, other) || !sized(other, self) {
+            return None;
+        }
+        let same = self.layers.len() == other.layers.len()
+            && self
+                .layers
+                .iter()
+                .zip(&other.layers)
+                .all(|(a, b)| a.id == b.id && a.keytrack == b.keytrack && a.rings == b.rings);
+        if same && let Some(d) = one_size(self.layers.iter().zip(&other.layers).map(|(a, b)| a.cents - b.cents)) {
+            return Some(d);
+        }
+        let (a, b) = (self.fundamental()?, other.fundamental()?);
+        Some(1200.0 * enth_dsp::util::math::log2(a / b))
+    }
+
+    /// Without a reference: where the patch plays every note against the performance's, in cents, when its own
+    /// parameters say so exactly (lane FXJ, rv3 F1): every layer follows the note fully and nothing moves the pitch,
+    /// and either every layer sits at one offset (`osc1.semi 12`: +1200) or the layers have a common fundamental.
+    /// `None` otherwise (and for a patch that plays the notes as written: [`Tuning::plays_the_notes`] decides first).
+    pub fn exact_from_the_notes(&self) -> Option<f64> {
+        if !self.unknown.is_empty() || !self.movers.is_empty() || !self.layers.iter().all(Layer::follows) {
+            return None;
+        }
+        if let Some(c) = one_size(self.layers.iter().map(|l| l.cents)) {
+            return Some(c);
+        }
+        Some(1200.0 * enth_dsp::util::math::log2(self.fundamental()?))
+    }
+
+    /// The common fundamental of the layers as a ratio of the played note, when every layer follows the note fully
+    /// and snaps to a ratio ([`Tuning::common_fundamental`] with none left out); `None` without layers.
+    fn fundamental(&self) -> Option<f64> {
+        if self.layers.is_empty() || !self.layers.iter().all(|l| l.follows() && snap(l.cents).is_some()) {
+            return None;
+        }
+        self.common_fundamental()
+            .map(|(p, q)| f64::from(p) / f64::from(q))
+    }
+}
+
+/// The one size every value has (within a hundredth of a cent); `None` for none or for sizes that differ.
+fn one_size(mut it: impl Iterator<Item = f64>) -> Option<f64> {
+    let first = it.next()?;
+    it.all(|x| (x - first).abs() <= 0.01).then_some(first)
 }
 
 fn heard_words(addr: &str, now: bool, new: bool) -> String {

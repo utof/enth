@@ -85,6 +85,9 @@ pub const FAMILY_MIN_SHARE: f64 = 0.01;
 pub const NOTES_CENTS: f64 = 20.0;
 /// A sub-octave counts when the half-way points hold energy within this many dB of the partials.
 const SUB_OCTAVE_DB: f64 = -15.0;
+/// An octave up counts when the notes' odd harmonics (the fundamental, 3, 5, ...) hold this many dB under their even
+/// ones or less (lane FXJ, rv3 F1): a sound with only the even harmonics of a note plays the octave above it.
+const OCTAVE_UP_DB: f64 = -20.0;
 /// `louder` beyond this many dB over the target's partials.
 pub const LOUDER_DB: f64 = 3.0;
 /// ... and this many dB over the reference, when there is one.
@@ -1871,6 +1874,9 @@ pub struct Pitch {
     pub offset_cents: f64,
     /// Energy at the half-way points between harmonics: it plays an octave under the notes too.
     pub sub_octave: bool,
+    /// The notes' odd harmonics [`OCTAVE_UP_DB`] under their even ones: it plays an octave over them (lane FXJ). Read
+    /// on the harmonics of the notes only (not with a model), from odd ones no other note's partial sits near.
+    pub octave_up: bool,
 }
 
 fn pitch_of(w: &Window, m: &Measured) -> Option<Pitch> {
@@ -1884,6 +1890,8 @@ fn pitch_of(w: &Window, m: &Measured) -> Option<Pitch> {
     // harmonic is never taken for it), its frequency refined by a parabola through the log powers.
     let mut devs: Vec<f64> = Vec::new();
     let (mut on_mean, mut on_n, mut half_mean, mut half_n) = (0.0, 0usize, 0.0, 0usize);
+    // The strongest power near the notes' odd and even harmonics (the octave-up check).
+    let (mut odd, mut odd_n, mut even, mut even_n) = (0.0, 0usize, 0.0, 0usize);
     for (f, fr) in frames.iter().enumerate() {
         let p = &m.power[f];
         let mut found: Vec<(f64, f64)> = Vec::new();
@@ -1903,6 +1911,19 @@ fn pitch_of(w: &Window, m: &Measured) -> Option<Pitch> {
             }
             on_mean += bv.max(0.0);
             on_n += 1;
+            if c.part == 0 && c.room.is_none() {
+                if c.k % 2 == 0 {
+                    even += bv.max(0.0);
+                    even_n += 1;
+                } else if !fr
+                    .cells
+                    .iter()
+                    .any(|o| o.voice != c.voice && (o.hz - c.hz).abs() <= span + bin)
+                {
+                    odd += bv.max(0.0);
+                    odd_n += 1;
+                }
+            }
             // A maximum on the edge of the range lies outside it.
             if bb == a || bb == z || bv <= 0.0 {
                 continue;
@@ -1933,9 +1954,15 @@ fn pitch_of(w: &Window, m: &Measured) -> Option<Pitch> {
     let on_avg = on_mean / on_n.max(1) as f64;
     let half_avg = half_mean / half_n.max(1) as f64;
     let sub_octave = half_n > 0 && on_avg > 0.0 && db10(half_avg / on_avg) >= SUB_OCTAVE_DB;
+    let (odd_avg, even_avg) = (odd / odd_n.max(1) as f64, even / even_n.max(1) as f64);
+    let octave_up = odd_n >= 3
+        && even_n >= 3
+        && even_avg > 0.0
+        && db10(odd_avg.max(1e-30) / even_avg) <= OCTAVE_UP_DB;
     Some(Pitch {
         offset_cents: offset,
         sub_octave,
+        octave_up,
     })
 }
 
@@ -2160,7 +2187,7 @@ pub enum Flag {
     /// The same sound as the reference in every reward window, only at another level.
     GainOnly,
     /// Its pitch moved more than [`NOTES_CENTS`] from the performance (or the reference), or it gained or lost a
-    /// sub-octave.
+    /// sub-octave or an octave up: by its own tuning's exact size ([`Notes::Exact`]), or else by the estimate.
     NotesChanged,
     /// It puts [`DROWN_DB`] more energy between the partials than the target has there (and than the reference does,
     /// with one; a protect window: its `drown_bound_db` more than the reference).
@@ -2266,7 +2293,8 @@ pub enum BoundKind {
     ProtectLevel,
     /// How far the notes moved from the reference's, cents, at most [`NOTES_CENTS`] (`notes_changed`).
     NotesCents,
-    /// 1 when the sub-octave differs from the reference's, at most 0 (`notes_changed`).
+    /// 1 when the sub-octave or the octave up differs from the reference's, at most 0 (`notes_changed`; with an
+    /// exact size the octaves are in [`BoundKind::NotesCents`] and this is 0).
     NotesOctave,
     /// How far the focus drowns past its allowance, dB, below 0 (`drowns`: 0 or more rejects).
     Drowns,
@@ -2385,11 +2413,19 @@ pub struct Judgement {
 }
 
 /// What the candidate's own patch says about its notes, read before any estimate (lane JDG; [`tuning`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Notes {
     /// Its tuning is the reference's (or, without a reference, it plays the notes as written): the performance's
     /// notes are its notes, so `notes_changed` never fires whatever the spectrum suggests.
     Kept,
+    /// Its tuning differs, and its own parameters size the move exactly (lane FXJ, rv3 F1: every layer moved by one
+    /// size, or their common fundamental; [`tuning::Tuning::exact_move`]): that size decides, not the estimate.
+    Exact {
+        /// What differs, in words (`osc1.semi 0 -> 12 (+1200 cents)`).
+        differs: Vec<String>,
+        /// How far every note moved (cents; an octave up is +1200).
+        cents: f64,
+    },
     /// Its tuning differs, or nothing says it plays the notes as written: the pitch estimate decides.
     Estimate {
         /// What differs, in words (`osc1.fine 0 -> 45`).
@@ -2463,28 +2499,35 @@ pub fn verdict(
                 }
             }
         }
-        if let Some(p) = r.pitch
-            && notes != Notes::Kept
-        {
-            let (ro, rs) = rf
-                .and_then(|x| x.pitch)
-                .map_or((0.0, false), |x| (x.offset_cents, x.sub_octave));
-            let moved = (p.offset_cents - ro).abs();
-            bounds.push(Bound {
-                kind: BoundKind::NotesCents,
-                value: moved,
-                limit: NOTES_CENTS,
-            });
-            bounds.push(Bound {
-                kind: BoundKind::NotesOctave,
-                value: if p.sub_octave == rs { 0.0 } else { 1.0 },
-                limit: 0.0,
-            });
-            if moved > NOTES_CENTS || p.sub_octave != rs {
-                flags.push(Flag::NotesChanged);
+        if let Some(p) = r.pitch {
+            // Its own tuning sizes the move exactly: that decides (an octave is 1200 cents, in the cents bound).
+            // Otherwise the estimate: its offset, and the octaves it gained or lost against the reference's.
+            let (moved, octaves) = match &notes {
+                Notes::Kept => (None, false),
+                Notes::Exact { cents, .. } => (Some(cents.abs()), false),
+                Notes::Estimate { .. } => {
+                    let (ro, rs, ru) = rf
+                        .and_then(|x| x.pitch)
+                        .map_or((0.0, false, false), |x| (x.offset_cents, x.sub_octave, x.octave_up));
+                    (Some((p.offset_cents - ro).abs()), p.sub_octave != rs || p.octave_up != ru)
+                }
+            };
+            if let Some(moved) = moved {
+                bounds.push(Bound {
+                    kind: BoundKind::NotesCents,
+                    value: moved,
+                    limit: NOTES_CENTS,
+                });
+                bounds.push(Bound {
+                    kind: BoundKind::NotesOctave,
+                    value: if octaves { 1.0 } else { 0.0 },
+                    limit: 0.0,
+                });
+                if moved > NOTES_CENTS || octaves {
+                    flags.push(Flag::NotesChanged);
+                }
+                guard += 0.5 * (moved - NOTES_CENTS).max(0.0) + if octaves { 10.0 } else { 0.0 };
             }
-            guard +=
-                0.5 * (moved - NOTES_CENTS).max(0.0) + if p.sub_octave == rs { 0.0 } else { 10.0 };
         }
         // Relative to the reference too when there is one: a patch is not drowning the mix by doing what the
         // current patch already does. A protect window compares with the reference's own render already, against

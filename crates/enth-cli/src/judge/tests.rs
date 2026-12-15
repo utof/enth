@@ -148,6 +148,52 @@ fn a_detuned_candidate_changes_the_notes() {
     assert!(sub.pitch.is_some_and(|p| p.sub_octave), "{:?}", sub.pitch);
 }
 
+/// Lane FXJ (rv3 F1): an octave up puts its partials on the even harmonics only, so its offset reads 0 and no
+/// sub-octave shows; its odd harmonics gone are what tells. The tuning's exact size decides over the estimate.
+#[test]
+fn an_octave_up_reads_as_one() {
+    let w = window(Role::Reward, true);
+    let x = tone(F0, saw);
+    let a = against(&w, &x, rich());
+    let right = read(&w, &a, &x).pitch.unwrap_or_else(|| unreachable!("pitched"));
+    assert!(!right.octave_up, "{right:?}");
+    let up = read(&w, &a, &tone(F0 * 2.0, saw));
+    let p = up.pitch.unwrap_or_else(|| unreachable!("pitched"));
+    assert!(p.offset_cents.abs() < 3.0 && !p.sub_octave && p.octave_up, "{p:?}");
+    let j = verdict(std::slice::from_ref(&w), vec![up.clone()], None, estimate());
+    assert!(j.flags.contains(&Flag::NotesChanged), "{:?}", j.flags);
+    let octave = j.windows[0].bounds.iter().find(|b| b.kind == BoundKind::NotesOctave);
+    assert!(octave.is_some_and(|b| b.value == 1.0), "{:?}", j.windows[0].bounds);
+    // A saw and its octave together keep the note's odd harmonics: not an octave up.
+    let both = read(&w, &a, &mix(&x, &tone(F0 * 2.0, saw), 1.0))
+        .pitch
+        .unwrap_or_else(|| unreachable!("pitched"));
+    assert!(!both.octave_up, "{both:?}");
+    // The exact size decides: +1200 rejects whatever the estimate reads; 0 keeps the notes.
+    let j = verdict(
+        std::slice::from_ref(&w),
+        vec![up.clone()],
+        None,
+        Notes::Exact {
+            differs: Vec::new(),
+            cents: 1200.0,
+        },
+    );
+    assert!(j.flags.contains(&Flag::NotesChanged), "{:?}", j.flags);
+    let cents = j.windows[0].bounds.iter().find(|b| b.kind == BoundKind::NotesCents);
+    assert!(cents.is_some_and(|b| b.value == 1200.0), "{:?}", j.windows[0].bounds);
+    let j = verdict(
+        std::slice::from_ref(&w),
+        vec![up],
+        None,
+        Notes::Exact {
+            differs: Vec::new(),
+            cents: 0.0,
+        },
+    );
+    assert!(!j.flags.contains(&Flag::NotesChanged), "{:?}", j.flags);
+}
+
 #[test]
 fn a_second_family_is_found_and_named() {
     let w = window(Role::Reward, true);
@@ -383,18 +429,27 @@ fn the_bounds_reject_exactly_what_the_verdict_rejects() {
         Some(Pitch {
             offset_cents: 5.0,
             sub_octave: false,
+            octave_up: false,
         }),
         Some(Pitch {
             offset_cents: 20.0,
             sub_octave: false,
+            octave_up: false,
         }),
         Some(Pitch {
             offset_cents: -20.5,
             sub_octave: false,
+            octave_up: false,
         }),
         Some(Pitch {
             offset_cents: 0.0,
             sub_octave: true,
+            octave_up: false,
+        }),
+        Some(Pitch {
+            offset_cents: 0.0,
+            sub_octave: false,
+            octave_up: true,
         }),
     ];
     let refs = [
@@ -407,6 +462,7 @@ fn the_bounds_reject_exactly_what_the_verdict_rejects() {
                 Some(Pitch {
                     offset_cents: 3.0,
                     sub_octave: false,
+                    octave_up: false,
                 }),
             ),
             reading(Some(0.0), Some(0.0), Some(-2.0), None),
@@ -431,7 +487,11 @@ fn the_bounds_reject_exactly_what_the_verdict_rejects() {
                             reading(d, l, dr, *p),
                             reading(other.0, other.1, other.2, pitches[(i / 5) % pitches.len()]),
                         ];
-                        for notes in [Notes::Kept, estimate()] {
+                        let exact = |cents: f64| Notes::Exact {
+                            differs: Vec::new(),
+                            cents,
+                        };
+                        for notes in [Notes::Kept, estimate(), exact(0.0), exact(-1200.0), exact(25.0)] {
                             let j = verdict(&windows, rs.clone(), rf.as_deref(), notes);
                             let rejected = j.verdict == Verdict::Rejected;
                             let broken =

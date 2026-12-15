@@ -954,22 +954,28 @@ fn sides(l: &Loaded, ev: &Evaluator, reference: Option<&Patch>) -> Result<Sides,
 /// the reference's (or, without one, it plays the notes as written), else the estimate decides, with what differs.
 fn notes_of(s: &Sides, patch: &Patch) -> Notes {
     let t = Tuning::of(patch);
-    match &s.ref_tuning {
+    // Lane FXJ (rv3 F1): when its own parameters size the move exactly, that size decides (the estimate cannot see an
+    // octave up); otherwise the estimate.
+    let (differs, exact) = match &s.ref_tuning {
         Some(r) => {
             let differs = t.differences(r);
             if differs.is_empty() {
-                Notes::Kept
-            } else {
-                Notes::Estimate { differs }
+                return Notes::Kept;
             }
+            (differs, t.exact_move(r))
         }
-        None if t.plays_the_notes() => Notes::Kept,
-        None => Notes::Estimate {
-            differs: vec![format!(
+        None if t.plays_the_notes() => return Notes::Kept,
+        None => (
+            vec![format!(
                 "no reference, and its own tuning does not play the notes as written: {}",
                 t.why_not_as_written().join("; ")
             )],
-        },
+            t.exact_from_the_notes(),
+        ),
+    };
+    match exact {
+        Some(cents) => Notes::Exact { differs, cents },
+        None => Notes::Estimate { differs },
     }
 }
 
@@ -1011,9 +1017,10 @@ fn flag_names(flags: &[Flag]) -> Vec<String> {
 }
 
 fn score_out(j: &Judgement) -> PhraseScoreOut {
-    let (notes, tuning_differs) = match &j.notes {
-        Notes::Kept => ("kept", Vec::new()),
-        Notes::Estimate { differs } => ("estimate", differs.clone()),
+    let (notes, notes_cents, tuning_differs) = match &j.notes {
+        Notes::Kept => ("kept", None, Vec::new()),
+        Notes::Exact { differs, cents } => ("exact", Some(*cents), differs.clone()),
+        Notes::Estimate { differs } => ("estimate", None, differs.clone()),
     };
     PhraseScoreOut {
         score: j.score,
@@ -1024,6 +1031,7 @@ fn score_out(j: &Judgement) -> PhraseScoreOut {
         verdict: j.verdict.name().to_owned(),
         flags: flag_names(&j.flags),
         notes: notes.to_owned(),
+        notes_cents,
         tuning_differs,
     }
 }
@@ -1178,6 +1186,7 @@ fn window_out(
             drown_db: r.drown_db,
             pitch_offset_cents: r.pitch.map(|p| p.offset_cents),
             sub_octave: r.pitch.map(|p| p.sub_octave),
+            octave_up: r.pitch.map(|p| p.octave_up),
             reference_pitch_offset_cents: rf.and_then(|x| x.pitch).map(|p| p.offset_cents),
         },
         missing: r.missing.iter().map(collision_out).collect(),
@@ -1681,21 +1690,47 @@ fn reasons(
         let rd = &v.reading;
         for f in &v.flags {
             let text = match f {
-                Flag::NotesChanged => format!(
-                    "rejected: its notes moved in {name} (the partials sit {} cents from the performance{}{})",
-                    rd.pitch.map_or(0.0, |p| r1(p.offset_cents)),
-                    if rd.pitch.is_some_and(|p| p.sub_octave) {
-                        ", with a sub-octave"
-                    } else {
-                        ""
-                    },
-                    match &j.notes {
-                        judge::Notes::Estimate { differs } if !differs.is_empty() => {
-                            format!("; its tuning: {}", differs.join(", "))
+                Flag::NotesChanged => match &j.notes {
+                    judge::Notes::Exact { differs, cents } => format!(
+                        "rejected: its notes moved in {name} (its own tuning moves every note {:+} cents{}{})",
+                        r1(*cents),
+                        if (cents.abs() / 1200.0).fract() < 1e-6 {
+                            format!(
+                                ", {} octave{} {}",
+                                (cents.abs() / 1200.0).round(),
+                                if (cents.abs() / 1200.0).round() == 1.0 { "" } else { "s" },
+                                if *cents > 0.0 { "up" } else { "down" }
+                            )
+                        } else {
+                            String::new()
+                        },
+                        if differs.is_empty() {
+                            String::new()
+                        } else {
+                            format!(": {}", differs.join(", "))
                         }
-                        _ => String::new(),
-                    }
-                ),
+                    ),
+                    _ => format!(
+                        "rejected: its notes moved in {name} (the partials sit {} cents from the performance{}{}{})",
+                        rd.pitch.map_or(0.0, |p| r1(p.offset_cents)),
+                        if rd.pitch.is_some_and(|p| p.sub_octave) {
+                            ", with a sub-octave"
+                        } else {
+                            ""
+                        },
+                        if rd.pitch.is_some_and(|p| p.octave_up) {
+                            ", an octave up (the notes' odd harmonics gone)"
+                        } else {
+                            ""
+                        },
+                        match &j.notes {
+                            judge::Notes::Estimate { differs } if !differs.is_empty() => {
+                                format!("; its tuning: {}", differs.join(", "))
+                            }
+                            _ => String::new(),
+                        }
+                    ),
+                },
                 Flag::Drowns if w.spec.role == Role::Protect => format!(
                     "rejected: it drowns what plays with it in protect window {name} ({} dB more between the partials than the reference, its partials level-matched; bound {} dB)",
                     rd.drown_db.map_or(0.0, r1),

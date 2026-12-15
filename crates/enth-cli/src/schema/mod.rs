@@ -177,14 +177,15 @@ pub mod ids {
     /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).
     pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
     /// `enth phrase judge` (lane PHR; `/2` lane JDG: the notes guard's knowledge, shared and processing per window,
-    /// the drowning bound of a protect window; `/3` lane GFD: `guard_penalty` and `objective` in every score).
-    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/3";
-    /// `enth phrase rank` (lane PHR; `/2` lane JDG, `/3` lane GFD, as the judge's).
-    pub const PHRASE_RANK: &str = "enth.phrase-rank/3";
+    /// the drowning bound of a protect window; `/3` lane GFD: `guard_penalty` and `objective` in every score; `/4`
+    /// lane FXJ: `notes` `exact` with `notes_cents`, `guards.octave_up`).
+    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/4";
+    /// `enth phrase rank` (lane PHR; `/2` lane JDG, `/3` lane GFD, `/4` lane FXJ, as the judge's).
+    pub const PHRASE_RANK: &str = "enth.phrase-rank/4";
     /// `enth phrase refine` (lane PHR; `/2` lane JDG: `free.macro_base`, the drowning bound; `/3` lane GFT:
     /// `settings.bounds`, `settings.macros`, `feasible`, `broken`, `macros`; `/4` lane GFD: `guard_penalty` and
-    /// `objective` in `start_score` and `score`).
-    pub const PHRASE_REFINE: &str = "enth.phrase-refine/4";
+    /// `objective` in `start_score` and `score`; `/5` lane FXJ: the judge's `/4` scores).
+    pub const PHRASE_REFINE: &str = "enth.phrase-refine/5";
     /// `enth asset list` (lane TEX).
     pub const ASSET_LIST: &str = "enth.asset-list/1";
     /// `enth asset add` (lane TEX).

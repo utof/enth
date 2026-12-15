@@ -366,8 +366,16 @@ expression: v
           "type": "number"
         },
         "notes": {
-          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).",
+          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires), `exact` (`/4`, lane FXJ: its own tuning sizes how far every note\nmoved, `notes_cents`, whatever the estimate reads) or `estimate` (the pitch read from its sound).",
           "type": "string"
+        },
+        "notes_cents": {
+          "description": "With `notes` `exact`: how far its own tuning moves every note, cents (from the reference's, or without one\nfrom the performance's; an octave up is +1200). `notes_changed` fires past 20; the guard adds half a point per\ncent past 20.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "objective": {
           "description": "`score + guard_penalty` (lane GFD, with `guard_penalty`): refine's objective, the value it minimises with\n`--bounds penalty` (its `objective` and `start_objective` are this field of `score` and `start_score`).",
@@ -655,10 +663,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.phrase-refine/4",
+  "$id": "enth.phrase-refine/5",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.phrase-refine/4`: a patch refined with the phrase judge as the objective.",
+  "description": "`enth.phrase-refine/5`: a patch refined with the phrase judge as the objective.",
   "properties": {
     "broken": {
       "description": "The rejecting guards the best patch breaks, each with its value and limit (lane GFT).",
@@ -731,8 +739,8 @@ expression: v
       "type": "integer"
     },
     "schema": {
-      "const": "enth.phrase-refine/4",
-      "description": "`enth.phrase-refine/4` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,\n`macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`).",
+      "const": "enth.phrase-refine/5",
+      "description": "`enth.phrase-refine/5` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,\n`macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`; `/5`, lane FXJ: the\njudge's `/4` scores).",
       "type": "string"
     },
     "score": {

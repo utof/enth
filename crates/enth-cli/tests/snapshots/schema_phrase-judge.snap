@@ -145,6 +145,13 @@ expression: v
             "null"
           ]
         },
+        "octave_up": {
+          "description": "The notes' odd harmonics (the fundamental, 3, 5, ...) sit 20 dB or more under their even ones in the patch: it\nsounds an octave over the notes (`/4`, lane FXJ). Read on the notes' harmonics, not with a model (false there).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "pitch_offset_cents": {
           "description": "The patch's partials against the performance's (cents); null when it is not pitched or the focus is a band.",
           "format": "double",
@@ -404,8 +411,16 @@ expression: v
           "type": "number"
         },
         "notes": {
-          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).",
+          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires), `exact` (`/4`, lane FXJ: its own tuning sizes how far every note\nmoved, `notes_cents`, whatever the estimate reads) or `estimate` (the pitch read from its sound).",
           "type": "string"
+        },
+        "notes_cents": {
+          "description": "With `notes` `exact`: how far its own tuning moves every note, cents (from the reference's, or without one\nfrom the performance's; an octave up is +1200). `notes_changed` fires past 20; the guard adds half a point per\ncent past 20.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "objective": {
           "description": "`score + guard_penalty` (lane GFD, with `guard_penalty`): refine's objective, the value it minimises with\n`--bounds penalty` (its `objective` and `start_objective` are this field of `score` and `start_score`).",
@@ -782,10 +797,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.phrase-judge/3",
+  "$id": "enth.phrase-judge/4",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.phrase-judge/3`: one patch over the windows of a phrase.",
+  "description": "`enth.phrase-judge/4`: one patch over the windows of a phrase.",
   "properties": {
     "hint": {
       "description": "The next step.",
@@ -836,8 +851,8 @@ expression: v
       "description": "The reference's own overall judgement."
     },
     "schema": {
-      "const": "enth.phrase-judge/3",
-      "description": "`enth.phrase-judge/3` (`/3`, lane GFD: `guard_penalty` and `objective` in `overall` and `reference_score`).",
+      "const": "enth.phrase-judge/4",
+      "description": "`enth.phrase-judge/4` (`/3`, lane GFD: `guard_penalty` and `objective` in `overall` and `reference_score`;\n`/4`, lane FXJ: `notes` `exact` with `notes_cents`, `guards.octave_up`).",
       "type": "string"
     },
     "target": {

@@ -468,7 +468,7 @@ fn judging_one_patch_full_and_listening() {
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let j: PhraseJudgeOut = round_trip(&o);
-    assert_eq!(j.schema, "enth.phrase-judge/3");
+    assert_eq!(j.schema, "enth.phrase-judge/4");
     assert_eq!(j.windows.len(), 3);
     for w in &j.windows {
         let l = w.listen.as_ref().unwrap();
@@ -669,7 +669,7 @@ fn refine_is_the_same_for_any_worker_count() {
     let c1 = constrained("1");
     assert_eq!(c1.code, 0, "{}", c1.stdout);
     let c: PhraseRefineOut = round_trip(&c1);
-    assert_eq!(c.schema, "enth.phrase-refine/4");
+    assert_eq!(c.schema, "enth.phrase-refine/5");
     assert_eq!((c.settings.bounds.as_str(), c.renders), ("constraints", 16));
     assert!(c.feasible && c.broken.is_empty(), "{:?}", c.broken);
     assert_eq!(constrained("3").stdout, c1.stdout);
@@ -722,7 +722,7 @@ fn judge_and_refine_count_the_guards_alike() {
     ]);
     assert_eq!(r.code, 0, "{}", r.stdout);
     let r: PhraseRefineOut = round_trip(&r);
-    assert_eq!(r.schema, "enth.phrase-refine/4");
+    assert_eq!(r.schema, "enth.phrase-refine/5");
     assert_eq!(&r.start_score, o);
     assert_eq!(r.start_objective, o.objective);
     assert_eq!(r.objective, r.score.objective);
@@ -1598,7 +1598,9 @@ fn a_string_plucked_by_noise_keeps_its_notes_from_the_string() {
         assert!(!has_flag(x, "notes_changed"), "{p}: {x:?}");
     }
     let x = by_patch(&r, &up);
-    assert_eq!(x.overall.notes, "estimate", "{x:?}");
+    // Lane FXJ (rv3 F1): its own tuning sizes the move, +100 cents, so that decides (it was `estimate`).
+    assert_eq!(x.overall.notes, "exact", "{x:?}");
+    assert_eq!(x.overall.notes_cents, Some(100.0), "{x:?}");
     assert_eq!(
         x.overall.tuning_differs,
         ["string1.semi 0 -> 1 (+100 cents)"]
@@ -1631,7 +1633,8 @@ fn a_string_plucked_by_noise_keeps_its_notes_from_the_string() {
         "PHRASE: string-bare up differs {:?}",
         x.overall.tuning_differs
     );
-    assert_eq!(x.overall.notes, "estimate", "{x:?}");
+    assert_eq!(x.overall.notes, "exact", "{x:?}");
+    assert_eq!(x.overall.notes_cents, Some(100.0), "{x:?}");
     assert!(
         x.overall.tuning_differs[0].contains("string1 plays 100 cents from the note"),
         "{x:?}"
@@ -1672,6 +1675,8 @@ fn a_comb_rings_noise_at_its_pitch() {
     let x = by_patch(&r, &up);
     eprintln!("PHRASE: comb up differs {:?}", x.overall.tuning_differs);
     assert_eq!(x.overall.tuning_differs, ["comb1.semi 0 -> 2 (+200 cents)"]);
+    // Lane FXJ: one size for its one layer, so it decides.
+    assert_eq!((x.overall.notes.as_str(), x.overall.notes_cents), ("exact", Some(200.0)));
     assert!(has_flag(x, "notes_changed"), "{x:?}");
     assert_eq!(x.overall.verdict, "rejected");
 }
@@ -1802,6 +1807,7 @@ fn a_bell_and_a_stiff_string_are_heard_on_their_own_partials() {
         j.overall.tuning_differs,
         ["modal1.semi 0 -> 1 (+100 cents)"]
     );
+    assert_eq!((j.overall.notes.as_str(), j.overall.notes_cents), ("exact", Some(100.0)));
     assert_eq!(j.overall.verdict, "rejected");
     // The ear zoom follows the model too.
     let zoom = s.path("zoom");
@@ -2137,6 +2143,223 @@ fn a_huge_offset_fails_with_past_the_end_not_a_crash() {
 // ---------------------------------------------------------------------------------------------------------------
 // Lane FXJ: verdicts the judging review (rv3) found wrong, each reproduced before its fix
 // ---------------------------------------------------------------------------------------------------------------
+
+/// One saw (or the generators `gens`, a JSON list's inside) through a low-pass at 2.5 kHz on [`SUB_PERF`]'s notes;
+/// `routes` and `macros` are the insides of those arrays, `voice` more fields of the voice (each with a leading
+/// comma). `env2` (attack 0, sustain 100 %) is there to be routed.
+fn saw_with(gens: &str, routes: &str, macros: &str, voice: &str) -> String {
+    format!(
+        r#"{{"schema":1,"meta":{{"name":"saw"}},
+ "voice":{{"amp_env":"env1"{voice}}},
+ "master":{{"level":-6}},
+ "generators":[{gens}],
+ "voice_fx":[{{"id":"filter1","kind":"svf","params":{{"mode":"lp","cutoff":2500,"resonance":10}}}}],
+ "modulators":[{{"id":"env1","kind":"adsr","params":{{"attack":3,"decay":400,"sustain":85,"release":150}}}},
+               {{"id":"env2","kind":"adsr","params":{{"attack":0,"decay":10,"sustain":100,"release":10}}}},
+               {{"id":"lfo1","kind":"lfo","params":{{"rate":5}}}}],
+ "routes":[{routes}]{}}}"#,
+        if macros.is_empty() {
+            String::new()
+        } else {
+            format!(r#","macros":[{macros}]"#)
+        }
+    )
+}
+
+/// A saw oscillator `id` at `semi` and `level`.
+fn saw_osc(id: &str, semi: f64, level: f64) -> String {
+    format!(r#"{{"id":"{id}","kind":"osc","params":{{"wave":"saw","semi":{semi},"level":{level}}}}}"#)
+}
+
+/// One saw on the note.
+fn one_saw(semi: f64) -> String {
+    saw_with(&saw_osc("osc1", semi, 80.0), "", "", "")
+}
+
+/// The one-saw instrument over [`SUB_PERF`] as the target (a track), its patch, and a spec over the round trip's two
+/// windows without a reference (`bare`).
+struct SawKit {
+    reference: String,
+    bare: String,
+}
+
+fn saw_kit(s: &Scratch) -> SawKit {
+    let reference = one_saw(0.0);
+    let (l, r) = render(&reference, SUB_PERF);
+    let track = s.path("saw.wav");
+    write_wav(&track, &l, &r);
+    let perf = s.write("sub.perf.json", SUB_PERF);
+    let bare = s.write(
+        "saw.phrase.json",
+        &format!(
+            r#"{{"target":"{track}","target_signal":"track","perf":"{perf}",
+ "windows":[{{"name":"held-bend","start_s":1.0,"end_s":2.5}},{{"name":"g2-a2","start_s":2.7,"end_s":4.7}}]}}"#
+        ),
+    );
+    SawKit {
+        reference: s.write("saw.patch.json", &reference),
+        bare,
+    }
+}
+
+/// A judgement in one line, for the test log.
+fn verdict_line(tag: &str, o: &enth_cli::schema::PhraseScoreOut, pitch: &[Option<f64>]) -> String {
+    format!(
+        "PHRASE: {tag}: {} {:?} notes {} differs {:?} score {:.3} guard {:.3} pitch {pitch:?}",
+        o.verdict, o.flags, o.notes, o.tuning_differs, o.score, o.guard_penalty
+    )
+}
+
+/// F1 (rv3): a candidate transposed up a whole octave is not rejected as "notes changed" under `notes: estimate`,
+/// though the tuning table knows the exact +1200 cents. With the one-saw reference and without one.
+#[test]
+fn an_octave_up_changes_the_notes() {
+    let s = Scratch::new("phrase_octave_up");
+    let k = saw_kit(&s);
+    let up = s.write("up.patch.json", &one_saw(12.0));
+    for (tag, reference) in [("reference", Some(k.reference.as_str())), ("bare", None)] {
+        let j = judge_full(&up, &k.bare, reference);
+        let pitch: Vec<Option<f64>> = j
+            .windows
+            .iter()
+            .map(|w| w.detail.as_ref().and_then(|d| d.guards.pitch_offset_cents))
+            .collect();
+        eprintln!("{}", verdict_line(&format!("octave-up {tag}"), &j.overall, &pitch));
+        if reference.is_some() {
+            assert!(
+                j.overall
+                    .tuning_differs
+                    .iter()
+                    .any(|d| d.contains("+1200 cents")),
+                "{:?}",
+                j.overall
+            );
+        }
+        assert!(
+            j.overall.flags.contains(&"notes_changed".to_owned()),
+            "{tag}: {:?}",
+            j.overall
+        );
+        assert_eq!(j.overall.verdict, "rejected", "{tag}");
+    }
+}
+
+/// F1's neighbours (rv3): an octave down, a fifth and a fourth up, +12 semitones through a macro and through an
+/// envelope (routes: the tuning table cannot size them, so the estimate decides), a layer that is only part of the
+/// patch moved an octave while another keeps the notes (and the reverse: the layer on the note moved), and the mirror
+/// case that must stay: a brighter candidate whose even harmonics grew (an octave layer added, also with a vibrato
+/// route so that the estimate decides). Every verdict is printed before any is checked.
+#[test]
+fn the_octaves_neighbours_and_its_mirror() {
+    let s = Scratch::new("phrase_octave_neighbours");
+    let k = saw_kit(&s);
+    let w = |name: &str, text: &str| s.write(&format!("{name}.patch.json"), text);
+    let macro_up = saw_with(
+        &saw_osc("osc1", 0.0, 80.0),
+        r#"{"src":"macro1","dst":"osc1.semi","depth":12.5}"#,
+        r#"{"value":1.0,"name":"Up"}"#,
+        "",
+    );
+    let env_up = saw_with(
+        &saw_osc("osc1", 0.0, 80.0),
+        r#"{"src":"env2","dst":"osc1.semi","depth":12.5}"#,
+        "",
+        "",
+    );
+    let octave_layer = format!("{},{}", saw_osc("osc1", 0.0, 80.0), saw_osc("osc2", 12.0, 80.0));
+    let added = saw_with(&octave_layer, "", "", "");
+    let added_vibrato = saw_with(
+        &octave_layer,
+        r#"{"src":"lfo1","dst":"osc1.fine","depth":0.5}"#,
+        "",
+        "",
+    );
+    let cases = [
+        ("up", w("up", &one_saw(12.0)), true),
+        ("down", w("down", &one_saw(-12.0)), true),
+        ("fifth", w("fifth", &one_saw(7.0)), true),
+        ("fourth", w("fourth", &one_saw(5.0)), true),
+        ("macro-up", w("macro-up", &macro_up), true),
+        ("env-up", w("env-up", &env_up), true),
+        ("octave-layer", w("octave-layer", &added), false),
+        ("octave-layer-vibrato", w("octave-layer-vibrato", &added_vibrato), false),
+    ];
+    let mut wrong = Vec::new();
+    let mut check = |tag: &str, x: &enth_cli::schema::PhraseRankedOut, rejected: bool| {
+        let pitch: Vec<Option<f64>> = x
+            .windows
+            .iter()
+            .flatten()
+            .map(|w| w.detail.as_ref().and_then(|d| d.guards.pitch_offset_cents))
+            .collect();
+        eprintln!("{}", verdict_line(tag, &x.overall, &pitch));
+        if (x.overall.verdict == "rejected") != rejected
+            || has_flag(x, "notes_changed") != rejected
+        {
+            wrong.push(format!("{tag}: {} {:?}", x.overall.verdict, x.overall.flags));
+        }
+    };
+    let with_ref = s.write(
+        "ref.phrase.json",
+        &std::fs::read_to_string(&k.bare)
+            .unwrap()
+            .replace(r#""perf":"#, &format!(r#""reference":"{}","perf":"#, k.reference)),
+    );
+    let paths: Vec<&str> = cases.iter().map(|c| c.1.as_str()).collect();
+    for (tag, spec) in [("reference", &with_ref), ("bare", &k.bare)] {
+        let r = rank_of(spec, &paths);
+        for (name, p, rejected) in &cases {
+            check(&format!("{tag} {name}"), by_patch(&r, p), *rejected);
+        }
+    }
+    // Part of the patch: two saws on the note, the second moved an octave (the first keeps the notes); both moved; and
+    // against a reference whose second saw is an octave up, the first moved there too (the note's layer is gone).
+    let two = w(
+        "two",
+        &saw_with(
+            &format!("{},{}", saw_osc("osc1", 0.0, 80.0), saw_osc("osc2", 0.0, 60.0)),
+            "",
+            "",
+            "",
+        ),
+    );
+    let part = w(
+        "part",
+        &saw_with(
+            &format!("{},{}", saw_osc("osc1", 0.0, 80.0), saw_osc("osc2", 12.0, 60.0)),
+            "",
+            "",
+            "",
+        ),
+    );
+    let both = w(
+        "both",
+        &saw_with(
+            &format!("{},{}", saw_osc("osc1", 12.0, 80.0), saw_osc("osc2", 12.0, 60.0)),
+            "",
+            "",
+            "",
+        ),
+    );
+    let spec_two = s.write(
+        "two.phrase.json",
+        &std::fs::read_to_string(&k.bare)
+            .unwrap()
+            .replace(r#""perf":"#, &format!(r#""reference":"{two}","perf":"#)),
+    );
+    let r = rank_of(&spec_two, &[&part, &both]);
+    check("two part-up", by_patch(&r, &part), false);
+    check("two both-up", by_patch(&r, &both), true);
+    let spec_part = s.write(
+        "part.phrase.json",
+        &std::fs::read_to_string(&k.bare)
+            .unwrap()
+            .replace(r#""perf":"#, &format!(r#""reference":"{part}","perf":"#)),
+    );
+    let r = rank_of(&spec_part, &[&both]);
+    check("part low-up", by_patch(&r, &both), true);
+    assert!(wrong.is_empty(), "wrong verdicts: {wrong:#?}");
+}
 
 /// F8 (rv3): the output schema said `drown_db` "0 or more drowns it", while the guard fires at 3 dB (and, with a
 /// reference, 3 dB over the reference's).
