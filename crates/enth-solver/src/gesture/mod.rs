@@ -55,7 +55,7 @@ use enth_patch::{MacroIndex, Op, ParamAddr, Patch, apply_all};
 use enth_render::{Performance, RenderSpec};
 
 use crate::cmaes::{Cmaes, default_lambda};
-use window::{FAILED, FrameObjective, FrameTarget, FrameWorker, Span};
+use window::{FAILED, FrameObjective, FrameTarget, FrameWorker, Paused, Span};
 
 /// A control a gesture moves: a macro knob or a parameter.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -545,10 +545,86 @@ fn coarse_grid(warm: &[f64], free: &[usize], anchor: bool) -> Vec<Vec<f64>> {
     out
 }
 
+/// Candidate renders kept for reuse (lane HOK): per setting (the bits of its positions), its render paused at the end
+/// of the last window it was judged on, with the mid signal just before the pause ([`Paused`]). A candidate is the
+/// same patch with the same performance at every frame, so judging it at a later window resumes its own render, and
+/// at an earlier one inside the kept signal reads it, instead of rendering from frame 0; the distances are the same
+/// bits either way ([`enth_render::resume`]), so what is kept changes the speed only. The least recently used goes
+/// first beyond [`KEPT_RENDERS`].
+struct Kept {
+    entries: Vec<(Vec<u64>, Paused, u64)>,
+    tick: u64,
+    /// Frames of mid signal kept before each pause: a window and the widest gap between frames, three times.
+    keep: usize,
+}
+
+/// The most candidate renders [`Kept`] holds.
+const KEPT_RENDERS: usize = 96;
+
+impl Kept {
+    fn new(keep: usize) -> Kept {
+        Kept {
+            entries: Vec::new(),
+            tick: 0,
+            keep,
+        }
+    }
+
+    fn key(x: &[f64]) -> Vec<u64> {
+        x.iter().map(|v| v.to_bits()).collect()
+    }
+
+    /// The kept render of setting `x`, taken out.
+    fn take(&mut self, x: &[f64]) -> Option<Paused> {
+        let key = Kept::key(x);
+        let i = self.entries.iter().position(|e| e.0 == key)?;
+        Some(self.entries.swap_remove(i).1)
+    }
+
+    /// Keep `p` as setting `x`'s render.
+    fn put(&mut self, x: &[f64], p: Paused) {
+        self.tick += 1;
+        let key = Kept::key(x);
+        if let Some(e) = self.entries.iter_mut().find(|e| e.0 == key) {
+            e.1 = p;
+            e.2 = self.tick;
+            return;
+        }
+        if self.entries.len() >= KEPT_RENDERS
+            && let Some(old) = (0..self.entries.len()).min_by_key(|&i| self.entries[i].2)
+        {
+            self.entries.swap_remove(old);
+        }
+        self.entries.push((key, p, self.tick));
+    }
+
+    /// The distances of settings `xs` (whose patches are `patches`) at `frame`, through the objective's resumable
+    /// form with what is kept; keeps what comes back.
+    fn distances(
+        &mut self,
+        objective: &mut dyn FrameObjective,
+        frame: &FrameTarget,
+        xs: &[Vec<f64>],
+        patches: &[Patch],
+    ) -> Vec<f64> {
+        let from: Vec<Option<Paused>> = xs.iter().map(|x| self.take(x)).collect();
+        let out = objective.resumed(frame, patches, from, self.keep);
+        let mut d = Vec::with_capacity(out.len());
+        for (x, (v, p)) in xs.iter().zip(out) {
+            if let Some(p) = p {
+                self.put(x, p);
+            }
+            d.push(v);
+        }
+        d
+    }
+}
+
 fn search_frame(
     job: &Job<'_>,
     frame: &FrameTarget,
     objective: &mut dyn FrameObjective,
+    kept: &mut Kept,
     s: &FrameSearch<'_>,
 ) -> Result<(Vec<f64>, f64, f64, usize), GestureError> {
     let n = job.controls.len();
@@ -583,24 +659,26 @@ fn search_frame(
         }
     }
     first.truncate(s.budget.max(1));
-    let eval =
-        |xs: &[Vec<f64>], objective: &mut dyn FrameObjective| -> Result<Vec<f64>, GestureError> {
-            let patches = xs
-                .iter()
-                .map(|x| candidate(job, x))
-                .collect::<Result<Vec<_>, _>>()?;
-            let d = objective.distances(frame, &patches);
-            if d.len() != patches.len() {
-                return Err(GestureError::ObjectiveCount {
-                    expected: patches.len(),
-                    got: d.len(),
-                });
-            }
-            Ok(d.into_iter()
-                .map(|v| if v.is_finite() { v } else { FAILED })
-                .collect())
-        };
-    let d0 = eval(&first, objective)?;
+    let eval = |xs: &[Vec<f64>],
+                objective: &mut dyn FrameObjective,
+                kept: &mut Kept|
+     -> Result<Vec<f64>, GestureError> {
+        let patches = xs
+            .iter()
+            .map(|x| candidate(job, x))
+            .collect::<Result<Vec<_>, _>>()?;
+        let d = kept.distances(objective, frame, xs, &patches);
+        if d.len() != patches.len() {
+            return Err(GestureError::ObjectiveCount {
+                expected: patches.len(),
+                got: d.len(),
+            });
+        }
+        Ok(d.into_iter()
+            .map(|v| if v.is_finite() { v } else { FAILED })
+            .collect())
+    };
+    let d0 = eval(&first, objective, kept)?;
     let mut renders = first.len();
     let start_distance = d0[0];
     let (mut best_x, mut best_d) = (first[0].clone(), d0[0]);
@@ -636,7 +714,7 @@ fn search_frame(
                     fix(x)
                 })
                 .collect();
-            let d = eval(&xs, objective)?;
+            let d = eval(&xs, objective, kept)?;
             renders += xs.len();
             for (x, v) in xs.iter().zip(&d) {
                 if *v < best_d {
@@ -674,7 +752,7 @@ fn search_frame(
         if xs.is_empty() {
             break;
         }
-        let d = eval(&xs, objective)?;
+        let d = eval(&xs, objective, kept)?;
         renders += xs.len();
         let mut moved: Option<usize> = None;
         let mut best_round = best_d;
@@ -720,7 +798,7 @@ fn search_frame(
         }
         let x = fix(x);
         if x != best_x {
-            let d = eval(std::slice::from_ref(&x), objective)?;
+            let d = eval(std::slice::from_ref(&x), objective, kept)?;
             renders += 1;
             if d[0] < best_d {
                 best_d = d[0];
@@ -729,6 +807,22 @@ fn search_frame(
         }
     }
     Ok((best_x, best_d, start_distance, renders))
+}
+
+/// The mid signal [`Kept`] keeps before each pause: the longest window plus three times the widest gap between two
+/// frames' window ends, so a neighbour's or the neighbour but one's render still holds a frame's window.
+fn kept_frames(frames: &[Frame]) -> usize {
+    let window = frames
+        .iter()
+        .map(|f| f.target.span.len())
+        .max()
+        .unwrap_or(0);
+    let gap = frames
+        .windows(2)
+        .map(|w| w[1].target.span.end.abs_diff(w[0].target.span.end))
+        .max()
+        .unwrap_or(0);
+    window + 3 * gap
 }
 
 /// Fit the controls at every frame (see the [module docs](self)): anchors first, then the grid outwards from them.
@@ -754,6 +848,7 @@ pub fn fit(job: &Job<'_>, objective: &mut dyn FrameObjective) -> Result<Fit, Ges
     };
     let mut fits: Vec<Option<FrameFit>> = vec![None; frames.len()];
     let mut renders = 0usize;
+    let mut kept = Kept::new(kept_frames(&frames));
     let mut anchors: Vec<usize> = (0..frames.len())
         .filter(|&i| frames[i].moment.is_some())
         .collect();
@@ -792,7 +887,7 @@ pub fn fit(job: &Job<'_>, objective: &mut dyn FrameObjective) -> Result<Fit, Ges
             step: if anchor { STEP_ANCHOR } else { STEP_FRAME },
             seed: derive(job.cfg.seed, i as u64 + 1),
         };
-        let (x, d, d0, r) = search_frame(job, &f.target, objective, &s)?;
+        let (x, d, d0, r) = search_frame(job, &f.target, objective, &mut kept, &s)?;
         renders += r;
         fits[i] = Some(FrameFit {
             time_s: f.time_s,
@@ -890,7 +985,7 @@ pub fn fit(job: &Job<'_>, objective: &mut dyn FrameObjective) -> Result<Fit, Ges
                 .iter()
                 .map(|x| candidate(job, x))
                 .collect::<Result<Vec<_>, _>>()?;
-            let d = objective.distances(&frames[i].target, &patches);
+            let d = kept.distances(objective, &frames[i].target, &tries, &patches);
             if d.len() != patches.len() {
                 return Err(GestureError::ObjectiveCount {
                     expected: patches.len(),

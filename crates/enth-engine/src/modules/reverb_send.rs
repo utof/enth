@@ -82,7 +82,7 @@ fn value(values: &[f32], p: ReverbParam) -> f32 {
 }
 
 /// The reverb send.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ReverbSend {
     core: Core,
     pre: PreDelay,

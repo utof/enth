@@ -108,6 +108,18 @@ impl EventQueue {
     }
 }
 
+/// A queue of the same capacity holding the same waiting events and dropped count ([`crate::Engine::snapshot`];
+/// allocates, so never on the audio thread). Only the waiting events are copied: the slots after them are empty.
+impl Clone for EventQueue {
+    fn clone(&self) -> Self {
+        let mut q = Self::new(self.buf.len());
+        q.buf[..self.len].copy_from_slice(&self.buf[..self.len]);
+        q.len = self.len;
+        q.dropped = self.dropped;
+        q
+    }
+}
+
 /// One rendered segment of stereo output and how much of it the host has taken.
 #[derive(Clone, Debug)]
 pub struct Fifo {

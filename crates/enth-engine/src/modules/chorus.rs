@@ -98,7 +98,7 @@ pub fn core_segment(params: &GlobalParams<'_>, tempo_bpm: f64, sample_rate: f32)
 }
 
 /// The chorus.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Chorus {
     core: Core,
     /// The lines hold only zeros and have been put to rest: silent input gives silent output and changes nothing, so

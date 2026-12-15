@@ -94,7 +94,7 @@ pub fn core_params(read: impl Fn(ReverbParam) -> f32) -> ReverbParams {
 }
 
 /// The reverb.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Reverb {
     core: Core,
     /// The network holds only zeros and has been put to rest: silent input gives silent output and changes nothing,
