@@ -70,8 +70,10 @@ use crate::cmaes::{Cmaes, CmaesError, WORST_FITNESS, default_lambda};
 use crate::heuristic::{Heuristic, PRECISE, Suggestion};
 use crate::mixed::{self, CatVar, ContVar, IntVar, Mixed, Space};
 
-pub use free::{Axis, AxisKind, FreeSet, IntervalPlan, MAX_CATEGORIES, Point};
-pub use objective::{FAILED, MetricTarget, MetricWorker, Objective};
+pub use free::{Axis, AxisKind, FreeSet, IntervalPlan, MAX_CATEGORIES, MacroAxis, Point};
+pub use objective::{
+    Constraint, Evaluation, FAILED, INFEASIBLE, MetricTarget, MetricWorker, Objective,
+};
 
 /// The most categorical choices probed at once: every combination of the categorical values up to this many, else the
 /// start's choice and its one-flip neighbours.
@@ -289,6 +291,14 @@ pub struct SearchResult {
     pub stop: StopCause,
     /// One entry per evaluated batch.
     pub trace: Vec<TraceStep>,
+    /// The best candidate's components ([`Evaluation::components`], lane HOK); empty when the objective gave none
+    /// ([`search_constrained`]).
+    pub components: Vec<f64>,
+    /// Whether the best candidate keeps every constraint ([`Search::set_constraints`]); `true` without any. With
+    /// constraints, `distance` is the best candidate's own distance, and `start_distance`, `heuristic_distance`
+    /// and the trace hold ranks ([`objective::rank`]): a candidate's distance when it keeps every bound, else
+    /// [`INFEASIBLE`] and up.
+    pub feasible: bool,
 }
 
 /// One categorical choice under test.
@@ -438,6 +448,10 @@ pub struct Search {
     suggestions: Vec<Suggestion>,
     trace: Vec<TraceStep>,
     stop: Option<StopCause>,
+    /// The bounds on the components (lane HOK, [`Search::set_constraints`]); empty: none.
+    constraints: Vec<Constraint>,
+    /// The best candidate's evaluation, when it came through [`Search::tell_evaluated`].
+    best_eval: Option<Evaluation>,
 }
 
 /// Every combination of the categorical values, the start's first, then in axis order; `None` if there are more
@@ -490,7 +504,7 @@ impl Search {
                 addr: bad.addr.to_string(),
             });
         }
-        let n_cont = free.continuous().len();
+        let n_cont = free.n_continuous();
         let start_point = free.point_of(start);
         let heuristic = heuristic.filter(|_| cfg.use_heuristic).cloned();
         Ok(Search {
@@ -522,7 +536,38 @@ impl Search {
             suggestions: Vec::new(),
             trace: Vec::new(),
             stop: None,
+            constraints: Vec::new(),
+            best_eval: None,
         })
+    }
+
+    /// Bound components of the evaluations (lane HOK): from now on a candidate that breaks a bound is infeasible,
+    /// ranked after every feasible one by how far it breaks them ([`Constraint`], [`objective::rank`]); tell the
+    /// search with [`tell_evaluated`](Self::tell_evaluated) so it sees the components. Call it before the first
+    /// [`ask`](Self::ask). An empty list is no constraint: the search is exactly the one without the call.
+    ///
+    /// # Errors
+    /// [`SearchError::BadCfg`] for a bound that is NaN or a lower bound above the upper one, or after the first
+    /// `ask`; nothing changes.
+    pub fn set_constraints(&mut self, constraints: &[Constraint]) -> Result<(), SearchError> {
+        if !constraints.iter().all(Constraint::is_valid) {
+            return Err(SearchError::BadCfg(
+                "a constraint's bounds must be numbers with lower <= upper",
+            ));
+        }
+        if self.evals > 0 || !self.pending.is_empty() {
+            return Err(SearchError::BadCfg(
+                "constraints are set before the first ask",
+            ));
+        }
+        self.constraints = constraints.to_vec();
+        Ok(())
+    }
+
+    /// The constraints ([`set_constraints`](Self::set_constraints)).
+    #[must_use]
+    pub fn constraints(&self) -> &[Constraint] {
+        &self.constraints
     }
 
     /// Set every continuous axis's first-step scale before the heuristic speaks (lane RCH, S2b, step 3: the spread of
@@ -594,11 +639,16 @@ impl Search {
         let mut space = Space::default();
         let (mut cont, mut int, mut cat) = (Vec::new(), Vec::new(), Vec::new());
         for &k in axes {
-            let axis = &self.free.axes()[self.free.continuous()[k]];
-            match axis.spec.kind {
-                Kind::Int { min, max } if axis.addr.param() != "seed" && max > min => {
+            // A macro axis (lane HOK) is continuous, as a `Float` parameter is.
+            let Some((spec, addr)) = self.free.continuous_axis(k) else {
+                continue;
+            };
+            match spec.kind {
+                Kind::Int { min, max }
+                    if addr.is_some_and(|a| a.param() != "seed") && max > min =>
+                {
                     let values: Vec<f64> = (min..=max).map(f64::from).collect();
-                    let now = libm::round(f64::from(axis.spec.from_norm(mean_u[k] as f32)));
+                    let now = libm::round(f64::from(spec.from_norm(mean_u[k] as f32)));
                     let start = values
                         .iter()
                         .position(|v| *v >= now)
@@ -608,11 +658,7 @@ impl Search {
                         values: values.clone(),
                         start,
                     });
-                    int.push(IntSlot::Cont {
-                        k,
-                        spec: axis.spec,
-                        values,
-                    });
+                    int.push(IntSlot::Cont { k, spec, values });
                 }
                 _ => {
                     let upper = 1.0 / scale[k];
@@ -930,33 +976,82 @@ impl Search {
     }
 
     /// The distances of the batch the last [`Search::ask`] returned, in the same order. A non-finite value counts as
-    /// [`FAILED`]; a candidate that could not be built counts as failed whatever is passed.
+    /// [`FAILED`]; a candidate that could not be built counts as failed whatever is passed. With constraints
+    /// ([`set_constraints`](Self::set_constraints)) every candidate here lacks its components, so breaks them: use
+    /// [`tell_evaluated`](Self::tell_evaluated).
     ///
     /// # Errors
     /// [`SearchError::ObjectiveCount`] if `distances` does not match the batch; nothing changes.
     pub fn tell(&mut self, distances: &[f64]) -> Result<(), SearchError> {
-        if distances.len() != self.pending.len() || self.pending.is_empty() {
+        if self.constraints.is_empty() {
+            return self.tell_ranked(distances, None);
+        }
+        let evals: Vec<Evaluation> = distances
+            .iter()
+            .map(|&distance| Evaluation {
+                distance,
+                components: Vec::new(),
+            })
+            .collect();
+        self.tell_evaluated(&evals)
+    }
+
+    /// [`tell`](Self::tell) with the components (lane HOK): each candidate ranks by its distance when it keeps every
+    /// constraint, else after every feasible one by how far it breaks them ([`objective::rank`]). Without
+    /// constraints the distances rank as `tell` ranks them, and the best candidate's components are kept for the
+    /// result.
+    ///
+    /// # Errors
+    /// [`SearchError::ObjectiveCount`] if `evals` does not match the batch; nothing changes.
+    pub fn tell_evaluated(&mut self, evals: &[Evaluation]) -> Result<(), SearchError> {
+        let ranks: Vec<f64> = evals
+            .iter()
+            .map(|e| {
+                objective::rank(
+                    e.distance,
+                    objective::violation(&self.constraints, &e.components),
+                )
+            })
+            .collect();
+        self.tell_ranked(&ranks, Some(evals))
+    }
+
+    /// The body of [`tell`](Self::tell): `ranks` are the values the search orders candidates by (the distances
+    /// without constraints), `evals` what the objective said, when it said more than a distance.
+    fn tell_ranked(
+        &mut self,
+        ranks: &[f64],
+        evals: Option<&[Evaluation]>,
+    ) -> Result<(), SearchError> {
+        if ranks.len() != self.pending.len() || self.pending.is_empty() {
             return Err(SearchError::ObjectiveCount {
                 expected: self.pending.len(),
-                got: distances.len(),
+                got: ranks.len(),
             });
         }
         let stage = match self.phase {
             Phase::Probe | Phase::Expand => Stage::Probe,
             _ => Stage::Run(self.runs.saturating_sub(1)),
         };
-        let fit: Vec<f64> = distances
+        let fit: Vec<f64> = ranks
             .iter()
             .zip(&self.pending)
             .map(|(d, (_, ok))| if *ok && d.is_finite() { *d } else { FAILED })
             .collect();
         let mut batch_best = f64::INFINITY;
-        for ((point, _), &f) in self.pending.iter().zip(&fit) {
+        for (i, ((point, ok), &f)) in self.pending.iter().zip(&fit).enumerate() {
             self.evals += 1;
             batch_best = batch_best.min(f);
             if f < self.best_f {
                 self.best_f = f;
                 self.best_point = point.clone();
+                if let Some(e) = evals {
+                    let mut e = e[i].clone();
+                    if !*ok {
+                        e.distance = FAILED;
+                    }
+                    self.best_eval = Some(e);
+                }
             }
         }
         self.trace.push(TraceStep {
@@ -1188,9 +1283,17 @@ impl Search {
             .free
             .apply(&self.base, &self.best_point)
             .unwrap_or_else(|| self.base.clone());
+        let (distance, components) = match &self.best_eval {
+            Some(e) if !self.constraints.is_empty() => (e.distance, e.components.clone()),
+            Some(e) => (self.best_f, e.components.clone()),
+            None => (self.best_f, Vec::new()),
+        };
+        let feasible = self.constraints.is_empty()
+            || (self.best_f.is_finite()
+                && objective::violation(&self.constraints, &components) == 0.0);
         SearchResult {
             best,
-            distance: self.best_f,
+            distance,
             start_distance: self.start_f.unwrap_or(f64::NAN),
             heuristic_distance: self.heuristic_f,
             suggestions: self.suggestions.clone(),
@@ -1198,6 +1301,8 @@ impl Search {
             runs: self.runs,
             stop: self.stop.unwrap_or(StopCause::Budget),
             trace: self.trace.clone(),
+            components,
+            feasible,
         }
     }
 }
@@ -1259,6 +1364,42 @@ pub fn search_with(
         }
         let distances = objective.distances(&candidates);
         s.tell(&distances)?;
+        if let Some(step) = s.last_step().copied()
+            && !s.finished()
+            && !after_batch(&step)
+        {
+            s.cancel();
+        }
+    }
+    Ok(s.result())
+}
+
+/// [`search_with`] with constraints on the objective's components (lane HOK): `objective.evaluate` gives each
+/// candidate's distance and components ([`Evaluation`]), a candidate that breaks a [`Constraint`] is infeasible
+/// (ranked after every feasible one, by how far it breaks them), and the result says whether the best keeps them
+/// ([`SearchResult::feasible`]) and carries its components. With no constraints and an objective whose `evaluate`
+/// is the default, exactly [`search_with`].
+///
+/// # Errors
+/// As [`search`]; [`SearchError::BadCfg`] for a bad constraint ([`Search::set_constraints`]).
+pub fn search_constrained(
+    start: &Patch,
+    free: &FreeSet,
+    heuristic: Option<&Heuristic>,
+    objective: &mut dyn Objective,
+    cfg: &SearchCfg,
+    constraints: &[Constraint],
+    after_batch: &mut dyn FnMut(&TraceStep) -> bool,
+) -> Result<SearchResult, SearchError> {
+    let mut s = Search::new(start, free, heuristic, cfg)?;
+    s.set_constraints(constraints)?;
+    loop {
+        let candidates = s.ask();
+        if candidates.is_empty() {
+            break;
+        }
+        let evals = objective.evaluate(&candidates);
+        s.tell_evaluated(&evals)?;
         if let Some(step) = s.last_step().copied()
             && !s.finished()
             && !after_batch(&step)
@@ -1481,6 +1622,318 @@ mod tests {
         let (a, b, c) = (run(5), run(5), run(6));
         assert_eq!(a, b, "same seed, same everything");
         assert_ne!(a.trace, c.trace, "another seed walks another path");
+    }
+
+    /// The oscillator axes and two macro axes (lane HOK).
+    fn with_macros(start: &Patch) -> FreeSet {
+        let a: Vec<ParamAddr> = SMALL.iter().map(|s| addr(s)).collect();
+        let m = |i| enth_patch::MacroIndex::new(i).unwrap();
+        FreeSet::new_with_macros(start, &a, &[m(1), m(4)]).unwrap()
+    }
+
+    /// [`hidden_target`] with macros 2 and 5 moved.
+    fn macro_target() -> Patch {
+        let mut t = hidden_target(false);
+        t.macros[1].value = 0.8;
+        t.macros[4].value = 0.3;
+        t
+    }
+
+    /// The landscape, recording every candidate's point.
+    struct Recording(Landscape, Vec<Point>);
+
+    impl Objective for Recording {
+        fn distances(&mut self, candidates: &[Patch]) -> Vec<f64> {
+            self.1
+                .extend(candidates.iter().map(|p| self.0.free.point_of(p)));
+            self.0.distances(candidates)
+        }
+    }
+
+    /// The landscape evaluated the way a pool of `n` workers does: candidates taken in another order (worker `w`
+    /// takes `w, w + n, …`, the last worker first) and written back by index.
+    struct Workers(Landscape, usize);
+
+    impl Objective for Workers {
+        fn distances(&mut self, candidates: &[Patch]) -> Vec<f64> {
+            let mut out = vec![f64::NAN; candidates.len()];
+            for w in (0..self.1).rev() {
+                for i in (w..candidates.len()).step_by(self.1) {
+                    out[i] = self.0.distances(std::slice::from_ref(&candidates[i]))[0];
+                }
+            }
+            out
+        }
+    }
+
+    #[test]
+    fn a_search_moves_macros_like_parameters() {
+        let start = Patch::init();
+        let free = with_macros(&start);
+        for mixed in [false, true] {
+            let mut land = Landscape::new(&free, &macro_target());
+            let cfg = SearchCfg {
+                budget: 2_000,
+                stop_at: Some(0.03),
+                mixed,
+                ..SearchCfg::default()
+            };
+            let found = search(&start, &free, None, &mut land, &cfg).unwrap();
+            assert_eq!(found.stop, StopCause::Goal, "mixed {mixed}: {found:?}");
+            assert!(
+                (found.best.macros[1].value - 0.8).abs() < 0.03,
+                "mixed {mixed}"
+            );
+            assert!(
+                (found.best.macros[4].value - 0.3).abs() < 0.03,
+                "mixed {mixed}"
+            );
+            assert_eq!(found.best.value(&addr("osc1.wave")), Some(3.0));
+            assert_eq!(found.renders, land.calls);
+            // Only the free macros moved.
+            for i in [0, 2, 3, 5, 6, 7] {
+                assert_eq!(found.best.macros[i], start.macros[i], "mixed {mixed}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_search_with_macros_is_the_same_for_any_worker_count_and_its_capped_runs_are_prefixes() {
+        let start = Patch::init();
+        let free = with_macros(&start);
+        for mixed in [false, true] {
+            let cfg = SearchCfg {
+                budget: 400,
+                seed: 3,
+                mixed,
+                ..SearchCfg::default()
+            };
+            let run = |budget: usize| {
+                let mut rec = Recording(Landscape::new(&free, &macro_target()), Vec::new());
+                let cfg = SearchCfg {
+                    budget,
+                    ..cfg.clone()
+                };
+                let found = search(&start, &free, None, &mut rec, &cfg).unwrap();
+                (found, rec.1)
+            };
+            let (full, asked) = run(400);
+            assert_eq!(asked.len(), 400, "mixed {mixed}");
+            assert!(
+                asked.iter().any(|p| p.cont[3] != asked[0].cont[3]),
+                "the macros move"
+            );
+            for workers in [1, 2, 3, 8] {
+                let mut pool = Workers(Landscape::new(&free, &macro_target()), workers);
+                let pooled = search(&start, &free, None, &mut pool, &cfg).unwrap();
+                assert_eq!(pooled, full, "mixed {mixed}, {workers} workers");
+            }
+            // A run capped by its budget asked exactly the first candidates of the longer one.
+            for budget in [1, 7, 50, 133, 399] {
+                let (capped, a) = run(budget);
+                assert_eq!(a[..], asked[..budget], "mixed {mixed}, budget {budget}");
+                assert_eq!(capped.renders, budget);
+            }
+            // One stopped by the callback after `n` batches is the first `n` steps.
+            for n in [1, 3, 9] {
+                let mut land = Landscape::new(&free, &macro_target());
+                let mut seen = 0;
+                let stopped = search_with(&start, &free, None, &mut land, &cfg, &mut |_| {
+                    seen += 1;
+                    seen < n
+                })
+                .unwrap();
+                assert_eq!(
+                    stopped.trace[..],
+                    full.trace[..n],
+                    "mixed {mixed}, {n} batches"
+                );
+            }
+        }
+    }
+
+    /// A toy objective with parts (lane HOK): the distance is the squared distance to (0.8, 0.3) on the normalised
+    /// axes of `osc1.fine` and `osc1.pw`; the components are the two positions. Evaluated the way a pool of
+    /// `workers` does (another order, written back by index).
+    struct Toy {
+        free: FreeSet,
+        workers: usize,
+    }
+
+    impl Toy {
+        fn new(free: &FreeSet, workers: usize) -> Toy {
+            Toy {
+                free: free.clone(),
+                workers,
+            }
+        }
+
+        fn one(&self, p: &Patch) -> Evaluation {
+            let u = self.free.point_of(p).cont;
+            Evaluation {
+                distance: (u[0] - 0.8) * (u[0] - 0.8) + (u[1] - 0.3) * (u[1] - 0.3),
+                components: u,
+            }
+        }
+    }
+
+    impl Objective for Toy {
+        fn distances(&mut self, candidates: &[Patch]) -> Vec<f64> {
+            self.evaluate(candidates)
+                .into_iter()
+                .map(|e| e.distance)
+                .collect()
+        }
+
+        fn evaluate(&mut self, candidates: &[Patch]) -> Vec<Evaluation> {
+            let mut out = vec![Evaluation::default(); candidates.len()];
+            for w in (0..self.workers).rev() {
+                for i in (w..candidates.len()).step_by(self.workers) {
+                    out[i] = self.one(&candidates[i]);
+                }
+            }
+            out
+        }
+    }
+
+    #[test]
+    fn a_broken_bound_is_infeasible_not_a_penalty() {
+        let start = Patch::init();
+        let free = free_of(&start, &["osc1.fine", "osc1.pw"]);
+        let cfg = SearchCfg {
+            budget: 600,
+            seed: 4,
+            ..SearchCfg::default()
+        };
+        let run = |bounds: &[Constraint], workers: usize| {
+            search_constrained(
+                &start,
+                &free,
+                None,
+                &mut Toy::new(&free, workers),
+                &cfg,
+                bounds,
+                &mut |_| true,
+            )
+            .unwrap()
+        };
+        // No bound: the optimum, and exactly `search_with`'s search (which sees no components).
+        let open = run(&[], 1);
+        assert!(open.feasible);
+        assert!(open.distance < 1e-3, "{}", open.distance);
+        assert!(open.components[0] > 0.75);
+        let plain = search_with(
+            &start,
+            &free,
+            None,
+            &mut Toy::new(&free, 1),
+            &cfg,
+            &mut |_| true,
+        )
+        .unwrap();
+        assert!(plain.components.is_empty() && plain.feasible);
+        assert_eq!(
+            SearchResult {
+                components: Vec::new(),
+                ..open.clone()
+            },
+            plain
+        );
+        // `fine` at most 0.5 on its axis: the best keeps the bound and sits on it; its distance is its own (no
+        // penalty), and the same for any worker count.
+        let bound = [Constraint::at_most(0, 0.5)];
+        let held = run(&bound, 1);
+        assert!(held.feasible);
+        assert!(
+            held.components[0] <= 0.5 && held.components[0] > 0.4,
+            "{:?}",
+            held.components
+        );
+        assert!((held.components[1] - 0.3).abs() < 0.05);
+        assert_eq!(held.distance, Toy::new(&free, 1).one(&held.best).distance);
+        assert!(
+            held.distance >= 0.09 && held.distance < 0.12,
+            "{}",
+            held.distance
+        );
+        assert_eq!(held.distance, held.trace.last().unwrap().best);
+        for workers in [2, 3, 8] {
+            assert_eq!(run(&bound, workers), held, "{workers} workers");
+        }
+        // A bound nothing keeps: the best is infeasible, the one that breaks it least.
+        let never = run(&[Constraint::at_least(0, 2.0)], 1);
+        assert!(!never.feasible);
+        assert!(never.components[0] > 0.95, "{:?}", never.components);
+        assert!(never.trace.last().unwrap().best >= INFEASIBLE);
+        assert!(never.distance < INFEASIBLE, "its own distance");
+        // Distances without components break every bound.
+        let mut s = Search::new(&start, &free, None, &cfg).unwrap();
+        s.set_constraints(&bound).unwrap();
+        let batch = s.ask();
+        s.tell(&vec![0.0; batch.len()]).unwrap();
+        assert!(!s.result().feasible);
+        assert_eq!(s.best_distance().to_bits(), FAILED.to_bits());
+    }
+
+    #[test]
+    fn ranks_put_every_feasible_candidate_first() {
+        use objective::{rank, violation};
+        // Feasible: the distance as `tell` takes it.
+        for d in [0.0, 0.3, 1e3, 4_999.0, 2e4] {
+            assert_eq!(rank(d, 0.0), d);
+        }
+        assert_eq!(rank(f64::NAN, 0.0).to_bits(), FAILED.to_bits());
+        assert_eq!(rank(f64::INFINITY, 0.5).to_bits(), FAILED.to_bits());
+        // Infeasible: after every feasible distance, by violation only, before a failed render.
+        assert!(rank(0.0, 1e-12) > rank(4_999.0, 0.0));
+        assert!(rank(0.0, 1e-12) >= INFEASIBLE);
+        assert!(rank(0.0, 0.1) < rank(0.0, 0.2));
+        assert_eq!(rank(0.0, 0.1), rank(900.0, 0.1));
+        assert!(rank(0.0, 1e300) < FAILED);
+        assert_eq!(rank(0.0, f64::INFINITY).to_bits(), FAILED.to_bits());
+        assert_eq!(rank(0.0, f64::NAN).to_bits(), FAILED.to_bits());
+        assert_eq!(rank(2e4, 1.0), 2e4, "failed stays failed");
+        // Violations.
+        let c = Constraint {
+            component: 1,
+            lower: 0.0,
+            upper: 1.0,
+        };
+        assert_eq!(c.violation(&[5.0, 0.5]), 0.0);
+        assert_eq!(c.violation(&[5.0, 1.5]), 0.5);
+        assert_eq!(c.violation(&[5.0, -2.0]), 2.0);
+        assert_eq!(c.violation(&[5.0]), f64::INFINITY);
+        assert_eq!(c.violation(&[0.0, f64::NAN]), f64::INFINITY);
+        assert_eq!(Constraint::at_most(0, 1.0).violation(&[-1e300]), 0.0);
+        assert_eq!(Constraint::at_least(0, 1.0).violation(&[1e300]), 0.0);
+        assert_eq!(
+            violation(&[c, Constraint::at_most(0, 4.0)], &[5.0, 1.5]),
+            1.5
+        );
+        assert_eq!(violation(&[], &[]), 0.0);
+        // Bad bounds, and bounds after the first ask, are refused.
+        let start = Patch::init();
+        let free = free_of(&start, &["osc1.fine"]);
+        let mut s = Search::new(&start, &free, None, &SearchCfg::default()).unwrap();
+        for bad in [
+            Constraint::at_most(0, f64::NAN),
+            Constraint {
+                component: 0,
+                lower: 1.0,
+                upper: 0.0,
+            },
+        ] {
+            assert!(matches!(
+                s.set_constraints(&[bad]),
+                Err(SearchError::BadCfg(_))
+            ));
+        }
+        assert_eq!(s.constraints(), []);
+        let _ = s.ask();
+        assert!(matches!(
+            s.set_constraints(&[c]),
+            Err(SearchError::BadCfg(_))
+        ));
     }
 
     #[test]

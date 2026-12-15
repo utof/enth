@@ -19,7 +19,7 @@ use std::sync::Arc;
 use enth_analysis::distance::SILENT;
 use enth_analysis::features::{FeatureCfg, FeatureExtractor, Features};
 use enth_analysis::fft::{FftPath, FftPlanner, RealFft, hann};
-use enth_render::{Performance, RenderSpec, render};
+use enth_render::{Performance, RenderSpec, Renderer, render};
 
 /// Stable id of the window metric. A change to its definition gets a new id.
 pub const WINDOW_METRIC: &str = "window-logmel-l1/1";
@@ -450,6 +450,71 @@ impl FrameWorker {
         window_distance(&frame.features, &f)
     }
 
+    /// [`FrameWorker::distance`] from a render of the same patch and performance paused earlier (lane HOK), and that
+    /// render paused at the window's end with the last `keep` frames of its mid signal: what a later window of the
+    /// same candidate resumes from. The distance is exactly [`FrameWorker::distance`]'s
+    /// ([`enth_render::resume`]): a pause at or before the window's end renders on from there, one after it reads
+    /// the window from its kept signal, and a pause that cannot serve (its kept signal starts after the window does)
+    /// or none renders from frame 0. `None` beside a render that failed.
+    pub fn distance_resumed(
+        &mut self,
+        frame: &FrameTarget,
+        patch: &enth_patch::Patch,
+        from: Option<Paused>,
+        keep: usize,
+    ) -> (f64, Option<Paused>) {
+        let Span { start, end } = frame.span;
+        if let Some(p) = from {
+            let at = p.renderer.frame();
+            let first = at - p.tail.len();
+            if first <= start && end <= at {
+                // The window is in the kept signal: nothing to render.
+                let x = &p.tail[start - first..end - first];
+                let d = self.distance_of(&frame.features, x);
+                return (d, Some(p));
+            }
+            if first <= start && at <= end {
+                let Paused { mut renderer, tail } = p;
+                if let Ok(out) = renderer.play_until(&frame.perf, end)
+                    && renderer.frame() == end
+                {
+                    let mut mid = tail;
+                    mid.extend(out.mid());
+                    let d = self.distance_of(&frame.features, &mid[start - first..end - first]);
+                    let cut = mid.len().saturating_sub(keep);
+                    mid.drain(..cut);
+                    return (
+                        d,
+                        Some(Paused {
+                            renderer,
+                            tail: mid,
+                        }),
+                    );
+                }
+            }
+        }
+        let Ok(mut renderer) = Renderer::new(patch, &frame.spec) else {
+            return (FAILED, None);
+        };
+        let Ok(out) = renderer.play_until(&frame.perf, end) else {
+            return (FAILED, None);
+        };
+        let mut mid = out.mid();
+        if mid.len() < end {
+            return (FAILED, None);
+        }
+        let d = self.distance_of(&frame.features, &mid[start..end]);
+        let cut = mid.len().saturating_sub(keep);
+        mid.drain(..cut);
+        (
+            d,
+            Some(Paused {
+                renderer,
+                tail: mid,
+            }),
+        )
+    }
+
     /// The window metric of `x` (a window of a render) against `target`.
     pub fn distance_of(&mut self, target: &Features, x: &[f32]) -> f64 {
         let f = window_features(&mut self.fx, x);
@@ -462,6 +527,17 @@ impl FrameWorker {
     }
 }
 
+/// A candidate's render paused at the end of the last window it was judged on (lane HOK), with the mid signal
+/// `(L + R) / 2` of the `tail.len()` frames before the pause: what a later window of the same candidate (the same
+/// patch and performance) resumes from instead of rendering from frame 0 ([`FrameWorker::distance_resumed`]).
+#[derive(Clone, Debug)]
+pub struct Paused {
+    /// The render, paused.
+    pub renderer: Renderer,
+    /// The mid signal of the frames just before the pause, the last one last.
+    pub tail: Vec<f32>,
+}
+
 /// Distances of candidate patches at one frame; lower is better. The seam a caller with a pool implements
 /// ([`crate::search::Objective`]'s contract, per frame).
 ///
@@ -470,11 +546,44 @@ impl FrameWorker {
 pub trait FrameObjective {
     /// The distance of every candidate at `frame`, in input order.
     fn distances(&mut self, frame: &FrameTarget, candidates: &[enth_patch::Patch]) -> Vec<f64>;
+
+    /// [`distances`](Self::distances) with renders to resume from (lane HOK): `from[i]`, when given, is a render of
+    /// `candidates[i]` with this fit's performance, paused at the end of an earlier window. Returns, in input order,
+    /// each distance (exactly what `distances` gives) and the candidate's render paused at this window's end, keeping
+    /// the last `keep` frames of its mid signal, when one was kept. The default renders from frame 0 through
+    /// `distances` and keeps nothing; [`FrameWorker`] resumes ([`FrameWorker::distance_resumed`]).
+    fn resumed(
+        &mut self,
+        frame: &FrameTarget,
+        candidates: &[enth_patch::Patch],
+        from: Vec<Option<Paused>>,
+        keep: usize,
+    ) -> Vec<(f64, Option<Paused>)> {
+        let _ = (from, keep);
+        self.distances(frame, candidates)
+            .into_iter()
+            .map(|d| (d, None))
+            .collect()
+    }
 }
 
 impl FrameObjective for FrameWorker {
     fn distances(&mut self, frame: &FrameTarget, candidates: &[enth_patch::Patch]) -> Vec<f64> {
         candidates.iter().map(|p| self.distance(frame, p)).collect()
+    }
+
+    fn resumed(
+        &mut self,
+        frame: &FrameTarget,
+        candidates: &[enth_patch::Patch],
+        from: Vec<Option<Paused>>,
+        keep: usize,
+    ) -> Vec<(f64, Option<Paused>)> {
+        candidates
+            .iter()
+            .zip(from)
+            .map(|(p, f)| self.distance_resumed(frame, p, f, keep))
+            .collect()
     }
 }
 

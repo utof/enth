@@ -46,6 +46,101 @@ use crate::eval::{EvalError, note_timing};
 /// [`SILENT`](enth_analysis::distance::SILENT)).
 pub const FAILED: f64 = 1.0e4;
 
+/// Where an infeasible candidate ranks (lane HOK, [`Constraint`]): from here up to just below [`FAILED`], by how far
+/// it breaks its bounds. Above every distance metric v1 gives (a silent clip scores
+/// [`SILENT`](enth_analysis::distance::SILENT), 1000), so with constraints an objective's distances must stay below
+/// it for every feasible candidate to rank before every infeasible one.
+pub const INFEASIBLE: f64 = 5.0e3;
+
+/// What an objective says of one candidate (lane HOK): its distance, which ranks it as [`Objective::distances`]'
+/// does, and beside it any per-part results the distance came from (per window of a phrase, per descriptor),
+/// which a [`Constraint`] can bound.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Evaluation {
+    /// The ranking value: lower is better; non-finite counts as failed.
+    pub distance: f64,
+    /// The parts, in an order the caller defines (empty when the objective gives none).
+    pub components: Vec<f64>,
+}
+
+/// A bound on one component of an [`Evaluation`] (lane HOK): a candidate whose component is outside
+/// `[lower, upper]`, missing or not finite is **infeasible**, ranked after every feasible candidate whatever its
+/// distance, and infeasible candidates rank by how far they break their bounds (Deb's rules). Not a penalty: a
+/// feasible candidate's rank is its distance, untouched. Either bound may be infinite.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Constraint {
+    /// The index into [`Evaluation::components`].
+    pub component: usize,
+    /// The least value allowed.
+    pub lower: f64,
+    /// The greatest value allowed.
+    pub upper: f64,
+}
+
+impl Constraint {
+    /// At most this value.
+    #[must_use]
+    pub fn at_most(component: usize, upper: f64) -> Constraint {
+        Constraint {
+            component,
+            lower: f64::NEG_INFINITY,
+            upper,
+        }
+    }
+
+    /// At least this value.
+    #[must_use]
+    pub fn at_least(component: usize, lower: f64) -> Constraint {
+        Constraint {
+            component,
+            lower,
+            upper: f64::INFINITY,
+        }
+    }
+
+    /// How far `components` break this bound: 0 inside it, the distance to it outside, infinite when the component
+    /// is missing or not finite.
+    #[must_use]
+    pub fn violation(&self, components: &[f64]) -> f64 {
+        match components.get(self.component) {
+            Some(&v) if v.is_finite() => (self.lower - v).max(0.0) + (v - self.upper).max(0.0),
+            _ => f64::INFINITY,
+        }
+    }
+
+    /// Whether the bound is usable: neither bound NaN, `lower <= upper`.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        !self.lower.is_nan() && !self.upper.is_nan() && self.lower <= self.upper
+    }
+}
+
+/// The sum of the violations of `constraints` by `components` ([`Constraint::violation`]); 0 when all hold.
+#[must_use]
+pub fn violation(constraints: &[Constraint], components: &[f64]) -> f64 {
+    constraints.iter().map(|c| c.violation(components)).sum()
+}
+
+/// The value a search ranks a candidate by (lane HOK): with no violation its distance, as
+/// [`Search::tell`](super::Search::tell) always took it (non-finite is [`FAILED`]); with one, [`INFEASIBLE`] and up
+/// towards `FAILED` as the violation grows. A distance at or above `FAILED` stays as it is, and an infinite (or NaN)
+/// violation is `FAILED`: the candidate failed.
+#[must_use]
+pub fn rank(distance: f64, violation: f64) -> f64 {
+    if !distance.is_finite() {
+        return FAILED;
+    }
+    if violation == 0.0 || distance >= FAILED {
+        return distance;
+    }
+    if violation.is_nan() || violation == f64::INFINITY {
+        return FAILED;
+    }
+    let r = INFEASIBLE + (FAILED - INFEASIBLE) * (violation / (1.0 + violation));
+    // Strictly below FAILED, so a huge violation still ranks before a failed render.
+    r.min(f64::from_bits(FAILED.to_bits() - 1))
+}
+
 /// Distances of candidate patches to a target; lower is better, 0 is identical.
 ///
 /// Contract: `distances(c)` returns exactly `c.len()` values, `out[i]` for `c[i]`, and `out[i]` depends only on
@@ -53,6 +148,20 @@ pub const FAILED: f64 = 1.0e4;
 pub trait Objective {
     /// The distance of every candidate, in input order.
     fn distances(&mut self, candidates: &[Patch]) -> Vec<f64>;
+
+    /// The distance and the components of every candidate, in input order (lane HOK): the same contract, and
+    /// `out[i].distance` is what `distances` gives for `c[i]`. The default is `distances` with no components; an
+    /// objective with per-part results (per window, per descriptor) overrides it, and
+    /// [`search_constrained`](super::search_constrained) calls it.
+    fn evaluate(&mut self, candidates: &[Patch]) -> Vec<Evaluation> {
+        self.distances(candidates)
+            .into_iter()
+            .map(|distance| Evaluation {
+                distance,
+                components: Vec::new(),
+            })
+            .collect()
+    }
 }
 
 /// A closure that scores one patch is an objective (evaluated one after the other, in order).

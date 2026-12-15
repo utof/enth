@@ -120,7 +120,7 @@ struct DepthRamp {
 type Run = (usize, usize);
 
 /// The compiled routes of a plan. Built off the audio thread; evaluated without allocating.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Matrix {
     terms: Vec<Term>,
     /// Voice-table destinations, by stage.

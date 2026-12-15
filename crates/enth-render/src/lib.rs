@@ -35,6 +35,11 @@
 //! [`MIN_TEMPO_BPM`]`..=`[`MAX_TEMPO_BPM`] (20 to 999) is a [`RenderError::BadPerformance`], not clamped. A patch with
 //! no tempo-synced module renders the same bits at every tempo.
 //!
+//! **Snapshot and resume (lane HOK).** A [`Renderer`] is a render that stops at a frame and goes on later; a copy of
+//! it holds the whole engine there, so it can be resumed any number of times, each with another continuation (a
+//! parameter or a macro moved from that frame on). Rendering in pieces gives exactly the bits of the whole render
+//! ([`resume`]).
+//!
 //! The render seed ([`RenderSpec::seed`]) is the only source of randomness: free-running oscillator phases and every
 //! other random stream derive from it, the module id and the note index, never from the patch. Re-rendering with
 //! another seed is how the descriptors measure their noise floor.
@@ -50,8 +55,14 @@
 
 use core::fmt;
 
+pub mod resume;
+
+pub use resume::Renderer;
+
 use enth_engine::tempo;
-use enth_engine::{CompileError, Engine, Event, EventKind, NoteKey, PrepareCfg, compile_with};
+use enth_engine::{
+    CompileError, Engine, Event, EventKind, NoteKey, PlanMap, PrepareCfg, compile_with,
+};
 use enth_patch::{MacroIndex, ModSource, ParamAddr, Patch};
 
 /// The stereo voice path's switch, for [`render_with_stereo`] (re-exported so the golden harness needs no engine
@@ -608,13 +619,48 @@ pub fn render_with_stereo(
     stereo: StereoMode,
 ) -> Result<RenderOutput, RenderError> {
     let sr = f64::from(spec.sample_rate);
+    let cfg = check_spec(spec)?;
+    let frames = check_head(perf, sr)?;
+    let (plan, map) = compile_with(patch, &cfg, stereo)?;
+    let stereo_path = plan.is_stereo();
+    let events = timed_events(patch, &map, perf, sr)?;
+
+    let mut engine = Engine::new(plan, spec.seed);
+    let mut left = vec![0.0f32; frames];
+    let mut right = vec![0.0f32; frames];
+    let mut next = 0;
+    play_span(
+        &mut engine,
+        &events,
+        &mut next,
+        (0, frames),
+        block,
+        &mut left,
+        &mut right,
+    );
+    Ok(RenderOutput {
+        sample_rate: spec.sample_rate,
+        left,
+        right,
+        stats: stats_of(&engine, stereo_path),
+    })
+}
+
+/// The prepare configuration of `spec`, or [`RenderError::BadSpec`].
+fn check_spec(spec: &RenderSpec) -> Result<PrepareCfg, RenderError> {
     let cfg = PrepareCfg::new(spec.sample_rate as f32);
-    if !cfg.is_supported() {
-        return Err(RenderError::BadSpec(format!(
+    if cfg.is_supported() {
+        Ok(cfg)
+    } else {
+        Err(RenderError::BadSpec(format!(
             "sample_rate {} is outside 8000..=384000",
             spec.sample_rate
-        )));
+        )))
     }
+}
+
+/// What is checked before the patch compiles: the length (returned in frames) and the tempos.
+fn check_head(perf: &Performance, sr: f64) -> Result<usize, RenderError> {
     let d = perf.duration_s;
     if !(d.is_finite() && (0.0..=MAX_SECONDS).contains(&d)) {
         return Err(RenderError::BadPerformance(format!(
@@ -636,10 +682,18 @@ pub fn render_with_stereo(
             )));
         }
     }
-    let (plan, map) = compile_with(patch, &cfg, stereo)?;
-    let stereo_path = plan.is_stereo();
-    let to_frame = |t: f64| (t * sr).round() as u64;
+    Ok(frames)
+}
 
+/// The performance as the engine's events, `(frame, event)` sorted by frame; a stable sort keeps the order of the
+/// crate docs for same-frame events.
+fn timed_events(
+    patch: &Patch,
+    map: &PlanMap,
+    perf: &Performance,
+    sr: f64,
+) -> Result<Vec<(u64, EventKind)>, RenderError> {
+    let to_frame = |t: f64| (t * sr).round() as u64;
     // (frame, event); a stable sort by frame keeps the order below for same-frame events.
     let mut events: Vec<(u64, EventKind)> = Vec::with_capacity(
         1 + perf.tempo_changes.len()
@@ -824,18 +878,30 @@ pub fn render_with_stereo(
         }
     }
     events.sort_by_key(|(frame, _)| *frame);
+    Ok(events)
+}
 
-    let mut engine = Engine::new(plan, spec.seed);
-    let mut left = vec![0.0f32; frames];
-    let mut right = vec![0.0f32; frames];
+/// Feed `engine` the frames `span.0..span.1` (`left` and `right` hold exactly those) in chunks that end on multiples
+/// of `block` counted from frame 0, each with the events of `events[*next..]` whose frame falls inside it; `*next`
+/// moves past them. The chunks are the ones a render from frame 0 uses, whatever frame the span starts at, so the
+/// engine's event queue sees what it would have seen (lane HOK).
+fn play_span(
+    engine: &mut Engine,
+    events: &[(u64, EventKind)],
+    next: &mut usize,
+    span: (usize, usize),
+    block: usize,
+    left: &mut [f32],
+    right: &mut [f32],
+) {
+    let (from, to) = span;
     let block = block.max(1);
     let mut chunk: Vec<Event> = Vec::new();
-    let mut next = 0;
-    let mut start = 0;
-    while start < frames {
-        let end = (start + block).min(frames);
+    let mut start = from;
+    while start < to {
+        let end = ((start / block + 1) * block).min(to);
         chunk.clear();
-        while let Some(&(frame, kind)) = events.get(next) {
+        while let Some(&(frame, kind)) = events.get(*next) {
             if frame >= end as u64 {
                 break;
             }
@@ -843,24 +909,27 @@ pub fn render_with_stereo(
                 offset: (frame - start as u64) as u32,
                 kind,
             });
-            next += 1;
+            *next += 1;
         }
-        engine.process(&mut left[start..end], &mut right[start..end], &chunk);
+        engine.process(
+            &mut left[start - from..end - from],
+            &mut right[start - from..end - from],
+            &chunk,
+        );
         start = end;
     }
+}
+
+/// The counters of a render that ended with `engine`.
+fn stats_of(engine: &Engine, stereo: bool) -> RenderStats {
     let s = engine.stats();
-    Ok(RenderOutput {
-        sample_rate: spec.sample_rate,
-        left,
-        right,
-        stats: RenderStats {
-            notes: s.notes,
-            dropped_notes: s.dropped_notes,
-            dropped_events: s.dropped_events,
-            voices_at_end: engine.active_voices().len(),
-            stereo: stereo_path,
-            safety: engine.safety(),
-            non_finite_samples: s.non_finite_samples,
-        },
-    })
+    RenderStats {
+        notes: s.notes,
+        dropped_notes: s.dropped_notes,
+        dropped_events: s.dropped_events,
+        voices_at_end: engine.active_voices().len(),
+        stereo,
+        safety: engine.safety(),
+        non_finite_samples: s.non_finite_samples,
+    }
 }

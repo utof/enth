@@ -152,7 +152,7 @@ struct Ramp {
 
 /// The audio routes of a plan, with the run order and the buffers they need. Empty (the `Default`) for a patch
 /// without audio routes, which is the state of every patch that exists today.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct AudioRoutes {
     /// The routes sorted by carrier, patch route order within one carrier (a stable sort).
     terms: Vec<Term>,

@@ -30,7 +30,8 @@ use enth_params::ParamSpec;
 use enth_patch::{MacroIndex, ModSource, Op, ParamAddr, Patch, apply_all, canon, wire};
 use enth_render::{Controller, DEFAULT_SAMPLE_RATE, Performance, RenderOutput, RenderSpec, render};
 use enth_solver::gesture::window::{
-    DescMeter, Descriptor, FrameObjective, FrameTarget, FrameWorker, WINDOW_METRIC, WindowDesc,
+    DescMeter, Descriptor, FrameObjective, FrameTarget, FrameWorker, Paused, WINDOW_METRIC,
+    WindowDesc,
 };
 use enth_solver::gesture::{
     self as gest, Control, GestureCfg, GestureError, Job, MIN_WINDOW_S, Moment, Pin, auto, curve,
@@ -625,6 +626,29 @@ impl FrameObjective for Pool {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .distance(frame, patch)
+            })
+            .collect()
+    }
+
+    /// Each candidate resumes its own earlier render when the fit kept one (lane HOK); the distances are the bits
+    /// `distances` gives, in input order, whatever thread ran each.
+    fn resumed(
+        &mut self,
+        frame: &FrameTarget,
+        candidates: &[Patch],
+        from: Vec<Option<Paused>>,
+        keep: usize,
+    ) -> Vec<(f64, Option<Paused>)> {
+        let workers = &self.workers;
+        candidates
+            .par_iter()
+            .zip(from)
+            .map(|(patch, from)| {
+                let i = rayon::current_thread_index().unwrap_or(0) % workers.len();
+                workers[i]
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .distance_resumed(frame, patch, from, keep)
             })
             .collect()
     }

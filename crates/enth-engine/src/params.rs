@@ -424,7 +424,7 @@ impl Activity {
 }
 
 /// The per-voice table. Sized at compile time; nothing here allocates afterwards.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct VoiceTable {
     pub specs: Vec<&'static ParamSpec>,
     pub base: Vec<f32>,
@@ -583,7 +583,7 @@ impl VoiceTable {
 }
 
 /// The global table.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct GlobalTable {
     pub specs: Vec<&'static ParamSpec>,
     pub base: Vec<f32>,

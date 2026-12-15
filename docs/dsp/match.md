@@ -22,9 +22,13 @@ let found = search(&start, &free, heuristic.as_ref(), &mut objective, &cfg)?;
 
 // 3. A wall-clock cap, progress: the callback runs after every batch; false stops (StopCause::Cancelled).
 let found = search_with(&start, &free, heuristic.as_ref(), &mut objective, &cfg, &mut |step| t0.elapsed() < cap)?;
+
+// 4. Lane HOK: macros as axes, and bounds on an objective's per-part results (Objective::evaluate).
+let free = FreeSet::new_with_macros(&start, &addrs, &[MacroIndex::new(0)?])?;
+let found = search_constrained(&start, &free, None, &mut objective, &cfg, &[Constraint::at_most(2, 0.5)], &mut |_| true)?;
 ```
 
-`SearchResult { best, distance, start_distance, heuristic_distance, suggestions, renders, runs, stop, trace }`. `best` is the start patch with only the free parameters set, through `Op::SetParam` in one `apply_all` transaction (`AGENTS.md`). `stop` is one of `Budget`, `Goal` (`SearchCfg::stop_at` reached), `Cancelled` (the callback) or `Exhausted` (nothing left to try: no continuous axis and every categorical choice ranked). `trace` has one `TraceStep { renders, stage, batch_best, best }` per batch (`Stage::Probe`, or `Stage::Run(n)`), enough for a progress line or a convergence plot. `SearchError::code()` and `hint()` give the stable codes (`no_free_parameters`, `unknown_param`, `bad_search_cfg`, `objective_count`).
+`SearchResult { best, distance, start_distance, heuristic_distance, suggestions, renders, runs, stop, trace, components, feasible }` (the last two lane HOK's: the best's components, and whether it keeps every constraint). `best` is the start patch with only the free parameters set, through `Op::SetParam` in one `apply_all` transaction (`AGENTS.md`). `stop` is one of `Budget`, `Goal` (`SearchCfg::stop_at` reached), `Cancelled` (the callback) or `Exhausted` (nothing left to try: no continuous axis and every categorical choice ranked). `trace` has one `TraceStep { renders, stage, batch_best, best }` per batch (`Stage::Probe`, or `Stage::Run(n)`), enough for a progress line or a convergence plot. `SearchError::code()` and `hint()` give the stable codes (`no_free_parameters`, `unknown_param`, `bad_search_cfg`, `objective_count`).
 
 `Search` is the ask-tell machine behind `search`: `ask()` returns the next batch of candidate patches, `tell(&distances)` takes their distances, in the same order. Use it to interleave searches or to drive the batches yourself.
 
@@ -167,6 +171,18 @@ its energy between the partials against the comparison side's, its partials leve
 **Determinism.** Every reading is a pure function of its candidate: `f64` sums in a fixed order, `libm` through `enth_dsp::util::math`, medians by `total_cmp`. The CLI's `PhraseObjective` maps a batch with rayon's indexed `par_iter` and collects by index, so the search is the same for any `--workers` (`tests/phrase.rs` compares 1 and 3).
 
 **Limits.** The search moves parameters only (one number each for the whole phrase); what changes over the phrase must come from the patch's own modulation or the performance, or (`--macro-base`) the base a macro sweeps from. A target cell another source masks is left out, so a window the other source fills has few scored cells and a distance that says little (the evidence words say so, and give the share of the window's cells left out as shared). The second-family search finds one family per frame besides the instrument's own; two sources whose partials coincide are not separated (lane JDG measured why a vibrato or onset split does not fit these frames: [agent-cli.md](../agent-cli.md#judging-a-patch-in-a-phrase-enth-phrase)). Not tried on a real mix.
+
+### Per-window results and constraints (lane HOK, for refine)
+
+Lane HOK added the two hooks refine needs and left refine as it is ([r3.md](../r3.md#two-search-hooks-for-phrases-lane-hok-2026-12-15)): `Objective::evaluate` returns each candidate's distance with a vector of components beside it, and `search_constrained` takes `Constraint`s on those components. A candidate outside a bound is infeasible: it ranks after every feasible one, infeasible ones by how far they break their bounds, and its distance is never traded against the bound. How refine would adopt them:
+
+1. **Components.** `PhraseObjective` overrides `evaluate` with the readings it already makes, in a fixed order: per reward window $D_r$; per protect window $D_p$ and $|\text{level}_p|$; per window the guards' parts (cents moved, the sub-octave flag, the drowning excess $o$, silence). The order is the spec's window order, so a component's index is known before the search.
+2. **The distance** becomes the reward term alone, $\sum_r w_r D_r / \sum_r w_r$; the $4\,(\cdot)^+$ penalties and $G$ leave $J$.
+3. **The bounds** become constraints: `at_most(D_p, b_p)` and `at_most(|level_p|, b^ℓ_p)` per protect window; `at_most(moved, 20)` per window; the sub-octave flag and silence `at_most(…, 0)`; drowning `at_most(o, 0)`.
+4. **The search** is `search_constrained(&start, &free, None, &mut objective, &cfg, &bounds, &mut cb)` in place of `search_with`; the CLI's `--workers` pool implements `evaluate` the way it implements `distances` (indexed `par_iter`, collected by index), so 1 and N workers stay identical.
+5. **The output** reads `SearchResult::components` for the per-window scores of the best (no extra render) and `feasible`: when no candidate keeps every bound, the result is the one that breaks them least, and the command says which bound and by how much instead of returning it as a pass.
+
+What to measure before switching (rule 14): the penalty lets a candidate buy a large reward gain with a small protect excess, a constraint does not. On the judge's material (lane JDG's saturated targets and drowning protects) compare the current $J$ against the constrained form for the reward reached, the protect windows kept and the renders to the first feasible candidate; a start that is itself infeasible spends its first batches on the violation alone. `INFEASIBLE` is 5,000, far above every $J$ term (each $D$ is at most 40), so the ranks never mix. Freeing macros (`FreeSet::new_with_macros`) is the other hook: refine could move a macro the performance does not move (a macro the performance moves is overwritten from its first move on, so only its value before that would count).
 
 ## Closest (`closest.rs`, R2 lane CLS)
 
