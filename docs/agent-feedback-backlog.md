@@ -48,7 +48,7 @@ Tested local main `e41993d`, engine 0.4.0, with a rebuilt Linux debug CLI and th
 
 ### What worked
 
-- [x] **Native listening.** [`audition`](agent-cli.md#listening-clips-enth-audition) gave me the opening of a FLAC at 2:41.5 and two G4 vowel patches in one call. All three 2.4 s clips measured −20 LUFS. I heard the labelled 24 kHz WAVs directly via `--embed`. Sending only chosen clips and keeping large JSON out of the conversation works well. No streaming service needed for this.
+- [x] **Native listening.** [`audition`](agent-cli.md#listening-clips-enth-audition) gave me the opening of a FLAC late in the song and two G4 vowel patches in one call. All three 2.4 s clips measured −20 LUFS. I heard the labelled 24 kHz WAVs directly via `--embed`. Sending only chosen clips and keeping large JSON out of the conversation works well. No streaming service needed for this.
 - [x] **Search to listening.** On an isolated ENTH vowel test, `create --listen` returned a target, best and two alternates after 77 renders with a budget of 80, no bank or model. The best had a brassier attack than the target. Hearing the shortlist was useful even at this small budget. This tested the handoff, not search quality on a mixed song.
 - [x] **Vowel movement.** Saw, noise, light vibrato and [formant](dsp/formant.md) gave distinct sustained vowels. One envelope moving F1 and F2 in opposite directions produced a clear “yoi” gesture. It's immediately useful for an answering synth. My test still sounded like a reed on a sustained note. Try the existing MSEG, noise modulation and unison before expanding the engine.
 
