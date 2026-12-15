@@ -1,67 +1,99 @@
-# A round trip through REAPER: from a time selection to a kept patch
+# Start here: an agent that can hear audio, a song in REAPER, and enth
 
-Lane DOG (2026-12-15) walked the whole path a musician's agent takes, with released commands only: a passage selected
-in a REAPER project, captured, judged and refined offline, heard in the song, and one patch applied back with the
-musician's last change intact. The `song-roundtrip` REAPER scenario ([docs/plugin.md](plugin.md#reaper-scenarios))
-runs every step below in this order, on both formats, and checks each result. Outputs here are real, trimmed, from
-that scenario (CLAP, release CLI).
+This is the page to read first if you are an agent that can listen to audio and you help a musician with a song in
+REAPER. It walks the round trip as it is today: from a time selection in the song, through starting patches,
+judging and refining offline, a macro curve fitted to what you hear, the candidates heard in the song, to one patch
+and one curve written back with the musician's last change intact, and a record of what was chosen. Each step is one
+or two commands with trimmed real output and a link to its reference section in [agent-cli.md](agent-cli.md).
 
-**What this was tried on, and what not.** Native REAPER 7.82 on Linux, headless under `xvfb-run`, on the harness's
-own copy, with a project the scenario builds: a bass instance with no items fed by a MIDI send (a held note bent
-from before the selection, two automated macros, a JS gain stage and a JS saturator after it), a lead instance on
-the hidden `glottis` into `vocal` with its own items and macro curve, a "singer" and a drum track from synthesised
-audio, and a JS limiter on the master. Not tried: a Windows REAPER under Wine, the owner's projects, real
-recordings, and listening: nobody has heard any clip of this walk.
+**How this was run (2026-12-15, lane DOC).** The release CLI built from main `38a3632c`. The REAPER steps ran inside
+the repository's headless harness, the `song-roundtrip` scenario (`cargo xtask reaper-test --release --scenario
+song-roundtrip`; [plugin.md](plugin.md#reaper-scenarios)): native REAPER 7.82 on Linux under `xvfb-run`, on the
+harness's own copy, both formats, 63 of 63 checks each. Every other command was then run again by hand on copies of
+that scenario's files. Steps marked **(REAPER)** ran only inside the scenario.
 
-## The path
+> **What was tested, and what not.** Tested: one project the scenario builds from synthesised material: a bass with
+> no items, fed by a MIDI send, with two automated macros (Edge, Tide) and a JS gain stage and saturator after it; a
+> lead on the hidden `glottis` into `vocal`; a synthesised "singer" and drums; a JS limiter on the master. **Nobody
+> has listened to any clip of this walk.** Not tried by anyone: a Windows REAPER under Wine (`--wine` is tested only
+> with a stand-in renderer), the owner's REAPER or projects, real recordings.
 
-**1. Capture.** In REAPER, select the passage (1.5-6.0 s), select the bass track, run "enth: export patch". The
-console says:
+> **What is new since this page was first written** (lane DOG's walk, earlier on 2026-12-15):
+> - `enth gesture` fits causally by default (lane GFD); `--fit held` is the old default.
+> - Every judge, rank and refine score carries `guard_penalty` and `objective` (refine's number), so they agree
+>   (lane GFD).
+> - `enth phrase refine --macro NAME` turns a macro's knob (lane GFT); `--macro-base` moves the base of a
+>   parameter a macro drives (lane JDG); `--bounds constraints` keeps the guards as bounds (lane GFT).
+> - `enth rpp check` notices the musician's later edits without a new capture, and the exchange record follows an
+>   undo (lane ENV).
+> - `enth rpp automate` writes a fitted curve into the project as macro envelopes, offline or live (lane ENV).
+> - `enth journal` keeps the listening decisions (lane JRN).
+> - Seven starting patches in `content/starters/` (lane PST).
+> - The judge reads a target that went through a saturator, and knows where each module's pitch comes from (lanes
+>   JDG, JDT); hidden kinds and audio assets for voices, resonators, pads, strings, attacks and grains (see
+>   [the status of every wish](sola-recreation-wishlist.md#status-2026-12-15)).
+
+## 0. Orient, and start from a starter
+
+```sh
+enth guide                       # the workflow (one page); --topic listen covers audition, perf, rpp, gesture, journal
+enth audition content/starters/bent-bass.patch.json --perf content/starters/bent-bass.perf.json --out clips/bent-bass
+# one clip, "A: bent-bass.patch.json", -25.04 LUFS as rendered, +4.99 dB to -20 LUFS
+enth get content/starters/bent-bass.patch.json routes
+# "macro1 -> dist1.drive" 0dB to 28.8dB, "macro4 -> filter1.cutoff" ...: what each macro moves, and how far
+```
+
+The seven starters (`bell-glass`, `bent-bass`, `choir-pad`, `mallet`, `morph-lead`, `plucked-string`, `sung-lead`)
+each come with a performance that moves their macros; see [content/starters/README.md](../content/starters/README.md).
+
+## 1. Capture the passage (REAPER)
+
+In REAPER, select the passage (1.5-6.0 s), select the bass track and run "enth: export patch". The console says:
 
 ```text
 enth: exported enth-exchange/{guid}.patch.json (CLAP)
   fingerprint fp2:aa9818e4afa405cd
+  edit or replace that file, then run 'enth: apply patch'
 enth: captured 1.500-6.000 s
   performance enth-exchange/{guid}.perf.json
   receipt enth-exchange/{guid}.receipt.json
 ```
 
-The receipt names both note sources (`own`, `send 1 -> 2`), the lead-in (1.0 s: the E2 held into the span replays
-from its own note-on), both macro curves, and the two JS effects after the instance as `fx_after` (a render of the
-patch does not pass through them). See [the passage an instance played](agent-cli.md#the-passage-an-instance-played-enth-perf-from-reaper).
+The receipt names both note sources (`own`, `send 1 -> 2`), the lead-in (1.0 s: the note held into the span replays
+from its note-on), both macro curves, and the two JS effects after the instance as `fx_after`: 4 notes, 466 macro
+moves, 3 bends. Reference: [the passage an instance played](agent-cli.md#the-passage-an-instance-played-enth-perf-from-reaper).
 
-**2. What the project holds, and the passage offline.**
+## 2. What the project holds, and the passage offline
 
 ```sh
-enth rpp list song.rpp                     # bass fp2:aa9818e4afa405cd, host_driven macro1, macro2; lead fp2:68bc24c2cb576b32
-enth render enth-exchange/{guid}.patch.json --perf enth-exchange/{guid}.perf.json --out passage.wav   # 0.06 s
+enth rpp list song.rpp       # bass fp2:aa9818e4afa405cd, host_driven macro1, macro2; lead fp2:68bc24c2cb576b32
+enth render enth-exchange/{guid}.patch.json --perf enth-exchange/{guid}.perf.json --out passage.wav   # 5.5 s
 ```
 
-**3. The song as REAPER plays it, from the receipt.** The receipt gives the instance, the span and the lead-in, so
-the window starts where the performance does:
+## 3. The song as REAPER plays it (REAPER)
 
 ```sh
 enth rpp audition song.rpp --performance enth-exchange/{guid}.receipt.json \
     --reaper-command 'xvfb-run -a reaper -nosplash -newinst -renderproject {project}' --out target
-# window 0.5-7.5 s (pre 1.0 s = the lead-in); note: "the performance's time 0 (0.5 s in the project, 1 s before the
-# span) is 0 s into every render: give it to enth phrase as target_offset_s, or to enth gesture as --target RENDER.wav@0"
-# time0_s: 0 (the same number as a field, lane ENV)
+# window 0.5-7.5 s (pre 1.0 s = the lead-in), time0_s 0; note: "the performance's time 0 (0.5 s in the project,
+# 1 s before the span) is 0 s into every render: give it to enth phrase as target_offset_s, or to enth gesture as
+# --target RENDER.wav@0"
 ```
 
-REAPER's `synth` render and `passage.wav` agree to 0.000 dB (median of 22 windows of 250 ms; largest 0.15 dB). The
-`mix` render (`target/renders/03-baseline-mix/render.wav`) is the target below.
+REAPER's `synth` render and `passage.wav` agree to a median of 0.000 dB over 22 windows of 250 ms (largest 0.152 dB).
+The `mix` render, `target/renders/03-baseline-mix/render.wav`, is the target below. Reference:
+[a passage rendered by REAPER](agent-cli.md#a-passage-rendered-by-reaper-enth-rpp-audition).
 
-**4. The patch and two candidates.** One with more edge on the harmonics (the filter's drive, its level kept), one
-that only plays louder:
+## 4. The patch and two candidates
 
 ```sh
-enth rpp export song.rpp --fx {GUID} --out bass.patch.json          # fp2:aa9818e4afa405cd, as in the receipt
+enth rpp export song.rpp --fx {GUID} --out bass.patch.json        # fp2:aa9818e4afa405cd, as in the receipt
 enth apply bass.patch.json --set filter1.drive=2dB --set master.level=-4dB --out edge.patch.json
+# filter1.drive 0dB -> 2dB, master.level -6dB -> -4dB
 enth apply bass.patch.json --set master.level=0dB --out loud.patch.json
 ```
 
-**5. Judged against the mix over windows from the capture** (the performance's notes: the held, bent E2 from the
-span's start, G2 to A2; the low end protected over the whole span):
+## 5. Judged against the mix, with the patch as the reference
 
 ```json
 {"schema": "enth.phrase-spec/1", "target": "target/renders/03-baseline-mix/render.wav", "target_offset_s": 0,
@@ -71,147 +103,148 @@ span's start, G2 to A2; the low end protected over the whole span):
 ```
 
 ```sh
-enth phrase judge edge.patch.json --spec phrase.json      # 1.727 against the baseline's 1.831
+enth phrase judge edge.patch.json --spec phrase.json
+# score 1.727 (objective 1.727), the reference's 1.831; held-bend 2.104, g2-a2 1.35, low-end (protect) 0.6019
 enth phrase rank loud.patch.json edge.patch.json --spec phrase.json
-# edge first; loud: flags gain_only, protect_broken (rejected)
-enth phrase refine edge.patch.json --spec phrase.json --free filter1,osc1.level,osc2.level --out refined.patch.json
-# 1.727 -> 1.673 in 200 renders; filter1.cutoff pinned: "macro (macro1 drives it)"
+# 1. edge 1.727 "ok"; 2. loud 21.83 "rejected", flags gain_only, protect_broken, guard_penalty 10, objective 31.83
 ```
 
-The figures are lane JDG's rerun of this walk's files (December 15, 2026). Lane DOG's run, with the judge before
-lane JDG, read 1.693 against 1.739 and refined 1.693 -> 1.633 in 1.9 s; the judge now leaves the family that
-follows the notes out of the floors and scores more of each window. Adding `--macro-base filter1.cutoff` to the
-refine moved the cutoff's base 300 Hz -> 339.2 Hz (Edge then sweeps 339.2 Hz to 5.376 kHz, was 300 Hz to 4.755 kHz)
-and reached 1.687, no better on the same budget of 200 renders.
+The reference is the musician's current patch, rendered the same way: the protect window must stay within its
+bounds of it, `gain_only` and `notes_changed` are judged against it, and `reference_score` is its own score (the
+number a candidate has to beat). Reference: [judging a patch in a phrase](agent-cli.md#judging-a-patch-in-a-phrase-enth-phrase).
 
-The edge candidate keeps its own spec's protect window: its low end is 0.83 dB above the dry bass's (the bound is
-1 dB; distance 0.60), because the 2 dB of drive before the low-pass takes level off the low end and the 2 dB more
-master gives it back. Lane GFD measured it and the scenario now checks it (every protect window kept, its level and
-bound in the check's line). The 3.56 dB under the bound reported against "the walk's edge" came from lane JDG's
-synthetic stand-in for it (4 dB of drive with the master trimmed to -7 dB, the wrong way), not from this walk; the
-stand-in now makes up the level (-3.5 dB, 0.06 dB under the dry bass) and a test pins both.
+## 6. Refine, and turn a macro's knob
 
-**6. A macro curve fitted to the bass as REAPER plays it** (its track render), merged into the performance:
+```sh
+enth phrase refine edge.patch.json --spec phrase.json --free filter1,osc1.level,osc2.level --out refined.patch.json
+# 1.727 -> 1.673 in 200 renders (1.6 s); filter1.cutoff pinned: "macro (macro1 drives it)"
+enth phrase refine edge.patch.json --spec phrase.json --free filter1 --macro Edge
+# exit 2 macro_has_moves: "the performance moves macro1 at 0 s, before the last window ends at 5.5 s"
+enth phrase refine edge.patch.json --spec phrase.json --free filter1,osc1.level,osc2.level --macro-base filter1.cutoff
+# 1.687; "macro1 (Edge) now sweeps filter1.cutoff 339.2Hz -> 5.376kHz (was 300Hz -> 4.755kHz)"
+```
+
+Here both macros are automated, so `--macro` refuses them: the performance, not the knob, sets them there. On a
+starter whose Tone macro the performance leaves alone, against a synthesised target (the same starter rendered with
+Tone at 0.9):
+
+```sh
+enth phrase refine bent-bass.patch.json --spec starter.json --free filter1.resonance --macro Tone --budget 60
+# 3.082 -> 0.07716 in 60 renders (4.6 s); macros: Tone 0.4 -> 0.8938
+```
+
+## 7. A macro curve fitted to the bass as REAPER plays it
 
 ```sh
 enth gesture refined.patch.json --target target/renders/02-baseline-track/render.wav@0 \
     --perf enth-exchange/{guid}.perf.json --controls Edge --replace --out g
-# distance 0.973 unmoved -> 0.302; 1 lane, 12 points to keep (the dense fit had 110); macro2's 462 moves kept
-enth phrase judge refined.patch.json --spec phrase.json --perf g/gesture.perf.json
+# fit "causal"; distance 0.9727 unmoved -> 0.2991 dense, 0.3016 simplified; "1 lane, 12 points to keep (the dense
+# fit had 110)"; macro2's 462 moves kept; 3741 renders of 442 s of audio in 3.8 s
 ```
 
-The fit is the causal one, `enth gesture`'s default since lane GFD (December 15, 2026): 0.299 dense, 0.302
-simplified, 12 points, 3,741 renders of 442 s of audio. With `--fit held`, the default before, the same files gave
-0.299 and 0.302 with 8 points (2,178 renders of 3,570 s), so on this passage the two fits are as close and the causal
-one keeps more points. Lane ENV's run read the held fit's numbers with lane JDG's judge; with the judge before it,
-lane DOG's run read 0.947 -> 0.287.
+`g/gesture.perf.json` is the performance with the fitted Edge curve in place of the captured one. Reference:
+[gestures](agent-cli.md#gestures-from-moments-enth-gesture).
 
-**7. Heard in the song.** The baseline and three candidates as the synth, its track and the mix, at matched level,
-with REAPER's own level beside each:
+## 8. Heard in the song (REAPER)
 
 ```sh
 enth rpp audition song.rpp edge.patch.json loud.patch.json refined.patch.json --labels edge,loud,refined \
     --performance enth-exchange/{guid}.receipt.json --reaper-command '…' --out clips
-# 12 clips in 21 s; the gain-only candidate is +6.0 LU dry, +4.1 on its track, +1.8 in the mix
-enth rpp check clips --performance enth-exchange/{guid}.receipt.json        # 12 fresh
+# 12 renders in 13.1 s; the gain-only candidate is +6.00 LU over the baseline dry, +4.08 on its track, +1.80 in the mix
+enth rpp check clips --performance enth-exchange/{guid}.receipt.json        # fresh 12, stale 0
 ```
 
-**8. The musician's last change.** Meanwhile the musician moves one point of the Edge curve (0.7 to 0.55 at 4 s),
-saves, and runs "enth: export patch" again over the same selection. The patch fingerprint stays `fp2:aa9818e4afa405cd`;
-the performance's changes:
+## 9. The musician's last change, seen without a new capture
+
+Meanwhile the musician moves one point of the Edge curve (0.7 to 0.55 at 4 s) and saves. Then:
 
 ```sh
-enth rpp check clips --performance enth-exchange/{guid}.receipt.json        # 12 stale, why: ["performance_changed"]
-enth rpp check clips                                                        # the same, before any new capture
+enth rpp check clips
+# all 12 clips stale, why ["performance_changed"]; note: "the project plays the instance something else over
+# 0.5-7.5 s than at the audition (its envelopes, the MIDI reaching it or the tempo there)"
+enth rpp check clips --performance enth-exchange/{guid}.receipt.json        # after a new capture: the same
 ```
 
-The second needs no capture (lane ENV): the audition recorded what the saved project plays the bass over the window
-(`played`: its envelopes' points there, the MIDI reaching it by the send, the tempo), and the check reads it again
-from the project.
+The audition recorded what the saved project plays the instance over the window (`played`), and the check reads it
+again from the project. Without `--performance` it also prints "no --performance given now: whether the playing
+changed is not checked", which the next note and the clips contradict (reported as a bug on 2026-12-15). Reference:
+[are the clips still current?](agent-cli.md#are-the-clips-still-current-enth-rpp-check)
 
-**9. Kept.** To a copy, with the export's fingerprint:
+## 10. Kept
 
 ```sh
 enth rpp apply song.rpp edge.patch.json --fx {GUID} --fingerprint fp2:aa9818e4afa405cd
-# song.enth.rpp, verified, fp2:2ec6916bcce711d5; "automation on 0:…, 1:… keeps playing over the new patch"
+# song.enth.rpp, verified, fp2:aa9818e4afa405cd -> fp2:2ec6916bcce711d5; note: "automation on 0:825615486,
+# 1:825615487 keeps playing over the new patch"
 ```
 
-Reopened in REAPER: the instance holds `fp2:2ec6916bcce711d5`, the moved point is still at 0.55, and the lead, the
-audio items, the sends, both JS stages and the master are as they were. Live instead: put `edge.patch.json` in place
-of `enth-exchange/{guid}.patch.json` and run "enth: apply patch": one undo point, and one undo restores
-`fp2:aa9818e4afa405cd` with the curve untouched. The action keeps watching the instance after the apply (lane ENV),
-so the undo is in the record too:
+**(REAPER)** Reopened, the instance holds `fp2:2ec6916bcce711d5` and the moved point is still at 0.55. Live instead:
+put `edge.patch.json` in place of `enth-exchange/{guid}.patch.json` and run "enth: apply patch": one undo point;
+one undo restores `fp2:aa9818e4afa405cd` with the curve untouched, and `enth rpp check clips --exchange
+enth-exchange/{guid}.exchange.json` then names the baseline clips as the instance's sound.
 
-```sh
-enth rpp check clips --exchange enth-exchange/{guid}.exchange.json         # event undone: the baseline clips are the sound now
-```
-
-**10. The lead, the short way.** `enth rpp export --fx {LEAD-GUID}`, `enth render` of its capture (equal to REAPER's
-render within 0.005 dB per 250 ms), `enth apply lead.patch.json --set glottis1.rd=0.6 --set vocal1.resonance=70`,
-`enth rpp audition song.rpp lead-pressed.patch.json --performance enth-exchange/{lead-guid}.receipt.json` (no FX
-after it: the synth is the track, rendered once), `enth rpp apply` on the copy: both candidates in.
-
-**11. The fitted curve into REAPER** (lane ENV, 2026-12-15; steps 15 and 16 of the scenario). The Edge curve of
-step 6 becomes the bass's macro 1 envelope, placed by the receipt, over the performance's window (0.5-6.0 s):
+## 11. The fitted curve into the project
 
 ```sh
 enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid}.receipt.json
-# exit 2 envelope_exists: "macro1 already has an envelope with 4 point(s) …, 2 of them inside the range"
+# exit 2 envelope_exists: "macro1 already has an envelope with 4 point(s) in song.rpp, 2 of them inside the range"
 enth rpp automate song.rpp g/gesture.perf.json --performance enth-exchange/{guid}.receipt.json --controls Edge --replace
-# song.enth.rpp, verified: 13 moves as 15 points (2 replaced, 1 kept before, 1 after); joins at 0.5 s (0.2 outside,
-# 0.336 inside) and 6.0 s (0.35 outside, 0.528 inside); the same fingerprint (Edge had an envelope)
+# verified; range 0.5-6.0 s; Edge: 13 moves as 15 points (2 replaced, 1 kept before, 1 after); joins at 0.5 s
+# (0.2 outside, 0.336 inside) and 6.0 s (0.35 outside, 0.528 inside); the fingerprint stays fp2:aa9818e4afa405cd
 ```
 
-Opened in REAPER, Edge holds the 17 points the file has (difference 0); Tide, the lead's Vowel, every item, chain
-and send and both fingerprints are as built. "enth: export patch" over the same selection gives the gesture's 13 Edge
-moves back exactly and Tide's 462 as before. REAPER's render of the copy is `enth render` of `g/gesture.perf.json`
-to a median of 0.000 dB per 250 ms (largest 0.151 dB), and to 0.001 dB in brightness (the level of the first
-difference; largest 0.031 dB), where the performance before the write is 2.4 dB away in brightness (largest 3.5 dB).
-The same on VST3, to the digits shown. (Numbers from lane GFD's run, with the causal fit of step 6. With the held
-fit, on main with lanes MPE and JDG merged, it was 9 moves as 11 points, 13 in REAPER, the end join at 0.537 inside,
-brightness largest 0.032 dB and 3.3 dB before the write; before those lanes the held curve differed slightly: joins
-inside at 0.326 and 0.527, 2.3 dB before the write.)
-Live instead: `--live` writes `enth-exchange/{guid}.automation.json`; with the bass track selected, "enth: write
-automation" writes the same 17 points as one undo point, and one undo restores Edge with the 23 other facts
-untouched. See [Macro moves into a REAPER project](agent-cli.md#macro-moves-into-a-reaper-project-enth-rpp-automate).
+**(REAPER)** Opened, Edge holds the 17 points the file has (difference 0) and everything else is as built; REAPER's
+render of the copy is `enth render` of `g/gesture.perf.json` to a median of 0.000 dB per 250 ms (largest 0.151 dB).
+`--live` writes a plan that "enth: write automation" writes as one undo point. Reference:
+[macro moves into a REAPER project](agent-cli.md#macro-moves-into-a-reaper-project-enth-rpp-automate).
+
+## 12. What was chosen, for next time
+
+```sh
+enth journal add --from clips --prefer "edge mix" --reject "loud mix" --reason "more edge in the gap" --tag edge
+# recorded j-…; the passage (song-clap.rpp, 1.5 s, 4.5 s), the performance fnv1a64:1c325b150369a4f6, each take's
+# patch fp2: and clip hashes
+enth journal find --patch fp2:2ec6916bcce711d5 --project song.rpp
+# the entry, why: ["patch preferred: edge mix", "same project or file"]
+```
+
+The journal is `enth-journal.jsonl` beside the project the clips name, so a read gives `--project` (or `--journal
+FILE`). Looking up by the patch file instead (`--patch edge.patch.json`) found nothing here: the file's fingerprint
+differs from the one the audition recorded for an instance with automated macros (reported as a bug on 2026-12-15).
+Reference:
+[a record of listening decisions](agent-cli.md#a-record-of-listening-decisions-enth-journal).
+
+## The lead, the short way (REAPER)
+
+`enth rpp export --fx {LEAD-GUID}`, `enth render` of its capture (REAPER's render within 0.005 dB per 250 ms, median
+0.001), `enth apply lead.patch.json --set glottis1.rd=0.6 --set vocal1.resonance=70`, `enth rpp audition` of it with
+the lead's receipt (4 clips), and `enth rpp apply` on the copy: `fp2:68bc24c2cb576b32 -> fp2:ca6b7f6af5e4f077`.
 
 ## Timing
 
-This laptop, release CLI, CLAP (VST3 within 1.7 s of each). REAPER's renders dominate.
+This laptop, release CLI, CLAP, from the scenario's run of 2026-12-15 (VST3 within 2 s of each); the hand runs gave
+the same within 0.6 s. REAPER's renders dominate.
 
 | Step | Time |
 | --- | --- |
-| `rpp audition`, 3 candidates x synth, track, mix (12 renders) | 23.0 s |
-| `rpp audition`, lead: 1 candidate, track and mix (4 renders) | 8.2 s |
-| `rpp audition`, baseline: synth, track, mix | 4.5 s |
-| `rpp audition` of the automated copy (synth, track, mix) | 4.4 s |
-| `gesture`, one macro on a 5.5 s passage (the causal fit) | 2.9 s |
-| `phrase refine`, 200 renders | 1.9 s |
-| `render` of the lead's capture | 0.32 s |
-| `phrase judge` / `rank` (2 patches) | 0.15 / 0.19 s |
-| `render` of the bass's capture | 0.06 s |
+| `rpp audition`, 3 candidates x synth, track, mix (12 renders) | 13.8 s |
+| `rpp audition`, the lead: track and mix | 4.8 s |
+| `rpp audition`, the baseline: synth, track, mix | 3.5 s |
+| `gesture`, one macro on a 5.5 s passage (causal) | 3.3 s |
+| `phrase refine`, 200 renders | 1.3 s |
+| `phrase judge` / `rank` (2 patches) | 0.14 / 0.14 s |
+| `render` of the lead's capture / the bass's | 0.13 / 0.05 s |
 | `rpp list`, `export`, `apply`, `automate`, `check`, `enth apply` | under 0.01 s each |
 
-The `gesture` row is lane GFD's run (December 15, 2026), with the causal fit, `enth gesture`'s default since then;
-the held fit took 12.2 s in the run the other rows come from. Run alone on the same files, held took 5.1 s and causal
-3.3 s.
+Earlier figures (lane DOG's first walk, and the reruns by lanes JDG, ENV and GFD) are in this page's git history and
+in the wishlist's dated notes.
 
 ## Where the pieces do not fit yet
 
-- **The exchange record follows an undo only while the project stays open after the apply.** The apply action
-  watches REAPER's project state count; once REAPER or the project is closed, nothing follows the instance until the
-  next export or apply. The check notes when the saved project is newer than the record and holds another patch.
-- **`rpp check` reads what plays from the saved project.** An edit not yet saved is not in `played`; with `--exchange`
-  it is not compared at all (the patch then comes from the running REAPER).
-- **The track render was a poor phrase target for this bass** (lane DOG): against REAPER's track render (after the
-  saturator), most cells were `ambiguous` (844 of 880 in G2-A2), the saturator's products read as another harmonic
-  family; and with the focus narrowed to 160-4000 Hz, a drive of 4 dB or more was rejected as `notes_changed`
-  (`sub_octave`). *Lane JDG, December 15, 2026:* both are fixed in the judge, tested on a synthetic copy of this
-  bass and saturator and rerun on this walk's own REAPER renders (track: 1301 of 1320 cells scored in held-bend and
-  854 of 880 in G2-A2, none ambiguous; 40 and 10 before; d4-m4 under the narrow focus is no longer rejected): with `"target_signal": "track"` and the patch as the
-  reference, the family an octave under is counted as the instrument's own (`osc3`), its cells are scored, and the
-  window says "processing after the instrument may be present"; give the receipt's `fx_after` names as the spec's
-  `target_fx_after` for a mix. A candidate tuned like the reference is never rejected for its notes.
-- **Refine does not move what a macro drives** unless asked: here that is the cutoff, the obvious "edge" knob.
-  `enth phrase refine ... --macro-base filter1.cutoff` (lane JDG) moves its base and keeps the route; the output's
-  `free.macro_base` says what the macro then sweeps, so the musician's Edge automation lands on other cutoffs.
+- **The exchange record follows an undo only while the project stays open after the apply.** Once REAPER or the
+  project is closed, nothing follows the instance until the next export or apply.
+- **`rpp check` reads what plays from the saved project.** An edit not yet saved is not in `played`.
+- **Refine does not move what a macro drives**, and `--macro` refuses a macro the performance moves: use
+  `--macro-base` for the first and `enth gesture` for the second.
+- **The two bugs above** (step 9's contradictory note, step 12's file fingerprint).
+- **Nobody has listened.** Every "closer" on this page is a distance.

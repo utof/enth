@@ -46,9 +46,10 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
   - `voice_fx` (at most 4, in order, per voice): `svf`, `ladder`, `comb`, `formant`, `dist`.
   - `fx` (at most 4, in order, after the voices): `reverb`, `comp`, `ott`, `chorus`, `phaser`, `eq`, `delay`.
   - `modulators` (at most 8): `adsr`, `lfo`, `mseg` (a drawn envelope of up to 16 points, one-shot or looping).
-- Control routes. Sources: `adsr`, `lfo` and `mseg` modules, `velocity`, `key`, `modwheel`, `macro1`..`macro8`. The
-  destination must be modulatable (`modulatable: true` in `enth params`). A per-voice source (an envelope, a voice
-  LFO or MSEG, velocity, key) can only drive per-voice destinations (generators, voice effects, `voice.pan`); an
+- Control routes. Sources: `adsr`, `lfo` and `mseg` modules, `velocity`, `key`, `modwheel`, `macro1`..`macro8`,
+  `pressure` and `timbre` (MPE, CC 74). The destination must be modulatable (`modulatable: true` in `enth params`). A
+  per-voice source (an envelope, a voice LFO or MSEG, velocity, key, pressure, timbre) can only drive per-voice
+  destinations (generators, voice effects, `voice.pan`); an
   `lfo` or `mseg` with `scope: global` also drives the `fx` section.
 - Ranges: `apply` and `step` print `ranges` (where each touched route takes its destination, `from`..`to`, on the
   patch after every op) and `combined` (all routes on one destination at once); `enth get p routes` gives the same.
