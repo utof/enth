@@ -184,6 +184,34 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
+### Mutable Instruments Rings and stmlib (modal resonator: stiffness, stretch, Q loss, strike position)
+
+- Upstream: <https://github.com/pichenettes/eurorack> at commit `f4cfa7697095a28d292bff758beb51deb49b5a86`, `rings/dsp/resonator.cc` (`Resonator::ComputeFilters`: the stretch accumulation with its 0.93 and 0.98 factors, the Q loss `brightness * (2 - brightness) * 0.85 + 0.15` and its damping rate `structure * (2 - structure) * 0.1`; `Resonator::Process`: the strike-position amplitudes) and `rings/resources/lookup_tables.py` (the `lut_stiffness` formula); and <https://github.com/pichenettes/stmlib> at commit `d18def816c51d1da0c108236928b2bbd25c17481`, `dsp/cosine_oscillator.h` (read for the amplitudes' phase origin)
+- Licence: MIT (each file header carries the text below and points to <http://creativecommons.org/licenses/MIT/>; the eurorack README: "Code (STM32F projects): MIT license")
+- Copyright: "Copyright 2015 Emilie Gillet." (`resonator.cc`, `lookup_tables.py`), "Copyright 2014 Emilie Gillet." (`cosine_oscillator.h`); each file lists "Author: Emilie Gillet (emilie.o.gillet@gmail.com)"
+- Derived enth files: `crates/enth-dsp/src/modal.rs` (`rings_structure`, `stiffness`, `stretch`, `q_loss`, `position_weight`); the module wrapper is `crates/enth-engine/src/modules/modal.rs`
+- Changes from upstream: Rust, `f64`, the pinned `libm`; the stiffness formula is evaluated instead of read from its 257-point table, and the STRUCTURE knob's dead band (0.25 to 0.3) is moved to the single value 0 % of a −100 … +100 % `structure`; the laws shape a bank of 16 modes whose ratios, levels and decays come from lists instead of Rings' harmonic series; the Q loss multiplies each mode's decay instead of a base Q, and Rings' clipping guard on brightness is left out; the strike-position amplitudes are computed once per change with `cos` instead of a cosine recurrence per sample; the filters are not Rings' (a complex one-pole phasor bank instead of its state-variable band-passes), and its odd/even stereo, exciters, string models and sympathetic strings are not ported. Provenance, deviations and measurements: `docs/dsp/modal.md`.
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
 ### nice-plug, nice-plug-core and nice-plug-egui (plugin framework; vendored with local changes)
 
 - Upstream: <https://codeberg.org/RustAudio/nice-plug>; the crates.io packages nice-plug 0.4.2 and nice-plug-core 0.4.2 (built from commit `91ba75d20c43ca0cd21afa802d0ae8c0511f48ed`) and nice-plug-egui 0.6.0 (commit `faa0cd61d249bf7c5103f3072be0c65cf72e9f4e`); sha256 of each `.crate` in `vendor/README.md`

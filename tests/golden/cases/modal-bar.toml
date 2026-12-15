@@ -1,0 +1,20 @@
+description = "RES: the hidden modal resonator as a struck free-free bar (ratios 1, 2.756, 5.404, 8.933; levels 0, -6, -10, -14 dB; decays 3, 1.5, 0.8 and 0.4 s, the other twelve modes off), white noise struck in for 2 ms (then the 1 ms fade), gain -24 dB, keytrack 75 % (from middle C), at C5 (key 72) and, overlapping, A3 (key 57), under a gate envelope (attack 0, decay 0, sustain 100 %, release 0). Pins the phasor kernel in increment form, the click normalisation, the per-mode decays, keytrack and the strike window."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 72, velocity = 1.0, on_s = 0.0, off_s = 0.9 },
+    { key = 57, velocity = 1.0, on_s = 0.3, off_s = 0.9 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [{ id = "noise1", kind = "noise", params = { color = "white" } }]
+voice_fx = [
+    { id = "modal1", kind = "modal", params = { strike = 2, gain = -24, keytrack = 75, r1 = 1, r2 = 2.756, r3 = 5.404, r4 = 8.933, l1 = 0, l2 = -6, l3 = -10, l4 = -14, l5 = -60, l6 = -60, l7 = -60, l8 = -60, l9 = -60, l10 = -60, l11 = -60, l12 = -60, l13 = -60, l14 = -60, l15 = -60, l16 = -60, d1 = 3000, d2 = 1500, d3 = 800, d4 = 400 } },
+]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]
