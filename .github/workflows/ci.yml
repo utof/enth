@@ -34,7 +34,9 @@ jobs:
   check:
     name: fmt, clippy, test, layers, wasm
     runs-on: ubuntu-24.04      # pinned: the owner's Mint 22.3 is based on Ubuntu 24.04
-    timeout-minutes: 30
+    # Dec 15: `cargo test --workspace` compiles ~4 min and runs ~19 min of test binaries one after another
+    # (enth-datagen 174 s, tests/bank.rs 146 s); one run passed 30 min and was cancelled mid-test.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

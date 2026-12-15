@@ -7,7 +7,7 @@ Writes `sounds/*.wav` (synthesised here; the repository ignores WAV files, so th
 them with `enth spectrum` and writes `patches/*.patch.json` and the performances, byte for byte the committed files
 with the same `enth` (it prints each sound's SHA-256, listed in README.md, so another numpy can be checked).
 
-Part 1, the Sola lead's timbre gesture from two measured snapshots (`enth spectrum`, the hidden `spectrum`):
+Part 1, the song's lead's timbre gesture from two measured snapshots (`enth spectrum`, the hidden `spectrum`):
 - ORIGINAL `sounds/lead-C3.wav`, `sounds/lead-G4.wav`: a harmonic tone (H1 0 dB, H2 -6, then -4 dB per harmonic to H8)
   through a formant bump (+20 dB, a Gaussian a quarter octave wide in log frequency) whose centre glides from
   harmonic 3 to harmonic 4 between 0.5 and 3.5 s, so the third harmonic fades while the fourth emerges, plus a breath

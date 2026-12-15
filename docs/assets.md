@@ -4,7 +4,7 @@
   cycles as parameters (part 2), the hidden `attack` (part 3) and the hidden `grain` (part 4), with the comparison
   kit [`content/tex/`](../content/tex/README.md). The decision is [ADR-0008](adr/0008-patch-assets.md). **Nobody has
   listened to anything an asset plays.**
-- **What for.** The wishlist's "evolving textures" ([sola-recreation-wishlist.md](sola-recreation-wishlist.md)): a short
+- **What for.** The wishlist's "evolving textures" ([recreation-wishlist.md](recreation-wishlist.md)): a short
   attack layered over a synthesised sustain, imported cycles, a short grain source with deterministic position and
   pitch. Single cycles need no asset at all: their harmonics are parameters (`enth spectrum --cycle`, below).
 
