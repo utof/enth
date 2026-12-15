@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/phrase.rs
+expression: "err(&s, &[\"phrase\", \"judge\", &p, \"--spec\", &bad_role], 2, \"bad_spec\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_spec",
+  "exit": 2,
+  "hint": "`enth schema phrase-spec` gives the shape: {\"target\":\"mix.wav\",\"perf\":\"phrase.perf.json\",\"windows\":[{\"start_s\":0,\"end_s\":2}]}",
+  "message": "window w1: role 'keep' is not reward or protect",
+  "schema": "enth.error/1"
+}
+--- stderr

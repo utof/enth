@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "go(&[\"add\", \"--prefer\", &v, \"--reason\", \"x\", \"--tag\", \"Not Ok!\"], 2,\n\"bad_tag\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_tag",
+  "exit": 2,
+  "hint": "use short tags like edge, gap, vocal-bus",
+  "message": "tag \"not ok!\" is not lower case letters, digits, - or _ (at most 32)",
+  "schema": "enth.error/1"
+}
+--- stderr

@@ -14,7 +14,9 @@
 //! **`--partials [ID]`** (lane SNP, 2026-12-15) adds the window's strongest peaks as the bank of a `partials` module
 //! (`enth_analysis::snapshot::bank`): their ratios to the pitch, their levels at the window's start, and their decays
 //! from a second window of the same length at `--decay-at` (default 0.5 s after the start), with the three lists'
-//! ops. An inharmonic sound (a glass, a bell) belongs there rather than in `spectrum`.
+//! ops. An inharmonic sound (a glass, a bell) belongs there rather than in `spectrum`. An id of lane RES's hidden
+//! `modal` resonator (`--partials modal1`, 2026-12-15) fills its lists instead: they are `partials`' own, index for
+//! index, and a struck `modal` rings as the `partials` bank with the same lists plays; only the add op's kind differs.
 //!
 //! **Output:** `enth.spectrum/1` ([`SpectrumSnapshotOut`]). Deterministic (the scalar FFT path, f64, `libm`). Errors: exit 2
 //! `bad_start`, `bad_window`, `bad_note`, `bad_tolerance`, `bad_into`, `bad_decay_at`; exit 3 `unknown_format`, `bad_file`,
@@ -28,11 +30,11 @@ use enth_analysis::snapshot::{
     Snapshot, Status, amp_db, power_db,
 };
 use enth_analysis::units::{nearest_note, note_or_hz};
-use enth_patch::ModuleId;
 use enth_patch::catalogue::{
     PARTIALS_HOLD_MS, PARTIALS_RATIO_RANGE, PartialField, PartialsParam, partial_param,
 };
 use enth_patch::partial_lists;
+use enth_patch::{ModuleId, ModuleKind};
 
 use super::audition::{from_decode, split_source};
 use super::create::decode;
@@ -90,7 +92,7 @@ pub struct Args {
     pub into: String,
     /// Also read the window's strongest peaks (up to 16) as the bank of a `partials` module with this id (default
     /// `partials1`): their ratios to the pitch, levels and decays, and the ops that set them. For an inharmonic sound
-    /// (a glass, a bell).
+    /// (a glass, a bell). A `modal` id (`modal1`) fills that resonator's lists the same way.
     #[arg(long, value_name = "ID", num_args = 0..=1, default_missing_value = DEFAULT_PARTIALS)]
     pub partials: Option<String>,
     /// With `--partials`: where a second window of the same length starts, for the decays (`2.5`, `1800ms`; default
@@ -464,13 +466,25 @@ pub fn run(args: &Args) -> Res {
             .map(|s| format!("--set '{s}'"))
             .collect();
         out.hint = format!(
-            "{}; the partials: enth apply PATCH {} (add the module first if the patch has none: {{\"add\": \"partials\", \"id\": \"{pid}\"}})",
+            "{}; the partials: enth apply PATCH {} (add the module first if the patch has none: {{\"add\": \"{}\", \"id\": \"{pid}\"}})",
             out.hint,
-            sets.join(" ")
+            sets.join(" "),
+            bank_kind(pid).spec().key
         );
         out.partials = Some(bank_out);
     }
     Ok(Reply::new(&out))
+}
+
+/// The kind whose lists `--partials ID` fills: `modal` for an id with its prefix (`modal1`), else `partials`. The lists
+/// are the same, index for index (`catalogue::modal`), so only the printed add op depends on it.
+fn bank_kind(id: &str) -> ModuleKind {
+    let stem = id.trim_end_matches(|c: char| c.is_ascii_digit());
+    if stem == ModuleKind::Modal.spec().id_prefix {
+        ModuleKind::Modal
+    } else {
+        ModuleKind::Partials
+    }
 }
 
 /// `--partials`: the bank, and notes on what was left out.
@@ -485,7 +499,7 @@ fn partials(
         error::usage(
             "bad_into",
             format!("--partials {id}: not a module id"),
-            "name a partials module (partials1), or give --partials alone for partials1",
+            "name a partials or modal module (partials1, modal1), or give --partials alone for partials1",
         )
     })?;
     let mut notes = Vec::new();

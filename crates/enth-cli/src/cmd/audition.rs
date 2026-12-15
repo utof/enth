@@ -136,7 +136,7 @@ pub(crate) struct Prepared {
 }
 
 /// Seconds from `12.5`, `12.5s`, `800ms`, `2:42` or `1:02:03.5`.
-fn parse_clock(text: &str) -> Option<f64> {
+pub(crate) fn parse_clock(text: &str) -> Option<f64> {
     let t = text.trim();
     if t.contains(':') {
         let parts: Vec<&str> = t.split(':').collect();

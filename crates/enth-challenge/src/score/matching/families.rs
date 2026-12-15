@@ -61,8 +61,8 @@
 
 use enth_patch::catalogue::ModuleKind;
 use enth_patch::catalogue::ModuleKind::{
-    Adsr, Chorus, Comb, Comp, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Mseg,
-    Noise, Osc, Ott, Pad, Partials, Phaser, Reverb, ReverbSend, Safety, Spectrum, Svf, Vocal,
+    Adsr, Chorus, Comb, Comp, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Modal,
+    Mseg, Noise, Osc, Ott, Pad, Partials, Phaser, Reverb, ReverbSend, Safety, Spectrum, Svf, Vocal,
     Width, Wt,
 };
 
@@ -203,10 +203,10 @@ pub const LINKS: &[Link] = &[
 pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt, Spectrum, Glottis, Partials, Pad];
 
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's;
-/// lane SAF's hidden `safety` last, linked to nothing).
+/// lane RES's hidden `modal`, linked to nothing; lane SAF's hidden `safety` last, linked to nothing).
 pub const EFFECTS: &[ModuleKind] = &[
     Svf, Reverb, Comp, Dist, Ladder, Comb, Formant, Ott, Chorus, Phaser, Delay, Eq, Vocal, Width,
-    ReverbSend, DelaySend, Safety,
+    ReverbSend, DelaySend, Modal, Safety,
 ];
 
 /// The modulators, in the order their passes run (`adsr` and `lfo` are v1's; the order among them matters, because

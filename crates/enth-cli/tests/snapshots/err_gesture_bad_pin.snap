@@ -1,0 +1,14 @@
+---
+source: crates/enth-cli/tests/gesture.rs
+expression: "err(&s,\n&[&p, \"--target\", &wav, \"--perf\", &main, \"--controls\", \"macro1\", \"--pin\",\n\"macro2@0.4=0.3\"], 2, \"bad_pin\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_pin",
+  "exit": 2,
+  "hint": "write CONTROL@T=V, comma-separated: --pin macro1@1.2=0.3,filter1.cutoff@0.8=900",
+  "message": "--pin macro2@0.4=0.3: macro2 is not one of the controls",
+  "schema": "enth.error/1"
+}

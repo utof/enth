@@ -3,7 +3,8 @@
 //! (now `use enth_challenge::…`), this header, and the `ModuleKind::Vocal` arm lane VOX added (2026-12-14) so the
 //! exhaustive match still compiles after the kind was appended (no v1 patch holds one), and lane WID's `Width`,
 //! `ReverbSend` and `DelaySend`, lane SPC's `Spectrum` and lane SAF's `Safety` in the same arm for the same reason
-//! (2026-12-14), lane GLO's `Glottis` (2026-12-15), lane SNP's `Partials` (2026-12-15) and lane PAD's `Pad`
+//! (2026-12-14), lane GLO's `Glottis` (2026-12-15), lane SNP's `Partials` (2026-12-15), lane RES's `Modal`
+//! (2026-12-15) and lane PAD's `Pad`
 //! (2026-12-15).
 //! `tests/msk_v1_masks.rs` uses it as the oracle: for every patch
 //! without an S2a kind (every generator-v1 target, and those targets edited), today's mask must name every parameter,
@@ -430,6 +431,7 @@ fn module_visibility(
         | ModuleKind::Safety
         | ModuleKind::Glottis
         | ModuleKind::Partials
+        | ModuleKind::Modal
         | ModuleKind::Pad => Visibility::Observable,
     }
 }

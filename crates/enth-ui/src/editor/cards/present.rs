@@ -89,6 +89,8 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Glottis => "Glottis",
         // Lane SNP's hidden kind.
         ModuleKind::Partials => "Partials",
+        // Lane RES's hidden kind.
+        ModuleKind::Modal => "Modal",
         // Lane PAD's hidden kind.
         ModuleKind::Pad => "Pad",
     }
@@ -167,6 +169,11 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("partials", "semi", "Semi"),
     ("partials", "decay_tilt", "Tilt"),
     ("partials", "phase_mode", "Start"),
+    // Lane RES's hidden `modal` (no card of its own yet; the same).
+    ("modal", "semi", "Semi"),
+    ("modal", "keytrack", "Track"),
+    ("modal", "structure", "Struct"),
+    ("modal", "brightness", "Bright"),
     // Lane PAD's hidden `pad` (no card of its own yet; the same).
     ("pad", "semi", "Semi"),
     ("pad", "formant_gain", "F gain"),

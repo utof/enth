@@ -271,15 +271,17 @@ impl Aspect {
     /// moves only the stereo image, which the descriptors do not read); its sends lengthen the tail. Lane SPC's hidden
     /// `spectrum` is a pitched oscillator whose spectra set the brightness and whose `fine` beats. Lane GLO's hidden
     /// `glottis` is one too, whose `rd` and `tilt` set the brightness and whose `breath` is noise. Lane SNP's hidden
-    /// `partials` is one too, whose partials' decays also shape the decay. Lane PAD's hidden `pad` is one too, whose
-    /// `width` spreads every harmonic into a beating band (noise when wide).
+    /// `partials` is one too, whose partials' decays also shape the decay. Lane RES's hidden `modal` rings at the
+    /// note's pitch (or its own), its modes set the brightness and their decays the decay. Lane PAD's hidden `pad` is a
+    /// pitched source too, whose `width` spreads every harmonic into a beating band (noise when wide).
     fn involves(self, kind: ModuleKind) -> bool {
         use ModuleKind::{
-            Adsr, Chorus, Comb, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Mseg,
-            Noise, Osc, Ott, Pad, Partials, Phaser, Reverb, ReverbSend, Spectrum, Svf, Vocal, Wt,
+            Adsr, Chorus, Comb, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Modal,
+            Mseg, Noise, Osc, Ott, Pad, Partials, Phaser, Reverb, ReverbSend, Spectrum, Svf, Vocal,
+            Wt,
         };
         match self {
-            Aspect::Pitch => matches!(kind, Osc | Wt | Spectrum | Glottis | Partials | Pad),
+            Aspect::Pitch => matches!(kind, Osc | Wt | Spectrum | Glottis | Partials | Modal | Pad),
             Aspect::Beating => {
                 matches!(
                     kind,
@@ -302,9 +304,10 @@ impl Aspect {
                     | Spectrum
                     | Glottis
                     | Partials
+                    | Modal
                     | Pad
             ),
-            Aspect::Decay => matches!(kind, Adsr | Mseg | Partials),
+            Aspect::Decay => matches!(kind, Adsr | Mseg | Partials | Modal),
             Aspect::Attack | Aspect::Sustain => matches!(kind, Adsr | Mseg),
             Aspect::Release => {
                 matches!(kind, Adsr | Mseg | Reverb | Delay | ReverbSend | DelaySend)
@@ -837,8 +840,8 @@ fn route_involves(
     dst: &str,
 ) -> bool {
     use ModuleKind::{
-        Adsr, Comb, Dist, Eq, Formant, Glottis, Ladder, Lfo, Mseg, Noise, Osc, Ott, Pad, Partials,
-        Phaser, Spectrum, Vocal, Wt,
+        Adsr, Comb, Dist, Eq, Formant, Glottis, Ladder, Lfo, Modal, Mseg, Noise, Osc, Ott, Pad,
+        Partials, Phaser, Spectrum, Vocal, Wt,
     };
     let moving = matches!(src, Some(Lfo | Adsr | Mseg));
     let audio = matches!(
@@ -859,6 +862,7 @@ fn route_involves(
                 | Spectrum
                 | Glottis
                 | Partials
+                | Modal
                 | Pad
         )
     );
@@ -891,6 +895,7 @@ fn route_involves(
         Some(Eq) => key != "mix",
         Some(Spectrum | Pad) => key == "morph",
         Some(Glottis) => matches!(key, "rd" | "tilt" | "breath" | "breath_pulse"),
+        Some(Modal) => matches!(key, "structure" | "brightness" | "damping" | "position"),
         _ => false,
     };
     match aspect {
@@ -908,7 +913,7 @@ fn route_involves(
             matches!(dst, "fine" | "semi")
                 && matches!(
                     dst_kind,
-                    None | Some(Osc | Wt | Spectrum | Glottis | Partials | Pad)
+                    None | Some(Osc | Wt | Spectrum | Glottis | Partials | Modal | Pad)
                 )
         }
         _ => false,
@@ -1470,6 +1475,8 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::Glottis => "glottal source",
         // Lane SNP's hidden kind.
         ModuleKind::Partials => "partial bank",
+        // Lane RES's hidden kind.
+        ModuleKind::Modal => "modal resonator",
         // Lane PAD's hidden kind.
         ModuleKind::Pad => "ensemble pad",
     }

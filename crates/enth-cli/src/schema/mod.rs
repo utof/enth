@@ -11,8 +11,11 @@ pub mod create;
 pub mod duel;
 pub mod ear;
 pub mod game;
+pub mod gesture;
 pub mod handoff;
+pub mod journal;
 pub mod lesson;
+pub mod phrase;
 pub mod rpp_audition;
 pub mod spectrum;
 pub mod types;
@@ -27,8 +30,11 @@ pub use create::*;
 pub use duel::*;
 pub use ear::*;
 pub use game::*;
+pub use gesture::*;
 pub use handoff::*;
+pub use journal::*;
 pub use lesson::*;
+pub use phrase::*;
 pub use rpp_audition::*;
 pub use spectrum::*;
 pub use types::*;
@@ -71,6 +77,8 @@ pub mod ids {
     pub const SUGGEST: &str = "enth.suggest/1";
     /// `enth match` (lane CL).
     pub const MATCH: &str = "enth.match/1";
+    /// `enth gesture` (lane MOM): a target's moments as simplified control curves.
+    pub const GESTURE: &str = "enth.gesture/1";
     /// `enth explain` (lane CL).
     pub const EXPLAIN: &str = "enth.explain/1";
     /// `enth bench`.
@@ -132,6 +140,26 @@ pub mod ids {
     pub const RPP_CHECK: &str = "enth.rpp-check/1";
     /// `enth spectrum` (lane SNP).
     pub const SPECTRUM: &str = "enth.spectrum/1";
+    /// `enth journal` (lane JRN): one decision, a line of the journal file.
+    pub const JOURNAL_ENTRY: &str = "enth.journal-entry/1";
+    /// `enth journal`: the line that withdraws an entry.
+    pub const JOURNAL_WITHDRAW: &str = "enth.journal-withdraw/1";
+    /// `enth journal add`.
+    pub const JOURNAL_ADD: &str = "enth.journal-add/1";
+    /// `enth journal list` and `find`.
+    pub const JOURNAL_LIST: &str = "enth.journal-list/1";
+    /// `enth journal show`.
+    pub const JOURNAL_SHOW: &str = "enth.journal-show/1";
+    /// `enth journal forget`.
+    pub const JOURNAL_FORGET: &str = "enth.journal-forget/1";
+    /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).
+    pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
+    /// `enth phrase judge` (lane PHR).
+    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/1";
+    /// `enth phrase rank` (lane PHR).
+    pub const PHRASE_RANK: &str = "enth.phrase-rank/1";
+    /// `enth phrase refine` (lane PHR).
+    pub const PHRASE_REFINE: &str = "enth.phrase-refine/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -290,6 +318,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::EXPLAIN,
         describes: "the output of enth explain",
         generate: gen_schema::<ExplainOut>,
+    },
+    Entry {
+        name: "gesture",
+        id: ids::GESTURE,
+        describes: "the output of enth gesture (controls fitted to a target's moments, simplified to a few points, as performance moves or an MSEG, with what the simplification loses)",
+        generate: gen_schema::<GestureOut>,
     },
     Entry {
         name: "bench",
@@ -464,6 +498,66 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::SPECTRUM,
         describes: "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
         generate: gen_schema::<SpectrumSnapshotOut>,
+    },
+    Entry {
+        name: "journal-entry",
+        id: ids::JOURNAL_ENTRY,
+        describes: "a line of the journal file enth journal keeps (one listening decision: the preferred take, the rejected ones, the reason, the excerpt and the fingerprints)",
+        generate: gen_schema::<JournalEntry>,
+    },
+    Entry {
+        name: "journal-withdraw",
+        id: ids::JOURNAL_WITHDRAW,
+        describes: "a line of the journal file that withdraws an earlier entry",
+        generate: gen_schema::<JournalWithdraw>,
+    },
+    Entry {
+        name: "journal-add",
+        id: ids::JOURNAL_ADD,
+        describes: "the output of enth journal add (the entry appended)",
+        generate: gen_schema::<JournalAddOut>,
+    },
+    Entry {
+        name: "journal-list",
+        id: ids::JOURNAL_LIST,
+        describes: "the output of enth journal list and find (entries newest first, with why each matches)",
+        generate: gen_schema::<JournalListOut>,
+    },
+    Entry {
+        name: "journal-show",
+        id: ids::JOURNAL_SHOW,
+        describes: "the output of enth journal show (one entry and the state of the files it names)",
+        generate: gen_schema::<JournalShowOut>,
+    },
+    Entry {
+        name: "journal-forget",
+        id: ids::JOURNAL_FORGET,
+        describes: "the output of enth journal forget (the withdrawal appended)",
+        generate: gen_schema::<JournalForgetOut>,
+    },
+    Entry {
+        name: "phrase-spec",
+        id: ids::PHRASE_SPEC,
+        describes: "what enth phrase reads (a target that may be a full mix, the performance, the current patch, and windows with a role and a focus)",
+        generate: gen_schema::<PhraseSpecFile>,
+    },
+    Entry {
+        name: "phrase-judge",
+        id: ids::PHRASE_JUDGE,
+        describes: "the output of enth phrase judge (a patch over windows of a phrase: focused distances, evidence, other sources, collisions and guards)",
+        generate: gen_schema::<PhraseJudgeOut>,
+    },
+    Entry {
+        name: "phrase-rank",
+        id: ids::PHRASE_RANK,
+        describes: "the output of enth phrase rank (patches in order by the phrase judge, with why each loses and each window's best)",
+        generate: gen_schema::<PhraseRankOut>,
+    },
+    Entry {
+        name: "phrase-refine",
+        id: ids::PHRASE_REFINE,
+        describes: "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
+        generate: gen_schema::<PhraseRefineOut>,
     },
 ];
 

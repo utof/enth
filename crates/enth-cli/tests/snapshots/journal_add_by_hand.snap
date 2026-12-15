@@ -1,0 +1,64 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "entry": {
+    "at": "2026-12-15T09:00:00Z",
+    "excerpt": {
+      "file": "take.wav",
+      "length_s": 4.0,
+      "project": null,
+      "start_s": 162.0
+    },
+    "id": "j-<id>",
+    "performance": {
+      "file": "perf.json",
+      "fingerprint": "fnv1a64:ddd19a298636701b",
+      "from": "perf"
+    },
+    "preferred": {
+      "clips": [
+        {
+          "file": "v2.wav",
+          "hash": "fnv1a64:3f624ee9ee8520a4"
+        }
+      ],
+      "label": "v2",
+      "patch": {
+        "file": "v2.patch.json",
+        "fingerprint": "fp2:<fp>"
+      }
+    },
+    "reason": "more edge in the gap, less under the singer",
+    "rejected": [
+      {
+        "clips": [
+          {
+            "file": "v1.wav",
+            "hash": "fnv1a64:e9c68dfd533b6cc0"
+          }
+        ],
+        "label": "v1",
+        "patch": {
+          "file": "v1.patch.json",
+          "fingerprint": "fp2:<fp>"
+        }
+      }
+    ],
+    "schema": "enth.journal-entry/1",
+    "source": null,
+    "tags": [
+      "edge",
+      "gap",
+      "vocal"
+    ]
+  },
+  "hint": "recorded j-<id>; `enth journal list` shows it, `enth journal find --patch fp2:<fp>` finds it later",
+  "journal": "[TMP]/enth-journal.jsonl",
+  "notes": [],
+  "schema": "enth.journal-add/1"
+}
+--- stderr

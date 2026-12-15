@@ -107,6 +107,11 @@ use enth_patch::catalogue::PartialsParam;
 
 param_index!(PartialsParam);
 
+// Lane RES (the hidden `modal` kind).
+use enth_patch::catalogue::ModalParam;
+
+param_index!(ModalParam);
+
 // Lane PAD (the hidden `pad` kind).
 use enth_patch::catalogue::PadParam;
 

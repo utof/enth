@@ -440,7 +440,7 @@ fn free_set(args: &Args, loaded: &Loaded) -> Result<(FreeSet, String), CliError>
 }
 
 /// One `--free` token: a keyword, a module id, `voice`/`master`, or a parameter address.
-fn expand(
+pub(crate) fn expand(
     token: &str,
     start: &Patch,
     mask: &Mask,
@@ -599,7 +599,7 @@ impl Objective for PoolObjective<'_> {
 // Output
 // ---------------------------------------------------------------------------------------------------------------
 
-fn stop_name(s: StopCause) -> &'static str {
+pub(crate) fn stop_name(s: StopCause) -> &'static str {
     match s {
         StopCause::Budget => "budget",
         StopCause::Goal => "goal",
@@ -617,7 +617,7 @@ fn stage_name(s: Stage) -> String {
 
 /// The trace: the batches where the best distance improved, thinned to [`TRACE_POINTS`] (first and last kept), or
 /// every batch with `--full`.
-fn trace_out(trace: &[TraceStep], full: bool) -> TraceOut {
+pub(crate) fn trace_out(trace: &[TraceStep], full: bool) -> TraceOut {
     let mut points: Vec<&TraceStep> = Vec::new();
     let mut best = f64::INFINITY;
     for step in trace {

@@ -4867,9 +4867,1403 @@ expression: reserved
     "time_based": false
   },
   {
+    "desc": "A bank of 16 ringing modes per voice that the voice's own sound strikes: mallets, bars, bells and struck strings, each mode with its own pitch ratio, level and ring time.",
+    "id_prefix": "modal",
+    "index": 26,
+    "key": "modal",
+    "name": "Modal resonator",
+    "params": [
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "The bank's pitch in semitones from the played note (from middle C when keytrack is 0 %); every mode moves with it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "semi",
+        "kind": {
+          "k": null,
+          "max": 48.0,
+          "min": -48.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Semitones",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "semitones"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "How much the modes follow the played note: 100 % rings each note at its pitch, 0 % holds one pitch, a fixed body every note strikes.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "keytrack",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Key tracking",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 1.0,
+        "default_text": "1ms",
+        "desc": "How long the bank takes the voice's sound after each note starts (then a 1 ms fade): the default 1 ms turns any sound into a strike; the top (10 s) takes all of it, about 40 dB louder on a held tone.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "strike",
+        "kind": {
+          "k": null,
+          "max": 10000.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Strike",
+        "perceptual": "envelope.attack_ms",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Moves the modes apart (positive: a stiff string, then a bar) or together (negative: bell-like) from the ratios given; 0 plays them as written.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "structure",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Structure",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Below 100 % each higher mode dies sooner than the one before: wood and nylon toward the bottom, glass and steel at the top.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "brightness",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Brightness",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Shortens every mode's ring: 50 % rings a tenth as long, 100 % a hundredth, a muted thud.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "damping",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Damping",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Where the bank is struck, from the end (0 %, every mode) toward the middle (50 %, the even-numbered modes silent, hollow).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "position",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Position",
+        "perceptual": "spectrum.odd_even_ratio",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "How much of the ringing is heard: at 0 % the input passes unchanged; lower values blend the dry strike back in.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "mix",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Mix",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": -36.0,
+        "default_text": "-36dB",
+        "desc": "The ringing's level in dB: at 0 dB a one-sample click of full scale rings each mode at its level; longer strikes ring louder.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "gain",
+        "kind": {
+          "k": null,
+          "max": 24.0,
+          "min": -80.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Gain",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "db"
+      },
+      {
+        "default": 1.0,
+        "default_text": "1",
+        "desc": "Mode 1's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r1",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 1",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 2.0,
+        "default_text": "2",
+        "desc": "Mode 2's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r2",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 2",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 3.0,
+        "default_text": "3",
+        "desc": "Mode 3's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r3",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 3",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 4.0,
+        "default_text": "4",
+        "desc": "Mode 4's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r4",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 4",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 5.0,
+        "default_text": "5",
+        "desc": "Mode 5's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r5",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 5",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 6.0,
+        "default_text": "6",
+        "desc": "Mode 6's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r6",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 6",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 7.0,
+        "default_text": "7",
+        "desc": "Mode 7's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r7",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 7",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 8.0,
+        "default_text": "8",
+        "desc": "Mode 8's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r8",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 8",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 9.0,
+        "default_text": "9",
+        "desc": "Mode 9's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r9",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 9",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 10.0,
+        "default_text": "10",
+        "desc": "Mode 10's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r10",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 10",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 11.0,
+        "default_text": "11",
+        "desc": "Mode 11's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r11",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 11",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 12.0,
+        "default_text": "12",
+        "desc": "Mode 12's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r12",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 12",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 13.0,
+        "default_text": "13",
+        "desc": "Mode 13's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r13",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 13",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 14.0,
+        "default_text": "14",
+        "desc": "Mode 14's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r14",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 14",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 15.0,
+        "default_text": "15",
+        "desc": "Mode 15's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r15",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 15",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 16.0,
+        "default_text": "16",
+        "desc": "Mode 16's frequency as a ratio to the note's (1 is the note; a free bar rings at 1, 2.756, 5.404).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "r16",
+        "kind": {
+          "k": null,
+          "max": 32.0,
+          "min": 0.25,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Ratio 16",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Mode 1's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l1",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 1",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -6.0,
+        "default_text": "-6dB",
+        "desc": "Mode 2's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l2",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 2",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -9.5,
+        "default_text": "-9.5dB",
+        "desc": "Mode 3's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l3",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 3",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -12.0,
+        "default_text": "-12dB",
+        "desc": "Mode 4's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l4",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 4",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -14.0,
+        "default_text": "-14dB",
+        "desc": "Mode 5's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l5",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 5",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -15.600000381469727,
+        "default_text": "-15.6dB",
+        "desc": "Mode 6's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l6",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 6",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -16.899999618530273,
+        "default_text": "-16.9dB",
+        "desc": "Mode 7's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l7",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 7",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -18.100000381469727,
+        "default_text": "-18.1dB",
+        "desc": "Mode 8's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l8",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 8",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -19.100000381469727,
+        "default_text": "-19.1dB",
+        "desc": "Mode 9's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l9",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 9",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.0,
+        "default_text": "-20dB",
+        "desc": "Mode 10's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l10",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 10",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.799999237060547,
+        "default_text": "-20.8dB",
+        "desc": "Mode 11's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l11",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 11",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -21.600000381469727,
+        "default_text": "-21.6dB",
+        "desc": "Mode 12's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l12",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 12",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -22.299999237060547,
+        "default_text": "-22.3dB",
+        "desc": "Mode 13's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l13",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 13",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -22.899999618530273,
+        "default_text": "-22.9dB",
+        "desc": "Mode 14's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l14",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 14",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -23.5,
+        "default_text": "-23.5dB",
+        "desc": "Mode 15's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l15",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 15",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -24.100000381469727,
+        "default_text": "-24.1dB",
+        "desc": "Mode 16's level in dB after a strike, relative to the others; -60 dB is off. The bank rings at the same loudness whatever the levels.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "l16",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level 16",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": 2000.0,
+        "default_text": "2s",
+        "desc": "How long mode 1's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d1",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 1",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 1000.0,
+        "default_text": "1s",
+        "desc": "How long mode 2's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d2",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 2",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 667.0,
+        "default_text": "667ms",
+        "desc": "How long mode 3's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d3",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 3",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 500.0,
+        "default_text": "500ms",
+        "desc": "How long mode 4's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d4",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 4",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 400.0,
+        "default_text": "400ms",
+        "desc": "How long mode 5's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d5",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 5",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 333.0,
+        "default_text": "333ms",
+        "desc": "How long mode 6's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d6",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 6",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 286.0,
+        "default_text": "286ms",
+        "desc": "How long mode 7's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d7",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 7",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 250.0,
+        "default_text": "250ms",
+        "desc": "How long mode 8's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d8",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 8",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 222.0,
+        "default_text": "222ms",
+        "desc": "How long mode 9's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d9",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 9",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 200.0,
+        "default_text": "200ms",
+        "desc": "How long mode 10's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d10",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 10",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 182.0,
+        "default_text": "182ms",
+        "desc": "How long mode 11's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d11",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 11",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 167.0,
+        "default_text": "167ms",
+        "desc": "How long mode 12's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d12",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 12",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 154.0,
+        "default_text": "154ms",
+        "desc": "How long mode 13's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d13",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 13",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 143.0,
+        "default_text": "143ms",
+        "desc": "How long mode 14's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d14",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 14",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 133.0,
+        "default_text": "133ms",
+        "desc": "How long mode 15's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d15",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 15",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 125.0,
+        "default_text": "125ms",
+        "desc": "How long mode 16's ring takes to fall by 60 dB (10 ms to 60 s).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d16",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 16",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      }
+    ],
+    "section": "voice_fx",
+    "tier": "advanced",
+    "time_based": false
+  },
+  {
     "desc": "One voice that sounds like many: every harmonic of a profile spread into a narrow band of detuned copies, baked into a long loop, for choirs, string sections and slow, shimmering pads.",
     "id_prefix": "pad",
-    "index": 26,
+    "index": 27,
     "key": "pad",
     "name": "PADsynth pad",
     "params": [

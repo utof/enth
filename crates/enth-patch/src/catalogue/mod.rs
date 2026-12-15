@@ -65,7 +65,9 @@
 //! | 22 | `spectrum` (hidden) | `generators` | `spectrum` | voice | SPC | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `phases`, `phase_mode`, `phase`, `seed`, then `a1` … `a24`, `b1` … `b24` |
 //! | 23 | `safety` (hidden) | `fx` | `safety` | global | SAF | `ceiling`, `knee`, `hold`, `release` |
 //! | 24 | `glottis` (hidden) | `generators` | `glottis` | voice | GLO | `rd`, `semi`, `fine`, `level`, `tilt`, `breath`, `breath_pulse`, `flutter`, `jitter`, `shimmer`, `phase_mode`, `phase`, `seed` |
-//! | 26 | `pad` (hidden) | `generators` | `pad` | voice | PAD | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `width`, `phase_mode`, `start`, `seed`, then `a1` … `a24`, `b1` … `b24` (`spectrum`'s, at its indices), then `width_scale`, `spread` |
+//! | 25 | `partials` (hidden) | `generators` | `partials` | voice | SNP | `semi`, `fine`, `level`, `stretch`, `decay_tilt`, `detune`, `phase_mode`, `phase`, `seed`, then `r1` … `r16`, `l1` … `l16`, `d1` … `d16` |
+//! | 26 | `modal` (hidden) | `voice_fx` | `modal` | voice | RES | `semi`, `keytrack`, `strike`, `structure`, `brightness`, `damping`, `position`, `mix`, `gain`, then `r1` … `r16`, `l1` … `l16`, `d1` … `d16` (`partials`' layout from `r1` on) |
+//! | 27 | `pad` (hidden) | `generators` | `pad` | voice | PAD | `morph`, `semi`, `fine`, `level`, `tilt`, `odd_even`, `formant`, `formant_gain`, `width`, `phase_mode`, `start`, `seed`, then `a1` … `a24`, `b1` … `b24` (`spectrum`'s, at its indices), then `width_scale`, `spread` |
 //!
 //! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
 //! sends start with their effect's own parameter table, spec for spec.
@@ -190,6 +192,8 @@ mod reverb_send;
 mod width;
 // Lane SNP (2026-12-15): the hidden partial bank.
 mod partials;
+// Lane RES (2026-12-15): the hidden bank of ringing modes.
+mod modal;
 // Lane PAD (2026-12-15): the hidden PADsynth generator.
 mod pad;
 
@@ -239,6 +243,11 @@ pub use reverb_send::{PRE_BEATS, REVERB_SEND_PARAMS, ReverbSendParam};
 pub use width::{WIDTH_PARAMS, WidthParam};
 // Lane GLO (2026-12-15).
 pub use glottis::{GLOTTIS_PARAMS, GlottisParam};
+// Lane RES (2026-12-15).
+pub use modal::{
+    GAIN_DEFAULT as MODAL_GAIN_DEFAULT, MODAL_BASE, MODAL_MODES, MODAL_OPEN_MS, MODAL_PARAMS,
+    ModalParam,
+};
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
 pub(crate) const SMOOTH: Smoothing = Smoothing::Linear { ms: 10.0 };
@@ -431,9 +440,12 @@ pub enum ModuleKind {
     Glottis = 24,
     /// A bank of 16 sine partials, each with its own ratio, level and decay (lane SNP, 2026-12-15; hidden).
     Partials = 25,
+    /// A bank of 16 ringing modes per voice that the voice's sound excites, each with its own ratio, level and decay
+    /// (lane RES, 2026-12-15; hidden).
+    Modal = 26,
     /// A `PADsynth` generator: two harmonic profiles spread into narrow bands with random phases and baked into long
     /// looping tables, one voice sounding like an ensemble (lane PAD, 2026-12-15; hidden).
-    Pad = 26,
+    Pad = 27,
 }
 
 /// The descriptor of a module kind: identity, where it lives, and its parameter table.
@@ -835,6 +847,22 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         hidden: true,
     },
     ModuleSpec {
+        kind: ModuleKind::Modal,
+        key: "modal",
+        name: "Modal resonator",
+        id_prefix: "modal",
+        section: Section::VoiceFx,
+        time_based: false,
+        params: &MODAL_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A bank of 16 ringing modes per voice that the voice's own sound strikes: mallets, bars, bells and struck strings, each mode with its own pitch ratio, level and ring time.",
+        },
+        // Lane RES (2026-12-15): built and accepted by key, listed nowhere until a lesson, an answer-code row and
+        // the Add menu's tests come with it (docs/dsp/modal.md, "Listing it").
+        hidden: true,
+    },
+    ModuleSpec {
         kind: ModuleKind::Pad,
         key: "pad",
         name: "PADsynth pad",
@@ -879,6 +907,7 @@ impl ModuleKind {
         ModuleKind::Safety,
         ModuleKind::Glottis,
         ModuleKind::Partials,
+        ModuleKind::Modal,
         ModuleKind::Pad,
     ];
 
@@ -980,6 +1009,7 @@ impl ModuleKind {
             | ModuleKind::Spectrum
             | ModuleKind::Glottis
             | ModuleKind::Partials
+            | ModuleKind::Modal
             | ModuleKind::Pad => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
@@ -1247,9 +1277,9 @@ mod tests {
             assert_eq!(ModuleKind::S2A[index as usize - 7], k, "{key}");
         }
         // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22), lane SAF
-        // `safety` (23), lane GLO `glottis` (24), lane SNP `partials` (25) and lane PAD `pad` (26), each hidden until
-        // a listing lane lists it.
-        assert_eq!(ModuleKind::ALL.len(), 27);
+        // `safety` (23), lane GLO `glottis` (24), lane SNP `partials` (25), lane RES `modal` (26) and lane PAD `pad`
+        // (27), each hidden until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 28);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
@@ -1270,9 +1300,14 @@ mod tests {
         assert_eq!(ModuleKind::ALL[25], ModuleKind::Partials);
         assert_eq!(ModuleKind::Partials.section(), Section::Generators);
         assert!(ModuleKind::Partials.is_hidden());
+        assert_eq!(ModuleKind::from_key("modal"), Some(ModuleKind::Modal));
+        assert_eq!(ModuleKind::Modal as u8, 26);
+        assert_eq!(ModuleKind::ALL[26], ModuleKind::Modal);
+        assert_eq!(ModuleKind::Modal.section(), Section::VoiceFx);
+        assert!(ModuleKind::Modal.is_hidden());
         assert_eq!(ModuleKind::from_key("pad"), Some(ModuleKind::Pad));
-        assert_eq!(ModuleKind::Pad as u8, 26);
-        assert_eq!(ModuleKind::ALL[26], ModuleKind::Pad);
+        assert_eq!(ModuleKind::Pad as u8, 27);
+        assert_eq!(ModuleKind::ALL[27], ModuleKind::Pad);
         assert_eq!(ModuleKind::Pad.section(), Section::Generators);
         assert!(ModuleKind::Pad.is_hidden());
     }
@@ -1320,6 +1355,7 @@ mod tests {
         assert_eq!("vocal".parse::<ModuleKind>(), Ok(ModuleKind::Vocal));
         assert_eq!("spectrum".parse::<ModuleKind>(), Ok(ModuleKind::Spectrum));
         assert_eq!("glottis".parse::<ModuleKind>(), Ok(ModuleKind::Glottis));
+        assert_eq!("modal".parse::<ModuleKind>(), Ok(ModuleKind::Modal));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(
@@ -1371,6 +1407,13 @@ mod tests {
     #[test]
     fn partials_run_per_voice() {
         let k = ModuleKind::Partials;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 57);
+    }
+
+    #[test]
+    fn modal_runs_per_voice() {
+        let k = ModuleKind::Modal;
         assert_eq!(k.rate(&k.defaults()), Rate::Voice);
         assert_eq!(k.params().len(), 57);
     }

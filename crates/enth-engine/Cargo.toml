@@ -133,6 +133,10 @@ name = "partials"  # lane SNP: the hidden partial bank, beside `spectrum` and `w
 harness = false
 
 [[bench]]
+name = "modal"  # lane RES: the hidden modal resonator, beside `comb` and `partials` in the same run
+harness = false
+
+[[bench]]
 name = "pad"  # lane PAD: the hidden PADsynth generator against the unison it replaces, on a 4-note chord
 harness = false
 

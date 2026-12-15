@@ -62,3 +62,21 @@ then `enth rpp apply song.rpp p.json --fx N --fingerprint <from export>` writes 
 Candidates in the song, rendered by REAPER itself from copies of the saved project (never the project):
 `enth rpp audition song.rpp c.json --fx N --start 12 --end 18 --reaper PATH --out clips` gives the baseline and
 `c.json` as aligned `synth`, `track` and `mix` clips, each with REAPER's level beside its matching gain.
+
+## Moments into automation
+`enth gesture p.json --target t.wav --perf p.perf.json --controls macro1,macro2 --at 0.5=open,1.9=air --out DIR`
+fits the controls at those moments and between them, simplifies each curve to a few points (`--tolerance 3`,
+`--pin macro1@1.2=0.3`, `--max-points N`, `--max-loss D`) and merges the moves into the performance (other
+controls' moves kept). Its `audition` is the command that plays the target, the dense fit and the simplified
+result side by side; `loss` says which harmonic or the breath the simplification moved away from the target.
+
+## Keeping the choice
+`enth journal add --from clips --prefer "B: v2.json" --reason "more edge in the gap" --tag edge` records the take
+chosen, the rest, the reason and the fingerprints in `enth-journal.jsonl`; later `enth journal find --patch p.json`
+(or `--file take.wav --start 2:42 --len 4`) says what was decided about that patch or passage before.
+
+## A phrase in a mix
+`enth phrase judge v7.json --spec phrase.json --full --listen z` judges a patch over windows of one played
+phrase against a full mix, only where the instrument lives (the played notes' harmonics, a band, mid or side):
+a distance, the target's evidence, "another source may dominate here", and guards (gain only, notes changed,
+drowning). `rank` orders candidates; `refine` searches, protect windows held. `enth schema phrase-spec`.
