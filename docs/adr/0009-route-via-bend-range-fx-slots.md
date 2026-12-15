@@ -192,3 +192,15 @@ Built as decided above; what the code does, where:
   carries over.
 - **Not built:** CLAP's per-voice macro offsets reach a macro via exactly as they reach a macro source (the same
   `Src::Macro` read); no test plays one through the plugin.
+
+### C. Eight global effects (lane VIA, 2026-12-15)
+
+`MAX_FX` is 8. What moved is what states the cap, nothing persisted: the catalogue snapshot's `limits.fx`, the
+position parser's test (`fx[7]` parses, `fx[8]` is `bad_index`), `enth-learn`'s guard (now on the five listed voice
+effects against `MAX_VOICE_FX` 4), the CLI guide's `fx (at most 8)`, `docs/dsp/catalogue.md`, `docs/editor.md` and
+`docs/s2a-owner.md` (the phase and template records keep what was true then). The answer code's guards hold
+(module cap 24, targets 26 of 64, places 8 of 16) and its tests and fixtures pass unchanged: they are written against
+`Section::Fx.max_len()`. The editor tests' maximum patch now holds eight effects (comp and reverb 1 to 4, P1 kinds, so
+it stays in layout 1): its effects lane scrolls by 1362 px at 1200 x 800 (440 with four), its snapshot is unchanged
+(the lane's first cards are the same), and a new test adds effects from the header until there are eight and finds the
+ninth disabled (`tests/add_module.rs`).

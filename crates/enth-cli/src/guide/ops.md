@@ -44,7 +44,7 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
 - Kinds, by section (`enth modules` lists them, `enth params <kind>` their parameters):
   - `generators` (at most 4): `osc`, `noise`, `wt` (wavetable; FM, PM, AM, ring mod, unison).
   - `voice_fx` (at most 4, in order, per voice): `svf`, `ladder`, `comb`, `formant`, `dist`.
-  - `fx` (at most 4, in order, after the voices): `reverb`, `comp`, `ott`, `chorus`, `phaser`, `eq`, `delay`.
+  - `fx` (at most 8, in order, after the voices): `reverb`, `comp`, `ott`, `chorus`, `phaser`, `eq`, `delay`.
   - `modulators` (at most 8): `adsr`, `lfo`, `mseg` (a drawn envelope of up to 16 points, one-shot or looping).
 - Control routes. Sources: `adsr`, `lfo` and `mseg` modules, `velocity`, `key`, `modwheel`, `macro1`..`macro8`. The
   destination must be modulatable (`modulatable: true` in `enth params`). A per-voice source (an envelope, a voice

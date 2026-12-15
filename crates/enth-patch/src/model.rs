@@ -44,8 +44,9 @@ use crate::catalogue::{
 pub const MAX_GENERATORS: usize = 4;
 /// Most per-voice effects (a serial chain).
 pub const MAX_VOICE_FX: usize = 4;
-/// Most global effects (a serial chain).
-pub const MAX_FX: usize = 4;
+/// Most global effects (a serial chain). 8 since lane VIA (ADR-0009, C; 4 before): the starters' standard ending
+/// (width, two sends, safety) took all four.
+pub const MAX_FX: usize = 8;
 /// Most modulators.
 pub const MAX_MODULATORS: usize = 8;
 /// Most modulation routes.

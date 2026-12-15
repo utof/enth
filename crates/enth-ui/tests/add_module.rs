@@ -504,3 +504,39 @@ fn the_minimum_window_keeps_every_region_of_layout_1() {
         );
     }
 }
+
+/// Eight effects (lane VIA raised `MAX_FX` from 4): the header's Add menu adds effects to the P1 default's two until
+/// the section holds eight, all drawn as cards, and then offers none.
+#[test]
+fn the_effects_take_eight_and_then_nothing_more() {
+    let mut h = harness(common::patches::p1_default());
+    h.run_steps(2);
+    assert_eq!(h.state().session.patch().fx.len(), 2);
+    for n in 3..=8 {
+        add_from_header(&mut h, if n % 2 == 0 { "Reverb" } else { "Compressor" });
+        assert_eq!(h.state().session.patch().fx.len(), n, "effect {n} added");
+    }
+    let fx: Vec<String> = h
+        .state()
+        .session
+        .patch()
+        .fx
+        .iter()
+        .map(|m| m.id.to_string())
+        .collect();
+    assert_eq!(
+        fx,
+        ["comp1", "reverb1", "comp2", "reverb2", "comp3", "reverb3", "comp4", "reverb4"]
+    );
+    for title in ["Comp 4", "Reverb 4"] {
+        assert!(h.query_by_label(title).is_some(), "{title} has a card");
+    }
+    click(&mut h, "+ Add");
+    for kind in ["Reverb", "Compressor"] {
+        assert!(
+            h.get_by_label(kind).accesskit_node().is_disabled(),
+            "a ninth effect ({kind}) is offered"
+        );
+    }
+    assert_eq!(h.state().session.patch().fx.len(), 8);
+}

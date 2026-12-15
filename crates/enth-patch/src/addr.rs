@@ -700,7 +700,8 @@ mod tests {
             "effects[0]".parse::<Position>().unwrap_err().code(),
             "bad_section"
         );
-        assert_eq!("fx[4]".parse::<Position>().unwrap_err().code(), "bad_index");
+        assert_eq!("fx[7]".parse::<Position>().unwrap().index, 7);
+        assert_eq!("fx[8]".parse::<Position>().unwrap_err().code(), "bad_index");
         assert_eq!(
             "fx[-1]".parse::<Position>().unwrap_err().code(),
             "bad_address"

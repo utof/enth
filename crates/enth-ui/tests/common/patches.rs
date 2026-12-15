@@ -126,8 +126,9 @@ pub fn p1_default() -> Patch {
     g1()
 }
 
-/// The maximum patch (lane ED1's second whole-editor snapshot): 4 generators, 4 voice effects, 4 effects and 8
-/// modulators, the patch model's limits, with the G1 patch's routes and macros.
+/// The maximum patch (lane ED1's second whole-editor snapshot): 4 generators, 4 voice effects, 8 effects (4 until lane
+/// VIA raised `MAX_FX`; all P1 kinds, so the editor keeps layout 1) and 8 modulators, the patch model's limits, with the
+/// G1 patch's routes and macros.
 pub fn maximum() -> Patch {
     let mut p = g1();
     "Maximum".clone_into(&mut p.meta.name);
@@ -153,8 +154,13 @@ pub fn maximum() -> Patch {
             ],
         ));
     }
-    p.fx.push(ModuleInstance::new(id("comp2"), ModuleKind::Comp));
-    p.fx.push(ModuleInstance::new(id("reverb2"), ModuleKind::Reverb));
+    for n in 2..=4 {
+        p.fx.push(ModuleInstance::new(id(&format!("comp{n}")), ModuleKind::Comp));
+        p.fx.push(ModuleInstance::new(
+            id(&format!("reverb{n}")),
+            ModuleKind::Reverb,
+        ));
+    }
     p.modulators.push(module(
         "env3",
         ModuleKind::Adsr,
