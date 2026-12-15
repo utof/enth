@@ -140,5 +140,9 @@ harness = false
 name = "pad"  # lane PAD: the hidden PADsynth generator against the unison it replaces, on a 4-note chord
 harness = false
 
+[[bench]]
+name = "string"  # lane STR: the hidden plucked string, beside `comb` and `modal` in the same run
+harness = false
+
 [lints]
 workspace = true

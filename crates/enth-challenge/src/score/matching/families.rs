@@ -203,10 +203,28 @@ pub const LINKS: &[Link] = &[
 pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt, Spectrum, Glottis, Partials, Pad];
 
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's;
-/// lane RES's hidden `modal`, linked to nothing; lane SAF's hidden `safety` last, linked to nothing).
+/// lane RES's hidden `modal` and lane STR's hidden `string`, linked to nothing; lane SAF's hidden `safety` last, linked
+/// to nothing).
 pub const EFFECTS: &[ModuleKind] = &[
-    Svf, Reverb, Comp, Dist, Ladder, Comb, Formant, Ott, Chorus, Phaser, Delay, Eq, Vocal, Width,
-    ReverbSend, DelaySend, Modal, Safety,
+    Svf,
+    Reverb,
+    Comp,
+    Dist,
+    Ladder,
+    Comb,
+    Formant,
+    Ott,
+    Chorus,
+    Phaser,
+    Delay,
+    Eq,
+    Vocal,
+    Width,
+    ReverbSend,
+    DelaySend,
+    Modal,
+    ModuleKind::String,
+    Safety,
 ];
 
 /// The modulators, in the order their passes run (`adsr` and `lfo` are v1's; the order among them matters, because

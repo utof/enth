@@ -1,0 +1,19 @@
+description = "STR: the hidden string as a stiff, struck (piano-like) string: Patch::init()'s saw struck for the default 1 ms, stiffness 70 % (the four dispersion allpasses solved per note against the stiff-string law), damping 50 %, decay 4 s, at C2 (key 36) and C5 (key 72) together, under a gate envelope, master level -6 dB. Pins the stiffness solve, the sections and the per-note design at two pitches."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 36, velocity = 1.0, on_s = 0.0, off_s = 0.9 },
+    { key = 72, velocity = 1.0, on_s = 0.0, off_s = 0.9 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc" }]
+voice_fx = [{ id = "string1", kind = "string", params = { stiffness = 70, damping = 50, decay = 4000 } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]
