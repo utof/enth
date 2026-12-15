@@ -1,0 +1,70 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "JournalWithdraw": {
+      "additionalProperties": false,
+      "description": "The line that withdraws an entry (`enth.journal-withdraw/1`): the entry stays in the file.",
+      "properties": {
+        "at": {
+          "description": "When (UTC).",
+          "type": "string"
+        },
+        "id": {
+          "description": "The entry withdrawn.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why, if said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "description": "`enth.journal-withdraw/1`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "at"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.journal-forget/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.journal-forget/1`: an entry withdrawn.",
+  "properties": {
+    "hint": {
+      "description": "The next step.",
+      "type": "string"
+    },
+    "journal": {
+      "description": "The journal file appended to.",
+      "type": "string"
+    },
+    "schema": {
+      "const": "enth.journal-forget/1",
+      "description": "`enth.journal-forget/1`.",
+      "type": "string"
+    },
+    "withdraw": {
+      "$ref": "#/$defs/JournalWithdraw",
+      "description": "The line appended. The entry's own line is still in the file."
+    }
+  },
+  "required": [
+    "schema",
+    "journal",
+    "withdraw",
+    "hint"
+  ],
+  "title": "JournalForgetOut",
+  "type": "object"
+}

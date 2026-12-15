@@ -1,0 +1,18 @@
+---
+source: crates/enth-cli/tests/journal.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "hint": "j-<id> is out of `enth journal list` (`--withdrawn` shows it); its line is still in the file",
+  "journal": "[TMP]/enth-journal.jsonl",
+  "schema": "enth.journal-forget/1",
+  "withdraw": {
+    "at": "2026-12-16T08:00:00Z",
+    "id": "j-<id>",
+    "reason": "I was tired",
+    "schema": "enth.journal-withdraw/1"
+  }
+}
+--- stderr
