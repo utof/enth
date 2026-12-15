@@ -45,6 +45,7 @@ use enth_patch::catalogue::{GlideMode, MasterParam, VoiceParam};
 use enth_patch::model::SLOTS;
 
 use crate::event::{Event, EventKind, NoteKey};
+use crate::expression::{Expression, Zones};
 use crate::modulation::{MACRO_SOURCES, MOD_WHEEL, POLY_MACROS, PolyOffsets, Sources};
 use crate::module::{
     Block, GlobalCx, GlobalModCx, MAX_VOICES, NO_SYNC, NoteState, RAMP, SEG, SyncBus, VoiceBus,
@@ -161,6 +162,10 @@ pub struct Engine {
     key_pitch: KeyPitch,
     /// Pitch bends and per-note pitch ([`crate::pitch`]): engine state, not plan state, so a swap keeps them.
     pitch: PitchOffsets,
+    /// Pressure and timbre ([`crate::expression`]): engine state, like the pitch offsets.
+    expression: Expression,
+    /// The MPE zone layout ([`EventKind::MpeZones`]): off until set, and after a reset.
+    zones: Zones,
     buses: Box<Buses>,
     fifo: Fifo,
     queue: EventQueue,
@@ -209,6 +214,7 @@ impl Engine {
             f64::from(MONITOR_BYPASS_FADE_MS) * f64::from(plan.cfg.sample_rate) / 1000.0;
         let bypass_segments = (fade_frames / SEG as f64).round().clamp(1.0, 1e6) as u32;
         let pitch = PitchOffsets::new(plan.cfg.sample_rate);
+        let expression = Expression::new(plan.cfg.sample_rate);
         Self {
             render_seed,
             plan,
@@ -220,6 +226,8 @@ impl Engine {
             glide: Glide::new(),
             key_pitch: KeyPitch::new(),
             pitch,
+            expression,
+            zones: Zones::OFF,
             buses: Box::new(Buses {
                 voice: [[0.0; SEG]; MAX_VOICES],
                 voice_r: [[0.0; SEG]; MAX_VOICES],
@@ -319,7 +327,8 @@ impl Engine {
     /// (snapped, no fade), the tap, and the link counters (stale events, swaps, crossfades) and dropped events. A
     /// crossfade in progress ends: the replaced plan goes back on the return ring, or waits in the pending slot, never
     /// freed here. The tempo returns to [`DEFAULT_TEMPO_BPM`] (the host sends its tempo again), and every pitch bend and
-    /// note offset to 0 ([`crate::pitch`]). Never allocates.
+    /// note offset to 0 ([`crate::pitch`]), every pressure and timbre to 0 and the MPE zones off ([`crate::expression`]).
+    /// Never allocates.
     pub fn reset(&mut self) {
         if self.old.is_some() {
             self.xfade_seg = CROSSFADE_SEGMENTS;
@@ -331,6 +340,8 @@ impl Engine {
         self.glide = Glide::new();
         self.key_pitch = KeyPitch::new();
         self.pitch = PitchOffsets::new(self.plan.cfg.sample_rate);
+        self.expression = Expression::new(self.plan.cfg.sample_rate);
+        self.zones = Zones::OFF;
         self.fifo = Fifo::new();
         self.queue.clear();
         self.position = 0;
@@ -417,6 +428,18 @@ impl Engine {
     #[must_use]
     pub fn pitch(&self) -> &PitchOffsets {
         &self.pitch
+    }
+
+    /// The pressure and timbre lanes ([`crate::expression`]).
+    #[must_use]
+    pub fn expression(&self) -> &Expression {
+        &self.expression
+    }
+
+    /// The MPE zone layout in force ([`EventKind::MpeZones`]).
+    #[must_use]
+    pub fn zones(&self) -> Zones {
+        self.zones
     }
 
     /// The running plan's base value of parameter `id` (the patch value or the latest value event), before smoothing
@@ -560,8 +583,11 @@ impl Engine {
         };
         let active = &active_buf[..n_active];
         self.glide.advance(active, &mut self.key_pitch);
-        self.pitch.advance(frame, active, &self.voices);
+        self.pitch.advance(frame, active, &self.voices, self.zones);
         self.pitch.compose(&self.key_pitch, &mut self.notes);
+        self.expression
+            .advance(frame, active, &self.voices, self.zones);
+        self.expression.write(&mut self.notes);
         if self.poly_dirty {
             self.poly_dirty = false;
             self.poly_active = self
@@ -703,6 +729,8 @@ impl Engine {
             glide,
             key_pitch,
             pitch,
+            expression,
+            zones,
             render_seed,
             buses,
             host_slots,
@@ -721,6 +749,8 @@ impl Engine {
                 glide,
                 key_pitch,
                 pitch,
+                expression,
+                zones,
                 render_seed: *render_seed,
                 frame,
                 host_slots,
@@ -1013,6 +1043,8 @@ struct NoteCx<'a> {
     glide: &'a mut Glide,
     key_pitch: &'a mut KeyPitch,
     pitch: &'a mut PitchOffsets,
+    expression: &'a mut Expression,
+    zones: &'a mut Zones,
     render_seed: u64,
     frame: u64,
     host_slots: &'a mut [f32; SLOTS],
@@ -1057,6 +1089,41 @@ impl NoteCx<'_> {
             EventKind::NotePitch { key, semitones } => {
                 self.pitch.set_note(key, semitones, self.voices, self.frame);
             }
+            EventKind::ChannelPressure { channel, value } => {
+                self.expression
+                    .pressure
+                    .set_channel(channel, value, self.frame);
+            }
+            EventKind::NotePressure { key, value } => {
+                self.expression
+                    .pressure
+                    .set_note(key, value, self.voices, self.frame);
+            }
+            EventKind::ChannelTimbre { channel, value } => {
+                self.expression
+                    .timbre
+                    .set_channel(channel, value, self.frame);
+            }
+            EventKind::NoteTimbre { key, value } => {
+                self.expression
+                    .timbre
+                    .set_note(key, value, self.voices, self.frame);
+            }
+            EventKind::MpeZones { zones } => self.set_zones(zones),
+        }
+    }
+
+    /// A new MPE zone layout. Every playing note's member value is taken from its channel now, so a note whose
+    /// channel becomes a member channel in its release keeps the value it was hearing.
+    fn set_zones(&mut self, zones: Zones) {
+        if zones == *self.zones {
+            return;
+        }
+        *self.zones = zones;
+        for &v in self.voices.active() {
+            let channel = self.voices.key(v).channel;
+            self.pitch.release(v, channel);
+            self.expression.release(v, channel);
         }
     }
 
@@ -1124,8 +1191,10 @@ impl NoteCx<'_> {
         }
         let (segments, mode) = self.glide_settings();
         let from = self.glide.origin(action, mode, segments, self.key_pitch);
-        // Whatever the action, a note landed on the voice: its pitch offset jumps to the new note's.
+        // Whatever the action, a note landed on the voice: its pitch offset, pressure and timbre jump to the new
+        // note's.
         self.pitch.land(v, self.frame);
+        self.expression.land(v, self.frame);
         let n = &mut *self.notes;
         let key_pitch = &mut *self.key_pitch;
         match action {
@@ -1158,10 +1227,21 @@ impl NoteCx<'_> {
 
     fn note_off(&mut self, key: NoteKey) {
         let notes = &mut *self.notes;
+        let mut released = [false; MAX_VOICES];
         let back = self.voices.note_off(key, |v| {
             notes.gate[v] = false;
             notes.release[v] = true;
+            released[v] = true;
         });
+        // Under MPE a member channel's values stop moving a note at its note-off: take them now, with every event
+        // before this one in the segment applied (crate::expression).
+        if !self.zones.is_off() {
+            for (v, _) in released.iter().enumerate().filter(|(_, r)| **r) {
+                let channel = self.voices.key(v).channel;
+                self.pitch.release(v, channel);
+                self.expression.release(v, channel);
+            }
+        }
         // Mono and legato: back to the newest held key, gliding (the keys overlap) if glide is on.
         if let Some((v, k)) = back {
             let (segments, _) = self.glide_settings();
@@ -1171,6 +1251,7 @@ impl NoteCx<'_> {
                 .go(v, pitch, from, segments, false, self.key_pitch);
             // The voice plays another note now: its channel's bend, without the released note's offset.
             self.pitch.land(v, self.frame);
+            self.expression.land(v, self.frame);
         }
     }
 }

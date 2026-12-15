@@ -39,22 +39,23 @@ if phase == "create" then
 
     -- (a) 72 plugin parameters; REAPER appends its own Bypass, Wet and Delta after them. For VST3, nice-plug's
     -- `MidiConfig::MidiCCs` (the mod wheel; lane PL's decision in docs/plugin.md) adds a hidden, read-only parameter
-    -- per mapped MIDI controller and channel after the 72, and REAPER lists them too. The plugin maps CC 1, CC 121 and
-    -- pitch bend (`Vst3Plugin::VST3_MIDI_CONTROLLERS`, the fork's patch 7; lane PB added 121 and the bend): 48
-    -- parameters, where nice-plug's default is 2,080.
+    -- per mapped MIDI controller and channel after the 72, and REAPER lists them too. The plugin maps CC 1, CC 121,
+    -- pitch bend, CC 74 and channel pressure (`Vst3Plugin::VST3_MIDI_CONTROLLERS`, the fork's patch 7; lane PB added
+    -- 121 and the bend, lane MPE CC 74 and channel pressure): 80 parameters, where nice-plug's default is 2,080.
     local count = reaper.TrackFX_GetNumParams(track, fx)
-    local midi_cc_params = tag == "vst3" and 48 or 0
+    local midi_cc_params = tag == "vst3" and 80 or 0
     check("param-count", count == 75 + midi_cc_params,
       count .. " (72 plugin + " .. midi_cc_params .. " MIDI CC + REAPER's Bypass/Wet/Delta)")
     if tag == "vst3" then
       -- The mapped controllers, by name, channel by channel: "MIDI Ch. 1 CC 1", "MIDI Ch. 1 CC 121",
-      -- "MIDI Ch. 1 Pitch Bend", "MIDI Ch. 2 CC 1", ... "MIDI Ch. 16 Pitch Bend", none automatable.
-      local CONTROLLERS = { "CC 1", "CC 121", "Pitch Bend" }
+      -- "MIDI Ch. 1 Pitch Bend", "MIDI Ch. 1 CC 74", "MIDI Ch. 1 Channel Pressure", "MIDI Ch. 2 CC 1", ...
+      -- "MIDI Ch. 16 Channel Pressure", none automatable.
+      local CONTROLLERS = { "CC 1", "CC 121", "Pitch Bend", "CC 74", "Channel Pressure" }
       local wrong, automatable, last = {}, 0, ""
       for i = 72, count - 4 do
         local _, name = reaper.TrackFX_GetParamName(track, fx, i)
         local k = i - 72
-        local want = "MIDI Ch. " .. (k // 3 + 1) .. " " .. CONTROLLERS[k % 3 + 1]
+        local want = "MIDI Ch. " .. (k // #CONTROLLERS + 1) .. " " .. CONTROLLERS[k % #CONTROLLERS + 1]
         if name ~= want then wrong[#wrong + 1] = i .. "=" .. tostring(name) end
         local _, auto = reaper.TrackFX_GetNamedConfigParm(track, fx, "param." .. i .. ".automatable")
         if auto == "1" then automatable = automatable + 1 end
@@ -62,7 +63,8 @@ if phase == "create" then
       end
       data("midi-cc-params", (count - 75) .. " after the 72, the last " .. last .. ", " .. automatable .. " automatable")
       check("midi-cc-params", #wrong == 0 and automatable == 0,
-        #wrong == 0 and ("MIDI Ch. 1-16 CC 1, CC 121 and Pitch Bend, " .. automatable .. " automatable")
+        #wrong == 0 and ("MIDI Ch. 1-16 CC 1, CC 121, Pitch Bend, CC 74 and Channel Pressure, " .. automatable
+          .. " automatable")
         or (table.concat(wrong, " ", 1, math.min(#wrong, 6)) .. (#wrong > 6 and " ..." or "")))
     end
     local bad_names, not_automatable = {}, 0

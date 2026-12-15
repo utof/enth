@@ -63,11 +63,13 @@ pub fn sent_notes(schedule: &Schedule) -> Vec<SentNote> {
         .events
         .iter()
         .filter_map(|e| match e.kind {
-            Kind::NoteOn { key, note_id, .. } => Some(SentNote {
-                id: note_id,
-                key,
-                on_frame: e.frame,
-            }),
+            Kind::NoteOn { key, note_id, .. } | Kind::ChannelNoteOn { key, note_id, .. } => {
+                Some(SentNote {
+                    id: note_id,
+                    key,
+                    on_frame: e.frame,
+                })
+            }
             _ => None,
         })
         .collect()

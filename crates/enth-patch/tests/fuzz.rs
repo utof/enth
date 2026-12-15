@@ -349,6 +349,8 @@ const WORDS: &[&str] = &[
     "velocity",
     "key",
     "modwheel",
+    "pressure",
+    "timbre",
     "macro1",
     "voice.pan",
     "osc1.semi",

@@ -1,6 +1,6 @@
 //! Ids and addresses, and their text forms: module ids (`filter1`), parameter addresses (`filter1.cutoff`,
-//! `voice.glide`, `master.level`), modulation sources (`lfo1`, `velocity`, `key`, `modwheel`, `macro3`), routes
-//! (`lfo1 -> filter1.cutoff`) and positions (`voice_fx[1]`).
+//! `voice.glide`, `master.level`), modulation sources (`lfo1`, `velocity`, `key`, `modwheel`, `pressure`, `timbre`,
+//! `macro3`), routes (`lfo1 -> filter1.cutoff`) and positions (`voice_fx[1]`).
 //!
 //! Every type here parses with `FromStr`, prints with `Display` (`parse(display(x)) == x`), and serialises as that
 //! string. Parsing checks what can be checked without a patch: id grammar, reserved words, and that a parameter key
@@ -411,12 +411,15 @@ impl SlotIndex {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// A modulation source. Polarity belongs to the source (design.md §2): envelopes and velocity run 0–1, an LFO is
-/// bipolar or unipolar (its `polarity`), `key` is `(note − 60) / 120`, the mod wheel and macros run 0–1.
+/// bipolar or unipolar (its `polarity`), `key` is `(note − 60) / 120`, the mod wheel and macros run 0–1, `pressure`
+/// runs 0–1 and `timbre` −1..1 (0 at rest, MIDI CC 74 = 64).
 ///
-/// Velocity and key are per voice; the mod wheel and macros are global; a module source follows its rate. Macros
-/// are global in P1a; with CLAP polyphonic modulation (P1b) they gain a per-voice offset.
+/// Velocity, key, pressure and timbre are per voice; the mod wheel and macros are global; a module source follows its
+/// rate. Macros are global in P1a; with CLAP polyphonic modulation (P1b) they gain a per-voice offset.
 ///
-/// The derived order is part of how `canonical_hash` sorts routes, so new variants go at the end.
+/// The derived order is part of how `canonical_hash` sorts routes, so new variants go at the end (lane MPE appended
+/// `Pressure` and `Timbre`, whose names were reserved as module ids since P1a, so no saved patch can mean anything
+/// else by them).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ModSource {
     /// A modulator module (`env1`, `lfo1`).
@@ -429,6 +432,13 @@ pub enum ModSource {
     ModWheel,
     /// A macro knob, 0–1 (`macro1`…`macro8`).
     Macro(MacroIndex),
+    /// The note's pressure, 0–1 (`pressure`; lane MPE): MIDI channel pressure on its channel (under MPE the member
+    /// channel's plus the zone master's), polyphonic key pressure, or CLAP note expression pressure. Per voice.
+    Pressure,
+    /// The note's timbre, −1..1 with 0 at rest (`timbre`; lane MPE): MIDI CC 74 on its channel, 64 being 0 (MPE's
+    /// "Initial-64"; under MPE the member channel's plus the zone master's), or CLAP note expression brightness
+    /// (0.5 being 0). Per voice.
+    Timbre,
 }
 
 impl fmt::Display for ModSource {
@@ -439,6 +449,8 @@ impl fmt::Display for ModSource {
             ModSource::Key => f.write_str("key"),
             ModSource::ModWheel => f.write_str("modwheel"),
             ModSource::Macro(i) => write!(f, "macro{}", i.one_based()),
+            ModSource::Pressure => f.write_str("pressure"),
+            ModSource::Timbre => f.write_str("timbre"),
         }
     }
 }
@@ -451,6 +463,8 @@ impl FromStr for ModSource {
             "velocity" => ModSource::Velocity,
             "key" => ModSource::Key,
             "modwheel" => ModSource::ModWheel,
+            "pressure" => ModSource::Pressure,
+            "timbre" => ModSource::Timbre,
             _ => match t.strip_prefix("macro") {
                 Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
                     let index = n.parse::<usize>().ok().and_then(MacroIndex::from_one_based);

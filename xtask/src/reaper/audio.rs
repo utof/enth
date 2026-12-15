@@ -22,6 +22,14 @@ impl Wav {
         &self.left[start..end]
     }
 
+    /// The right channel between two times in seconds.
+    pub fn window_right(&self, from: f64, to: f64) -> &[f32] {
+        let rate = f64::from(self.rate);
+        let end = ((to * rate) as usize).min(self.right.len());
+        let start = ((from * rate) as usize).min(end);
+        &self.right[start..end]
+    }
+
     pub fn seconds(&self) -> f64 {
         self.left.len() as f64 / f64::from(self.rate)
     }
@@ -137,6 +145,33 @@ pub fn sine_hz(x: &[f32], rate: u32) -> Option<f64> {
     let (first, last) = (crossings.first()?, crossings.last()?);
     (crossings.len() >= 3 && last > first)
         .then(|| (crossings.len() - 1) as f64 * f64::from(rate) / (last - first))
+}
+
+/// One note of a render (lane MPE's `mpe`): its frequency in cents from a reference (`None` if silent) and the RMS of
+/// each channel, over its body.
+pub struct NoteSides {
+    pub cents: Option<f64>,
+    pub left: f64,
+    pub right: f64,
+}
+
+impl NoteSides {
+    pub fn measure(wav: &Wav, count: usize, reference_hz: f64) -> Vec<NoteSides> {
+        (0..count)
+            .map(|i| {
+                let (from, to) = (
+                    NOTE_PERIOD * i as f64 + BODY.0,
+                    NOTE_PERIOD * i as f64 + BODY.1,
+                );
+                NoteSides {
+                    cents: sine_hz(wav.window(from, to), wav.rate)
+                        .map(|hz| 1200.0 * (hz / reference_hz).log2()),
+                    left: rms(wav.window(from, to)),
+                    right: rms(wav.window_right(from, to)),
+                }
+            })
+            .collect()
+    }
 }
 
 impl Notes {

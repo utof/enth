@@ -1046,6 +1046,8 @@ fn source_rank(template: &Patch, src: &ModSource) -> Option<usize> {
         ModSource::Key => Some(modules + 1),
         ModSource::ModWheel => Some(modules + 2),
         ModSource::Macro(i) => Some(modules + 3 + i.one_based()),
+        // Lane MPE's sources are in no model layout (layouts 1 and 2 stay as they are).
+        ModSource::Pressure | ModSource::Timbre => None,
     }
 }
 

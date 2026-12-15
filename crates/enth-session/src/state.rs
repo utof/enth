@@ -100,10 +100,11 @@ pub struct InstanceState {
         deserialize_with = "crate::learn::lenient_learn"
     )]
     pub learn: Option<crate::learn::LearnState>,
-    /// MIDI input settings (lane PB): the pitch-bend range. Optional and omitted when `None`, which means the
-    /// defaults ([`MidiState::default`], a range of [`DEFAULT_BEND_RANGE`]); the session stores `None` for the default,
-    /// so a state that never changed it saves the same bytes as before the field existed (state version 1). Read
-    /// leniently: a `midi` object this build cannot decode gives the defaults and never fails the rest of the field.
+    /// MIDI input settings (lane PB: the pitch-bend range; lane MPE: the MPE mode). Optional and omitted when `None`,
+    /// which means the defaults ([`MidiState::default`], a range of [`DEFAULT_BEND_RANGE`], MPE off); the session
+    /// stores `None` for the defaults, so a state that never changed them saves the same bytes as before the field
+    /// existed (state version 1). Read leniently: a `midi` object this build cannot decode gives the defaults and
+    /// never fails the rest of the field.
     #[serde(
         skip_serializing_if = "Option::is_none",
         deserialize_with = "lenient_midi"
@@ -128,13 +129,63 @@ pub struct MidiState {
     /// (`enth_engine::bend_semitones`), exactly what `enth render` plays for a performance's `bend` with the same
     /// `bend_range`. An integer, so the saved bytes never depend on float formatting.
     pub bend_range: u8,
+    /// MPE mode (lane MPE): the zone layout the instance starts with, omitted when off (so a state without it saves
+    /// the bytes it did before lane MPE, and an older state loads as off). An MPE Configuration Message from the host
+    /// changes the layout while playing but not this saved setting. Under MPE the bend range of a zone's channels is
+    /// MPE's (48 on member channels, 2 on the master, until an RPN 0 sets another); `bend_range` stays the range of
+    /// the channels outside the zones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mpe: Option<MpeZones>,
 }
 
 impl Default for MidiState {
     fn default() -> Self {
         MidiState {
             bend_range: DEFAULT_BEND_RANGE,
+            mpe: None,
         }
+    }
+}
+
+impl MidiState {
+    /// The `midi` object to store for `bend_range` and `mpe` (`None` for the defaults: no `midi` object).
+    pub fn stored(bend_range: u8, mpe: Option<MpeZones>) -> Option<MidiState> {
+        let mpe = mpe.map(MpeZones::normal).filter(|z| !z.is_off());
+        (bend_range != DEFAULT_BEND_RANGE || mpe.is_some()).then_some(MidiState { bend_range, mpe })
+    }
+}
+
+/// An MPE zone layout (lane MPE; MPE 1.0 section 2): the number of member channels of the lower zone (master
+/// channel 1, members from channel 2 up) and of the upper zone (master channel 16, members from channel 15 down),
+/// 0 for no such zone. `{lower: 15, upper: 0}` is the usual single-zone setup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MpeZones {
+    /// Member channels of the lower zone, 0 to 15.
+    pub lower: u8,
+    /// Member channels of the upper zone, 0 to 15.
+    pub upper: u8,
+}
+
+impl MpeZones {
+    /// MPE off.
+    pub const OFF: MpeZones = MpeZones { lower: 0, upper: 0 };
+
+    /// No zone.
+    pub fn is_off(self) -> bool {
+        self.lower == 0 && self.upper == 0
+    }
+
+    /// The layout as the MPE Configuration Messages would leave it: each count at most 15, and when the zones
+    /// overlap the lower one shrinks (the upper one is taken as the newer, MPE section 2.1.1).
+    #[must_use]
+    pub fn normal(self) -> MpeZones {
+        let upper = self.upper.min(15);
+        let mut lower = self.lower.min(15);
+        if lower + upper > 14 && upper > 0 {
+            lower = 14u8.saturating_sub(upper);
+        }
+        MpeZones { lower, upper }
     }
 }
 
@@ -192,6 +243,14 @@ impl InstanceState {
         self.midi
             .as_ref()
             .map_or(DEFAULT_BEND_RANGE, |m| m.bend_range.min(MAX_BEND_RANGE))
+    }
+
+    /// The saved MPE layout (lane MPE; [`MpeZones::OFF`] without one), normalised ([`MpeZones::normal`]).
+    pub fn mpe(&self) -> MpeZones {
+        self.midi
+            .as_ref()
+            .and_then(|m| m.mpe)
+            .map_or(MpeZones::OFF, MpeZones::normal)
     }
 
     /// The `enth` field's text: compact JSON, schema first, byte-deterministic.
@@ -550,8 +609,8 @@ impl Session {
         }
     }
 
-    /// Load an `enth` field: on error the defaults, reported. Pushes [`ShellRequest::MonitorBypass`] and
-    /// [`ShellRequest::BendRange`] with the loaded values. Never touches the patch or the history. **Host main thread** (nice-plug's field `set`), never
+    /// Load an `enth` field: on error the defaults, reported. Pushes [`ShellRequest::MonitorBypass`],
+    /// [`ShellRequest::BendRange`] and [`ShellRequest::Mpe`] with the loaded values. Never touches the patch or the history. **Host main thread** (nice-plug's field `set`), never
     /// the audio thread: the editor never calls `GuiContext::set_state`.
     ///
     /// A field written by a **newer** build (`schema_too_new`) is kept as text and written back unchanged by every
@@ -583,6 +642,7 @@ impl Session {
             .push(ShellRequest::MonitorBypass(self.instance.monitor.fx_bypass));
         self.requests
             .push(ShellRequest::BendRange(self.instance.bend_range()));
+        self.requests.push(ShellRequest::Mpe(self.instance.mpe()));
         report
     }
 

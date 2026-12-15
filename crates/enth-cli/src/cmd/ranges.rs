@@ -53,6 +53,7 @@ fn ends(p: &Patch, src: &ModSource) -> (f32, f32, String) {
             )
         }
         ModSource::Module(id) if bipolar(p, id) == Some(true) => (-1.0, 1.0, "-1..1".to_owned()),
+        ModSource::Timbre => (-1.0, 1.0, "-1..1 (timbre, CC 74 64 = 0)".to_owned()),
         _ => (0.0, 1.0, "0..1".to_owned()),
     }
 }

@@ -7,8 +7,8 @@
 //! n = clamp(to_norm(base) + Σ_routes (depth / 100) · source, 0, 1)
 //! ```
 //!
-//! where each source runs over its own span, set by its polarity: envelopes, velocity, macros, the mod wheel and a
-//! unipolar LFO 0..1, a bipolar LFO −1..1, and `key` `(note − 60) / 120` over MIDI notes 0..=127. Since the clamp is
+//! where each source runs over its own span, set by its polarity: envelopes, velocity, macros, the mod wheel, `pressure`
+//! and a unipolar LFO 0..1, a bipolar LFO and `timbre` −1..1, and `key` `(note − 60) / 120` over MIDI notes 0..=127. Since the clamp is
 //! monotonic, the span of `n` is the clamped sum of each route's lowest and highest contribution. Routes from or to a
 //! disabled module have no term in the engine's plan, so they contribute nothing here either.
 
@@ -45,7 +45,10 @@ impl ModulationRange {
 /// is not a modulator.
 pub fn source_span(patch: &Patch, src: &ModSource) -> Option<(f32, f32)> {
     match src {
-        ModSource::Velocity | ModSource::ModWheel | ModSource::Macro(_) => Some((0.0, 1.0)),
+        ModSource::Velocity | ModSource::ModWheel | ModSource::Macro(_) | ModSource::Pressure => {
+            Some((0.0, 1.0))
+        }
+        ModSource::Timbre => Some((-1.0, 1.0)),
         ModSource::Key => Some(KEY_SPAN),
         ModSource::Module(id) => {
             let (_, m) = patch.find(id)?;

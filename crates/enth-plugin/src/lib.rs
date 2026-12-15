@@ -84,7 +84,7 @@ mod tests_model;
 mod tests_review;
 
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 use enth_engine::Engine;
@@ -129,6 +129,9 @@ pub struct Shared {
     /// The MIDI pitch-bend range in semitones `process()` reads pitch bend with (lane PB; the instance state's
     /// `midi.bend_range`, [`enth_session::DEFAULT_BEND_RANGE`] until a state or the session says otherwise).
     pub bend_range: AtomicU8,
+    /// The saved MPE layout `process()` gives the MIDI state machine (lane MPE; the instance state's `midi.mpe`,
+    /// packed by [`process::pack_zones`]; 0, MPE off, until a state or the session says otherwise).
+    pub mpe: AtomicU16,
     /// A state load happened: `process()` takes the values it restored ([`Shared::restored`]) as its "last sent"
     /// without sending them, so values restored with the state never override the loaded patch in the engine, while
     /// a host change after the load still reaches it (docs/plugin.md).
@@ -176,6 +179,7 @@ impl Shared {
             pump_wanted: AtomicBool::new(false),
             monitor_bypass: AtomicBool::new(false),
             bend_range: AtomicU8::new(enth_session::DEFAULT_BEND_RANGE),
+            mpe: AtomicU16::new(0),
             rebaseline: AtomicBool::new(false),
             restored: process::Restored::new(),
             editor_closed: AtomicBool::new(false),
@@ -309,6 +313,13 @@ impl Shared {
             match request {
                 ShellRequest::MonitorBypass(on) => self.monitor_bypass.store(on, Ordering::Release),
                 ShellRequest::BendRange(range) => self.bend_range.store(range, Ordering::Release),
+                ShellRequest::Mpe(z) => self.mpe.store(
+                    process::pack_zones(enth_engine::expression::Zones {
+                        lower: z.lower,
+                        upper: z.upper,
+                    }),
+                    Ordering::Release,
+                ),
                 ShellRequest::RenameParams => {
                     if let Some(requests) = self.host.get() {
                         requests.request_param_info_rescan();
@@ -476,15 +487,24 @@ impl Plugin for Enth {
             s.fold_host(&host);
             let bypass = s.instance().monitor.fx_bypass;
             let range = s.instance().bend_range();
-            s.activate(activation).map(|engine| (engine, bypass, range))
+            let mpe = s.instance().mpe();
+            s.activate(activation)
+                .map(|engine| (engine, bypass, (range, mpe)))
         });
         debug_assert_eq!(writes.len(), 0, "only editor edits make host writes");
         // Only a sample rate outside the engine's range (8–384 kHz) fails: a valid patch always compiles. Then the
         // plugin plays silence rather than refuse to activate (clap-validator sweeps 1 kHz to 768 kHz); the session
         // stays detached and edits still work. The previous engine, if any, is dropped here on the main thread.
-        self.engine = result.ok().map(|(engine, bypass, range)| {
+        self.engine = result.ok().map(|(engine, bypass, (range, mpe))| {
             self.shared.monitor_bypass.store(bypass, Ordering::Release);
             self.shared.bend_range.store(range, Ordering::Release);
+            self.shared.mpe.store(
+                process::pack_zones(enth_engine::expression::Zones {
+                    lower: mpe.lower,
+                    upper: mpe.upper,
+                }),
+                Ordering::Release,
+            );
             engine
         });
         // CLAP voice info: the patch's voice count (its polyphony, or one in mono and legato), on the main thread.
@@ -573,15 +593,20 @@ impl Vst3Plugin for Enth {
     const VST3_CLASS_ID: [u8; 16] = VST3_CLASS_ID;
     const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] =
         &[Vst3SubCategory::Instrument, Vst3SubCategory::Synth];
-    // The MIDI controllers `notes::engine_event` reads, and no others (the fork's patch 7): VST3 delivers a CC only
-    // through a parameter that `IMidiMapping` maps it to, one per controller and MIDI channel, and REAPER lists every
-    // one. CC 1 (the mod wheel), CC 121 (reset all controllers: centres the bend) and pitch bend (129, lane PB) on 16
-    // channels are 48 parameters, where nice-plug's default (all 130 controllers) is 2,080. A test keeps this list
-    // and `engine_event` in step.
+    // The MIDI controllers `notes::engine_events` reads one at a time, and no others (the fork's patch 7): VST3
+    // delivers a CC only through a parameter that `IMidiMapping` maps it to, one per controller and MIDI channel, and
+    // REAPER lists every one. CC 1 (the mod wheel), CC 121 (reset all controllers), pitch bend (129, lane PB), and
+    // (lane MPE, appended so channel 1's first three keep their places) CC 74 (timbre) and channel pressure (128) on 16
+    // channels are 80 parameters, where nice-plug's default (all 130 controllers) is 2,080. Not the RPN controllers
+    // (CC 101, 100, 6, 38): an RPN only means something as an ordered sequence, which separate parameter changes do
+    // not keep, and they would add 64 more; so on VST3 the bend range and the MPE mode come from the instance state
+    // (docs/plugin.md, "MPE"). A test keeps this list and `engine_events` in step.
     const VST3_MIDI_CONTROLLERS: &'static [u8] = &[
         nice_plug::midi::control_change::MODULATION_MSB,
         nice_plug::midi::control_change::RESET_ALL_CONTROLLERS,
         129, // kPitchBend
+        74,  // sound controller 5: brightness, MPE's timbre
+        128, // kAfterTouch: channel pressure
     ];
 }
 
@@ -708,10 +733,19 @@ mod tests {
                     value: 0.5,
                 },
             };
-            notes::engine_event(&event, enth_session::DEFAULT_BEND_RANGE).is_some()
+            // A fresh state machine with the defaults (no MPE): what one controller alone makes the engine hear.
+            let mut midi = enth_engine::midi::MidiState::new(
+                f32::from(enth_session::DEFAULT_BEND_RANGE),
+                enth_engine::expression::Zones::OFF,
+            );
+            let mut heard = false;
+            notes::engine_events(&event, &mut midi, &mut |_| heard = true);
+            heard
         };
         let read: Vec<u8> = (0..130).filter(|&c| reads(c)).collect();
-        assert_eq!(read, <Enth as Vst3Plugin>::VST3_MIDI_CONTROLLERS);
+        let mut list = <Enth as Vst3Plugin>::VST3_MIDI_CONTROLLERS.to_vec();
+        list.sort_unstable();
+        assert_eq!(read, list);
     }
 
     #[test]

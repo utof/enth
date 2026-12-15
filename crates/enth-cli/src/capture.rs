@@ -135,6 +135,25 @@ fn saved_range(enth: &str) -> Option<f64> {
     v.get("midi")?.get("bend_range")?.as_f64()
 }
 
+/// The instance's saved MPE mode (lane MPE; `midi.mpe` in its state: `{"lower": N, "upper": M}`), off when absent.
+fn saved_mpe(enth: &str) -> enth_render::Zones {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(enth) else {
+        return enth_render::Zones::OFF;
+    };
+    let Some(m) = v.get("midi").and_then(|m| m.get("mpe")) else {
+        return enth_render::Zones::OFF;
+    };
+    let n = |k: &str| {
+        m.get(k)
+            .and_then(serde_json::Value::as_u64)
+            .map_or(0, |n| n.min(15) as u8)
+    };
+    enth_render::Zones {
+        lower: n("lower"),
+        upper: n("upper"),
+    }
+}
+
 /// One route from a track to the instance: the sends in order (from the source), and what it does to channels.
 #[derive(Clone, Debug)]
 struct Route {
@@ -288,11 +307,18 @@ fn rechannel(kind: Kind, route: &Route) -> Option<Kind> {
         Kind::Program { channel } => Kind::Program {
             channel: ch(channel)?,
         },
-        Kind::ChannelPressure { channel } => Kind::ChannelPressure {
+        Kind::ChannelPressure { channel, value } => Kind::ChannelPressure {
             channel: ch(channel)?,
+            value,
         },
-        Kind::KeyPressure { channel } => Kind::KeyPressure {
+        Kind::KeyPressure {
+            channel,
+            key,
+            value,
+        } => Kind::KeyPressure {
             channel: ch(channel)?,
+            key,
+            value,
         },
         other => other,
     })
@@ -510,7 +536,8 @@ pub fn read(
             }
         }
     }
-    phrase.finish();
+    // Every controller through the plugin's MIDI state machine, from the instance's saved range and MPE mode.
+    phrase.finish(bend_range.max(0.0), saved_mpe(&cap.state.enth));
     for (track, n) in &reads {
         if *n > 1 {
             unrep.push(un(
@@ -575,12 +602,10 @@ pub fn read(
             ),
         ));
     }
-    let mut pitch = built.pitch.clone();
-    let mut bend_kind = built.bend_kind;
-    if bend_range <= 0.0 {
-        pitch = crate::perf::PerfPitch::default();
-        bend_kind = "none";
-    }
+    // A range of 0 plays every bend as 0 through the state machine, as in the plugin (an RPN 0 in the items still
+    // sets its channel's range there, and here).
+    let pitch = built.pitch.clone();
+    let bend_kind = built.bend_kind;
     if built.curves > 0 {
         unrep.push(un(
             "curve_approximated",
@@ -962,6 +987,7 @@ pub fn read(
         dur_s,
         source: Source::Flag,
         pitch,
+        expr: built.expr.clone(),
         controls,
         bpm: bpm_ok.then_some(bpm),
         seed: None,
@@ -980,14 +1006,16 @@ pub fn read(
         .channels
         .iter()
         .map(|&c| {
-            let v = phrase
-                .bends
-                .get(&c)
-                .map_or(8192, |b| phrase::value_at(b, span.start_s, 8192));
+            let lane = phrase.bends.get(&c);
+            let v = lane.map_or(8192, |b| phrase::value_at(b, span.start_s, 8192));
+            // The channel's range when that value came (RPN 0 and MPE set their own).
+            let r = lane
+                .and_then(|b| b.iter().rev().find(|x| x.t <= span.start_s))
+                .map_or(bend_range as f32, |x| x.range);
             ReaperChannelBendOut {
                 channel: c + 1,
-                cents: if bend_range > 0.0 {
-                    f64::from(enth_render::bend_semitones(v, bend_range as f32)) * 100.0
+                cents: if r > 0.0 {
+                    f64::from(enth_render::bend_semitones(v, r)) * 100.0
                 } else {
                     0.0
                 },

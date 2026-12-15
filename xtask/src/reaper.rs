@@ -16,6 +16,7 @@
 //! | `macro-automation` | automation on macros 1 and 8 makes it louder and brighter, and a second offline render of the project is the same audio |
 //! | `mod-wheel` | the mod wheel (MIDI CC 1 in a MIDI item) reaches the patch: VST3 through the one CC parameter the plugin maps |
 //! | `pitch-bend` | (lane PB) MIDI pitch bend in a MIDI item bends the notes by the default range of 2 semitones (each note's frequency read from the render), the same after a save and a reopen in a new process; a render that starts mid-phrase plays the bend REAPER chases |
+//! | `mpe` | (lane MPE) an MPE item (MPE mode on in the saved state; CLAP and VST3): each note plays its member channel's bend at MPE's ±48, plus the master channel's bend at ±2, and its channel's pressure (osc1's level -50 %) and CC 74 (the pan +50 %), each read from the render; the same after a save and a reopen in a new process, whose state still holds the mode. Then the same item with the MPE Configuration Message in it instead (CLAP: as with the state; VST3 maps no RPN controller, so it plays plain channels at ±2), and RPN 0 setting a channel's range to 12 (CLAP), each rendered whole and from mid-item. From mid-item the saved mode plays the chased bends as MPE (REAPER 7.82 chases pitch bend and CC 74); what it chases of the MCM, RPN 0 and channel pressure is reported, not judged (none of them, in 7.82) |
 //! | `wt` | (lane SKS, F2m) a patch with a wavetable oscillator phase-modulated through an audio route, loaded as state: saved byte for byte, played by short notes whose level and brightness are the engine's own (the route is heard), reloaded in a new process, saved and rendered again |
 //! | `undo-state-load` | REAPER's undo and redo across plugin state loads restore the patch and the parameters |
 //! | `two-instances` | two instances keep their own patch and values, through a reload and a deleted neighbour |
@@ -104,6 +105,7 @@ enum Scenario {
     MacroAutomation,
     ModWheel,
     PitchBend,
+    Mpe,
     Wt,
     UndoStateLoad,
     TwoInstances,
@@ -133,13 +135,14 @@ enum Scenario {
 }
 
 impl Scenario {
-    const PRODUCT: [Scenario; 21] = [
+    const PRODUCT: [Scenario; 22] = [
         Scenario::State,
         Scenario::PatchRoundtrip,
         Scenario::SlotAutomation,
         Scenario::MacroAutomation,
         Scenario::ModWheel,
         Scenario::PitchBend,
+        Scenario::Mpe,
         Scenario::Wt,
         Scenario::UndoStateLoad,
         Scenario::TwoInstances,
@@ -164,6 +167,7 @@ impl Scenario {
             Scenario::MacroAutomation => "macro-automation",
             Scenario::ModWheel => "mod-wheel",
             Scenario::PitchBend => "pitch-bend",
+            Scenario::Mpe => "mpe",
             Scenario::Wt => "wt",
             Scenario::UndoStateLoad => "undo-state-load",
             Scenario::TwoInstances => "two-instances",
@@ -371,6 +375,9 @@ struct Chunks {
     macros: Option<String>,
     wheel: Option<String>,
     pitch: Option<String>,
+    /// `mpe` (lane MPE): the patch with MPE mode on in the instance state, and the patch alone.
+    mpe: Option<String>,
+    mpe_off: Option<String>,
     wt: Option<String>,
     dirty_control: Option<String>,
     exchange: Option<String>,
@@ -395,6 +402,11 @@ const PRODUCT_MACRO_PATCH: &str = include_str!("../reaper/enth-macro-automation.
 const PRODUCT_WHEEL_PATCH: &str = include_str!("../reaper/enth-mod-wheel.patch.json");
 /// `pitch-bend` (lane PB): a sine with a reset phase, so each note's frequency reads cleanly.
 const PRODUCT_PITCH_PATCH: &str = include_str!("../reaper/enth-pitch.patch.json");
+/// `mpe` (lane MPE): a sine with a reset phase; pressure turns osc1's level down by 50 %, timbre (CC 74) pans right.
+const PRODUCT_MPE_PATCH: &str = include_str!("../reaper/enth-mpe.patch.json");
+/// `mpe`'s instance state: MPE mode on, the lower zone with 15 member channels (lane MPE's `midi.mpe`).
+const MPE_INSTANCE_STATE: &str =
+    r#"{"schema":"enth.plugin-state/1","midi":{"bend_range":2,"mpe":{"lower":15,"upper":0}}}"#;
 /// `wt` (lane SKS, F2m): a wavetable oscillator phase-modulated by a sine operator through an audio route, with two
 /// slots on its parameters, in the plugin's own serialisation.
 const PRODUCT_WT_PATCH: &str = include_str!("../reaper/enth-wt.patch.json");
@@ -415,6 +427,13 @@ impl Chunks {
             macros: make("macro", PRODUCT_MACRO_PATCH)?,
             wheel: make("wheel", PRODUCT_WHEEL_PATCH)?,
             pitch: make("pitch", PRODUCT_PITCH_PATCH)?,
+            mpe: Some(chunk::write_state_fields(
+                out,
+                "mpe",
+                format,
+                &serde_json::json!({ "patch": PRODUCT_MPE_PATCH, "enth": MPE_INSTANCE_STATE }),
+            )?),
+            mpe_off: make("mpe-off", PRODUCT_MPE_PATCH)?,
             wt: make("wt", PRODUCT_WT_PATCH)?,
             dirty_control: make("dirty-control", PRODUCT_DIRTY_CONTROL_PATCH)?,
             exchange: make("exchange", exchange::PATCH_A)?,
@@ -756,6 +775,34 @@ fn run_scenario(
                 )?;
             }
             checks::pitch_bend(&sb.out, report, format);
+        }
+        Scenario::Mpe => {
+            // MPE mode from the state: build and render; reopen in a new process, save and render again. Then the MCM in
+            // the item, and RPN 0, each rendered whole and from mid-item.
+            for (phase, project) in [
+                ("create", "a"),
+                ("reload", "b"),
+                ("mid", "mid"),
+                ("mcm", "mcm"),
+                ("mcm-mid", "mcm-mid"),
+                ("rpn", "rpn"),
+                ("rpn-mid", "rpn-mid"),
+            ] {
+                let extra = match phase {
+                    "create" => chunk_env(chunks.mpe.as_ref(), None),
+                    "mcm" | "rpn" => chunk_env(chunks.mpe_off.as_ref(), None),
+                    _ => Vec::new(),
+                };
+                run_script(sb, report, format, "mpe", "mpe", phase, &extra);
+                render_project(
+                    sb,
+                    report,
+                    format,
+                    "mpe",
+                    &format!("mpe-{tag}-{project}.rpp"),
+                )?;
+            }
+            checks::mpe(&sb.out, report, format);
         }
         Scenario::Wt => {
             // Build and render the project, then reload it in a new process, save it again and render that too.
