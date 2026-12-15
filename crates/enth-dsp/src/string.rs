@@ -732,7 +732,7 @@ fn run<const MOVING: bool, const PICK: bool, const EXCITE: bool, const L: usize>
         } else {
             x
         };
-        hist[(hw as usize) & hmask] = e;
+        hist[(hw as usize) & hmask] = flush(e);
         let u = if PICK {
             let back = |b: usize| hist[(hw.wrapping_sub(b as u32) as usize) & hmask];
             let m = c.pick_whole;

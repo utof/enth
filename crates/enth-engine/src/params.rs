@@ -112,6 +112,11 @@ use enth_patch::catalogue::ModalParam;
 
 param_index!(ModalParam);
 
+// Lane STR (the hidden `string` kind).
+use enth_patch::catalogue::StringParam;
+
+param_index!(StringParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {

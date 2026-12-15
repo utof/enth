@@ -923,6 +923,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Partials => numbered(patch, m, "partial bank", n),
         // Lane RES's hidden kind.
         ModuleKind::Modal => numbered(patch, m, "modal resonator", n),
+        // Lane STR's hidden kind.
+        ModuleKind::String => numbered(patch, m, "plucked string", n),
     }
 }
 

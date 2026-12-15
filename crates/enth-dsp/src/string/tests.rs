@@ -587,3 +587,34 @@ fn wild_modulation_stays_bounded() {
     println!("wild modulation: the loop's largest value {worst_line:.2}");
     assert!(worst_line.is_finite() && worst_line < 1e4);
 }
+
+/// Above C5 the Thiran filter's own dispersion, which the stiffness solve leaves out (it depends on the delay's
+/// fraction, so it changes from note to note; folding it into the solve makes the coefficient jump with the pitch and
+/// was worse at C7), moves partials 2 to 8 off the law by up to 30 ct; they sit at 4 to 17 kHz there.
+#[test]
+fn above_c5_the_thiran_filter_moves_the_upper_partials() {
+    let mut worst = 0.0f64;
+    for note in [84.0, 90.0, 96.0] {
+        let mut row = String::new();
+        for stiff in [0.0f32, 0.3, 0.5, 1.0] {
+            let b = inharmonicity(stiff);
+            let d = design(note_hz(note) as f32, 5.0, 0.0, b, SR);
+            let mut off = 0.0f64;
+            for k in 2..=8u32 {
+                let want = d.freq_hz * law(f64::from(k), b);
+                if want > 0.45 * f64::from(SR) {
+                    break;
+                }
+                let (hz, _) = pole_of(&d, k, want);
+                let ct = cents(hz, want);
+                if ct.abs() > off.abs() {
+                    off = ct;
+                }
+            }
+            worst = worst.max(off.abs());
+            write!(row, " stiffness {stiff}: {off:+.1} ct;").unwrap();
+        }
+        println!("note {note}:{row}");
+    }
+    assert!(worst < 30.0, "{worst}");
+}

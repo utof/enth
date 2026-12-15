@@ -136,5 +136,9 @@ harness = false
 name = "modal"  # lane RES: the hidden modal resonator, beside `comb` and `partials` in the same run
 harness = false
 
+[[bench]]
+name = "string"  # lane STR: the hidden plucked string, beside `comb` and `modal` in the same run
+harness = false
+
 [lints]
 workspace = true
