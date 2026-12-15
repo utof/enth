@@ -21,7 +21,7 @@
   - For that reason, incremental comparisons alternate configurations ("interleaved") over 5 rounds and report the median.
 - **Workloads**:
   - **toy**: a three-crate workspace. `leaf` (DSP) → `mid` → `app`, a binary on `eframe 0.37.0` with default features, which pull in wgpu 30.0.1 and winit 0.30.13 (425 packages locked).
-  - **enth**: a git clone of `/home/vboxuser/code/enth` at commit `3fb2278`, with toolchain 1.99.1 from its `rust-toolchain.toml`. The main target is `spike-shell` (nice-plug 0.4.2 + nice-plug-egui 0.6.0 + egui 0.37.0; cdylib + lib).
+  - **enth**: a git clone of `$HOME/code/enth` at commit `3fb2278`, with toolchain 1.99.1 from its `rust-toolchain.toml`. The main target is `spike-shell` (nice-plug 0.4.2 + nice-plug-egui 0.6.0 + egui 0.37.0; cdylib + lib).
   - "Incremental" means a real constant change in the DSP code, then a rebuild: `leaf`'s `SALT` in the toy, `VOICE_SCALE` in `spikes/spike-shell/src/synth.rs` in enth.
 - **Profiles compared**:
   - **default**: no `[profile]` section, as in the repo today.

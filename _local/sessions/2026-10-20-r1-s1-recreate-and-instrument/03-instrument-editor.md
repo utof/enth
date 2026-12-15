@@ -1,7 +1,7 @@
 # 03: Instrument 0.1, the editor and its content
 
 - **Sub-researcher:** 03 of the R1/S1 session ([brief](brief.md)). **Date:** 2026-10-20.
-- **Code read:** main at `4cd740a` plus the working tree (INT merged), through the codebase-memory graph (`home-vboxuser-code-enth`, no parse gaps) and Read/Grep.
+- **Code read:** main at `4cd740a` plus the working tree (INT merged), through the codebase-memory graph (`home-<user>-code-enth`, no parse gaps) and Read/Grep.
 - **Scratch:** `~/code/enth-scratch/2026-10-20-r1-s1/03/` (`notes.md`, `layouts/`, and `minsize/`: an egui_kittest harness outside the repo that prints `Editor::report()` for any layout, patch and window size, with no renderer).
 - **Evidence tags:** *measured* (I ran it), *documented* (a vendor doc, changelog, header, repo doc or code says so), *anecdotal* (forum or secondary write-up).
 

@@ -11,12 +11,12 @@
  "voice": {
   "mode": "legato",
   "polyphony": 1,
-  "glide": 45,
+  "glide": 15,
   "glide_mode": "legato",
   "amp_env": "env1"
  },
  "master": {
-  "level": -8.4
+  "level": -8.9
  },
  "generators": [
   {
@@ -249,7 +249,7 @@
    "name": "Attack"
   },
   {
-   "value": 0.3,
+   "value": 0.1,
    "name": "Chorus"
   },
   {

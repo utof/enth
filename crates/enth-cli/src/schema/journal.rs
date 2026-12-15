@@ -50,8 +50,9 @@ pub struct JournalTake {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalPatch {
-    /// The patch file, relative to the journal's folder when it is under it (else absolute); null for the project's
-    /// own patch in an `enth rpp audition`.
+    /// The patch file, relative to the journal's folder, with `..` for a file outside it (since 2026-12-15, lane FXB;
+    /// before, a file outside it was stored absolute, and such entries are still read); as typed when no relative
+    /// path exists (another drive); null for the project's own patch in an `enth rpp audition`.
     pub file: Option<String>,
     /// The patch fingerprint (`fp2:`, `enth rpp`'s definition, over the patch's text with the `host_params` values as
     /// `null`); null when the file could not be read and the manifest gave none.

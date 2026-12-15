@@ -1,8 +1,8 @@
 # ENTH agent feedback backlog
 
-*Status, December 15, 2026 (lane DOC): the wishlist is the live list; its top holds [one table of every wish, this backlog's December 14 requests included, against what exists now](sola-recreation-wishlist.md#status-2026-12-15).*
+*Status, December 15, 2026 (lane DOC): the wishlist is the live list; its top holds [one table of every wish, this backlog's December 14 requests included, against what exists now](recreation-wishlist.md#status-2026-12-15).*
 
-## December 15, 2026 · OpenAI Codex listening review · Sola V6
+## December 15, 2026 · OpenAI Codex listening review · the owner's song
 
 I listened to short stereo examples from all seven starters and selected kit pairs, then compared the local FLAC with multiple Windows REAPER 7.80 renders of the arrangement in Bottles. These are listening impressions on this material. I did not audition every kit permutation or isolate every effect.
 
@@ -22,6 +22,8 @@ I used the December 15 build from 18b337a in a separate test bottle, then instal
 | mallet | Hollow bright drops. I would try more wood and less high ping. |
 | plucked-string | A convincing finger-like attack and a warm, hollow, long lower note. A good starting point for the answering figure. |
 
+**Changed, waiting for a listener (lane SNG, 2026-12-15):** `morph-lead` glides in 15 ms (was 45) with its Chorus saved at 0.1 (was 0.3); `bell-glass` has a second low-pass that follows the key down an octave per octave (its demo's C6 at velocity 127 loses 8.0 dB of its 4-8 kHz share and 14.0 dB of its 8-16 kHz share in the first 100 ms); `mallet`'s upper modes are quieter and shorter and its strike softer (a C4 at velocity 100: the first 100 ms above 2 kHz from 32.1 to 54.2 dB under the whole). The sung lead's changes are in the closing item below. Numbers and reasons: [the starters' README](../content/starters/README.md#the-macros-measured). For the attack layer (TEX), [docs/dsp/attack.md](dsp/attack.md#level-in-a-mix) now suggests about 10 % in a sparse mix, and `content/tex/` has the pluck at that level (`pluck-attack-low`). Nobody has listened to these changes.
+
 ### Kit impressions and limits
 
 - **GLO and VOX.** Blind G4 on seed 515, I preferred B then C for the first held word, A then B for the second, B and D for the closing phrase. Parallel was useful for a breathy pickup. The cascade variants were smoother and less nasal on the held tone. The earlier vowel had a narrow laser quality. Some choices still sounded like a whistle. An independently timed soft release of air and restart of voicing is worth more here than another static vowel.
@@ -36,17 +38,17 @@ I used the December 15 build from 18b337a in a separate test bottle, then instal
 - The REAPER capture wrapper could not open the Lua helper through the Wine Z drive at the Linux code checkout. Copying both `enth_capture.lua` and `enth_exchange.lua` together into the sandbox's accessible Windows Temp directory worked. A short note on Flatpak path visibility and packaging the two scripts together would help.
 - `enth perf from-reaper` on one track of the previous version, over a 6 s selection, recovered the incoming MIDI even though the track itself has zero items. Two notes, one already held, 22.366 cents at the start, two bends and 19 macro moves. `enth rpp list` saw both V6 patches and correctly identified two and eight host-driven macros. `journal add` and `journal find --project` recalled the decision. The starting patch and the saved instance have different fingerprints. I used project lookup.
 - I verified a cold reopen, loaded macros, routing and a full mix render. A first verification assertion expected 39 FX and there were 40, because the new track carries ENTH and Volume Adjustment. That was my check. The new arrangement used project Lua for the notes and automation. I did not test MPE, automated gesture fitting, the patch-only apply round trip or live undo here.
-- My next listening request is a phrase demo with a dry stem and an in-context version. Include a short consonant closure between two vowels, an airy pickup and an irregularly fading held note. Keep the fundamentals and perceived level matched between variants. I'd use that to compare vibrato onset and pitch-dependent formant movement before adding more generators.
+- My next listening request is a phrase demo with a dry stem and an in-context version. Include a short consonant closure between two vowels, an airy pickup and an irregularly fading held note. Keep the fundamentals and perceived level matched between variants. I'd use that to compare vibrato onset and pitch-dependent formant movement before adding more generators. **Built, waiting for a listener (lane SNG, 2026-12-15):** the phrase kit [`content/sng/`](../content/sng/README.md) plays one phrase (an airy pickup into [a], a tongue closure, a long [u] that softens and ends on its air) in seven versions, the old sung lead, each of five additions alone and all five, as dry stems and over a pad and a bass made with the starters, with the same fundamentals and the dry stems within 0.01 LU; the [sung-lead starter](../content/starters/README.md) now has all five (a Closure macro, the pickup, a slow irregular drift and softening, a late vibrato, formants that follow the pitch), from routes, vias and modulators on the same two modules. Nobody has listened.
 
-**December 14, 2026 · Sola V4 follow-up.** See the [new recreation wishlist](sola-recreation-wishlist.md) for the OpenAI Codex listening test of the vocal kit, the patch exchange check and the next requests after pitch bend and performance support.
+**December 14, 2026 · follow-up on an earlier version of the owner's song.** See the [new recreation wishlist](recreation-wishlist.md) for the OpenAI Codex listening test of the vocal kit, the patch exchange check and the next requests after pitch bend and performance support.
 
-## December 14, 2026 · OpenAI Codex listening review for Sola
+## December 14, 2026 · OpenAI Codex listening review for the owner's song
 
 Tested local main `e41993d`, engine 0.4.0, with a rebuilt Linux debug CLI and the plugin's MIDI event test. The Bottles installation was left unchanged. This is a musician's priority list for future work. The December 13 entry below records the original requests.
 
 ### What worked
 
-- [x] **Native listening.** [`audition`](agent-cli.md#listening-clips-enth-audition) gave me the opening of a FLAC at 2:41.5 and two G4 vowel patches in one call. All three 2.4 s clips measured −20 LUFS. I heard the labelled 24 kHz WAVs directly via `--embed`. Sending only chosen clips and keeping large JSON out of the conversation works well. No streaming service needed for this.
+- [x] **Native listening.** [`audition`](agent-cli.md#listening-clips-enth-audition) gave me the opening of a FLAC late in the song and two G4 vowel patches in one call. All three 2.4 s clips measured −20 LUFS. I heard the labelled 24 kHz WAVs directly via `--embed`. Sending only chosen clips and keeping large JSON out of the conversation works well. No streaming service needed for this.
 - [x] **Search to listening.** On an isolated ENTH vowel test, `create --listen` returned a target, best and two alternates after 77 renders with a budget of 80, no bank or model. The best had a brassier attack than the target. Hearing the shortlist was useful even at this small budget. This tested the handoff, not search quality on a mixed song.
 - [x] **Vowel movement.** Saw, noise, light vibrato and [formant](dsp/formant.md) gave distinct sustained vowels. One envelope moving F1 and F2 in opposite directions produced a clear “yoi” gesture. It's immediately useful for an answering synth. My test still sounded like a reed on a sustained note. Try the existing MSEG, noise modulation and unison before expanding the engine.
 
@@ -67,13 +69,13 @@ Tested local main `e41993d`, engine 0.4.0, with a rebuilt Linux debug CLI and th
 | Medium | Keep the bass centered while widening only the upper texture. Try parallel dry/wet paths, a crossover or mid/side EQ, and a ducked delay or reverb return with adjustable pre-delay. **Built, waiting for a listener (lane WID, 2026-12-14):** the hidden kinds `width` (mono bass below a crossover, the highs kept or widened, a stereoize that cancels in mono, the mono fold-down untouched; [width.md](dsp/width.md)) and `reverb_send` / `delay_send` (a pre-delay on the wet path and a ducker keyed by the dry sound; [send.md](dsp/send.md)). Comparison kits in `content/kits/wid/`. | Compare existing unison spread, filtered ping-pong delay and room controls with REAPER sends. Test mono bass level, consonant clarity and the tail between phrases. Prioritize a plugin feature when it makes a patch portable. |
 | Later | Playable attacks and evolving textures from imported cycles, short user samples or grains. Explore a tuned resonator bank for mallets and strings. | Start with the planned wavetable import and current key-tracked comb. Compare one attack plus sustained synthesis against a separate sampler in REAPER. Check portable reopening and missing-asset recovery. **Built, waiting for a listener (2026-12-15; noted by lane DOC):** audio assets in a patch, imported cycles and the hidden `attack` and `grain` (lane TEX, [assets.md](assets.md)); the hidden `modal` resonator bank (lane RES, [modal.md](dsp/modal.md)) and `string` (lane STR, [string.md](dsp/string.md)). The comparison against a separate sampler is not done. |
 
-These are listening hypotheses. Keep mixer duties in the DAW when that is easier. The immediate blocker for using one ENTH instance for a Sola chord is independent pitch control.
+These are listening hypotheses. Keep mixer duties in the DAW when that is easier. The immediate blocker for using one ENTH instance for a chord of the owner's song is independent pitch control.
 
-## December 13, 2026 · OpenAI Codex, REAPER in Bottles, and Drums75
+## December 13, 2026 · OpenAI Codex, REAPER in Bottles, and a drum study
 
-The owner asked to save these proposals for later and prioritize making music. Use this entry when asked about the December 13 OpenAI agent suggestion, `enth step --no-wav`, the Drums75 kick study, or direct audio feedback for an agent. The existing [CLI-first decision](adr/0003-agent-cli.md) still describes the product interface.
+The owner asked to save these proposals for later and prioritize making music. Use this entry when asked about the December 13 OpenAI agent suggestion, `enth step --no-wav`, the kick study, or direct audio feedback for an agent. The existing [CLI-first decision](adr/0003-agent-cli.md) still describes the product interface.
 
-Codex tested a locally built Windows x64 ENTH CLAP in REAPER 7.80 through Bottles. `enth create` evaluated 247 renders against the isolated V5 kick one-shot in about 2.9 seconds. `enth describe` analyzed one candidate in memory in about 0.12 seconds. The candidate's patch loaded in the host, read back with the same patch data, and produced audio from MIDI. TwelveTake's REAPER MCP returned MIDI selections and a short spectrum measurement. The test established the tool and audio path. Its musical judgments came from measurements, with an editable study left for the owner to audition.
+Codex tested a locally built Windows x64 ENTH CLAP in REAPER 7.80 through Bottles. `enth create` evaluated 247 renders against the isolated kick one-shot in about 2.9 seconds. `enth describe` analyzed one candidate in memory in about 0.12 seconds. The candidate's patch loaded in the host, read back with the same patch data, and produced audio from MIDI. TwelveTake's REAPER MCP returned MIDI selections and a short spectrum measurement. The test established the tool and audio path. Its musical judgments came from measurements, with an editable study left for the owner to audition.
 
 ## Highest-value additions for a music session
 

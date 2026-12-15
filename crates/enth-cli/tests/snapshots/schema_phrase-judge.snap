@@ -130,7 +130,7 @@ expression: v
       "description": "The guards' readings.",
       "properties": {
         "drown_db": {
-          "description": "With its partials at the target's level, the patch's energy between the partials against the target's there,\nsummed over the frames where something else plays (dB; 0 or more drowns it); null with a band focus.",
+          "description": "With its partials at the target's level, the patch's energy between the partials against the target's there,\neach summed over the window's frames (dB; a faithful copy stays at or under 0). `drowns` fires at 3 dB or more,\nand with a reference only when it is also 3 dB or more over the reference's own `drown_db`; in a protect window\n(where the reference's render is the target) at its `drown_bound_db` or more. Null with a band focus (its\n`louder` is the guard there), or when either side is silent in the focus or has nothing between the partials.",
           "format": "double",
           "type": [
             "number",
@@ -142,6 +142,13 @@ expression: v
           "format": "double",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "octave_up": {
+          "description": "The notes' odd harmonics (the fundamental, 3, 5, ...) sit 20 dB or more under their even ones in the patch: it\nsounds an octave over the notes (`/4`, lane FXJ). Read on the notes' harmonics, not with a model (false there).",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -399,13 +406,21 @@ expression: v
           "type": "array"
         },
         "guard_penalty": {
-          "description": "What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine\n`/4`): half a point per cent the notes move past 20, 10 for a sub-octave, 2 per dB of drowning plus 2, 40 for\nsilence, 10 for a broken protect window (beside its share of `penalty`). 0 exactly when the verdict is not\n`rejected`.",
+          "description": "What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine\n`/4`): half a point per cent the notes move past 20, 10 for a sub-octave or an octave up, 10 for notes its\nvoice drops (lane FXJ), 2 per dB of drowning plus 2, 40 for silence, 10 for a broken protect window (beside its\nshare of `penalty`); per window. 0 exactly when the verdict is not `rejected`.",
           "format": "double",
           "type": "number"
         },
         "notes": {
-          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).",
+          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires), `exact` (`/4`, lane FXJ: its own tuning sizes how far every note\nmoved, `notes_cents`, whatever the estimate reads) or `estimate` (the pitch read from its sound). A voice that\ndrops notes the performance plays (mono, legato or too little polyphony for the notes held at once, and not\nas the reference does) is never `kept`: `tuning_differs` says so first and `notes_changed` fires in the windows\nthose notes sound in (lane FXJ).",
           "type": "string"
+        },
+        "notes_cents": {
+          "description": "With `notes` `exact`: how far its own tuning moves every note, cents (from the reference's, or without one\nfrom the performance's; an octave up is +1200). `notes_changed` fires past 20; the guard adds half a point per\ncent past 20.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "objective": {
           "description": "`score + guard_penalty` (lane GFD, with `guard_penalty`): refine's objective, the value it minimises with\n`--bounds penalty` (its `objective` and `start_objective` are this field of `score` and `start_score`).",
@@ -431,7 +446,7 @@ expression: v
           "type": "number"
         },
         "tuning_differs": {
-          "description": "What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does.",
+          "description": "What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does; first, the notes its\nvoice drops (`polyphony 8 -> voice mode mono: it drops 3 of the performance's notes …`).",
           "items": {
             "type": "string"
           },
@@ -782,10 +797,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.phrase-judge/3",
+  "$id": "enth.phrase-judge/4",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.phrase-judge/3`: one patch over the windows of a phrase.",
+  "description": "`enth.phrase-judge/4`: one patch over the windows of a phrase.",
   "properties": {
     "hint": {
       "description": "The next step.",
@@ -836,8 +851,8 @@ expression: v
       "description": "The reference's own overall judgement."
     },
     "schema": {
-      "const": "enth.phrase-judge/3",
-      "description": "`enth.phrase-judge/3` (`/3`, lane GFD: `guard_penalty` and `objective` in `overall` and `reference_score`).",
+      "const": "enth.phrase-judge/4",
+      "description": "`enth.phrase-judge/4` (`/3`, lane GFD: `guard_penalty` and `objective` in `overall` and `reference_score`;\n`/4`, lane FXJ: `notes` `exact` with `notes_cents`, `guards.octave_up`).",
       "type": "string"
     },
     "target": {

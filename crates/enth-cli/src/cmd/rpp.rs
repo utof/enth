@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! enth rpp list    PROJECT.rpp
-//! enth rpp export  PROJECT.rpp [--fx N|{GUID}] [--out p.patch.json]
+//! enth rpp export  PROJECT.rpp [--fx N|{GUID}] [--out p.patch.json [--overwrite]]
 //! enth rpp apply   PROJECT.rpp CANDIDATE.patch.json [--fx N|{GUID}] (--fingerprint fp2:… | --force)
 //!                  [--out COPY.rpp [--overwrite] | --in-place]
 //! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] (--start S --end E | --performance RECEIPT.json)
@@ -19,15 +19,22 @@
 //! `apply` reads the candidate as every command does (validated and migrated), writes it as `Patch::to_json()` (what
 //! the plugin saves, so the next export gives the same text) into one instance, and writes the result to a copy
 //! (`PROJECT.enth.rpp` beside the project unless `--out`); `--in-place` writes the project itself, its old bytes kept
-//! in `PROJECT.rpp.enth-backup`. Only that instance's state lines change. The fingerprint `export` printed must still
+//! in `PROJECT.rpp.enth-backup`, or the first free `PROJECT.rpp.enth-backup-2`, `-3`, … when that exists (a backup
+//! is never overwritten: [`write_backup`]). Only that instance's state lines change. The fingerprint `export` printed must still
 //! be the project's (else `stale_fingerprint`: the owner changed the sound in REAPER since), unless `--force`. The
 //! copy is read back before the command answers (`verified`).
 //!
+//! An instance inside a REAPER 7 FX container is read (`list`, `export`) but never written: `apply`, `automate` and
+//! `audition` refuse it with `in_container` ([`refuse_in_container`], F3 of the second review) until the format is
+//! checked against a project REAPER saved.
+//!
 //! **Errors:** exit 2 `which_fx`, `unknown_fx`, `fingerprint_required`, `fingerprint_scheme`, `out_exists`,
 //! `same_file`, `usage`; exit 3
-//! `bad_rpp`, `no_instance`, `stale_fingerprint`, a candidate patch's own codes; exit 4 `write_failed`,
+//! `bad_rpp`, `no_instance`, `in_container`, `stale_fingerprint`, a candidate patch's own codes; exit 4 `write_failed`,
 //! `verify_failed`; exit 5 `file_not_found`.
 
+use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::{Reply, Res};
@@ -61,9 +68,13 @@ pub enum Sub {
         /// Which instance: its number in `list` (from 1) or its FX GUID (`{…}`). Needed when there are several.
         #[arg(long, value_name = "N|{GUID}")]
         fx: Option<String>,
-        /// Write the patch here (else it is printed as `patch`).
+        /// Write the patch here (else it is printed as `patch`). Never the project itself, and not a file that
+        /// exists unless `--overwrite`.
         #[arg(long, value_name = "p.patch.json")]
         out: Option<PathBuf>,
+        /// Replace an existing file at `--out`.
+        #[arg(long, requires = "out")]
+        overwrite: bool,
     },
     /// Write a patch into one instance, in a copy of the project: only that instance's state changes (MIDI,
     /// envelopes, slots and every other line stay), and a stale fingerprint is refused.
@@ -89,7 +100,8 @@ pub enum Sub {
         /// Replace an existing copy at `--out` (or the default copy).
         #[arg(long)]
         overwrite: bool,
-        /// Write the project itself (close it in REAPER first); its old bytes go to `PROJECT.rpp.enth-backup`.
+        /// Write the project itself (close it in REAPER first); its old bytes go to `PROJECT.rpp.enth-backup`, or to
+        /// the first free `…-2`, `-3`, … when that exists (a backup is never overwritten).
         #[arg(long)]
         in_place: bool,
     },
@@ -116,7 +128,12 @@ pub fn run(args: &Args) -> Res {
         Sub::Check(a) => super::rpp_check::run(a),
         Sub::Automate(a) => super::rpp_automate::run(a),
         Sub::Scripts(a) => super::rpp_scripts::run(a),
-        Sub::Export { project, fx, out } => export(project, fx.as_deref(), out.as_deref()),
+        Sub::Export {
+            project,
+            fx,
+            out,
+            overwrite,
+        } => export(project, fx.as_deref(), out.as_deref(), *overwrite),
         Sub::Apply {
             project,
             candidate,
@@ -183,6 +200,7 @@ pub(super) fn instance_out(index: usize, i: &Instance) -> RppInstanceOut {
         track_index: i.track_index,
         track: i.track.clone(),
         fx_index: i.fx_index,
+        container: i.container.clone(),
         fx_name: i.fx_name.clone(),
         fx_guid: i.fx_guid.clone(),
         bypassed: i.bypassed,
@@ -257,6 +275,32 @@ pub(super) fn pick(p: &Project, fx: Option<&str>) -> Result<usize, CliError> {
     })
 }
 
+/// Refuses instance `k` when it sits inside an FX container (F3 of the second review, 2026-12-15): its envelopes and
+/// `FXID` are read from a layout no project REAPER saved has confirmed, so nothing is written into one.
+pub(super) fn refuse_in_container(p: &Project, k: usize) -> Result<(), CliError> {
+    let inst = &p.instances[k];
+    if inst.container.is_empty() {
+        return Ok(());
+    }
+    let at = inst
+        .container
+        .iter()
+        .map(|i| format!("FX {i}"))
+        .collect::<Vec<_>>()
+        .join(" > ");
+    Err(error::invalid(
+        "in_container",
+        format!(
+            "instance {} of {} is inside an FX container ({at} of its {} chain): enth does not write into a container yet",
+            k + 1,
+            p.name,
+            inst.chain
+        ),
+        "move enth out of the container in REAPER (drag it into the track's FX chain) and save; list and export read it as it is; nothing was written",
+    )
+    .in_file(p.name.clone()))
+}
+
 fn list(path: &Path) -> Res {
     let p = read(path)?;
     let instances: Vec<RppInstanceOut> = p
@@ -281,12 +325,27 @@ fn list(path: &Path) -> Res {
     }))
 }
 
-fn export(path: &Path, fx: Option<&str>, out: Option<&Path>) -> Res {
+fn export(path: &Path, fx: Option<&str>, out: Option<&Path>, overwrite: bool) -> Res {
     let p = read(path)?;
     let k = pick(&p, fx)?;
     let inst = &p.instances[k];
     let written = match out {
         Some(o) => {
+            // F5 (review 2): `--out song.rpp`, a slip of the arguments, replaced the project with the patch.
+            if same_file(o, path) {
+                return Err(error::usage(
+                    "same_file",
+                    format!("--out {} is the project itself", patchio::show(o)),
+                    "export writes the patch to its own file: give another --out (p.patch.json)",
+                ));
+            }
+            if o.exists() && !overwrite {
+                return Err(error::usage(
+                    "out_exists",
+                    format!("{} exists", patchio::show(o)),
+                    "give another --out, or --overwrite to replace it",
+                ));
+            }
             std::fs::write(o, &inst.patch)
                 .map_err(|e| error::write_failed(&patchio::show(o), &e))?;
             Some(patchio::show(o))
@@ -362,6 +421,60 @@ fn default_copy(project: &Path) -> PathBuf {
     project.with_file_name(format!("{stem}.enth.{ext}"))
 }
 
+/// The most numbered backups looked for before giving up.
+const MAX_BACKUPS: usize = 999;
+
+/// `bytes` written to the first free backup name of `project`: `PROJECT.rpp.enth-backup`, then
+/// `PROJECT.rpp.enth-backup-2`, `-3`, … (F4 of the second review, 2026-12-15: a second `--in-place` wrote over the
+/// backup, the only copy of the project from before enth first touched it). Each name is created new (`create_new`),
+/// so a file or link that is there, or that appears meanwhile, is never written over. The name written is returned.
+pub(super) fn write_backup(project: &Path, bytes: &[u8]) -> Result<PathBuf, CliError> {
+    let mut base = project.as_os_str().to_owned();
+    base.push(".enth-backup");
+    for n in 1..=MAX_BACKUPS {
+        let mut name = base.clone();
+        if n > 1 {
+            name.push(format!("-{n}"));
+        }
+        let path = PathBuf::from(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                f.write_all(bytes)
+                    .and_then(|()| f.flush())
+                    .map_err(|e| error::write_failed(&patchio::show(&path), &e))?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(error::write_failed(&patchio::show(&path), &e)),
+        }
+    }
+    Err(error::failed(
+        "write_failed",
+        format!(
+            "{} and {} numbered backups after it all exist",
+            patchio::show(Path::new(&base)),
+            MAX_BACKUPS - 1
+        ),
+        "move the old backups somewhere else; nothing was written",
+    ))
+}
+
+/// The module kinds a patch's JSON names in its four sections (F2 of the second review). Read from the text, not
+/// through the CLI's catalogue, so a kind this build does not know is still counted.
+fn module_kinds(patch: &str) -> BTreeSet<String> {
+    let v: serde_json::Value = serde_json::from_str(patch).unwrap_or_default();
+    enth_patch::Section::ALL
+        .iter()
+        .filter_map(|s| v[s.key()].as_array())
+        .flatten()
+        .filter_map(|m| m["kind"].as_str().map(str::to_owned))
+        .collect()
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(x), Ok(y)) => x == y,
@@ -376,6 +489,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 fn apply(a: &Apply<'_>) -> Res {
     let p = read(a.project)?;
     let k = pick(&p, a.fx)?;
+    refuse_in_container(&p, k)?;
     let inst = &p.instances[k];
     let before = inst.fingerprint();
     // The fingerprint first: a stale one costs nothing else.
@@ -415,14 +529,8 @@ fn apply(a: &Apply<'_>) -> Res {
     };
     let (patch, mut notes) = patchio::load(a.candidate)?;
     let text = patch.to_json();
-    let (out, backup) = if a.in_place {
-        (
-            a.project.to_path_buf(),
-            Some(PathBuf::from(format!(
-                "{}.enth-backup",
-                a.project.display()
-            ))),
-        )
+    let out = if a.in_place {
+        a.project.to_path_buf()
     } else {
         let out = a
             .out
@@ -441,7 +549,7 @@ fn apply(a: &Apply<'_>) -> Res {
                 "give another --out, or --overwrite to replace it",
             ));
         }
-        (out, None)
+        out
     };
     let written = rpp::write_patch(&p.text, inst, &text).map_err(|e| {
         error::invalid(
@@ -479,10 +587,11 @@ fn apply(a: &Apply<'_>) -> Res {
     if !kept || !others || again.len() != p.instances.len() {
         return Err(verify_failed("other lines changed".to_owned()));
     }
-    if let Some(b) = &backup {
-        std::fs::write(b, p.text.as_bytes())
-            .map_err(|e| error::write_failed(&patchio::show(b), &e))?;
-    }
+    let backup = if a.in_place {
+        Some(write_backup(a.project, p.text.as_bytes())?)
+    } else {
+        None
+    };
     std::fs::write(&out, written.as_bytes())
         .map_err(|e| error::write_failed(&patchio::show(&out), &e))?;
     // And from the disk.
@@ -506,6 +615,18 @@ fn apply(a: &Apply<'_>) -> Res {
         notes.push(format!(
             "the instance is {} in REAPER: it will not sound until that is undone",
             if new.offline { "offline" } else { "bypassed" }
+        ));
+    }
+    // F2: a plugin build that does not know a kind keeps the text it cannot load and plays its init patch, and the
+    // read-back above cannot tell (it reads the text). Say which kinds the plugin must know.
+    let new_kinds: Vec<String> = module_kinds(&text)
+        .difference(&module_kinds(&inst.patch))
+        .cloned()
+        .collect();
+    if !new_kinds.is_empty() {
+        notes.push(format!(
+            "the candidate uses module kinds the instance's patch does not: {}; the plugin in the project must be a build that knows them (an older one keeps the patch text but plays its init patch, and this read-back cannot tell): open the project in REAPER and check the instance sounds",
+            new_kinds.join(", ")
         ));
     }
     if forced {
@@ -534,6 +655,7 @@ fn apply(a: &Apply<'_>) -> Res {
         instance: instance_out(k, new),
         fingerprint_before: before,
         changed: inst.patch != text,
+        new_kinds,
         fingerprint,
         forced,
         lines: RppLinesOut {

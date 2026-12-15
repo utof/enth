@@ -1,0 +1,106 @@
+{
+ "schema": "enth.perf/1",
+ "dur_s": 7.2,
+ "seed": 15,
+ "notes": [
+  {
+   "note": "C4",
+   "vel": 96,
+   "on_s": 0.3,
+   "off_s": 1.5
+  },
+  {
+   "note": "G4",
+   "vel": 100,
+   "on_s": 1.56,
+   "off_s": 6.0
+  }
+ ],
+ "controls": [
+  {
+   "control": "macro1",
+   "time_s": 0.0,
+   "value": 0.85
+  },
+  {
+   "control": "macro2",
+   "time_s": 0.0,
+   "value": 0.2
+  },
+  {
+   "control": "macro3",
+   "time_s": 0.0,
+   "value": 0.45
+  },
+  {
+   "control": "macro4",
+   "time_s": 0.0,
+   "value": 0.5
+  },
+  {
+   "control": "macro5",
+   "time_s": 0.0,
+   "value": 0.0
+  },
+  {
+   "control": "macro1",
+   "time_s": 1.44,
+   "value": 0.85,
+   "ramp": true
+  },
+  {
+   "control": "macro5",
+   "time_s": 1.44,
+   "value": 0.0,
+   "ramp": true
+  },
+  {
+   "control": "macro5",
+   "time_s": 1.5,
+   "value": 1.0,
+   "ramp": true
+  },
+  {
+   "control": "macro5",
+   "time_s": 1.56,
+   "value": 1.0,
+   "ramp": true
+  },
+  {
+   "control": "macro1",
+   "time_s": 1.6,
+   "value": 0.12,
+   "ramp": true
+  },
+  {
+   "control": "macro5",
+   "time_s": 1.64,
+   "value": 0.0,
+   "ramp": true
+  },
+  {
+   "control": "macro2",
+   "time_s": 3.6,
+   "value": 0.2,
+   "ramp": true
+  },
+  {
+   "control": "macro3",
+   "time_s": 3.6,
+   "value": 0.45,
+   "ramp": true
+  },
+  {
+   "control": "macro2",
+   "time_s": 6.0,
+   "value": 0.45,
+   "ramp": true
+  },
+  {
+   "control": "macro3",
+   "time_s": 6.0,
+   "value": 0.05,
+   "ramp": true
+  }
+ ]
+}
