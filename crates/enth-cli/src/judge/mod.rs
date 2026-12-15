@@ -41,6 +41,7 @@
 //! Deterministic: `f64` sums in a fixed order, `libm` through `enth_dsp::util::math`, the scalar FFT path, medians by
 //! `total_cmp`; a judgement is a pure function of its inputs, so a pool of any size gives the same numbers.
 
+pub mod tuning;
 pub mod zoom;
 
 use std::fmt::Write as _;
@@ -89,6 +90,20 @@ pub const GAIN_ONLY_DB: f64 = 0.05;
 pub const DROWN_DB: f64 = 3.0;
 /// A protect window's penalty per dB over its bounds.
 pub const PROTECT_SLOPE: f64 = 4.0;
+/// What the search adds once when a protect window is broken: the verdict rejects it, so the objective steps there,
+/// by as much as for a sub-octave (lane JDG: without a step, refine traded 0.41 dB past a level bound for a better
+/// reward window and returned a patch its own judge rejects; with a step of 2 it still did, 0.48 dB past, objective
+/// 4.61 against the start's 10.56).
+pub const PROTECT_STEP: f64 = 10.0;
+/// A harmonic family follows the played notes when the fundamental the notes imply (each sounding note over its whole
+/// multiple of the family) lies within this share of the family's, or within [`LOCK_BINS`] bins: the family's
+/// fundamental is refined from peak bins, so at a bass's pitch it is off by up to half a bin (lane JDG measured 41.2 Hz
+/// for a sub at 43.7 Hz with 5.9 Hz bins).
+const LOCK_TOL: f64 = 0.025;
+/// ... (see [`LOCK_TOL`]).
+const LOCK_BINS: f64 = 0.75;
+/// ... in at least this share of the frames it is found in.
+const LOCK_FRAMES: f64 = 0.6;
 /// How far the pitch reading looks from each expected partial (cents).
 const PITCH_SPAN: i32 = 150;
 
@@ -173,8 +188,24 @@ pub struct WindowSpec {
     pub bound_db: f64,
     /// Protect: the largest level difference to the reference (dB).
     pub level_bound_db: f64,
+    /// Protect: the most energy between the partials over the reference's, its partials level-matched (dB; lane
+    /// JDG).
+    pub drown_bound_db: f64,
     /// What it listens to.
     pub focus: Focus,
+}
+
+/// What the judge knows about the target's instrument besides the signals (lane JDG): from the reference patch and
+/// the spec. It decides whether a harmonic family that follows the played notes is the instrument's own.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Knowledge {
+    /// The reference's tuning (its pitched layers), when there is a reference.
+    pub reference: Option<tuning::Tuning>,
+    /// The target is this instrument alone (`target_signal` `track` or `synth`): no other instrument plays in it.
+    pub alone: bool,
+    /// Effects the target went through after the instrument that no render of the patch has (the spec's
+    /// `target_fx_after`, from the capture receipt).
+    pub fx_after: Vec<String>,
 }
 
 /// One pitch line of the contour: a note of the performance, or the explicit contour.
@@ -669,6 +700,21 @@ fn db10(x: f64) -> f64 {
 
 /// Read `x` (the window's samples through its channel) on the window.
 pub fn measure(w: &Window, x: &[f32]) -> Measured {
+    readings(w, spectrum(w, x), None)
+}
+
+/// Whether bin `b` lies on a partial of the harmonic family at `base` Hz: within a Hann window's main lobe (two bins)
+/// and 2 cents of a whole multiple of it. Its fundamental is exact (it comes from the performance), so the margin is
+/// narrow: at 7 cents a 41 Hz family covered every bin above 2 kHz in lane DOG's mix, and the floors fell back to
+/// bins far from the cells.
+fn on_family(b: usize, base: f64, bin: f64) -> bool {
+    let hz = b as f64 * bin;
+    let j = (hz / base).round().max(1.0);
+    (hz - j * base).abs() <= 2.0 * bin + 0.001 * hz
+}
+
+/// The power spectrum of every frame of `x` on the window's band.
+fn spectrum(w: &Window, x: &[f32]) -> Vec<Vec<f64>> {
     let g = &w.grid;
     let mut scratch = w.fft.make_scratch();
     let zero = scratch[0];
@@ -691,6 +737,16 @@ pub fn measure(w: &Window, x: &[f32]) -> Measured {
                 .collect::<Vec<f64>>(),
         );
     }
+    power
+}
+
+/// The readings of a spectrum on the window's layout. `own`: per frame, the fundamental of the instrument's own family
+/// between the played partials (lane JDG), whose partials are then no part of the level between the harmonics: a
+/// cell's floor is the median of its gap bins off that family's partials; when none is left, of the bins within one
+/// and a half of its note's fundamental off the partials' guards and that family's partials; when none is left
+/// there either, of its gap bins as they are.
+fn readings(w: &Window, power: Vec<Vec<f64>>, own: Option<&[Option<f64>]>) -> Measured {
+    let g = &w.grid;
     let lo = g.lo_bin;
     let (mut on, mut floor, mut excess, mut band, mut inmask) = (
         Vec::with_capacity(g.frames),
@@ -708,10 +764,34 @@ pub fn measure(w: &Window, x: &[f32]) -> Measured {
                 let mut o = Vec::with_capacity(fr.cells.len());
                 let mut fl = Vec::with_capacity(fr.cells.len());
                 let mut ex = Vec::with_capacity(fr.cells.len());
+                let base = own.and_then(|v| v.get(f).copied().flatten());
+                let off_own = |b: &usize| base.is_none_or(|f0| !on_family(*b, f0, g.bin_hz));
                 for c in &fr.cells {
                     let e: f64 = (c.b0..=c.b1).map(|b| p[b - lo]).sum();
-                    let mut gaps: Vec<f64> = c.gaps.iter().map(|b| p[b - lo]).collect();
-                    let m = median(&mut gaps).unwrap_or(f64::NAN);
+                    let mut gaps: Vec<f64> = c
+                        .gaps
+                        .iter()
+                        .filter(|b| off_own(b))
+                        .map(|b| p[b - lo])
+                        .collect();
+                    let m = match median(&mut gaps) {
+                        Some(m) => m,
+                        None if base.is_some() => {
+                            let span = 1.5 * c.hz / f64::from(c.k);
+                            let a = (((c.hz - span) / g.bin_hz).round().max(lo as f64)) as usize;
+                            let z =
+                                (((c.hz + span) / g.bin_hz).round().min(g.hi_bin as f64)) as usize;
+                            let mut near: Vec<f64> = (a..=z.max(a))
+                                .filter(|b| !fr.guard[b - lo] && off_own(b))
+                                .map(|b| p[b - lo])
+                                .collect();
+                            let mut all: Vec<f64> = c.gaps.iter().map(|b| p[b - lo]).collect();
+                            median(&mut near)
+                                .or_else(|| median(&mut all))
+                                .unwrap_or(f64::NAN)
+                        }
+                        None => f64::NAN,
+                    };
                     let width = (c.b1 - c.b0 + 1) as f64;
                     let own = if m.is_nan() { e } else { e - m * width };
                     o.push(e);
@@ -883,6 +963,263 @@ fn family_in(p: &[f64], usable: &dyn Fn(usize) -> bool, g: &Grid) -> Option<Fram
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Families that follow the played notes (lane JDG)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The sounding voices' fundamentals at frame `f` (Hz, the focus's transpose added), lowest first.
+fn sounding(w: &Window, f: usize) -> Vec<f64> {
+    let t = w.grid.centre_s(f);
+    let shift = w
+        .spec
+        .focus
+        .partials
+        .map_or(1.0, |p| math::exp2(p.transpose_st / 12.0));
+    let mut hz: Vec<f64> = w
+        .voices
+        .iter()
+        .filter(|v| v.sounds_at(t))
+        .map(|v| v.hz_at(t) * shift)
+        .collect();
+    hz.sort_by(f64::total_cmp);
+    hz
+}
+
+/// How a family between the played partials relates to the notes sounding in a frame.
+#[derive(Clone, Debug, PartialEq)]
+struct Lock {
+    /// The fundamental its partials are whole multiples of, exact (it comes from the performance): the family's own
+    /// fundamental, or the layers' when the family is a multiple of theirs.
+    base: f64,
+    /// The lowest note is this whole multiple of `base` (2: an octave under).
+    under: u32,
+    /// Two notes or more sound.
+    chord: bool,
+    /// The reference's layers make a family at `base` (their common fundamental is a whole fraction of each note's).
+    by_layers: bool,
+}
+
+/// Whether a family at `f0` (an estimate, `bin` Hz bins) follows the notes sounding at `hz` (lowest first), its
+/// partials then on a grid that holds every played partial; `layers`: the reference's layers' common fundamental as
+/// `1/q` of the note, when it is one. Either each note is a whole multiple (1 to 8, one at least 2) of `f0`, or `f0`
+/// is a whole multiple (1 to 8) of every note's `1/q` (in a focus above it, the layers' family shows from a multiple
+/// of its fundamental). Each fundamental the notes imply lies within [`LOCK_TOL`] or [`LOCK_BINS`] of the estimate.
+fn lock_of(f0: f64, hz: &[f64], bin: f64, layers: Option<u32>) -> Option<Lock> {
+    if hz.is_empty() || f0 <= 0.0 {
+        return None;
+    }
+    let tol = (LOCK_TOL * f0).max(LOCK_BINS * bin);
+    let chord = hz.len() >= 2;
+    // Under the notes.
+    let ns: Option<Vec<u32>> = hz
+        .iter()
+        .map(|v| {
+            let n = (v / f0).round();
+            ((1.0..=8.0).contains(&n) && (v / n - f0).abs() <= tol).then_some(n as u32)
+        })
+        .collect();
+    if let Some(ns) = ns
+        && ns.iter().any(|n| *n >= 2)
+    {
+        return Some(Lock {
+            base: hz[0] / f64::from(ns[0]),
+            under: ns[0],
+            chord,
+            by_layers: layers.is_some_and(|q| ns.iter().all(|n| q % n == 0)),
+        });
+    }
+    // A multiple of the layers' fundamental under every note.
+    let q = layers.filter(|q| *q >= 2)?;
+    let fits = hz.iter().all(|v| {
+        let b = v / f64::from(q);
+        let m = (f0 / b).round();
+        (1.0..=8.0).contains(&m) && (f0 - m * b).abs() <= tol
+    });
+    fits.then(|| Lock {
+        base: hz[0] / f64::from(q),
+        under: q,
+        chord,
+        by_layers: true,
+    })
+}
+
+/// The reasons a family that follows the notes is the instrument's own, in words; empty when nothing says so.
+/// `ref_has`: the reference's own render has a family there.
+fn own_reasons(k: &Knowledge, lock: &Lock, ref_has: bool) -> Vec<String> {
+    let mut why = Vec::new();
+    if k.alone {
+        why.push("the target is this instrument alone (its track or synth)".to_owned());
+    }
+    if ref_has {
+        why.push("the reference's own render has it too".to_owned());
+    }
+    if lock.by_layers
+        && let Some(t) = &k.reference
+    {
+        let under = t.under();
+        why.push(if under.is_empty() {
+            "the reference's layers make it".to_owned()
+        } else {
+            format!(
+                "the reference's {} plays under the notes",
+                under.join(" and ")
+            )
+        });
+    }
+    if lock.chord && !k.fx_after.is_empty() {
+        why.push("the chord's notes meet in the effects after the instrument".to_owned());
+    }
+    why
+}
+
+/// A whole fraction of the notes in words: `an octave under`.
+fn under_words(n: u32) -> String {
+    match n {
+        2 => "an octave under".to_owned(),
+        3 => "an octave and a fifth under".to_owned(),
+        4 => "two octaves under".to_owned(),
+        n => format!("at 1/{n} of"),
+    }
+}
+
+/// A harmonic family that follows the played notes and is the instrument's own: a sub layer made harmonic by a
+/// saturator after it, say. Its partials are the instrument's, so the cells it shares are scored (lane JDG).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Own {
+    /// The median fundamental over the frames it was found in (Hz): an estimate.
+    pub f0_hz: f64,
+    /// Its share of the band's energy over the window.
+    pub share: f64,
+    /// The share of frames it was found in.
+    pub frames: f64,
+    /// The lowest sounding note is this whole multiple of it (2: it plays an octave under).
+    pub under: u32,
+    /// What says it is the instrument's own.
+    pub why: Vec<String>,
+    /// The reference's own render does not make it, in most of its frames: something after the instrument did.
+    pub made_after: bool,
+}
+
+/// The instrument's own family in one frame.
+#[derive(Clone, Debug)]
+struct OwnFrame {
+    /// The family, its fundamental the one the notes imply.
+    fam: FrameFamily,
+    /// The lowest note is this whole multiple of it.
+    under: u32,
+    /// What says it is the instrument's own.
+    why: Vec<String>,
+    /// The reference's render has it in this frame.
+    ref_has: bool,
+}
+
+/// Per frame of a window: the strongest family, split into the instrument's own and another source's.
+struct Families {
+    /// Another source's family per frame (what makes cells ambiguous).
+    other: Vec<Option<FrameFamily>>,
+    /// Per frame: the lowest note's multiple of the other family's fundamental, when it follows the notes and
+    /// nothing says it is the instrument's.
+    follows: Vec<Option<u32>>,
+    /// The instrument's own family per frame.
+    own: Vec<Option<OwnFrame>>,
+}
+
+/// Search every frame of `m` for harmonic families between the played partials: the strongest, and when that one
+/// follows the notes and is the instrument's own, the next strongest without its partials.
+fn families(w: &Window, m: &Measured, k: &Knowledge, reference: Option<&Measured>) -> Families {
+    let g = &w.grid;
+    let Layout::Partials(frames) = &w.layout else {
+        let other = m.power.iter().map(|p| family_in(p, &|_| true, g)).collect();
+        let n = m.power.len();
+        return Families {
+            other,
+            follows: vec![None; n],
+            own: vec![None; n],
+        };
+    };
+    let (lo, bin) = (g.lo_bin, g.bin_hz);
+    // The reference's layers' common fundamental, when it is a whole fraction 1/q of the note.
+    let layers = k
+        .reference
+        .as_ref()
+        .and_then(tuning::Tuning::common_fundamental)
+        .and_then(|(p, q)| (p == 1 && q >= 2).then_some(q));
+    let mut out = Families {
+        other: Vec::with_capacity(frames.len()),
+        follows: Vec::with_capacity(frames.len()),
+        own: Vec::with_capacity(frames.len()),
+    };
+    for (f, (p, fr)) in m.power.iter().zip(frames).enumerate() {
+        let usable = |b: usize| !fr.guard[b - lo];
+        let first = family_in(p, &usable, g);
+        let lock = first.and_then(|x| lock_of(x.f0, &sounding(w, f), bin, layers));
+        let (Some(found), Some(lock)) = (first, lock) else {
+            out.other.push(first);
+            out.follows.push(None);
+            out.own.push(None);
+            continue;
+        };
+        let tol = (LOCK_TOL * found.f0).max(LOCK_BINS * bin);
+        let ref_has = reference.is_some_and(|r| {
+            family_in(&r.power[f], &usable, g).is_some_and(|y| (y.f0 - found.f0).abs() <= tol)
+        });
+        let why = own_reasons(k, &lock, ref_has);
+        if why.is_empty() {
+            out.other.push(first);
+            out.follows.push(Some(lock.under));
+            out.own.push(None);
+            continue;
+        }
+        // The instrument's own, its fundamental the one the notes imply (exact, where the estimate is off by up to half
+        // a bin): look again without its partials for another source.
+        let base = lock.base;
+        out.other
+            .push(family_in(p, &|b| usable(b) && !on_family(b, base, bin), g));
+        out.follows.push(None);
+        out.own.push(Some(OwnFrame {
+            fam: FrameFamily { f0: base, ..found },
+            under: lock.under,
+            why,
+            ref_has,
+        }));
+    }
+    out
+}
+
+/// The instrument's own family over a window, when it is there in at least [`FAMILY_MIN_FRAMES`] of the frames and
+/// holds [`FAMILY_MIN_SHARE`] of the band (a stray frame is nothing).
+fn own_of(own: &[Option<OwnFrame>], m: &Measured, read_ref: bool) -> Option<Own> {
+    let found: Vec<Option<FrameFamily>> = own.iter().map(|o| o.as_ref().map(|x| x.fam)).collect();
+    let fam = window_family(&found, m, 0)?;
+    if fam.frames < FAMILY_MIN_FRAMES || fam.share < FAMILY_MIN_SHARE {
+        return None;
+    }
+    let present: Vec<&OwnFrame> = own.iter().flatten().collect();
+    let mut unders: Vec<u32> = present.iter().map(|x| x.under).collect();
+    unders.sort_unstable();
+    let under = unders[unders.len() / 2];
+    // Every reason that holds in most of its frames, in a fixed order.
+    let mut why: Vec<String> = Vec::new();
+    for x in &present {
+        for r in &x.why {
+            if !why.contains(r)
+                && 2 * present.iter().filter(|y| y.why.contains(r)).count() > present.len()
+            {
+                why.push(r.clone());
+            }
+        }
+    }
+    let lacks = present.iter().filter(|x| !x.ref_has).count();
+    Some(Own {
+        f0_hz: fam.f0_hz,
+        share: fam.share,
+        frames: fam.frames,
+        under,
+        why,
+        made_after: read_ref && 2 * lacks > present.len(),
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The side a candidate is compared with (the target, or the reference in a protect window)
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -938,6 +1275,9 @@ pub struct Family {
     pub frames: f64,
     /// Played partials left out because one of its partials lands on them.
     pub shared_cells: usize,
+    /// It follows the played notes in most frames it is found in, the lowest this whole multiple of it (2: an
+    /// octave under), and nothing says it is the instrument's own (lane JDG).
+    pub follows: Option<u32>,
 }
 
 /// Whether another source may dominate the window.
@@ -949,6 +1289,11 @@ pub struct Other {
     pub off_share: f64,
     /// A second harmonic family, when one is found.
     pub family: Option<Family>,
+    /// The instrument's own family under the notes, when one is found (lane JDG).
+    pub own: Option<Own>,
+    /// Processing after the instrument may be present: its own family is not in the reference's render, or the
+    /// spec lists effects after it (lane JDG).
+    pub processing: bool,
     /// In words (`None` when there is nothing to say).
     pub words: Option<String>,
 }
@@ -965,53 +1310,107 @@ pub struct Against {
     pub scored_cells: usize,
     /// Cells left out because another family's partial lands on them.
     pub ambiguous: usize,
+    /// Cells left out because something else fills their band (neither supported nor quiet; lane JDG).
+    pub masked: usize,
     /// The evidence (reward windows with partials).
     pub evidence: Option<Evidence>,
     /// Another source (reward windows).
     pub other: Option<Other>,
+    /// Per frame, the fundamental of the instrument's own family between the played partials, when there is one: a
+    /// candidate's floors leave its partials out too (lane JDG).
+    own_base: Option<Vec<Option<f64>>>,
 }
 
 fn pct(x: f64) -> String {
     format!("{} %", (x * 100.0).round())
 }
 
-/// Read the target (or the reference) on a window. `rich` adds the evidence and the other-source reading (the
-/// target of a reward window); a reference is clean, so it needs neither.
-pub fn against(w: &Window, x: &[f32], rich: bool) -> Against {
-    let m = measure(w, x);
+/// How a window's comparison side is read: plain (the reference in a protect window: it is clean), or rich (the
+/// target of a reward window: the evidence and the other-source reading, with what is known of the instrument and
+/// the reference's own samples on the window, which tell its own families from another source's).
+#[derive(Clone, Copy, Debug)]
+pub enum Read<'a> {
+    /// Cells only.
+    Plain,
+    /// Cells, evidence and other sources.
+    Rich {
+        /// What is known of the instrument.
+        knowledge: &'a Knowledge,
+        /// The reference's render on the window, through its channel.
+        reference: Option<&'a [f32]>,
+    },
+}
+
+/// Read the target (or the reference) on a window.
+pub fn against(w: &Window, x: &[f32], how: Read<'_>) -> Against {
+    let mut m = measure(w, x);
     let g = &w.grid;
+    let rich = matches!(how, Read::Rich { .. });
+    let fams = match how {
+        Read::Plain => None,
+        Read::Rich {
+            knowledge,
+            reference,
+        } => {
+            let r = reference.map(|r| measure(w, r));
+            Some((
+                families(w, &m, knowledge, r.as_ref()),
+                knowledge,
+                r.is_some(),
+            ))
+        }
+    };
     match &w.layout {
         Layout::Band(bands) => {
             let n = bands.len();
             let scored: Vec<Vec<bool>> = m.excess.iter().map(|_| vec![true; n]).collect();
             let cells = n * m.excess.len();
-            let other = rich.then(|| {
-                let found: Vec<Option<FrameFamily>> =
-                    m.power.iter().map(|p| family_in(p, &|_| true, g)).collect();
-                band_other(&gate(found, &m), &m)
-            });
+            let other = fams.map(|(f, _, _)| band_other(&gate(f.other, &m), &m));
             Against {
                 supported: scored.clone(),
                 scored,
                 cells,
                 scored_cells: cells,
                 ambiguous: 0,
+                masked: 0,
                 evidence: None,
                 other,
                 m,
+                own_base: None,
             }
         }
         Layout::Partials(frames) => {
-            let found: Vec<Option<FrameFamily>> = if rich {
-                let found = m
-                    .power
-                    .iter()
-                    .zip(frames)
-                    .map(|(p, fr)| family_in(p, &|b| !fr.guard[b - g.lo_bin], g))
-                    .collect();
-                gate(found, &m)
-            } else {
-                vec![None; frames.len()]
+            let mut own_base: Option<Vec<Option<f64>>> = None;
+            let (found, follows, own, knowledge) = match fams {
+                Some((f, k, read_ref)) => {
+                    let own = own_of(&f.own, &m, read_ref);
+                    if own.is_some() {
+                        // Its partials are the instrument's: no part of the level between the harmonics, on either
+                        // side of the comparison.
+                        let bases: Vec<Option<f64>> =
+                            f.own.iter().map(|o| o.as_ref().map(|x| x.fam.f0)).collect();
+                        m = readings(w, std::mem::take(&mut m.power), Some(&bases));
+                        own_base = Some(bases);
+                    }
+                    let keep = gate_keeps(&f.other, &m);
+                    let found = if keep {
+                        f.other
+                    } else {
+                        vec![None; frames.len()]
+                    };
+                    let follows = if keep {
+                        f.follows
+                    } else {
+                        vec![None; frames.len()]
+                    };
+                    (found, follows, own, Some(k))
+                }
+                None => (
+                    vec![None; frames.len()],
+                    vec![None; frames.len()],
+                    None,
+                    None,
+                ),
             };
             let max_on =
                 m.on.iter()
@@ -1019,6 +1418,7 @@ pub fn against(w: &Window, x: &[f32], rich: bool) -> Against {
                     .fold(0.0f64, f64::max);
             let (mut scored, mut supported) = (Vec::new(), Vec::new());
             let (mut cells, mut n_scored, mut n_amb, mut n_sup) = (0usize, 0usize, 0usize, 0usize);
+            let mut n_masked = 0usize;
             let mut contrasts = Vec::new();
             for (f, fr) in frames.iter().enumerate() {
                 let mut sc = Vec::with_capacity(fr.cells.len());
@@ -1044,6 +1444,7 @@ pub fn against(w: &Window, x: &[f32], rich: bool) -> Against {
                     cells += 1;
                     n_sup += usize::from(sup);
                     n_amb += usize::from(amb && (sup || quiet));
+                    n_masked += usize::from(!sup && !quiet);
                     let s = (sup || quiet) && !amb;
                     n_scored += usize::from(s);
                     sc.push(s);
@@ -1069,7 +1470,13 @@ pub fn against(w: &Window, x: &[f32], rich: bool) -> Against {
                 let contrast = median(&mut contrasts).unwrap_or(0.0);
                 let offset = pitch_of(w, &m).map(|p| p.offset_cents);
                 let ev = evidence_of(on_share, coverage, sup, contrast, offset, cells);
-                let ot = partial_other(&found, &m, n_amb, on_share);
+                let counts = Counts {
+                    cells,
+                    shared: n_amb,
+                    scored: n_scored,
+                };
+                let k = knowledge.unwrap_or_else(|| unreachable!("rich reads know"));
+                let ot = partial_other(&found, &follows, own, &m, counts, on_share, k);
                 (Some(ev), Some(ot))
             } else {
                 (None, None)
@@ -1081,8 +1488,10 @@ pub fn against(w: &Window, x: &[f32], rich: bool) -> Against {
                 cells,
                 scored_cells: n_scored,
                 ambiguous: n_amb,
+                masked: n_masked,
                 evidence,
                 other,
+                own_base,
             }
         }
     }
@@ -1140,12 +1549,20 @@ fn evidence_of(
     }
 }
 
-/// The frames' families, kept only when the window's family is there in at least [`FAMILY_MIN_FRAMES`] of the
-/// frames and holds at least [`FAMILY_MIN_SHARE`] of the band's energy (a stray frame is no source).
+/// Whether the frames' families make a source: the window's family is there in at least [`FAMILY_MIN_FRAMES`] of
+/// the frames and holds at least [`FAMILY_MIN_SHARE`] of the band's energy (a stray frame is no source).
+fn gate_keeps(found: &[Option<FrameFamily>], m: &Measured) -> bool {
+    window_family(found, m, 0)
+        .is_some_and(|f| f.frames >= FAMILY_MIN_FRAMES && f.share >= FAMILY_MIN_SHARE)
+}
+
+/// The frames' families, kept only when they make a source ([`gate_keeps`]).
 fn gate(found: Vec<Option<FrameFamily>>, m: &Measured) -> Vec<Option<FrameFamily>> {
-    let keep = window_family(&found, m, 0)
-        .is_some_and(|f| f.frames >= FAMILY_MIN_FRAMES && f.share >= FAMILY_MIN_SHARE);
-    if keep { found } else { vec![None; found.len()] }
+    if gate_keeps(&found, m) {
+        found
+    } else {
+        vec![None; found.len()]
+    }
 }
 
 /// The family over a window from its frames: the median fundamental of the frames it was found in.
@@ -1160,30 +1577,117 @@ fn window_family(found: &[Option<FrameFamily>], m: &Measured, shared: usize) -> 
         share: if band > 0.0 { energy / band } else { 0.0 },
         frames: n as f64 / found.len().max(1) as f64,
         shared_cells: shared,
+        follows: None,
     })
+}
+
+/// How a window's cells went: in all, left out as shared with another family, and scored.
+#[derive(Clone, Copy, Debug)]
+struct Counts {
+    cells: usize,
+    shared: usize,
+    scored: usize,
 }
 
 fn partial_other(
     found: &[Option<FrameFamily>],
+    follows: &[Option<u32>],
+    own: Option<Own>,
     m: &Measured,
-    shared: usize,
+    counts: Counts,
     on_share: f64,
+    k: &Knowledge,
 ) -> Other {
-    let family = window_family(found, m, shared);
+    let mut family = window_family(found, m, counts.shared);
+    // It follows the notes when it does in most of the frames it is found in.
+    if let Some(f) = family.as_mut() {
+        let n_found = found.iter().flatten().count();
+        let mut ns: Vec<u32> = follows.iter().flatten().copied().collect();
+        if n_found > 0 && ns.len() as f64 >= LOCK_FRAMES * n_found as f64 {
+            ns.sort_unstable();
+            f.follows = Some(ns[ns.len() / 2]);
+        }
+    }
     let off_share = 1.0 - on_share;
+    // The instrument's own family lies between the played partials too, and it is no other source.
+    let off_other = (off_share - own.as_ref().map_or(0.0, |o| o.share)).max(0.0);
     // The played partials' share is an upper bound (it holds whatever else lands on them) and the family's a lower
     // bound (only what it has between them): within 3 dB of each other, the family may be the louder source.
     let by_family = family.as_ref().is_some_and(|f| f.share >= 0.5 * on_share);
-    let dominates = by_family || off_share > 0.5;
-    let fam_text = family.as_ref().map(|f| {
-        format!(
+    let dominates = by_family || off_other > 0.5;
+    let processing = own.as_ref().is_some_and(|o| o.made_after) || !k.fx_after.is_empty();
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(o) = &own {
+        let mut t = format!(
+            "the target has a harmonic family {} the played notes that follows them (near {} Hz, an estimate; found in {} of the frames, {} of the band's energy): it is the instrument's own, as {}, so the partials it shares are scored",
+            under_words(o.under),
+            o.f0_hz.round(),
+            pct(o.frames),
+            pct(o.share),
+            o.why.join(" and ")
+        );
+        if o.made_after {
+            t.push_str("; the reference's own render does not make it, so processing after the instrument may be present (a saturator or another effect after it turns the layer harmonic): a patch reaches that only with drive of its own");
+        }
+        parts.push(t);
+    }
+    if !k.fx_after.is_empty() {
+        parts.push(format!(
+            "the spec says the target went through {} after the instrument: what that adds is in the target and in no render of a patch, so compare candidates with each other rather than with 0",
+            k.fx_after.join(", ")
+        ));
+    }
+    let shared = (counts.shared > 0).then(|| {
+        let share = counts.shared as f64 / counts.cells.max(1) as f64;
+        let mut t = format!(
+            "{} of the window's {} partial readings ({}) are left out as shared with it (either source may have made them)",
+            counts.shared,
+            counts.cells,
+            pct(share)
+        );
+        if 2 * counts.shared >= counts.cells {
+            if counts.scored == 0 {
+                t.push_str("; that is most of this window, and no reading is left to give it a distance");
+            } else {
+                let _ = write!(
+                    t,
+                    "; that is most of this window, so its distance rests on the {} readings left",
+                    counts.scored
+                );
+            }
+        }
+        t
+    });
+    let fam_text = family.as_ref().map(|f| match f.follows {
+        Some(n) => {
+            let st = -12.0 * math::log2(f64::from(n));
+            format!(
+                "a harmonic family {} the played notes follows them (near {} Hz, an estimate; found in {} of the frames, {} of the band's energy): another instrument doubling the line, or a layer of this one {}; its partials include the played ones",
+                under_words(n),
+                f.f0_hz.round(),
+                pct(f.frames),
+                pct(f.share),
+                if k.reference.is_some() {
+                    format!(
+                        "that the reference does not have (a reference with that layer explains it; or follow the line there with focus.transpose_st {})",
+                        crate::out::round4(st)
+                    )
+                } else {
+                    format!(
+                        "(no reference patch says which: give one with that layer, or follow the line there with focus.transpose_st {})",
+                        crate::out::round4(st)
+                    )
+                }
+            )
+        }
+        None => format!(
             "a harmonic family near {} Hz (an estimate, found in {} of the frames) holds {} of the band's energy",
             f.f0_hz.round(),
             pct(f.frames),
             pct(f.share)
-        )
+        ),
     });
-    let words = if dominates {
+    if dominates {
         let mut s = format!(
             "another source may dominate here: {} of the band's energy lies between the played partials, {} on them",
             pct(off_share),
@@ -1193,27 +1697,29 @@ fn partial_other(
             s.push_str("; ");
             s.push_str(t);
         }
-        if family.as_ref().is_some_and(|f| f.shared_cells > 0) {
-            let _ = write!(
-                s,
-                "; {} partials it shares with the played notes are left out of the distance (either source may have made them)",
-                family.as_ref().map_or(0, |f| f.shared_cells)
-            );
+        if let Some(t) = &shared {
+            s.push_str("; ");
+            s.push_str(t);
         }
-        Some(s)
-    } else {
-        fam_text.map(|t| {
-            format!(
-                "a second source is present: {t}; the played partials still hold more ({})",
-                pct(on_share)
-            )
-        })
-    };
+        parts.push(s);
+    } else if let Some(t) = fam_text {
+        let mut s = format!(
+            "a second source is present: {t}; the played partials still hold more ({})",
+            pct(on_share)
+        );
+        if let Some(t) = &shared {
+            s.push_str("; ");
+            s.push_str(t);
+        }
+        parts.push(s);
+    }
     Other {
         dominates,
         off_share,
         family,
-        words,
+        own,
+        processing,
+        words: (!parts.is_empty()).then(|| parts.join(". ")),
     }
 }
 
@@ -1230,6 +1736,8 @@ fn band_other(found: &[Option<FrameFamily>], m: &Measured) -> Other {
         dominates: family.as_ref().is_some_and(|f| f.share >= 0.5),
         off_share: 0.0,
         family,
+        own: None,
+        processing: false,
         words,
     }
 }
@@ -1355,7 +1863,7 @@ pub struct Reading {
 
 /// The candidate `x` (the window's samples through its channel) against `a`.
 pub fn read(w: &Window, a: &Against, x: &[f32]) -> Reading {
-    let c = measure(w, x);
+    let c = readings(w, spectrum(w, x), a.own_base.as_deref());
     let (mut ea, mut ec) = (0.0, 0.0);
     for (f, sc) in a.scored.iter().enumerate() {
         for (i, s) in sc.iter().enumerate() {
@@ -1609,14 +2117,30 @@ pub struct Judgement {
     pub verdict: Verdict,
     /// What the search adds to `score` for the guards (continuous where it can be): notes, drowning, silence.
     pub guard_penalty: f64,
+    /// What its own patch says about its notes (lane JDG).
+    pub notes: Notes,
+}
+
+/// What the candidate's own patch says about its notes, read before any estimate (lane JDG; [`tuning`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notes {
+    /// Its tuning is the reference's (or, without a reference, it plays the notes as written): the performance's
+    /// notes are its notes, so `notes_changed` never fires whatever the spectrum suggests.
+    Kept,
+    /// Its tuning differs, or nothing says it plays the notes as written: the pitch estimate decides.
+    Estimate {
+        /// What differs, in words (`osc1.fine 0 -> 45`).
+        differs: Vec<String>,
+    },
 }
 
 /// Judge a candidate's readings. `reference` holds the reference's own readings on the same windows (guards are
-/// relative to it when given).
+/// relative to it when given); `notes` is what the candidate's own patch says about its notes.
 pub fn verdict(
     windows: &[Window],
     readings: Vec<Reading>,
     reference: Option<&[Reading]>,
+    notes: Notes,
 ) -> Judgement {
     let mut out = Vec::with_capacity(readings.len());
     let (mut wsum, mut dsum, mut penalty, mut guard) = (0.0, 0.0, 0.0, 0.0);
@@ -1653,13 +2177,16 @@ pub fn verdict(
                     let ok = d <= w.spec.bound_db && l <= w.spec.level_bound_db;
                     if !ok {
                         flags.push(Flag::ProtectBroken);
+                        guard += PROTECT_STEP;
                     }
                     protect_ok = Some(ok);
                     penalty += pen;
                 }
             }
         }
-        if let Some(p) = r.pitch {
+        if let Some(p) = r.pitch
+            && notes != Notes::Kept
+        {
             let (ro, rs) = rf
                 .and_then(|x| x.pitch)
                 .map_or((0.0, false), |x| (x.offset_cents, x.sub_octave));
@@ -1671,13 +2198,15 @@ pub fn verdict(
                 0.5 * (moved - NOTES_CENTS).max(0.0) + if p.sub_octave == rs { 0.0 } else { 10.0 };
         }
         // Relative to the reference too when there is one: a patch is not drowning the mix by doing what the
-        // current patch already does.
-        if let Some(dr) = r.drown_db
-            && w.spec.role == Role::Reward
-        {
-            let over = rf
-                .and_then(|x| x.drown_db)
-                .map_or(dr - DROWN_DB, |rd| (dr - DROWN_DB).min(dr - rd - DROWN_DB));
+        // current patch already does. A protect window compares with the reference's own render already, against
+        // its own bound (lane JDG).
+        if let Some(dr) = r.drown_db {
+            let over = match w.spec.role {
+                Role::Reward => rf
+                    .and_then(|x| x.drown_db)
+                    .map_or(dr - DROWN_DB, |rd| (dr - DROWN_DB).min(dr - rd - DROWN_DB)),
+                Role::Protect => dr - w.spec.drown_bound_db,
+            };
             if over >= 0.0 {
                 flags.push(Flag::Drowns);
                 guard += 2.0 * over + 2.0;
@@ -1740,6 +2269,7 @@ pub fn verdict(
         flags,
         verdict,
         guard_penalty: guard,
+        notes,
     }
 }
 

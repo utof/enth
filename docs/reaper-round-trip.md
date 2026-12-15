@@ -147,9 +147,14 @@ This laptop, release CLI, CLAP (VST3 within 1.7 s of each). REAPER's renders dom
 - **An undo in REAPER is not in the exchange record.** After "enth: apply patch" and Edit > Undo,
   `enth rpp check clips --exchange enth-exchange/{guid}.exchange.json` still says the edge clips are the
   instance's sound now. Run "enth: export patch" again after an undo.
-- **The track render is a poor phrase target for this bass.** Against REAPER's track render (after the saturator),
-  most cells are `ambiguous` (844 of 880 in G2-A2): the judge reads the saturator's products as another harmonic
-  family. The mix render works. With the focus narrowed to 160-4000 Hz, a drive of 4 dB or more is rejected as
-  `notes_changed` (`sub_octave`), which looks like a false alarm.
-- **Refine cannot touch what a macro drives**, by design: here that is the cutoff, the obvious "edge" knob, so the
-  edge has to come from the drive and the oscillator levels.
+- **The track render was a poor phrase target for this bass** (lane DOG): against REAPER's track render (after the
+  saturator), most cells were `ambiguous` (844 of 880 in G2-A2), the saturator's products read as another harmonic
+  family; and with the focus narrowed to 160-4000 Hz, a drive of 4 dB or more was rejected as `notes_changed`
+  (`sub_octave`). *Lane JDG, December 15, 2026:* both are fixed in the judge and tested on a synthetic copy of this
+  bass and saturator (not yet on this song's own renders): with `"target_signal": "track"` and the patch as the
+  reference, the family an octave under is counted as the instrument's own (`osc3`), its cells are scored, and the
+  window says "processing after the instrument may be present"; give the receipt's `fx_after` names as the spec's
+  `target_fx_after` for a mix. A candidate tuned like the reference is never rejected for its notes.
+- **Refine does not move what a macro drives** unless asked: here that is the cutoff, the obvious "edge" knob.
+  `enth phrase refine ... --macro-base filter1.cutoff` (lane JDG) moves its base and keeps the route; the output's
+  `free.macro_base` says what the macro then sweeps, so the musician's Edge automation lands on other cutoffs.

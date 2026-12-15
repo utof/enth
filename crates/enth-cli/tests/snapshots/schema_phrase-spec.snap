@@ -312,6 +312,14 @@ expression: v
             "null"
           ]
         },
+        "drown_bound_db": {
+          "description": "Protect, a partial focus: the most energy the patch may put between the partials over what the reference puts\nthere, its partials level-matched, dB (default 3; lane JDG). Past it the patch `drowns`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "end_s": {
           "description": "End, performance seconds (after the start, at most 120 s).",
           "format": "double",
@@ -416,6 +424,16 @@ expression: v
       "description": "The sound to compare with: a full mix, a track or the synth alone (WAV, AIFF, FLAC, Ogg Vorbis or MP3, any\nrate; read at 48 kHz). `--target` wins.",
       "type": [
         "string",
+        "null"
+      ]
+    },
+    "target_fx_after": {
+      "description": "Effects the target went through after the instrument that no render of a patch has, by name (a capture\nreceipt's `unrepresented` entries of kind `fx_after`: `[\"JS: Saturation\"]`). The judge says so, and counts a\nharmonic family that follows a chord's notes as made by them (lane JDG; optional).",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
         "null"
       ]
     },
