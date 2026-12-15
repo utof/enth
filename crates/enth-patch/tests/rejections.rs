@@ -1520,7 +1520,127 @@ fn every_refusal_has_its_code_path_and_hint() {
     );
 
     asset_cases(&mut c, &p);
+    via_cases(&mut c, &p);
     c.done();
+}
+
+/// Lane VIA (ADR-0009): a route's via, in files, ops and the wire form.
+fn via_cases(c: &mut Checks, p: &Patch) {
+    // rich()'s routes: env2 -> filter1.cutoff (voice), lfo1 -> osc1.semi (voice), lfo2 -> filter1.resonance (lfo2 is
+    // global), lfo2 -> reverb1.wet (global into an effect).
+    c.file(
+        "via: a built-in source is fine",
+        |v| v["routes"][0]["via"] = json!("modwheel"),
+        &[],
+    );
+    c.file(
+        "via: a voice envelope on a voice route is fine",
+        |v| v["routes"][1]["via"] = json!("env2"),
+        &[],
+    );
+    c.file(
+        "via: a macro past 8",
+        |v| v["routes"][0]["via"] = json!("macro9"),
+        &[("routes[0].via", "bad_index")],
+    );
+    c.file(
+        "via: no such module",
+        |v| v["routes"][0]["via"] = json!("lfo9"),
+        &[("routes[0].via", "unknown_module")],
+    );
+    c.file(
+        "via: a filter",
+        |v| v["routes"][0]["via"] = json!("filter1"),
+        &[("routes[0].via", "not_a_source")],
+    );
+    c.file(
+        "via: a voice envelope on a route into an effect",
+        |v| v["routes"][3]["via"] = json!("env2"),
+        &[("routes[3].via", "route_rate_mismatch")],
+    );
+    c.file(
+        "via: velocity on a route into an effect",
+        |v| v["routes"][3]["via"] = json!("velocity"),
+        &[("routes[3].via", "route_rate_mismatch")],
+    );
+    c.file(
+        "via: an audio route",
+        |v| {
+            v["generators"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id": "wt1", "kind": "wt"}));
+            v["routes"] = json!([{"src": "osc1", "dst": "wt1.pm", "depth": 10, "via": "modwheel"}]);
+        },
+        &[("routes[0].via", "via_on_audio_route")],
+    );
+    c.file(
+        "via: a number",
+        |v| v["routes"][0]["via"] = json!(3),
+        &[("", "bad_file")],
+    );
+    let via = |route: &str, v: Option<&str>| Op::SetVia {
+        route: route.parse().unwrap(),
+        via: v.map(|v| v.parse().unwrap()),
+    };
+    c.op(
+        "set_via: no such route",
+        p,
+        &via("velocity -> filter1.cutoff", Some("modwheel")),
+        "no_such_route",
+    );
+    c.op(
+        "set_via: no such module",
+        p,
+        &via("env2 -> filter1.cutoff", Some("lfo9")),
+        "unknown_module",
+    );
+    c.op(
+        "set_via: a filter",
+        p,
+        &via("env2 -> filter1.cutoff", Some("filter1")),
+        "not_a_source",
+    );
+    c.op(
+        "set_via: a voice LFO on a route into an effect",
+        p,
+        &via("lfo2 -> reverb1.wet", Some("lfo1")),
+        "route_rate_mismatch",
+    );
+    // lfo1 made global, then the via of a route into an effect; making it per-voice again breaks that route.
+    let mut with = p.clone();
+    apply(&mut with, set("lfo1.scope", 1.0)).unwrap();
+    apply(&mut with, via("lfo2 -> reverb1.wet", Some("lfo1"))).unwrap();
+    c.op(
+        "scope: a via LFO made per-voice while it scales a route into an effect",
+        &with,
+        &set("lfo1.scope", 0.0),
+        "route_rate_mismatch",
+    );
+    c.wire(
+        "wire via: no such route",
+        p,
+        r#"[{"via": "velocity -> filter1.cutoff", "to": "modwheel"}]"#,
+        &[("ops[0]", "no_such_route")],
+    );
+    c.wire(
+        "wire via: a bad source",
+        p,
+        r#"[{"via": "env2 -> filter1.cutoff", "to": "macro9"}]"#,
+        &[("ops[0].to", "bad_index")],
+    );
+    c.wire(
+        "wire via: missing 'to'",
+        p,
+        r#"[{"via": "env2 -> filter1.cutoff"}]"#,
+        &[("ops[0].to", "bad_op")],
+    );
+    c.wire(
+        "wire route: a bad via",
+        p,
+        r#"[{"route": "env2 -> filter1.cutoff", "depth": 10, "via": 3}]"#,
+        &[("ops[0].via", "bad_op")],
+    );
 }
 
 /// Lane TEX: the asset entries and bindings (docs/assets.md), in files, ops and the wire form.

@@ -118,11 +118,16 @@ fn route_row(ui: &Ui, t: &Theme, v: &MatrixView, cell: usize, rect: Rect, out: &
     let painter = ui.painter();
     let source_w = t.size.modulation.route_source_width;
     let y = rect.center().y;
+    // Lane VIA: a route with a via says so after its source.
+    let shown = match v.via(cell) {
+        Some((_, via)) => format!("{source} \u{d7}{via}"),
+        None => source.clone(),
+    };
     label(
         ui,
         painter,
         pos2(rect.left(), y),
-        source,
+        &shown,
         t,
         c.text.label,
         source_w,
@@ -202,7 +207,10 @@ fn route_row(ui: &Ui, t: &Theme, v: &MatrixView, cell: usize, rect: Rect, out: &
             out.push(Intent::Unroute(route.clone()));
             ui.close();
         }
+        // Lane VIA: a second source that scales the route.
+        super::matrix::via_menu(ui, v, cell, &route, out);
     });
+    let via = v.via(cell).map(|(_, name)| name.to_owned());
     if hit.hovered() || hit.dragged() {
         out.hovered = Some(if audio {
             Hovered {
@@ -224,7 +232,12 @@ fn route_row(ui: &Ui, t: &Theme, v: &MatrixView, cell: usize, rect: Rect, out: &
                     glyph::SEND
                 ),
                 value: signed_percent(depth),
-                modulation: "drag to set the depth, double-click to remove".to_owned(),
+                modulation: match &via {
+                    Some(via) => format!(
+                        "scaled by {via}: at 0 it adds nothing, at full the whole depth; drag to set the depth, double-click to remove"
+                    ),
+                    None => "drag to set the depth, double-click to remove".to_owned(),
+                },
             }
         });
     }

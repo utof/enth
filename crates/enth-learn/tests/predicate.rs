@@ -240,8 +240,9 @@ fn forms(spec: &ParamSpec, v: f32) -> Vec<String> {
 }
 
 /// `Patch::init()` with one module of each of `kinds` (id [`id_for`]`(kind, 1)`) added where it is missing. One patch
-/// cannot hold every listed kind since INT-S2a listed S2a's: seven are global effects and five voice effects, against
-/// `MAX_FX` and `MAX_VOICE_FX` of 4. So each check builds the patch its addresses need.
+/// cannot hold every listed kind since INT-S2a listed S2a's: five are voice effects, against `MAX_VOICE_FX` of 4 (and
+/// seven global effects outgrew `MAX_FX` until lane VIA raised it to 8). So each check builds the patch its addresses
+/// need.
 fn patch_with(kinds: &[ModuleKind]) -> Patch {
     let mut p = Patch::init();
     for &kind in kinds {
@@ -279,11 +280,11 @@ fn the_listed_kinds_outgrow_one_patch() {
             section.max_len()
         );
     }
-    let fx = CATALOGUE
+    let voice_fx = CATALOGUE
         .iter()
-        .filter(|m| !m.hidden && m.section == enth_patch::Section::Fx)
+        .filter(|m| !m.hidden && m.section == enth_patch::Section::VoiceFx)
         .count();
-    assert!(fx > enth_patch::model::MAX_FX);
+    assert!(voice_fx > enth_patch::model::MAX_VOICE_FX);
 }
 
 /// Acceptance (docs/phase-3.md, PLY): every unit form the CLI accepts parses in a predicate, and the predicate reads

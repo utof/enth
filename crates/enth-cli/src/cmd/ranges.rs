@@ -11,6 +11,9 @@
 //! `(pitch - 60) / 120` (notes 0 to 127; the engine's `key` follows the sounding pitch, so a pitch bend takes it
 //! further, up to 96 semitones either way, which the figures leave out). A route from a bypassed modulator adds nothing, a bypassed destination
 //! module is not played, and an audio route is no move along a range at all: the compiler's own rules.
+//!
+//! A route with a **via** (lane VIA, ADR-0009) adds `((depth / 100) · source) · via`: its swing is the product of the
+//! two sources' swings (the lowest and highest of the four products of their ends), and a bypassed via silences it.
 
 use std::collections::BTreeSet;
 
@@ -66,6 +69,38 @@ fn source_on(p: &Patch, src: &ModSource) -> bool {
     }
 }
 
+/// Whether route `r` plays: its source and its via (lane VIA), if it has one.
+fn route_on(p: &Patch, r: &Route) -> bool {
+    source_on(p, &r.src) && p.via_of(r).is_none_or(|v| source_on(p, v))
+}
+
+/// The ends of route `r`'s factor (its source, times its via when it has one) and the swing in words.
+fn route_ends(p: &Patch, r: &Route) -> (f32, f32, String) {
+    let (lo, hi, swing) = ends(p, &r.src);
+    let Some(via) = p.via_of(r) else {
+        return (lo, hi, swing);
+    };
+    let (c, d, via_swing) = ends(p, via);
+    let corners = [lo * c, lo * d, hi * c, hi * d];
+    let (a, b) = (
+        corners.into_iter().fold(f32::INFINITY, f32::min),
+        corners.into_iter().fold(f32::NEG_INFINITY, f32::max),
+    );
+    (
+        a,
+        b,
+        format!(
+            "{} ({} {swing} times the via {via} {via_swing})",
+            range_text(a, b),
+            r.src
+        ),
+    )
+}
+
+fn range_text(a: f32, b: f32) -> String {
+    format!("{}..{}", round4(f64::from(a)), round4(f64::from(b)))
+}
+
 /// The bypassed module that owns `dst`, if it is: its parameters are not played.
 fn destination_off(p: &Patch, dst: &ParamAddr) -> Option<String> {
     match dst.target() {
@@ -114,15 +149,20 @@ struct Alone<'p> {
 
 fn alone<'p>(p: &'p Patch, r: &Route) -> Result<Alone<'p>, String> {
     let (spec, base, n0) = control(p, &r.dst)?;
-    let (lo, hi, swing) = ends(p, &r.src);
-    if !source_on(p, &r.src) {
+    let (lo, hi, swing) = route_ends(p, r);
+    let off = if source_on(p, &r.src) {
+        p.via_of(r).filter(|v| !source_on(p, v))
+    } else {
+        Some(&r.src)
+    };
+    if let Some(off) = off {
         return Ok(Alone {
             spec,
             from: base,
             to: base,
             clamped: false,
             swing,
-            note: Some(format!("{} is bypassed: the route adds nothing", r.src)),
+            note: Some(format!("{off} is bypassed: the route adds nothing")),
         });
     }
     let depth = r.depth / 100.0;
@@ -142,6 +182,7 @@ pub fn route(p: &Patch, r: &Route) -> RouteOut {
     let mut out = RouteOut {
         route: format!("{} -> {}", r.src, r.dst),
         depth: f64::from(r.depth),
+        via: p.via_of(r).map(ToString::to_string),
         swing: None,
         from: None,
         to: None,
@@ -181,26 +222,28 @@ struct Reach<'p, 'r> {
 
 fn reach<'p>(p: &'p Patch, dst: &ParamAddr) -> Option<Reach<'p, 'p>> {
     let (spec, base, n0) = control(p, dst).ok()?;
-    // The terms the compiler keeps: a non-zero depth from a playing source.
+    // The terms the compiler keeps: a non-zero depth from a playing source (and a playing via, lane VIA).
     let terms: Vec<&Route> = p
         .routes
         .iter()
-        .filter(|r| &r.dst == dst && r.depth != 0.0 && source_on(p, &r.src))
+        .filter(|r| &r.dst == dst && r.depth != 0.0 && route_on(p, r))
         .collect();
     if terms.len() < 2 {
         return None;
     }
+    // Each distinct source (a via is one too) is taken at either end; a term reads its source and its via.
     let mut sources: Vec<&ModSource> = Vec::new();
+    let mut place = |s: &'p ModSource| -> usize {
+        sources.iter().position(|x| *x == s).unwrap_or_else(|| {
+            sources.push(s);
+            sources.len() - 1
+        })
+    };
     let mut index = Vec::with_capacity(terms.len());
     for r in &terms {
-        let i = sources
-            .iter()
-            .position(|s| **s == r.src)
-            .unwrap_or_else(|| {
-                sources.push(&r.src);
-                sources.len() - 1
-            });
-        index.push(i);
+        let i = place(&r.src);
+        let v = p.via_of(r).map(&mut place);
+        index.push((i, v));
     }
     let swings: Vec<(f32, f32)> = sources
         .iter()
@@ -212,19 +255,26 @@ fn reach<'p>(p: &'p Patch, dst: &ParamAddr) -> Option<Reach<'p, 'p>> {
     let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
     if sources.len() <= MAX_CORNERS {
         // Every corner: each source at one end, the sum made as the engine makes it.
+        let at = |corner: u32, i: usize| {
+            let (lo, hi) = swings[i];
+            if corner >> i & 1 == 1 { hi } else { lo }
+        };
         for corner in 0u32..1 << sources.len() {
             let mut n = n0;
-            for (r, &i) in terms.iter().zip(&index) {
-                let (lo, hi) = swings[i];
-                n += r.depth / 100.0 * if corner >> i & 1 == 1 { hi } else { lo };
+            for (r, &(i, v)) in terms.iter().zip(&index) {
+                let x = r.depth / 100.0 * at(corner, i);
+                n += match v {
+                    Some(v) => x * at(corner, v),
+                    None => x,
+                };
             }
             low = low.min(n);
             high = high.max(n);
         }
     } else {
         let (mut l, mut h) = (n0, n0);
-        for (r, &i) in terms.iter().zip(&index) {
-            let (lo, hi) = swings[i];
+        for r in &terms {
+            let (lo, hi, _) = route_ends(p, r);
             let (a, b) = (r.depth / 100.0 * lo, r.depth / 100.0 * hi);
             l += a.min(b);
             h += a.max(b);
@@ -267,9 +317,9 @@ pub fn combined_of<'r>(p: &Patch, routes: impl IntoIterator<Item = &'r Route>) -
         .collect()
 }
 
-/// The routes of `after` (the patch after every op) that `ops` touched: a route, depth or unroute op names their
-/// destination; a `set` sets their destination or their source's `polarity`; an `enable` switches their source or
-/// destination module. With the combined range of each such destination that more than one route moves.
+/// The routes of `after` (the patch after every op) that `ops` touched: a route, depth, via or unroute op names their
+/// destination; a `set` sets their destination or their source's `polarity`; an `enable` switches their source, via
+/// or destination module. With the combined range of each such destination that more than one route moves.
 pub fn touched(after: &Patch, ops: &[Op]) -> (Vec<RouteOut>, Vec<CombinedOut>) {
     let mut dsts: BTreeSet<String> = BTreeSet::new();
     let mut modules: BTreeSet<String> = BTreeSet::new();
@@ -278,7 +328,7 @@ pub fn touched(after: &Patch, ops: &[Op]) -> (Vec<RouteOut>, Vec<CombinedOut>) {
             Op::InsertRoute { route, .. } => {
                 dsts.insert(route.dst.to_string());
             }
-            Op::SetDepth { route, .. } | Op::RemoveRoute { route } => {
+            Op::SetDepth { route, .. } | Op::RemoveRoute { route } | Op::SetVia { route, .. } => {
                 dsts.insert(route.dst.to_string());
             }
             Op::SetParam { addr, .. } => {
@@ -301,6 +351,7 @@ pub fn touched(after: &Patch, ops: &[Op]) -> (Vec<RouteOut>, Vec<CombinedOut>) {
         .filter(|r| {
             dsts.contains(&r.dst.to_string())
                 || matches!(&r.src, ModSource::Module(id) if modules.contains(id.as_str()))
+                || matches!(after.via_of(r), Some(ModSource::Module(id)) if modules.contains(id.as_str()))
                 || r.dst
                     .module_id()
                     .is_some_and(|id| modules.contains(id.as_str()))
@@ -399,6 +450,52 @@ mod tests {
         assert_eq!(
             (f2.from.as_deref(), f2.to.as_deref()),
             (Some("2.2kHz"), Some("725.7Hz"))
+        );
+    }
+
+    #[test]
+    fn a_via_scales_the_swing_and_reaches_the_reported_ends() {
+        // Lane VIA: a square LFO into f1 via macro 2 held at 1, and a velocity route via the same macro.
+        let mut p = patch(&format!(
+            r#"[{FORMANT}, {{"add": "lfo", "id": "lfo1", "params": {{"shape": "square", "rate": "20Hz"}}}},
+                {{"route": "lfo1 -> formant1.f1", "depth": "-30%", "via": "macro2"}},
+                {{"route": "env2 -> formant1.f1", "depth": "10%"}},
+                {{"macro": 2, "to": 1}}]"#
+        ));
+        let lfo = route(&p, the_route(&p, "lfo1 -> formant1.f1"));
+        assert_eq!(lfo.via.as_deref(), Some("macro2"));
+        assert_eq!(
+            lfo.swing.as_deref(),
+            Some("-1..1 (lfo1 -1..1 times the via macro2 0..1)")
+        );
+        let a = alone(&p, the_route(&p, "lfo1 -> formant1.f1")).unwrap();
+        let got = played(&p, "formant1.f1", 60, 1.0, 0.3);
+        // The envelope adds its 10 % at sustain; the LFO alone at its ends would be `a`. Together, as reported:
+        let both = combined(&p, &"formant1.f1".parse().unwrap()).unwrap();
+        let spec = a.spec;
+        assert_eq!(show(Some(spec), highest(&got)), both.high);
+        // With the macro at 0 the route adds nothing: only the envelope moves f1.
+        p.macros[1].value = 0.0;
+        let got = played(&p, "formant1.f1", 60, 1.0, 0.3);
+        let env = alone(&p, the_route(&p, "env2 -> formant1.f1")).unwrap();
+        assert_eq!(got.last().unwrap().to_bits(), env.to.to_bits());
+        // A bypassed via: the route adds nothing, and says why.
+        let mut q = patch(&format!(
+            r#"[{FORMANT}, {{"add": "lfo", "id": "lfo1"}}, {{"add": "adsr", "id": "env3"}},
+                {{"route": "lfo1 -> formant1.f1", "depth": "30%", "via": "env3"}},
+                {{"enable": "env3", "to": false}}]"#
+        ));
+        let out = route(&q, the_route(&q, "lfo1 -> formant1.f1"));
+        assert_eq!(out.from, out.to);
+        assert_eq!(
+            out.note.as_deref(),
+            Some("env3 is bypassed: the route adds nothing")
+        );
+        q.vias.clear();
+        assert!(
+            route(&q, the_route(&q, "lfo1 -> formant1.f1"))
+                .note
+                .is_none()
         );
     }
 

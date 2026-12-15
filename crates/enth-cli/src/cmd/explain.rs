@@ -689,6 +689,69 @@ fn audio_routes_paragraph(subject: &Subject, patch: &Patch) -> String {
     t
 }
 
+/// The routes with a via (lane VIA, ADR-0009) that touch what is explained: those into a parameter, or those a module
+/// is the source, destination or via of; each with what its depth does at full via and how the via scales it. Empty
+/// when there are none, so every other explanation reads as it did.
+fn vias_paragraph(subject: &Subject, patch: &Patch) -> String {
+    use enth_patch::addr::ModSource;
+    if patch.vias.is_empty() {
+        return String::new();
+    }
+    let with_via = |r: &&enth_patch::Route| patch.via_of(r).is_some();
+    let (routes, lead): (Vec<&enth_patch::Route>, &str) = match subject {
+        Subject::Param {
+            addr: Some(addr), ..
+        } => (
+            patch
+                .routes
+                .iter()
+                .filter(|r| &r.dst == addr)
+                .filter(with_via)
+                .collect(),
+            "Routes into it that a second source scales (their via):",
+        ),
+        Subject::Whole {
+            module: Some(id), ..
+        } => (
+            patch
+                .routes
+                .iter()
+                .filter(with_via)
+                .filter(|r| {
+                    let is =
+                        |s: Option<&ModSource>| matches!(s, Some(ModSource::Module(m)) if m == id);
+                    r.dst.module_id() == Some(id) || is(Some(&r.src)) || is(patch.via_of(r))
+                })
+                .collect(),
+            "Routes of this module with a via (a second source that scales the route), or that it is the via of:",
+        ),
+        _ => return String::new(),
+    };
+    if routes.is_empty() {
+        return String::new();
+    }
+    let mut t = format!("\n{lead}\n");
+    for r in routes {
+        let route = super::ranges::route(patch, r);
+        let _ = writeln!(
+            t,
+            "  {} via {} at {}%: depth x {} x {} swings {}{}",
+            route.route,
+            route.via.as_deref().unwrap_or_default(),
+            crate::out::round4(f64::from(r.depth)),
+            r.src,
+            route.via.as_deref().unwrap_or_default(),
+            route.swing.as_deref().unwrap_or("-"),
+            match (&route.from, &route.to, &route.note) {
+                (_, _, Some(note)) => format!("; {note}"),
+                (Some(from), Some(to), None) => format!(", taking {} from {from} to {to}", r.dst),
+                _ => String::new(),
+            }
+        );
+    }
+    t
+}
+
 /// What a `spectrum` module's two spectra are (lane SPC): each as the list `enth get` prints and in plain words, the
 /// macros that shape both, and where `morph` sits. Empty for any other subject.
 fn spectra_paragraph(subject: &Subject, patch: &Patch) -> String {
@@ -853,6 +916,7 @@ fn explain_out(
     if let Some(patch) = patch {
         text.push_str(&spectra_paragraph(subject, patch));
         text.push_str(&audio_routes_paragraph(subject, patch));
+        text.push_str(&vias_paragraph(subject, patch));
     }
     if let Some(m) = &measured {
         text.push_str(&measured_paragraph(m, whole));

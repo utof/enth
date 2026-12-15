@@ -27,7 +27,8 @@ use crate::ops::{Op, apply};
 /// modules `b` does not have (the amplitude envelope last), modules `a` does not have, the amplitude envelope, the
 /// order inside each section, module values, enabled flags and labels, `b`'s asset bindings, the built-in `voice` and
 /// `master`, routes in
-/// `b`'s summation order, macros, slots, metadata. Identical patches give `Some(vec![])`.
+/// `b`'s summation order (each with `b`'s via, lane VIA), macros, slots, metadata. Identical patches give
+/// `Some(vec![])`.
 ///
 /// An editor preset load is built on it (`Session::load_preset` in `enth-session`): one history entry with these
 /// ops. The CLI's `diff` command uses it too.
@@ -261,6 +262,14 @@ fn plan(a: &Patch, b: &Patch, strip_routes: bool) -> Option<Vec<Op>> {
                 index: i,
                 route: r.clone(),
             })?,
+        }
+        // Lane VIA: b's via, once the route is in place.
+        let want = b.via_of(r);
+        if w.cur.via_of(r) != want {
+            w.push(Op::SetVia {
+                route: route_addr(r),
+                via: want.cloned(),
+            })?;
         }
     }
     // 9. Macros, slots, metadata.

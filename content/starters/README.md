@@ -10,9 +10,9 @@ menu; the patches, the CLI and the plugin play them all.
 
 | Patch | For | Voices | Macros (1 to 4) | Pressure / timbre |
 | --- | --- | --- | --- | --- |
-| `sung-lead` | a sung line: `glottis` into a `vocal` formant filter | 1, legato, 70 ms glide | Vowel, Breath, Effort, Vibrato | pressure: effort and level; timbre: vowel |
+| `sung-lead` | a sung line: `glottis` into a `vocal` formant filter | 1, legato, 70 ms glide | Vowel, Breath, Effort, Vibrato (also the mod wheel) | pressure: effort, level and vibrato; timbre: vowel |
 | `choir-pad` | slow choir chords: one `pad` (PADsynth) voice per note | 8 | Vowel, Ensemble, Brightness, Swell | pressure: brightness and level; timbre: vowel |
-| `morph-lead` | a lead moving between two measured spectra (`spectrum`) | 1, legato, 45 ms glide | Morph (also the mod wheel), Tone, Edge, Attack | none |
+| `morph-lead` | a lead moving between two measured spectra (`spectrum`) | 1, legato, 45 ms glide | Morph (also the mod wheel), Tone, Edge, Attack, Chorus | none |
 | `bent-bass` | a bass for scoops and bends: saw, sine sub, filter, then drive | 1, legato | Edge, Sub, Pluck, Tone | none |
 | `bell-glass` | struck bells under a glass of free partials (`modal`, `partials`) | 12 | Hardness, Damping, Inharmonic, Size | none |
 | `mallet` | a mallet on a free-free bar (`modal`) over a tuned tube (`comb`) | 12 | Position, Damping, Stiffness, Body | none |
@@ -61,14 +61,18 @@ loudness of the note's window; "peak" is the sample peak. No macro end made the 
 **sung-lead** (saved 0.5, 0.2, 0.4, 0.3)
 
 - **Vowel**: the formants slide in a straight line from [u] (300, 870, 2240 Hz) through about [ʊ] to [ɑ] (730, 1090,
-  2440 Hz), as written in the routes. Spectral centroid 276 to 677 Hz; level -23.3 to -19.4 LUFS (it rises with the
+  2440 Hz), as written in the routes. Spectral centroid 276 to 676 Hz; level -23.3 to -19.4 LUFS (it rises with the
   vowel; 3.9 LU at C4, more at higher notes).
-- **Breath**: the noise between the harmonics, -36.0 to -26.4 dB under them; level flat (0.0 LU).
+- **Breath**: the noise between the harmonics, -35.9 to -26.3 dB under them; level flat (0.0 LU).
 - **Effort**: lax and breathy at 0 (glottis Rd 1.7), pressed at 1 (Rd 0.55), the glottis level and tilt moving with
-  it. H1-H2 +5.0 to -7.8 dB, centroid 339 to 525 Hz; level -25.2, -21.6 at 0.5, -22.4 at 1 (a pressed glottis has less
+  it. H1-H2 +5.0 to -7.9 dB, centroid 339 to 525 Hz; level -25.2, -21.6 at 0.5, -22.4 at 1 (a pressed glottis has less
   power, so the level peaks in the middle).
-- **Vibrato**: a fixed 5.4 Hz vibrato of ±7 cents plus the glottis's slower, irregular flutter: pitch deviation 4.6 to
-  24.3 cents RMS (8.3 to 46.5 cents half peak-to-peak); level flat.
+- **Vibrato** (and the mod wheel and pressure, added; lane VIA): how deep a 5.4 Hz vibrato goes, through a route's via
+  (`lfo1 -> glottis1.fine via env2`; env2 holds its sustain, which the macro drives 60 %, the wheel and pressure 40 %
+  each, summed and clamped), plus a little of the glottis's irregular flutter. The 5.4 Hz component 0.4 to 32 cents
+  (half peak-to-peak, a sine fit to the pitch track), pitch deviation 2.1 to 24.9 cents RMS; with the macro at 0, the
+  wheel or pressure at full gives 21 cents, all three at full 54; level flat. (Before lane VIA the macro moved only
+  the flutter, and the 5.4 Hz vibrato stayed at about 6 cents at every setting.)
 - Onset: two one-shot MSEGs at each note-on bring the voice in between 24 and 84 ms while a frication burst (the
   vocal filter's consonant noise at 4.5 kHz) and extra breath fall away: in the first 40 ms the 3-8 kHz band is 10 dB
   under the whole, against 39 dB under it in the sustain. A legato C4 to G4 glides 10 % to 90 % in 58 ms.
@@ -83,14 +87,18 @@ loudness of the note's window; "peak" is the sample peak. No macro end made the 
 - **Swell**: the attack 0.7 to 4 s and the release 1.8 to 6 s: time to come within 6 dB of the sustain 305 to 1220 ms,
   release to -30 dB 655 to 2130 ms.
 
-**morph-lead** (saved 0, 0.5, 0.2, 0)
+**morph-lead** (saved 0, 0.5, 0.2, 0, 0.3)
 
 - **Morph** (and the mod wheel, added): spectrum A (harmonic 3 strong, 4 weak) to B (4 strong, 3 weak). Harmonic 3 at
-  0, -1.4, -26.9 dB of the strongest at 0, 0.5, 1; harmonic 4 at -43.6, -3.7, -0.7 dB; level within 0.4 LU.
-- **Tone**: a low-pass 400 Hz to 4 kHz: energy above 2 kHz -37.3 to -14.6 dB; level jumps 2.7 LU between 0 and 0.25,
+  0, -1.5, -26.9 dB of the strongest at 0, 0.5, 1; harmonic 4 at -43.6, -3.6, -0.7 dB; level within 0.4 LU.
+- **Tone**: a low-pass 400 Hz to 4 kHz: energy above 2 kHz -37.2 to -14.6 dB; level jumps 2.7 LU between 0 and 0.25,
   flat after.
-- **Edge**: the filter's drive and resonance: above 2 kHz -23.9 to -14.9 dB, centroid 615 to 767 Hz; level +2.8 LU.
-- **Attack**: the amplitude attack 6 to 658 ms (rise to -3 dB measured 4 to 366 ms); a note takes it at its start.
+- **Edge**: the filter's drive and resonance: above 2 kHz -23.9 to -14.9 dB, centroid 615 to 768 Hz; level +2.8 LU.
+- **Attack**: the amplitude attack 6 to 658 ms (rise to -3 dB measured 4 to 374 ms); a note takes it at its start.
+- **Chorus** (lane VIA: a fifth global effect, before the ending): a stereo chorus (0.8 Hz, depth 40 %, 9 ms), its mix
+  0 to 50 %: side against mid -12.8 to -9.2 dB, left-right correlation 0.92 to 0.80; level -21.9 to -24.1 LUFS (the
+  chorus's output is the dry plus the taps halved, so a wetter mix is quieter; a compensation on the source would
+  change how hard Edge drives the filter, so it is left).
 
 **bent-bass** (saved 0.3, 0.5, 0.3, 0.4)
 

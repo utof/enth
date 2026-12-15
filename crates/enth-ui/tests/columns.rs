@@ -366,7 +366,7 @@ fn beside_the_lesson_pane_no_card_of_the_p1_default_is_cut() {
     assert_eq!(card_overflow(&h), Vec::new());
 }
 
-/// The maximum patch (4 generators, 4 voice effects, 4 effects, 8 modulators) scrolls in every layout; beside every
+/// The maximum patch (4 generators, 4 voice effects, 8 effects, 8 modulators) scrolls in every layout; beside every
 /// column it scrolls down only.
 #[test]
 fn beside_every_column_the_maximum_patch_scrolls_down_only() {

@@ -64,6 +64,7 @@ pub const CODES: &[&str] = &[
     "asset_in_use",
     "no_asset_input",
     "bad_asset",
+    "via_on_audio_route",
 ];
 
 /// What went wrong. See the [module docs](self); every variant has a stable [`code`](Self::code), a one-line
@@ -304,6 +305,12 @@ pub enum PatchError {
         /// What is wrong.
         message: String,
     },
+    /// A via on an audio route (lane VIA, ADR-0009): an audio route's depth is a share of a generator's signal, not a
+    /// modulation a second source could scale. Code `via_on_audio_route`.
+    ViaOnAudioRoute {
+        /// The route, `src -> dst`.
+        route: String,
+    },
 }
 
 /// The error of applying an [`Op`](crate::ops::Op); the same type as every other patch error.
@@ -368,6 +375,7 @@ impl PatchError {
             PatchError::AssetInUse { .. } => "asset_in_use",
             PatchError::NoAssetInput { .. } => "no_asset_input",
             PatchError::BadAsset { .. } => "bad_asset",
+            PatchError::ViaOnAudioRoute { .. } => "via_on_audio_route",
         }
     }
 
@@ -468,6 +476,9 @@ impl PatchError {
                 format!("'{id}' is a {} module, which plays no asset", kind.key())
             }
             PatchError::BadAsset { message } => message.clone(),
+            PatchError::ViaOnAudioRoute { route } => {
+                format!("{route} is an audio route, which takes no via")
+            }
         }
     }
 
@@ -575,6 +586,10 @@ impl PatchError {
                 "assets go to the asset kinds (`attack`, `grain`)".to_owned()
             }
             PatchError::BadAsset { .. } => "see docs/assets.md for the entry's shape and caps".to_owned(),
+            PatchError::ViaOnAudioRoute { .. } => {
+                "scale an audio input with its module's own amount (wt's pm_index or am), and route a modulator to that"
+                    .to_owned()
+            }
         }
     }
 

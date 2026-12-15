@@ -391,8 +391,13 @@ impl Tuning {
                 _ => false,
             };
             if moves {
+                // Lane VIA: a route's via is part of how it moves the pitch (its settings too); a route without one
+                // reads as it always did.
+                let via = p.via_of(r).map_or_else(String::new, |v| {
+                    format!(" via {v} ({})", source_settings(p, v))
+                });
                 t.movers.push(format!(
-                    "route {} -> {} {} % ({})",
+                    "route {} -> {} {} % ({}){via}",
                     r.src,
                     r.dst,
                     r.depth,
@@ -670,6 +675,41 @@ mod tests {
  "voice_fx":[{{"id":"string1","kind":"string","params":{{{string}}}}}{extra}],
  "modulators":[{{"id":"env1","kind":"adsr","params":{{"attack":0,"sustain":100}}}}]}}"#
         ))
+    }
+
+    #[test]
+    fn a_routes_via_is_part_of_its_pitch_move() {
+        // Lane VIA: vibrato into a string's pitch (its semi), scaled by the mod wheel, then by macro 2 (its value counts).
+        let mut p = plucked("", "");
+        let lfo = enth_patch::ModuleInstance::new(
+            enth_patch::ModuleId::new("lfo1").unwrap(),
+            enth_patch::ModuleKind::Lfo,
+        );
+        p.modulators.push(lfo);
+        p.routes.push(enth_patch::Route {
+            src: "lfo1".parse().unwrap(),
+            dst: "string1.semi".parse().unwrap(),
+            depth: 5.0,
+        });
+        let plain = Tuning::of(&p);
+        assert!(!plain.plays_the_notes());
+        let addr: enth_patch::RouteAddr = "lfo1 -> string1.semi".parse().unwrap();
+        let mut wheel = p.clone();
+        wheel.vias.insert(addr.clone(), ModSource::ModWheel);
+        let w = Tuning::of(&wheel);
+        assert!(!w.plays_the_notes());
+        let d = w.differences(&plain);
+        assert_eq!(d.len(), 2, "{d:?}");
+        assert!(
+            d[0].starts_with("new or changed: route lfo1 -> string1.semi 5 % (lfo ")
+                && d[0].ends_with(") via modwheel ()"),
+            "{d:?}"
+        );
+        let mut m2 = p.clone();
+        m2.vias.insert(addr, "macro2".parse().unwrap());
+        m2.macros[1].value = 0.25;
+        let d = Tuning::of(&m2).differences(&w);
+        assert!(d[0].ends_with("via macro2 (value 0.25)"), "{d:?}");
     }
 
     #[test]

@@ -1,9 +1,15 @@
 //! The modulation overview: one row per routed destination, one column per source that has routes, each cell the
 //! route's depth. A cell drag is one gesture of `SetDepth`s (on an empty cell it creates the route); a double-click
 //! removes the route. It is the same data the CLI prints.
+//!
+//! A route's **via** (lane VIA, ADR-0009), a second source that scales it, shows as a small `×` in the grid cell's
+//! corner (its hover names the via) and as `× <via>` after the source in the route list; the right-click menu has **Scale by**, the sources a route
+//! can take as its via (only global ones for a global target), and **Not scaled** to take it away. Each choice is one
+//! [`Intent::SetVia`] (one undo step).
 
 use egui::{Align2, Rect, Ui, pos2};
-use enth_patch::{ModSource, ParamAddr, Patch, RouteAddr, Section};
+use enth_patch::catalogue::Rate;
+use enth_patch::{MacroIndex, ModSource, ParamAddr, Patch, RouteAddr, Section};
 
 use super::region_ui;
 use crate::Theme;
@@ -31,6 +37,14 @@ pub struct MatrixView {
     /// Score rings on cells, row-major (a Recreate round's route rows, lane RUI; from the editor's overlay): empty
     /// outside a round.
     pub scores: Vec<(usize, Score)>,
+    /// The cells whose route has a via (lane VIA), with the via and its name, in cell order.
+    pub vias: Vec<(usize, ModSource, String)>,
+    /// The sources a route can be scaled by (lane VIA): the enabled modulators in patch order, then velocity, key, the
+    /// mod wheel, pressure, timbre and the eight macros, each with its name and whether it has one value per voice.
+    pub via_choices: Vec<(ModSource, String, bool)>,
+    /// Per row of `targets`: the target is global (an effect's, `master.*`, a global LFO's), so only a global source
+    /// can scale a route into it.
+    pub global: Vec<bool>,
 }
 
 impl MatrixView {
@@ -60,15 +74,45 @@ impl MatrixView {
         }
         let mut depths = vec![0.0; targets.len() * sources.len()];
         let mut routes = Vec::with_capacity(patch.routes.len());
+        let mut vias = Vec::new();
         for r in &patch.routes {
             let row = targets.iter().position(|(a, _)| *a == r.dst);
             let col = sources.iter().position(|(s, _)| *s == r.src);
             if let (Some(row), Some(col)) = (row, col) {
-                depths[row * sources.len() + col] = r.depth;
-                routes.push(row * sources.len() + col);
+                let cell = row * sources.len() + col;
+                depths[cell] = r.depth;
+                routes.push(cell);
+                if let Some(via) = patch.via_of(r) {
+                    vias.push((cell, via.clone(), source_name(patch, via)));
+                }
             }
         }
         routes.sort_unstable();
+        vias.sort_unstable_by_key(|(cell, _, _)| *cell);
+        let global = targets
+            .iter()
+            .map(|(a, _)| patch.target_rate(a.target()) == Some(Rate::Global))
+            .collect();
+        let builtins = [
+            ModSource::Velocity,
+            ModSource::Key,
+            ModSource::ModWheel,
+            ModSource::Pressure,
+            ModSource::Timbre,
+        ]
+        .into_iter()
+        .chain((0..8).filter_map(|i| MacroIndex::new(i).map(ModSource::Macro)));
+        let via_choices = patch
+            .modulators
+            .iter()
+            .filter(|m| m.enabled)
+            .map(|m| ModSource::Module(m.id.clone()))
+            .chain(builtins)
+            .map(|src| {
+                let voice = patch.source_rate(&src) == Some(Rate::Voice);
+                (src.clone(), source_name(patch, &src), voice)
+            })
+            .collect();
         MatrixView {
             sources,
             targets,
@@ -76,7 +120,18 @@ impl MatrixView {
             depths,
             routes,
             scores: Vec::new(),
+            vias,
+            via_choices,
+            global,
         }
+    }
+
+    /// The via of the route in `cell` (lane VIA), with its name.
+    pub fn via(&self, cell: usize) -> Option<(&ModSource, &str)> {
+        self.vias
+            .iter()
+            .find(|(c, _, _)| *c == cell)
+            .map(|(_, v, n)| (v, n.as_str()))
     }
 
     /// The same view with `score` asked of every route (a Recreate round's rings, lane RUI).
@@ -104,6 +159,66 @@ impl MatrixView {
             .find(|(c, _)| *c == cell)
             .map(|(_, s)| *s)
     }
+}
+
+/// The **Scale by** submenu of the route in `cell` (lane VIA): the sources it can take as its via, the current one
+/// ticked, and **Not scaled** when it has one. Nothing for an audio route or an empty cell.
+pub(super) fn via_menu(
+    ui: &mut Ui,
+    v: &MatrixView,
+    cell: usize,
+    route: &RouteAddr,
+    out: &mut Intents,
+) {
+    let row = cell / v.sources.len().max(1);
+    if v.audio[row] || !v.routes.contains(&cell) {
+        return;
+    }
+    let current = v.via(cell).map(|(src, _)| src.clone());
+    ui.menu_button("Scale by", |ui| {
+        for (src, name, voice) in &v.via_choices {
+            if v.global[row] && *voice {
+                continue;
+            }
+            let on = current.as_ref() == Some(src);
+            if ui
+                .selectable_label(on, format!("Scale by {name}"))
+                .on_hover_text(format!(
+                    "{name} scales the route: at 0 it adds nothing, at full it adds its whole depth"
+                ))
+                .clicked()
+            {
+                if !on {
+                    out.push(Intent::SetVia {
+                        route: route.clone(),
+                        via: Some(src.clone()),
+                    });
+                }
+                ui.close();
+            }
+        }
+        if current.is_some() {
+            ui.separator();
+            if ui.button("Not scaled").clicked() {
+                out.push(Intent::SetVia {
+                    route: route.clone(),
+                    via: None,
+                });
+                ui.close();
+            }
+        }
+    });
+}
+
+/// The via mark in a grid cell's corner (lane VIA): `×` in the modulation colour.
+fn paint_via(ui: &Ui, t: &Theme, rect: Rect) {
+    ui.painter().text(
+        pos2(rect.right() - t.space.hairline, rect.top()),
+        Align2::RIGHT_TOP,
+        "\u{d7}",
+        t.text.label.clone(),
+        t.color.accent.modulation,
+    );
 }
 
 /// Generators (audio routes) and modulators in patch order, then velocity, key, the mod wheel, macros by index,
@@ -198,6 +313,17 @@ impl<'a> Matrix<'a> {
                 dst: v.targets[row].0.clone(),
             };
             let before = v.depths[index];
+            // Lane VIA: the via mark and the Scale by menu.
+            let cell = match v.via(index) {
+                Some((_, name)) => {
+                    paint_via(&ui, t, cell.rect);
+                    cell.clone().on_hover_text(format!(
+                        "Scaled by {name}: at 0 it adds nothing, at full the whole depth"
+                    ))
+                }
+                None => cell.clone(),
+            };
+            cell.context_menu(|ui| via_menu(ui, v, index, &route, out));
             if cell.double_clicked() {
                 if before != 0.0 {
                     out.push(Intent::Unroute(route));

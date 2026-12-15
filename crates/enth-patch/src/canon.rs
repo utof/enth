@@ -62,6 +62,12 @@
 //! assets has no such part, so its hashes are what they always were. The canonical form keeps only the bindings of
 //! enabled modules and the entries they play, relabelled with the new ids, and a module's asset id enters its
 //! colour. Provenance (`name`, `source`, `licence`) only enters [`identical`].
+//!
+//! **Vias (lane VIA, ADR-0009).** A patch with a route that has a via appends, after the routes and any asset part,
+//! `vias`, the count of routes with a via, then each one's route index and its via source (encoded as a route source
+//! is); a patch without one has no such part. The canonical form keeps the vias of the routes it keeps, under the new
+//! ids, drops a route whose via is a disabled module (it contributes nothing), and makes a via part of its route's
+//! label and of the twin test, with a via module's colour refined by the routes it scales.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -69,7 +75,7 @@ use std::sync::Arc;
 use enth_params::ParamSpec;
 use sha2::{Digest, Sha256};
 
-use crate::addr::{ModSource, ModuleId, ParamAddr, Target};
+use crate::addr::{ModSource, ModuleId, ParamAddr, RouteAddr, Target};
 use crate::asset::Assets;
 use crate::catalogue::{MACRO_VALUE, MASTER_PARAMS, ModuleKind, OscParam, VOICE_PARAMS};
 use crate::file::SCHEMA;
@@ -248,6 +254,8 @@ fn encode(p: &Patch, magic: &[u8], full: bool) -> Vec<u8> {
     if !p.assets.is_empty() {
         encode_assets(&mut e, &p.assets);
     }
+    // Lane VIA: likewise only a patch with a via has this part (its tag starts with another byte than `assets`).
+    encode_vias(&mut e, p);
     if full {
         e.str(&p.engine);
         e.str(&p.meta.name);
@@ -297,6 +305,29 @@ fn encode_assets(e: &mut Enc, assets: &Assets) {
     for (module, id) in &assets.uses {
         e.str(module.as_str());
         e.0.extend_from_slice(&id.0);
+    }
+}
+
+/// The via part of a hash (lane VIA): nothing for a patch whose routes have no via, else `vias`, the count, and per
+/// route with a via its index in `routes` and its via source.
+fn encode_vias(e: &mut Enc, p: &Patch) {
+    if p.vias.is_empty() {
+        return;
+    }
+    let with: Vec<(usize, &ModSource)> = p
+        .routes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| p.via_of(r).map(|v| (i, v)))
+        .collect();
+    if with.is_empty() {
+        return;
+    }
+    e.0.extend_from_slice(b"vias");
+    e.u32(with.len());
+    for (i, via) in with {
+        e.u32(i);
+        encode_src(e, via);
     }
 }
 
@@ -354,6 +385,50 @@ struct Edge {
     dst: Dst,
     param: &'static str,
     depth_bits: u32,
+    /// The route's via (lane VIA), if it has one.
+    via: Option<Src>,
+}
+
+/// A built-in or module source as a canonical [`Src`], or `None` for a module that is not a kept node (disabled or
+/// missing).
+fn canon_src(src: &ModSource, index: &BTreeMap<&ModuleId, usize>) -> Option<Src> {
+    Some(match src {
+        ModSource::Module(id) => Src::Node(*index.get(id)?),
+        ModSource::Velocity => Src::Velocity,
+        ModSource::Key => Src::Key,
+        ModSource::ModWheel => Src::ModWheel,
+        ModSource::Macro(i) => Src::Macro(i.get() as u8),
+        ModSource::Pressure => Src::Pressure,
+        ModSource::Timbre => Src::Timbre,
+    })
+}
+
+/// A source's constant end colour, or the node it names.
+fn src_end(src: Src) -> End {
+    match src {
+        Src::Node(n) => End::Node(n),
+        Src::Velocity => End::Const(0x5C0_0001),
+        Src::Key => End::Const(0x5C0_0002),
+        Src::ModWheel => End::Const(0x5C0_0003),
+        Src::Macro(i) => End::Const(0x5C0_0100 + u64::from(i)),
+        Src::Pressure => End::Const(0x5C0_0004),
+        Src::Timbre => End::Const(0x5C0_0005),
+    }
+}
+
+/// A canonical source back as a route source, with `id_of` naming nodes.
+fn mod_source(src: Src, id_of: &impl Fn(usize) -> ModuleId) -> ModSource {
+    match src {
+        Src::Node(n) => ModSource::Module(id_of(n)),
+        Src::Velocity => ModSource::Velocity,
+        Src::Key => ModSource::Key,
+        Src::ModWheel => ModSource::ModWheel,
+        Src::Macro(i) => {
+            ModSource::Macro(crate::addr::MacroIndex::new(usize::from(i)).expect("a macro index"))
+        }
+        Src::Pressure => ModSource::Pressure,
+        Src::Timbre => ModSource::Timbre,
+    }
 }
 
 impl Edge {
@@ -376,12 +451,23 @@ impl Edge {
                 Dst::Node(n) => Dst::Node(sw(n)),
                 other => other,
             },
+            via: match self.via {
+                Some(Src::Node(n)) => Some(Src::Node(sw(n))),
+                other => other,
+            },
             ..self.clone()
         }
     }
 
     fn label(&self) -> u64 {
-        mix(mix_str(0x1ABE1, self.param), u64::from(self.depth_bits))
+        let label = mix(mix_str(0x1ABE1, self.param), u64::from(self.depth_bits));
+        // Lane VIA: a route with a via is told apart by it (a built-in by its constant, a module by a marker; the
+        // module's own colour comes through `Graph::vias`). Without one the label is what it always was.
+        match self.via.map(src_end) {
+            None => label,
+            Some(End::Const(c)) => mix(mix(label, 0x71A), c),
+            Some(End::Node(_)) => mix(mix(label, 0x71A), 0x71A_0D3),
+        }
     }
 }
 
@@ -408,6 +494,8 @@ struct Graph<'a> {
     edges: Vec<Edge>,
     out: Vec<Vec<(u64, End)>>,
     inn: Vec<Vec<(u64, End)>>,
+    /// Per node: the routes it is the via of (lane VIA), as (label, source end, destination end).
+    vias: Vec<Vec<(u64, End, End)>>,
 }
 
 impl<'a> Graph<'a> {
@@ -470,17 +558,16 @@ impl<'a> Graph<'a> {
             if r.depth == 0.0 {
                 continue;
             }
-            let src = match &r.src {
-                ModSource::Module(id) => match index.get(id) {
-                    Some(&n) => Src::Node(n),
+            let Some(src) = canon_src(&r.src, &index) else {
+                continue;
+            };
+            // Lane VIA: a route whose via is a disabled module contributes nothing, like one from a disabled source.
+            let via = match p.via_of(r) {
+                None => None,
+                Some(v) => match canon_src(v, &index) {
+                    Some(v) => Some(v),
                     None => continue,
                 },
-                ModSource::Velocity => Src::Velocity,
-                ModSource::Key => Src::Key,
-                ModSource::ModWheel => Src::ModWheel,
-                ModSource::Macro(i) => Src::Macro(i.get() as u8),
-                ModSource::Pressure => Src::Pressure,
-                ModSource::Timbre => Src::Timbre,
             };
             let dst = match r.dst.target() {
                 Target::Module(id) => match index.get(id) {
@@ -495,10 +582,12 @@ impl<'a> Graph<'a> {
                 dst,
                 param: r.dst.param(),
                 depth_bits: r.depth.to_bits(),
+                via,
             });
         }
         let mut out = vec![Vec::new(); nodes.len()];
         let mut inn = vec![Vec::new(); nodes.len()];
+        let mut vias = vec![Vec::new(); nodes.len()];
         for e in &edges {
             let label = e.label();
             let dst_end = match e.dst {
@@ -506,20 +595,15 @@ impl<'a> Graph<'a> {
                 Dst::Voice => End::Const(0xD57_0001),
                 Dst::Master => End::Const(0xD57_0002),
             };
-            let src_end = match e.src {
-                Src::Node(n) => End::Node(n),
-                Src::Velocity => End::Const(0x5C0_0001),
-                Src::Key => End::Const(0x5C0_0002),
-                Src::ModWheel => End::Const(0x5C0_0003),
-                Src::Macro(i) => End::Const(0x5C0_0100 + u64::from(i)),
-                Src::Pressure => End::Const(0x5C0_0004),
-                Src::Timbre => End::Const(0x5C0_0005),
-            };
+            let src_end = src_end(e.src);
             if let Src::Node(n) = e.src {
                 out[n].push((label, dst_end));
             }
             if let Dst::Node(n) = e.dst {
                 inn[n].push((label, src_end));
+            }
+            if let Some(Src::Node(n)) = e.via {
+                vias[n].push((label, src_end, dst_end));
             }
         }
         Graph {
@@ -528,6 +612,7 @@ impl<'a> Graph<'a> {
             edges,
             out,
             inn,
+            vias,
         }
     }
 
@@ -570,6 +655,23 @@ impl<'a> Graph<'a> {
                     h = mix(h, 2);
                     for x in side(&self.inn[v]) {
                         h = mix(h, x);
+                    }
+                    // Lane VIA: only a node that is some route's via has this part.
+                    if !self.vias[v].is_empty() {
+                        let mut xs: Vec<u64> = self.vias[v]
+                            .iter()
+                            .map(|&(label, a, b)| {
+                                mix(
+                                    mix(label, Self::end_colour(a, colours)),
+                                    Self::end_colour(b, colours),
+                                )
+                            })
+                            .collect();
+                        xs.sort_unstable();
+                        h = mix(h, 3);
+                        for x in xs {
+                            h = mix(h, x);
+                        }
                     }
                     h
                 })
@@ -696,6 +798,7 @@ fn build(g: &Graph<'_>, orders: &[Vec<usize>; 4]) -> (Patch, Vec<u8>) {
         }
     }
     let id_of = |n: usize| new_id[n].clone().expect("every node is placed");
+    let mut vias: BTreeMap<RouteAddr, ModSource> = BTreeMap::new();
     let mut routes: Vec<Route> = g
         .edges
         .iter()
@@ -705,21 +808,21 @@ fn build(g: &Graph<'_>, orders: &[Vec<usize>; 4]) -> (Patch, Vec<u8>) {
                 Dst::Voice => Target::Voice,
                 Dst::Master => Target::Master,
             };
-            Route {
-                src: match e.src {
-                    Src::Node(n) => ModSource::Module(id_of(n)),
-                    Src::Velocity => ModSource::Velocity,
-                    Src::Key => ModSource::Key,
-                    Src::ModWheel => ModSource::ModWheel,
-                    Src::Macro(i) => ModSource::Macro(
-                        crate::addr::MacroIndex::new(usize::from(i)).expect("a macro index"),
-                    ),
-                    Src::Pressure => ModSource::Pressure,
-                    Src::Timbre => ModSource::Timbre,
-                },
+            let route = Route {
+                src: mod_source(e.src, &id_of),
                 dst: ParamAddr::new(target, e.param).expect("the key came from an address"),
                 depth: f32::from_bits(e.depth_bits),
+            };
+            if let Some(via) = e.via {
+                vias.insert(
+                    RouteAddr {
+                        src: route.src.clone(),
+                        dst: route.dst.clone(),
+                    },
+                    mod_source(via, &id_of),
+                );
             }
+            route
         })
         .collect();
     routes.sort_by(|a, b| {
@@ -756,6 +859,7 @@ fn build(g: &Graph<'_>, orders: &[Vec<usize>; 4]) -> (Patch, Vec<u8>) {
         }),
         slots: core::array::from_fn(|_| None),
         assets: canonical_assets(g, &new_id),
+        vias,
     };
     let bytes = encode(&patch, MAGIC_CANON, false);
     (patch, bytes)
