@@ -51,8 +51,9 @@ impl Which {
     }
 }
 
-/// `<id>.a` or `<id>.b` naming a `spectrum` module of `patch`: the module's id and which spectrum. `None` for any
-/// other text, so callers fall back to a plain address.
+/// `<id>.a` or `<id>.b` naming a `spectrum` module of `patch` (or a `pad`, lane PAD, whose levels are the same
+/// parameters at the same indices): the module's id and which spectrum. `None` for any other text, so callers fall
+/// back to a plain address.
 #[must_use]
 pub fn group(patch: &Patch, text: &str) -> Option<(ModuleId, Which)> {
     let (id, key) = text.trim().rsplit_once('.')?;
@@ -63,7 +64,7 @@ pub fn group(patch: &Patch, text: &str) -> Option<(ModuleId, Which)> {
     };
     let id = ModuleId::new(id).ok()?;
     let (_, m) = patch.find(&id)?;
-    (m.kind == ModuleKind::Spectrum).then_some((id, which))
+    matches!(m.kind, ModuleKind::Spectrum | ModuleKind::Pad).then_some((id, which))
 }
 
 /// The level of harmonic `k` (1-based) of `which` in a `spectrum` module's values (its default when missing).
@@ -276,6 +277,47 @@ mod tests {
         assert_eq!(group(&p, "spectrum2.a"), None);
         assert_eq!(group(&p, "osc1.a"), None);
         assert_eq!(group(&p, "spectrum1.morph"), None);
+    }
+
+    /// Lane PAD: a `pad`'s profiles are `spectrum`'s parameters at the same indices, so the same lists name them.
+    #[test]
+    fn a_group_names_a_pad_module_too() {
+        let mut p = Patch::init();
+        let kind = ModuleKind::Pad;
+        let index = p.section(kind.section()).len();
+        apply(
+            &mut p,
+            &Op::AddModule {
+                at: Position {
+                    section: kind.section(),
+                    index,
+                },
+                module: ModuleInstance::new(ModuleId::new("pad1").unwrap(), kind),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            group(&p, "pad1.b"),
+            Some((ModuleId::new("pad1").unwrap(), Which::B))
+        );
+        let values = ModuleKind::Pad.defaults();
+        assert_eq!(
+            text(&values, Which::A),
+            text(&ModuleKind::Spectrum.defaults(), Which::A)
+        );
+        let ops = set_ops(
+            &ModuleId::new("pad1").unwrap(),
+            Which::B,
+            &[-6.0; SPECTRUM_HARMONICS],
+        );
+        for op in &ops {
+            apply(&mut p, op).unwrap();
+        }
+        let (_, m) = p.find(&ModuleId::new("pad1").unwrap()).unwrap();
+        assert_eq!(
+            text(&m.values, Which::B),
+            ["-6"; SPECTRUM_HARMONICS].join(" ")
+        );
     }
 
     #[test]

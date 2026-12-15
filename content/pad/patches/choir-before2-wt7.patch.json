@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "engine": "0.4.0",
+  "meta": {
+    "name": "choir pad, before 2, wt x7",
+    "description": "Choir pad, 'ah' morphing to 'oo' from 1 to 4 s (lane PAD's kit): a wt with 7 unison copies per note spread across the stereo field.",
+    "tags": [
+      "pad",
+      "kit"
+    ]
+  },
+  "voice": {
+    "mode": "poly",
+    "polyphony": 8.0,
+    "glide": 0.0,
+    "glide_mode": "always",
+    "pan": 0.0,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": 0.0
+  },
+  "generators": [
+    {
+      "id": "wt1",
+      "kind": "wt",
+      "params": {
+        "table": "formant",
+        "position": 46.0,
+        "warp": "off",
+        "warp_amount": 0.0,
+        "semi": 0.0,
+        "fine": 0.0,
+        "level": 100.0,
+        "pm": 100.0,
+        "pm_index": 1.0,
+        "am": 100.0,
+        "feedback": 0.0,
+        "unison": 7.0,
+        "detune": 30.0,
+        "blend": 100.0,
+        "spread": 80.0,
+        "phase_mode": "reset",
+        "phase": 0.0,
+        "seed": 0.0
+      }
+    }
+  ],
+  "voice_fx": [],
+  "fx": [],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 250.0,
+        "decay": 300.0,
+        "sustain": 100.0,
+        "release": 700.0,
+        "velocity": 0.0
+      }
+    }
+  ],
+  "routes": [],
+  "macros": [
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    }
+  ],
+  "slots": {}
+}
