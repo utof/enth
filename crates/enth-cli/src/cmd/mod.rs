@@ -21,6 +21,7 @@ pub(crate) mod phrase;
 mod ranges;
 pub(crate) mod rpp;
 mod rpp_audition;
+mod rpp_automate;
 mod rpp_check;
 mod sound;
 pub(crate) mod spectrum;

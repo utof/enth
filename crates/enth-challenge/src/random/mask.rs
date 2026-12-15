@@ -559,11 +559,12 @@ fn module_visibility(
         | ModuleKind::Spectrum
         | ModuleKind::Safety
         | ModuleKind::Glottis
-        // Lane SNP's hidden `partials`: the same placeholder; lane RES's hidden `modal` too.
+        // Lane SNP's hidden `partials`: the same placeholder; lane RES's hidden `modal` and lane STR's `string` too.
         | ModuleKind::Partials
         | ModuleKind::Modal
         // Lane PAD's hidden `pad`: the same placeholder.
-        | ModuleKind::Pad => Visibility::Observable,
+        | ModuleKind::Pad
+        | ModuleKind::String => Visibility::Observable,
     }
 }
 

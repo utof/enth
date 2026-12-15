@@ -9,6 +9,7 @@ exit: 0
   "notes": [],
   "overall": {
     "flags": [],
+    "notes": "kept",
     "penalty": "<num>",
     "reward": "<num>",
     "score": "<num>",
@@ -24,12 +25,13 @@ exit: 0
   "reference": "[TMP]/start.patch.json",
   "reference_score": {
     "flags": [],
+    "notes": "kept",
     "penalty": "<num>",
     "reward": "<num>",
     "score": "<num>",
     "verdict": "ok"
   },
-  "schema": "enth.phrase-judge/1",
+  "schema": "enth.phrase-judge/2",
   "target": {
     "decoded": "WAV, 32-bit, 48000 Hz, stereo",
     "file": "[TMP]/mix.wav",
@@ -45,9 +47,11 @@ exit: 0
       "flags": [],
       "level_db": "<num>",
       "name": "scoop",
-      "other_source": "a second source is present: a harmonic family near <num> Hz (an estimate, found in <num> % of the frames) holds <num> % of the band's energy; the played partials still hold more (<num> %)",
+      "other_source": "a second source is present: a harmonic family near <num> Hz (an estimate, found in <num> % of the frames) holds <num> % of the band's energy; the played partials still hold more (<num> %); <num> of the window's <num> partial readings (<num> %) are left out as shared with it (either source may have made them)",
+      "processing": false,
       "reference_distance": "<num>",
       "role": "reward",
+      "shared": "<num>",
       "start_s": "<num>"
     },
     {
@@ -58,9 +62,11 @@ exit: 0
       "flags": [],
       "level_db": "<num>",
       "name": "singer",
-      "other_source": "another source may dominate here: <num> % of the band's energy lies between the played partials, <num> % on them; a harmonic family near <num> Hz (an estimate, found in <num> % of the frames) holds <num> % of the band's energy; <num> partials it shares with the played notes are left out of the distance (either source may have made them)",
+      "other_source": "another source may dominate here: <num> % of the band's energy lies between the played partials, <num> % on them; a harmonic family near <num> Hz (an estimate, found in <num> % of the frames) holds <num> % of the band's energy; <num> of the window's <num> partial readings (<num> %) are left out as shared with it (either source may have made them)",
+      "processing": false,
       "reference_distance": "<num>",
       "role": "reward",
+      "shared": "<num>",
       "start_s": "<num>"
     },
     {
@@ -71,8 +77,10 @@ exit: 0
       "flags": [],
       "level_db": "<num>",
       "name": "fall",
+      "processing": false,
       "reference_distance": "<num>",
       "role": "reward",
+      "shared": "<num>",
       "start_s": "<num>"
     }
   ]

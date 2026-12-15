@@ -238,9 +238,9 @@ local function build()
           local now = X.read(track, fx)
           check("apply-takes-patch", took and now.patch == b_text, now.fingerprint)
           local rec = slurp(result.base .. ".exchange.json")
-          -- Lane EXC: the record says what was applied (enth.exchange/2), so `enth rpp check --exchange` can use it.
+          -- Lane EXC: the record says what was applied (enth.exchange/3 since lane ENV), so `enth rpp check --exchange` can use it.
           check("record-updated", rec:find('"fingerprint":"' .. now.fingerprint .. '"', 1, true) ~= nil
-            and rec:find('"schema":"enth.exchange/2"', 1, true) ~= nil and rec:find('"event":"apply"', 1, true) ~= nil
+            and rec:find('"schema":"enth.exchange/3"', 1, true) ~= nil and rec:find('"event":"apply"', 1, true) ~= nil
             and rec:find('"applied":{"wrote":"' .. result.wrote .. '","before":"' .. result.before .. '","exact":true,"forced":false}', 1, true) ~= nil
             and rec:find('"host_params":[0]', 1, true) ~= nil, rec)
           data("live-fingerprint-b", now.fingerprint)

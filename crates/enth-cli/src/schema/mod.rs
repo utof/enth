@@ -17,6 +17,7 @@ pub mod journal;
 pub mod lesson;
 pub mod phrase;
 pub mod rpp_audition;
+pub mod rpp_automate;
 pub mod spectrum;
 pub mod types;
 
@@ -36,6 +37,7 @@ pub use journal::*;
 pub use lesson::*;
 pub use phrase::*;
 pub use rpp_audition::*;
+pub use rpp_automate::*;
 pub use spectrum::*;
 pub use types::*;
 
@@ -134,10 +136,18 @@ pub mod ids {
     pub const RPP_EXPORT: &str = "enth.rpp-export/2";
     /// `enth rpp apply` (lane PRF; /2 as `rpp-list/2`).
     pub const RPP_APPLY: &str = "enth.rpp-apply/2";
-    /// `enth rpp audition` (lane CAP; /2, lane EXC: the instance as `rpp-list/2`).
-    pub const RPP_AUDITION: &str = "enth.rpp-audition/2";
-    /// `enth rpp check` (lane EXC): whether an audition's clips still stand for the project.
-    pub const RPP_CHECK: &str = "enth.rpp-check/1";
+    /// `enth rpp audition` (lane CAP; /2, lane EXC: the instance as `rpp-list/2`; /3, lane ENV: `time0_s` and
+    /// `played`).
+    pub const RPP_AUDITION: &str = "enth.rpp-audition/3";
+    /// The audition records before lane ENV, which `enth rpp check` still reads.
+    pub const RPP_AUDITION_2: &str = "enth.rpp-audition/2";
+    /// `enth rpp check` (lane EXC; /2, lane ENV: `played_now`): whether an audition's clips still stand for the
+    /// project.
+    pub const RPP_CHECK: &str = "enth.rpp-check/2";
+    /// `enth rpp automate` (lane ENV): a performance's macro moves written as the instance's envelopes.
+    pub const RPP_AUTOMATE: &str = "enth.rpp-automate/1";
+    /// What `enth rpp automate --live` writes for the "enth: write automation" action (lane ENV).
+    pub const RPP_AUTOMATION: &str = "enth.rpp-automation/1";
     /// `enth spectrum` (lane SNP).
     pub const SPECTRUM: &str = "enth.spectrum/1";
     /// `enth journal` (lane JRN): one decision, a line of the journal file.
@@ -154,12 +164,13 @@ pub mod ids {
     pub const JOURNAL_FORGET: &str = "enth.journal-forget/1";
     /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).
     pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
-    /// `enth phrase judge` (lane PHR).
-    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/1";
-    /// `enth phrase rank` (lane PHR).
-    pub const PHRASE_RANK: &str = "enth.phrase-rank/1";
-    /// `enth phrase refine` (lane PHR).
-    pub const PHRASE_REFINE: &str = "enth.phrase-refine/1";
+    /// `enth phrase judge` (lane PHR; `/2` lane JDG: the notes guard's knowledge, shared and processing per window,
+    /// the drowning bound of a protect window).
+    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/2";
+    /// `enth phrase rank` (lane PHR; `/2` lane JDG, as the judge's).
+    pub const PHRASE_RANK: &str = "enth.phrase-rank/2";
+    /// `enth phrase refine` (lane PHR; `/2` lane JDG: `free.macro_base`, the drowning bound).
+    pub const PHRASE_REFINE: &str = "enth.phrase-refine/2";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -492,6 +503,18 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::RPP_CHECK,
         describes: "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
         generate: gen_schema::<RppCheckOut>,
+    },
+    Entry {
+        name: "rpp-automate",
+        id: ids::RPP_AUTOMATE,
+        describes: "the output of enth rpp automate (a performance's macro moves written as an instance's automation envelopes in a copy of a REAPER project: the range, the joins, the points kept)",
+        generate: gen_schema::<RppAutomateOut>,
+    },
+    Entry {
+        name: "rpp-automation",
+        id: ids::RPP_AUTOMATION,
+        describes: "what enth rpp automate --live writes for REAPER's \"enth: write automation\" action (<fx-guid>.automation.json: the range and the new points per macro)",
+        generate: gen_schema::<RppAutomationPlan>,
     },
     Entry {
         name: "spectrum",

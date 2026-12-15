@@ -62,6 +62,8 @@ exit: 3
     "rpp-apply",
     "rpp-audition",
     "rpp-check",
+    "rpp-automate",
+    "rpp-automation",
     "spectrum",
     "journal-entry",
     "journal-withdraw",

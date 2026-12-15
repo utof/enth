@@ -7780,5 +7780,273 @@ expression: reserved
     "section": "generators",
     "tier": "advanced",
     "time_based": false
+  },
+  {
+    "desc": "A plucked or struck string per voice that the voice's own sound excites: guitar, harp and piano-like notes that ring at the note, with a decay time, damping, stiffness and a pick position.",
+    "id_prefix": "string",
+    "index": 28,
+    "key": "string",
+    "name": "String",
+    "params": [
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "The string's pitch in semitones from the played note (from middle C when keytrack is 0 %).",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "semi",
+        "kind": {
+          "k": null,
+          "max": 48.0,
+          "min": -48.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Semitones",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "semitones"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "How much the string follows the played note: 100 % rings each note at its pitch, 0 % holds one pitch, a fixed string every note plucks.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "keytrack",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Key tracking",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 1.0,
+        "default_text": "1ms",
+        "desc": "How long the string takes the voice's sound after each note starts (then a 1 ms fade): the default 1 ms turns any sound into a pluck; the top (10 s) takes all of it, much louder on a held tone.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "strike",
+        "kind": {
+          "k": null,
+          "max": 10000.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Strike",
+        "perceptual": "envelope.attack_ms",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 3000.0,
+        "default_text": "3s",
+        "desc": "How long the string rings: the time its fundamental takes to fall 60 dB, the same at every pitch.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "decay",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "ms"
+      },
+      {
+        "default": 30.0,
+        "default_text": "30%",
+        "desc": "How much faster the high partials die than the fundamental: 0 % rings bright as a wire, 100 % dull as nylon or a muted string.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "damping",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Damping",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Sharpens the high partials as a stiff piano string's: 0 % is a harmonic string, 50 % a piano's middle, 100 % a short bass string's clang.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "stiffness",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Stiffness",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Where the string is plucked, from the end (0 %, every partial) toward the middle (50 %, the even-numbered partials silent, hollow); a fifth silences every fifth partial.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "position",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Position",
+        "perceptual": "spectrum.odd_even_ratio",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "How much of the string is heard: at 0 % the input passes unchanged; lower values blend the dry pluck back in.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "mix",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Mix",
+        "perceptual": null,
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "percent"
+      },
+      {
+        "default": -10.0,
+        "default_text": "-10dB",
+        "desc": "The string's level in dB: at 0 dB a one-sample click of full scale rings at about full scale; longer plucks ring louder.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "gain",
+        "kind": {
+          "k": null,
+          "max": 24.0,
+          "min": -80.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Gain",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "db"
+      },
+      {
+        "default": 20000.0,
+        "default_text": "20kHz",
+        "desc": "A low-pass on what plucks the string: low is a soft finger or felt hammer, high a hard pick; 20 kHz leaves the pluck as it is.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "excite",
+        "kind": {
+          "k": null,
+          "max": 20000.0,
+          "min": 100.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Excite",
+        "perceptual": "spectrum.centroid_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "intermediate",
+        "unit": "hz"
+      }
+    ],
+    "section": "voice_fx",
+    "tier": "advanced",
+    "time_based": false
   }
 ]

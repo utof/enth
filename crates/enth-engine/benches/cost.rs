@@ -133,6 +133,7 @@ fn reference(p: common::Prepared) -> f32 {
 #[bench::partials(args = (ModuleKind::Partials,), setup = kind, config = common::budget(109_896_000))]
 #[bench::modal(args = (ModuleKind::Modal,), setup = kind, config = common::budget(141_357_000))]
 #[bench::pad(args = (ModuleKind::Pad,), setup = kind, config = common::budget(189_764_000))]
+#[bench::string(args = (ModuleKind::String,), setup = kind, config = common::budget(116_352_000))]
 fn module_kind(p: common::Prepared) -> f32 {
     common::render(p)
 }

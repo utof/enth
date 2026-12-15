@@ -927,6 +927,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Modal => numbered(patch, m, "modal resonator", n),
         // Lane PAD's hidden kind.
         ModuleKind::Pad => numbered(patch, m, "ensemble pad", n),
+        // Lane STR's hidden kind.
+        ModuleKind::String => numbered(patch, m, "plucked string", n),
     }
 }
 

@@ -345,6 +345,63 @@ expression: v
       },
       "type": "object"
     },
+    "PlayedOut": {
+      "additionalProperties": false,
+      "description": "What a saved project plays an instance over a window (lane ENV, 2026-12-15; `crate::rpp_played`).",
+      "properties": {
+        "envelopes": {
+          "description": "The instance's envelopes counted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fingerprint": {
+          "description": "`fnv1a64:` of what plays there: the instance's envelopes (identifier, active, range, automation items, and the\npoints that set its values in the window: the last before it, those inside, the first after; not their\nselection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,\nlength, loop, mute, offset, rate, takes, events; not selection, editor views or GUIDs), those sends and tracks'\nmutes, and the tempo. Audio items, other tracks' effects and envelopes, pooled automation items' contents are\nnot in it.",
+          "type": "string"
+        },
+        "from_s": {
+          "description": "The window (project seconds).",
+          "format": "double",
+          "type": "number"
+        },
+        "items": {
+          "description": "The MIDI items counted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "Their points counted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to_s": {
+          "description": "Its end.",
+          "format": "double",
+          "type": "number"
+        },
+        "tracks": {
+          "description": "The tracks whose MIDI counted (from 1): the instance's and those sending to it.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "from_s",
+        "to_s",
+        "fingerprint",
+        "envelopes",
+        "points",
+        "items",
+        "tracks"
+      ],
+      "type": "object"
+    },
     "RppInstanceOut": {
       "additionalProperties": false,
       "description": "An enth instance in a REAPER project (`enth rpp`).",
@@ -440,10 +497,10 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.rpp-audition/2",
+  "$id": "enth.rpp-audition/3",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.rpp-audition/2`: the project's patch and candidates, rendered by REAPER over one window, as clips.",
+  "description": "`enth.rpp-audition/3`: the project's patch and candidates, rendered by REAPER over one window, as clips. Version 3\n(lane ENV, 2026-12-15) adds `time0_s` and `played`; `enth rpp check` still reads version 2 records (without them).",
   "properties": {
     "clips": {
       "description": "One clip per patch and source, in the order heard (each source's patches side by side).",
@@ -493,6 +550,18 @@ expression: v
       ],
       "description": "The performance the clips were made against (`--receipt` or `--perf`; lane EXC), or null when none was given:\n`enth rpp check` then cannot say whether the playing changed since."
     },
+    "played": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlayedOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the project plays the instance over the window, as one fingerprint (lane ENV): its envelopes there, the\nMIDI that reaches it, the tempo. `enth rpp check` computes it again from the project, so a moved point or an\nedited note makes the clips stale without a new capture. Null in a version 2 record."
+    },
     "project": {
       "description": "The project read. It is never written: every render is of a copy.",
       "type": "string"
@@ -510,8 +579,8 @@ expression: v
       "description": "How REAPER was run."
     },
     "schema": {
-      "const": "enth.rpp-audition/2",
-      "description": "`enth.rpp-audition/2`.",
+      "const": "enth.rpp-audition/3",
+      "description": "`enth.rpp-audition/3`.",
       "type": "string"
     },
     "sources": {
@@ -524,6 +593,15 @@ expression: v
     "span": {
       "$ref": "#/$defs/HostSpanOut",
       "description": "The span asked for (project seconds)."
+    },
+    "time0_s": {
+      "default": null,
+      "description": "Where the performance's time 0 falls in every render, in seconds from the render's start (lane ENV): the\nreceipt's `window.start_s` less the window's start. Give it to `enth phrase` as `target_offset_s` or to\n`enth gesture` as `--target RENDER.wav@T`. Negative when the performance starts before the window (a note held\ninto the span from before it: give `--pre` the lead-in); null without a receipt of this span.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "window": {
       "$ref": "#/$defs/HostWindowOut",

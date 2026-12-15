@@ -93,6 +93,8 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Modal => "Modal",
         // Lane PAD's hidden kind.
         ModuleKind::Pad => "Pad",
+        // Lane STR's hidden kind.
+        ModuleKind::String => "String",
     }
 }
 
@@ -180,6 +182,10 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("pad", "odd_even", "Odd/ev"),
     ("pad", "phase_mode", "Mode"),
     ("pad", "width_scale", "Scale"),
+    // Lane STR's hidden `string` (no card of its own yet; the same).
+    ("string", "semi", "Semi"),
+    ("string", "keytrack", "Track"),
+    ("string", "stiffness", "Stiff"),
 ];
 
 /// Short item labels for segments and a stepped knob's value line: (kind, key, item key, label).

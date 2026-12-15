@@ -30,24 +30,26 @@ use enth_solver::search::{FAILED, FreeSet, Objective, SearchCfg, StopCause, sear
 use rayon::prelude::*;
 
 use super::audition::{Prepared, deliver, empty_source};
-use super::common::{as_array, changes};
+use super::common::{as_array, changes, show};
 use super::create::decode;
 use super::{Reply, Res, game, matching};
 use crate::error::{self, CliError};
 use crate::eval::Evaluator;
+use crate::judge::tuning::Tuning;
 use crate::judge::{
-    self, Against, Channel, Flag, Focus, Judgement, Partials, Reading, Role, Stereo, Verdict,
-    Voice, Window, WindowSpec, zoom,
+    self, Against, Channel, Flag, Focus, Judgement, Knowledge, Notes, Partials, Read, Reading,
+    Role, Stereo, Verdict, Voice, Window, WindowSpec, zoom,
 };
 use crate::listen::{self, Settings, View};
 use crate::patchio;
 use crate::perf::{MAX_DUR_S, Perf, PerfArgs, note_name};
 use crate::schema::{
-    CollisionOut, EvidenceOut, FamilyOut, FocusFile, FreeOut, GuardsOut, OtherOut, PerfRefFile,
-    PhraseFocusOut, PhraseFreeOut, PhraseJudgeOut, PhrasePerfOut, PhraseRankOut, PhraseRankedOut,
-    PhraseRefineOut, PhraseRefineSettingsOut, PhraseScoreOut, PhraseSpecFile, PhraseTargetOut,
-    PhraseWindowHeadOut, PhraseWindowOut, PinnedOut, ProtectOut, RefineWindowOut,
-    RenderSettingsOut, WindowBestOut, WindowDetailOut, WindowListenOut, ids,
+    CollisionOut, EvidenceOut, FamilyOut, FocusFile, FreeOut, GuardsOut, MacroBaseOut,
+    MacroSweepOut, OtherOut, OwnOut, PerfRefFile, PhraseFocusOut, PhraseFreeOut, PhraseJudgeOut,
+    PhrasePerfOut, PhraseRankOut, PhraseRankedOut, PhraseRefineOut, PhraseRefineSettingsOut,
+    PhraseScoreOut, PhraseSpecFile, PhraseTargetOut, PhraseWindowHeadOut, PhraseWindowOut,
+    PinnedOut, ProtectOut, RefineWindowOut, RenderSettingsOut, WindowBestOut, WindowDetailOut,
+    WindowListenOut, ids,
 };
 
 /// Windows a spec may hold.
@@ -64,6 +66,8 @@ const DEFAULT_TAIL_S: f64 = 0.3;
 /// Defaults of a window.
 const DEFAULT_BOUND_DB: f64 = 1.5;
 const DEFAULT_LEVEL_BOUND_DB: f64 = 1.0;
+/// A protect window's drowning bound (lane JDG): what the reward windows allow over the target's (3 dB).
+const DEFAULT_DROWN_BOUND_DB: f64 = judge::DROWN_DB;
 /// Parameter keys that move the notes: pinned in a refine unless named.
 const TUNING_KEYS: [&str; 2] = ["semi", "fine"];
 /// A distance counts as worse in a ranking's reasons beyond this (dB).
@@ -152,6 +156,11 @@ pub struct RefineArgs {
     /// Parameters that never move, comma-separated: addresses or module ids.
     #[arg(long, value_name = "LIST", value_delimiter = ',')]
     pub protect: Vec<String>,
+    /// Macro-driven parameters whose base value may move, comma-separated addresses (`filter1.cutoff`): the route,
+    /// its depth and the macro stay, so the macro sweeps from the new base (`free.macro_base` says what that does to
+    /// the musician's automation). Off by default: a macro-driven parameter is pinned.
+    #[arg(long, value_name = "LIST", value_delimiter = ',')]
+    pub macro_base: Vec<String>,
     /// The most renders, each playing the phrase once.
     #[arg(long, value_name = "N", default_value_t = DEFAULT_BUDGET)]
     pub budget: usize,
@@ -413,6 +422,8 @@ struct Loaded {
     seed: u64,
     reference: Option<(String, Patch)>,
     windows: Vec<Window>,
+    /// What is known of the target's instrument (the reference's tuning, the target's kind, effects after it).
+    knowledge: Knowledge,
     notes: Vec<String>,
 }
 
@@ -507,9 +518,16 @@ fn load(c: &Common, stdin: &str) -> Result<Loaded, CliError> {
         let weight = w.weight.unwrap_or(1.0);
         let bound = w.bound_db.unwrap_or(DEFAULT_BOUND_DB);
         let lbound = w.level_bound_db.unwrap_or(DEFAULT_LEVEL_BOUND_DB);
-        if !(weight.is_finite() && weight > 0.0 && bound >= 0.0 && lbound >= 0.0) {
+        let dbound = w.drown_bound_db.unwrap_or(DEFAULT_DROWN_BOUND_DB);
+        if !(weight.is_finite()
+            && weight > 0.0
+            && bound >= 0.0
+            && lbound >= 0.0
+            && dbound.is_finite()
+            && dbound >= 0.0)
+        {
             return Err(bad_spec(format!(
-                "window {name}: weight is above 0, bound_db and level_bound_db 0 or more"
+                "window {name}: weight is above 0, bound_db, level_bound_db and drown_bound_db 0 or more"
             )));
         }
         let (focus, contour) = focus_of(spec.focus.as_ref(), w.focus.as_ref(), has_notes, &name)?;
@@ -521,6 +539,7 @@ fn load(c: &Common, stdin: &str) -> Result<Loaded, CliError> {
             weight,
             bound_db: bound,
             level_bound_db: lbound,
+            drown_bound_db: dbound,
             focus,
         });
         contours.push(contour);
@@ -593,11 +612,31 @@ fn load(c: &Common, stdin: &str) -> Result<Loaded, CliError> {
     }
     let end_s = specs.iter().map(|s| s.end_s).fold(0.0, f64::max);
     let (target, decoded) = read_target(&target_path, offset, end_s)?;
+    let fx_after: Vec<String> = spec
+        .target_fx_after
+        .iter()
+        .flatten()
+        .map(|x| x.trim().to_owned())
+        .filter(|x| !x.is_empty())
+        .collect();
+    if !fx_after.is_empty() {
+        notes.push(format!(
+            "the target went through {} after the instrument (the spec says so): no patch render has it, so a distance includes what it adds; compare candidates with each other",
+            fx_after.join(", ")
+        ));
+    }
+    // The reference's tuning joins it where the reference is known (`sides`: refine's start when the spec has none).
+    let knowledge = Knowledge {
+        reference: None,
+        alone: signal == "track" || signal == "synth",
+        fx_after: fx_after.clone(),
+    };
     let target_out = PhraseTargetOut {
         file: patchio::show(&target_path),
         offset_s: offset,
         signal,
         decoded,
+        fx_after,
     };
     let perf_out = PhrasePerfOut {
         source: perf_source,
@@ -615,6 +654,7 @@ fn load(c: &Common, stdin: &str) -> Result<Loaded, CliError> {
         seed,
         reference,
         windows,
+        knowledge,
         notes,
     })
 }
@@ -702,6 +742,8 @@ fn render(l: &Loaded, ev: &Evaluator, patch: &Patch) -> Result<Stereo, CliError>
 struct Sides {
     against: Vec<Against>,
     reference: Option<(Stereo, Vec<Reading>)>,
+    /// The reference's tuning: what a candidate's notes are compared with before any estimate.
+    ref_tuning: Option<Tuning>,
 }
 
 fn sides(l: &Loaded, ev: &Evaluator, reference: Option<&Patch>) -> Result<Sides, CliError> {
@@ -714,16 +756,31 @@ fn sides(l: &Loaded, ev: &Evaluator, reference: Option<&Patch>) -> Result<Sides,
             "give \"reference\" in the spec or --reference (refine uses its start patch)",
         ));
     }
+    let ref_tuning = reference.map(Tuning::of);
+    let knowledge = Knowledge {
+        reference: ref_tuning.clone(),
+        ..l.knowledge.clone()
+    };
     let against: Vec<Against> = l
         .windows
         .par_iter()
         .map(|w| match w.spec.role {
-            Role::Reward => judge::against(w, &w.samples(&l.target), true),
+            Role::Reward => {
+                let r = ref_audio.as_ref().map(|a| w.samples(a));
+                judge::against(
+                    w,
+                    &w.samples(&l.target),
+                    Read::Rich {
+                        knowledge: &knowledge,
+                        reference: r.as_deref(),
+                    },
+                )
+            }
             Role::Protect => {
                 let r = ref_audio
                     .as_ref()
                     .unwrap_or_else(|| unreachable!("checked above"));
-                judge::against(w, &w.samples(r), false)
+                judge::against(w, &w.samples(r), Read::Plain)
             }
         })
         .collect();
@@ -731,7 +788,44 @@ fn sides(l: &Loaded, ev: &Evaluator, reference: Option<&Patch>) -> Result<Sides,
         let readings = readings(l, &against, &audio);
         (audio, readings)
     });
-    Ok(Sides { against, reference })
+    Ok(Sides {
+        against,
+        reference,
+        ref_tuning,
+    })
+}
+
+/// What a candidate's own patch says about its notes against the reference's (lane JDG): kept when its tuning is
+/// the reference's (or, without one, it plays the notes as written), else the estimate decides, with what differs.
+fn notes_of(s: &Sides, patch: &Patch) -> Notes {
+    let t = Tuning::of(patch);
+    match &s.ref_tuning {
+        Some(r) => {
+            let differs = t.differences(r);
+            if differs.is_empty() {
+                Notes::Kept
+            } else {
+                Notes::Estimate { differs }
+            }
+        }
+        None if t.plays_the_notes() => Notes::Kept,
+        None => Notes::Estimate {
+            differs: vec![
+                "no reference, and its own tuning does not play the notes as written (a layer off a whole octave, a glide or a pitch route)".to_owned(),
+            ],
+        },
+    }
+}
+
+/// Render `patch` over the phrase and judge it.
+fn judge_patch(
+    l: &Loaded,
+    s: &Sides,
+    ev: &Evaluator,
+    patch: &Patch,
+) -> Result<Judgement, CliError> {
+    let audio = render(l, ev, patch)?;
+    Ok(judgement(l, s, &audio, notes_of(s, patch)))
 }
 
 fn readings(l: &Loaded, against: &[Against], audio: &Stereo) -> Vec<Reading> {
@@ -742,12 +836,13 @@ fn readings(l: &Loaded, against: &[Against], audio: &Stereo) -> Vec<Reading> {
         .collect()
 }
 
-fn judgement(l: &Loaded, s: &Sides, audio: &Stereo) -> Judgement {
+fn judgement(l: &Loaded, s: &Sides, audio: &Stereo, notes: Notes) -> Judgement {
     let r = readings(l, &s.against, audio);
     judge::verdict(
         &l.windows,
         r,
         s.reference.as_ref().map(|(_, r)| r.as_slice()),
+        notes,
     )
 }
 
@@ -760,12 +855,18 @@ fn flag_names(flags: &[Flag]) -> Vec<String> {
 }
 
 fn score_out(j: &Judgement) -> PhraseScoreOut {
+    let (notes, tuning_differs) = match &j.notes {
+        Notes::Kept => ("kept", Vec::new()),
+        Notes::Estimate { differs } => ("estimate", differs.clone()),
+    };
     PhraseScoreOut {
         score: j.score,
         reward: j.reward,
         penalty: j.penalty,
         verdict: j.verdict.name().to_owned(),
         flags: flag_names(&j.flags),
+        notes: notes.to_owned(),
+        tuning_differs,
     }
 }
 
@@ -875,6 +976,7 @@ fn window_out(
         cells: a.cells,
         scored: a.scored_cells,
         ambiguous: a.ambiguous,
+        masked: a.masked,
         evidence: a.evidence.as_ref().map(|e| EvidenceOut {
             grade: e.grade.name().to_owned(),
             on_share: e.on_share,
@@ -891,7 +993,17 @@ fn window_out(
                 share: f.share,
                 frames: f.frames,
                 shared_partials: f.shared_cells,
+                follows_under: f.follows,
             }),
+            own: o.own.as_ref().map(|x| OwnOut {
+                f0_hz: x.f0_hz,
+                share: x.share,
+                frames: x.frames,
+                under: x.under,
+                why: x.why.clone(),
+                made_after: x.made_after,
+            }),
+            processing: o.processing,
         }),
         guards: GuardsOut {
             level_db: r.level_db,
@@ -924,15 +1036,24 @@ fn window_out(
         evidence: a.evidence.as_ref().map(|e| e.words.clone()),
         another_source: a.other.as_ref().map(|o| o.dominates),
         other_source: a.other.as_ref().and_then(|o| o.words.clone()),
+        shared: (reward && w.follows_partials())
+            .then(|| a.ambiguous as f64 / a.cells.max(1) as f64),
+        processing: (reward && w.follows_partials())
+            .then(|| a.other.as_ref().is_some_and(|o| o.processing)),
         flags: flag_names(&v.flags),
-        protect: (w.spec.role == Role::Protect).then_some(ProtectOut {
-            bound_db: w.spec.bound_db,
-            level_bound_db: w.spec.level_bound_db,
-            ok: v.protect_ok,
-            penalty: v.penalty,
-        }),
+        protect: (w.spec.role == Role::Protect).then(|| protect_out(w, v)),
         listen: None,
         detail,
+    }
+}
+
+fn protect_out(w: &Window, v: &judge::WindowVerdict) -> ProtectOut {
+    ProtectOut {
+        bound_db: w.spec.bound_db,
+        level_bound_db: w.spec.level_bound_db,
+        drown_bound_db: w.spec.drown_bound_db,
+        ok: v.protect_ok,
+        penalty: v.penalty,
     }
 }
 
@@ -962,7 +1083,7 @@ fn judge_cmd(a: &JudgeArgs, stdin: &str) -> Res {
     let (s, audio, j) = game::with_workers(a.common.workers, || -> Result<_, CliError> {
         let s = sides(&l, &ev, l.reference.as_ref().map(|(_, p)| p))?;
         let audio = render(&l, &ev, &patch)?;
-        let j = judgement(&l, &s, &audio);
+        let j = judgement(&l, &s, &audio, notes_of(&s, &patch));
         Ok((s, audio, j))
     })??;
     let mut notes = l.notes.clone();
@@ -970,7 +1091,7 @@ fn judge_cmd(a: &JudgeArgs, stdin: &str) -> Res {
     let ref_score = s
         .reference
         .as_ref()
-        .map(|(ra, _)| score_out(&judgement(&l, &s, ra)));
+        .map(|(ra, _)| score_out(&judgement(&l, &s, ra, Notes::Kept)));
     let mut windows: Vec<PhraseWindowOut> = l
         .windows
         .iter()
@@ -1249,13 +1370,13 @@ fn rank_cmd(a: &RankArgs, stdin: &str) -> Res {
         let s = sides(&l, &ev, l.reference.as_ref().map(|(_, p)| p))?;
         let judged = patches
             .par_iter()
-            .map(|(_, p)| render(&l, &ev, p).map(|audio| judgement(&l, &s, &audio)))
+            .map(|(_, p)| judge_patch(&l, &s, &ev, p))
             .collect::<Vec<_>>();
         Ok((s, judged))
     })??;
     let judged: Vec<Judgement> = judged.into_iter().collect::<Result<_, _>>()?;
     let ref_score = s.reference.as_ref().map(|(ra, _)| {
-        let j = judgement(&l, &s, ra);
+        let j = judgement(&l, &s, ra, Notes::Kept);
         (score_out(&j), j)
     });
     // Not rejected before rejected, then by score to 0.01 dB, a flagged one after an unflagged one of that score,
@@ -1382,13 +1503,24 @@ fn reasons(
         for f in &v.flags {
             let text = match f {
                 Flag::NotesChanged => format!(
-                    "rejected: its notes moved in {name} (the partials sit {} cents from the performance{})",
+                    "rejected: its notes moved in {name} (the partials sit {} cents from the performance{}{})",
                     rd.pitch.map_or(0.0, |p| r1(p.offset_cents)),
                     if rd.pitch.is_some_and(|p| p.sub_octave) {
                         ", with a sub-octave"
                     } else {
                         ""
+                    },
+                    match &j.notes {
+                        judge::Notes::Estimate { differs } if !differs.is_empty() => {
+                            format!("; its tuning: {}", differs.join(", "))
+                        }
+                        _ => String::new(),
                     }
+                ),
+                Flag::Drowns if w.spec.role == Role::Protect => format!(
+                    "rejected: it drowns what plays with it in protect window {name} ({} dB more between the partials than the reference, its partials level-matched; bound {} dB)",
+                    rd.drown_db.map_or(0.0, r1),
+                    r1(w.spec.drown_bound_db)
                 ),
                 Flag::Drowns => format!(
                     "rejected: it drowns what else plays in {name} (between the partials, {} dB against the target's other sources there, its partials level-matched)",
@@ -1508,11 +1640,8 @@ struct PhraseObjective<'a> {
 
 impl PhraseObjective<'_> {
     fn one(&self, patch: &Patch) -> f64 {
-        match render(self.l, self.ev, patch) {
-            Ok(audio) => {
-                let j = judgement(self.l, self.s, &audio);
-                objective_of(&j)
-            }
+        match judge_patch(self.l, self.s, self.ev, patch) {
+            Ok(j) => objective_of(&j),
             Err(_) => FAILED,
         }
     }
@@ -1533,7 +1662,7 @@ impl Objective for PhraseObjective<'_> {
 fn refine_free(
     a: &RefineArgs,
     start: &Patch,
-) -> Result<(FreeSet, FreeOut, Vec<PinnedOut>), CliError> {
+) -> Result<(FreeSet, FreeOut, Vec<PinnedOut>, Vec<ParamAddr>), CliError> {
     let mask = random::observable(start, game::held());
     let tokens: Vec<&str> = a
         .free
@@ -1598,8 +1727,45 @@ fn refine_free(
             _ => None,
         })
         .collect();
+    // --macro-base: addresses only, each driven by a macro and not protected; they join the free set.
+    let mut bases: Vec<ParamAddr> = Vec::new();
+    for t in a
+        .macro_base
+        .iter()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+    {
+        if !t.contains('.') {
+            return Err(error::usage(
+                "bad_macro_base",
+                format!("--macro-base {t}: name a parameter's address"),
+                "name the macro-driven parameter by address (filter1.cutoff); its base moves, the route stays",
+            ));
+        }
+        for addr in matching::expand(t, start, &mask, None)? {
+            if !macro_driven.iter().any(|(d, _)| *d == addr) {
+                return Err(error::usage(
+                    "bad_macro_base",
+                    format!("--macro-base {addr}: no macro drives it"),
+                    "it is free without --macro-base when --free names it; --macro-base is for a parameter a macro route drives",
+                ));
+            }
+            if protected.contains(&addr) {
+                return Err(error::usage(
+                    "bad_macro_base",
+                    format!("--macro-base {addr}: --protect names it too"),
+                    "a parameter either stays (--protect) or its base moves (--macro-base); name it in one",
+                ));
+            }
+            named.push(addr.clone());
+            addrs.push(addr.clone());
+            bases.push(addr);
+        }
+    }
     addrs.sort();
     addrs.dedup();
+    bases.sort();
+    bases.dedup();
     let mut pinned = Vec::new();
     let mut keep = Vec::new();
     // A protected address stays listed even when it was not free anyway (an inaudible one, or one outside --free).
@@ -1614,7 +1780,10 @@ fn refine_free(
     for addr in addrs {
         let why = if protected.contains(&addr) {
             Some("protected".to_owned())
-        } else if let Some((_, m)) = macro_driven.iter().find(|(d, _)| *d == addr) {
+        } else if let Some((_, m)) = macro_driven
+            .iter()
+            .find(|(d, _)| *d == addr && !bases.contains(d))
+        {
             Some(format!("macro ({m} drives it)"))
         } else if TUNING_KEYS.contains(&addr.param()) && !named.contains(&addr) {
             Some("tuning".to_owned())
@@ -1633,7 +1802,7 @@ fn refine_free(
     let free = FreeSet::new(start, &keep).map_err(|e| {
         let mut err = game::from_search(&e);
         if matches!(e, enth_solver::search::SearchError::NoFreeParameters) {
-            "everything that can move is pinned (protected, macro-driven or tuning) or inaudible; name parameters with --free".clone_into(&mut err.0.hint);
+            "everything that can move is pinned (protected, macro-driven or tuning) or inaudible; name parameters with --free (--macro-base frees a macro-driven base)".clone_into(&mut err.0.hint);
         }
         err
     })?;
@@ -1648,7 +1817,98 @@ fn refine_free(
         categorical: free.categorical().len(),
         addrs: free.addrs().map(ToString::to_string).collect(),
     };
-    Ok((free, out, pinned))
+    // Only the bases the search can move (an inaudible one is not in the free set).
+    bases.retain(|b| free.addrs().any(|x| x == b));
+    Ok((free, out, pinned, bases))
+}
+
+/// The lowest and highest value macro `i` takes in the phrase: its patch value, then its moves before the end.
+fn played_range(l: &Loaded, p: &Patch, i: enth_patch::MacroIndex) -> [f64; 2] {
+    let end = l.windows.iter().map(|w| w.spec.end_s).fold(0.0, f64::max);
+    let start = f64::from(p.macros[i.get()].value);
+    l.perf
+        .controls
+        .iter()
+        .filter(|m| m.control == enth_render::Controller::Macro(i) && m.time_s < end)
+        .fold([start, start], |[lo, hi], m| {
+            [lo.min(m.value), hi.max(m.value)]
+        })
+}
+
+/// What moving a macro-driven base did (`--macro-base`): per macro route into it, the sweep at the macro's 0 and 1
+/// and over the range the phrase plays it, before and after.
+fn macro_base_out(
+    l: &Loaded,
+    start: &Patch,
+    best: &Patch,
+    addr: &ParamAddr,
+) -> Option<MacroBaseOut> {
+    let spec = start.spec(addr)?;
+    let (b0, b1) = (start.value(addr)?, best.value(addr)?);
+    // The engine's formula (enth_patch::modulation): the normalised base plus depth times the macro, clamped.
+    let at = |base: f32, extra: f64| {
+        let n = f64::from(spec.to_norm(base)) + extra;
+        show(Some(spec), spec.from_norm(n.clamp(0.0, 1.0) as f32))
+    };
+    let sweeps = start
+        .routes
+        .iter()
+        .filter(|r| &r.dst == addr)
+        .filter_map(|r| {
+            let ModSource::Macro(i) = r.src else {
+                return None;
+            };
+            let d = f64::from(r.depth) / 100.0;
+            let played = played_range(l, start, i);
+            let name = start.macros[i.get()]
+                .name
+                .as_ref()
+                .map_or(String::new(), |n| format!(" ({n})"));
+            let pair = |base: f32, x: f64, y: f64| [at(base, d * x), at(base, d * y)];
+            let before = pair(b0, 0.0, 1.0);
+            let after = pair(b1, 0.0, 1.0);
+            let played_before = pair(b0, played[0], played[1]);
+            let played_after = pair(b1, played[0], played[1]);
+            let words = if b0.to_bits() == b1.to_bits() {
+                format!(
+                    "{}{name} still sweeps {addr} {} -> {}; the search left its base",
+                    r.src, before[0], before[1]
+                )
+            } else {
+                format!(
+                    "{}{name} now sweeps {addr} {} -> {} (was {} -> {}): the musician's automation keeps its moves, and each lands on another {addr}; over what this phrase plays ({} to {}) it gives {} -> {} (was {} -> {})",
+                    r.src,
+                    after[0],
+                    after[1],
+                    before[0],
+                    before[1],
+                    crate::out::round4(played[0]),
+                    crate::out::round4(played[1]),
+                    played_after[0],
+                    played_after[1],
+                    played_before[0],
+                    played_before[1]
+                )
+            };
+            Some(MacroSweepOut {
+                source: format!("{}{name}", r.src),
+                depth: f64::from(r.depth),
+                before,
+                after,
+                played,
+                played_before,
+                played_after,
+                words,
+            })
+        })
+        .collect();
+    Some(MacroBaseOut {
+        addr: addr.to_string(),
+        from: show(Some(spec), b0),
+        to: show(Some(spec), b1),
+        moved: b0.to_bits() != b1.to_bits(),
+        sweeps,
+    })
 }
 
 fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
@@ -1680,7 +1940,7 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
     let l = load(&a.common, stdin)?;
     let (start, snotes) = patchio::load(&a.start)?;
     let start_name = patchio::show(&a.start);
-    let (free, free_out, pinned) = refine_free(a, &start)?;
+    let (free, free_out, pinned, bases) = refine_free(a, &start)?;
     let (ref_name, ref_patch) = match &l.reference {
         Some((n, p)) => (n.clone(), p.clone()),
         None => (start_name.clone(), start.clone()),
@@ -1711,8 +1971,8 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
                 cap.is_none_or(|c| t0.elapsed().as_secs_f64() < c)
             })
             .map_err(|e| game::from_search(&e))?;
-            let start_j = judgement(&l, &s, &render(&l, &ev, &start)?);
-            let best_j = judgement(&l, &s, &render(&l, &ev, &found.best)?);
+            let start_j = judge_patch(&l, &s, &ev, &start)?;
+            let best_j = judge_patch(&l, &s, &ev, &found.best)?;
             Ok((found, start_j, best_j))
         })??;
     let mut notes = l.notes.clone();
@@ -1733,6 +1993,18 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
             })
         })
         .collect();
+    let macro_base: Vec<MacroBaseOut> = bases
+        .iter()
+        .filter_map(|b| macro_base_out(&l, &start, &found.best, b))
+        .collect();
+    for m in macro_base.iter().filter(|m| m.moved) {
+        for w in &m.sweeps {
+            notes.push(format!(
+                "--macro-base moved {} {} -> {}: {}",
+                m.addr, m.from, m.to, w.words
+            ));
+        }
+    }
     let wrote = match &a.out {
         Some(path) => {
             patchio::write(path, &found.best)?;
@@ -1749,12 +2021,7 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
             role: w.spec.role.name().to_owned(),
             before: b.reading.distance,
             after: f.reading.distance,
-            protect: (w.spec.role == Role::Protect).then_some(ProtectOut {
-                bound_db: w.spec.bound_db,
-                level_bound_db: w.spec.level_bound_db,
-                ok: f.protect_ok,
-                penalty: f.penalty,
-            }),
+            protect: (w.spec.role == Role::Protect).then(|| protect_out(w, f)),
             flags: flag_names(&f.flags),
         })
         .collect();
@@ -1774,6 +2041,7 @@ fn refine_cmd(a: &RefineArgs, stdin: &str) -> Res {
         free: PhraseFreeOut {
             free: free_out,
             pinned,
+            macro_base,
         },
         settings: PhraseRefineSettingsOut {
             budget: a.budget,

@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "harp: comb (before)",
+    "description": "BEFORE: a 4 ms white-noise burst into a key-tracked comb (99 % feedback, damping 9kHz), the visible kinds' nearest to a harp-like pluck near the bridge: a 4 ms burst plucked 3 % of the way along (thin and bright), ringing about 4 s. Lane STR kit."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "noise1",
+      "kind": "noise",
+      "params": {
+        "color": "white",
+        "level": 0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "comb1",
+      "kind": "comb",
+      "params": {
+        "feedback": 99,
+        "damping": "9kHz"
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 0,
+        "sustain": 100,
+        "release": 3000
+      }
+    },
+    {
+      "id": "env2",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 4,
+        "sustain": 0,
+        "release": 0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "env2",
+      "dst": "noise1.level",
+      "depth": 100
+    }
+  ]
+}

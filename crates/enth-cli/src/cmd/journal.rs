@@ -22,7 +22,7 @@
 //! **Fingerprints** are taken here, never typed: a patch's is `rpp::fingerprint` over its text with nothing driven
 //! (`fp2:`, what `enth rpp audition` records for a candidate); a performance's is `capture::perf_fingerprint` of its
 //! `enth.perf/1` (the receipt's own `fingerprints.perf` for a receipt); a clip's is FNV-1a 64 of its bytes.
-//! An `enth.audition/2` or `enth.rpp-audition/2` manifest fills the takes, clips, performance and excerpt.
+//! An `enth.audition/2` or `enth.rpp-audition/2` (or /3) manifest fills the takes, clips, performance and excerpt.
 //!
 //! **Errors:** exit 2 `usage`, `no_choice`, `empty_reason`, `bad_tag`, `bad_at`, `bad_excerpt`, `bad_time`, `same_take`,
 //! `nothing_to_find`, `bad_limit`, `duplicate_entry`, `already_withdrawn`; exit 3 `unknown_label`, `unknown_entry`,
@@ -625,7 +625,7 @@ fn read_manifest(path: &Path, dir: &Path, notes: &mut Vec<String>) -> Result<Man
                 source,
             })
         }
-        ids::RPP_AUDITION => {
+        ids::RPP_AUDITION | ids::RPP_AUDITION_2 => {
             let a: RppAuditionOut = serde_json::from_value(v).map_err(|e| bad(e.to_string()))?;
             let takes = a
                 .patches
@@ -667,7 +667,7 @@ fn read_manifest(path: &Path, dir: &Path, notes: &mut Vec<String>) -> Result<Man
         }
         "" => Err(bad("no schema".to_owned())),
         other => Err(bad(format!(
-            "its schema is {other}: not enth.audition/2 or enth.rpp-audition/2"
+            "its schema is {other}: not enth.audition/2 or enth.rpp-audition/2 or /3"
         ))),
     }
 }
@@ -998,9 +998,12 @@ fn peek_project(manifest: &Path) -> Option<PathBuf> {
         manifest.to_path_buf()
     };
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-    (v.get("schema")?.as_str()? == ids::RPP_AUDITION)
-        .then(|| v.get("project")?.as_str().map(PathBuf::from))
-        .flatten()
+    matches!(
+        v.get("schema")?.as_str()?,
+        ids::RPP_AUDITION | ids::RPP_AUDITION_2
+    )
+    .then(|| v.get("project")?.as_str().map(PathBuf::from))
+    .flatten()
 }
 
 // ---------------------------------------------------------------------------------------------------------------

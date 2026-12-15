@@ -1,0 +1,99 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "AutomationPlanEnvelope": {
+      "additionalProperties": false,
+      "description": "One envelope of a plan.",
+      "properties": {
+        "control": {
+          "description": "Its name (`macro1`).",
+          "type": "string"
+        },
+        "param_index": {
+          "description": "The host parameter (0-7 the macros).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "The new points inside the range, without the joins: `[time_s, value 0-1, shape]` (0 linear, 1 square), the\nfirst at `from_s`, the last square.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "param_index",
+        "control",
+        "points"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.rpp-automation/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.rpp-automation/1`: what the live action \"enth: write automation\" writes into the running project's instance\n(`<fx-guid>.automation.json` in the exchange folder). It cuts the live envelopes at the edges itself, by the same\nrules, so an edit made in REAPER since the save is joined and not lost.",
+  "properties": {
+    "envelopes": {
+      "description": "The envelopes, in parameter order.",
+      "items": {
+        "$ref": "#/$defs/AutomationPlanEnvelope"
+      },
+      "type": "array"
+    },
+    "from_s": {
+      "description": "The range's start, project seconds: points at and after it are replaced.",
+      "format": "double",
+      "type": "number"
+    },
+    "fx_guid": {
+      "description": "The instance's FX GUID (`{…}`): the action refuses another instance.",
+      "type": "string"
+    },
+    "perf_fingerprint": {
+      "description": "Its fingerprint.",
+      "type": "string"
+    },
+    "performance": {
+      "description": "The performance.",
+      "type": "string"
+    },
+    "replace": {
+      "description": "Points already on an envelope may be replaced inside the range (`--replace`); otherwise such an envelope is\nrefused.",
+      "type": "boolean"
+    },
+    "schema": {
+      "const": "enth.rpp-automation/1",
+      "description": "`enth.rpp-automation/1`.",
+      "type": "string"
+    },
+    "to_s": {
+      "description": "The range's end: points from here on are kept.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "schema",
+    "fx_guid",
+    "performance",
+    "perf_fingerprint",
+    "from_s",
+    "to_s",
+    "replace",
+    "envelopes"
+  ],
+  "title": "RppAutomationPlan",
+  "type": "object"
+}
