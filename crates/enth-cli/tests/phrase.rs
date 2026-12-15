@@ -2635,6 +2635,73 @@ fn refine_never_moves_an_asset_layer_an_octave_unseen() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// F2 (rv3): placement decides "harmonic" without a component's own `cents`, so a reference tuned off the note by
+/// `fine` keeps its bands on the note's harmonics and its partials sit at or past their edges. Measured on a
+/// reference at -32 cents against the same instrument in tune; fixed only if it changes a verdict.
+#[test]
+fn a_reference_off_the_note_and_its_bands() {
+    let s = Scratch::new("phrase_off_note");
+    let perf = s.write("bass.perf.json", BASS_PERF);
+    let mut lines = Vec::new();
+    let mut verdicts = Vec::new();
+    for fine in [0.0, -32.0] {
+        let reference = bass_patch(700.0, 30.0, "", -6.0, fine);
+        let (l, r) = render(&reference, BASS_PERF);
+        let track = s.path(&format!("track{fine}.wav"));
+        write_wav(&track, &l, &r);
+        let refp = s.write(&format!("ref{fine}.patch.json"), &reference);
+        let bright = s.write(
+            &format!("bright{fine}.patch.json"),
+            &bass_patch(2500.0, 30.0, "", -6.0, fine),
+        );
+        let dull = s.write(
+            &format!("dull{fine}.patch.json"),
+            &bass_patch(250.0, 10.0, "", -6.0, fine),
+        );
+        let spec = s.write(
+            &format!("off{fine}.phrase.json"),
+            &format!(
+                r#"{{"target":"{track}","target_signal":"track","perf":"{perf}","reference":"{refp}",
+ "focus":{{"kind":"partials","band":[60,5000]}},
+ "windows":[{{"name":"scoop","start_s":0.0,"end_s":1.95}},{{"name":"singer","start_s":2.0,"end_s":3.45}},{{"name":"fall","start_s":3.5,"end_s":4.9}}]}}"#
+            ),
+        );
+        let r = rank_of(&spec, &[&refp, &bright, &dull]);
+        for x in &r.ranking {
+            let name = x.patch.rsplit('/').next().unwrap_or("").to_owned();
+            for w in x.windows.iter().flatten() {
+                let d = w.detail.as_ref().unwrap();
+                let e = d.evidence.as_ref();
+                lines.push(format!(
+                    "PHRASE: off-note {name} {} distance {} cells {} scored {} masked {} supported {:?} grade {:?} another {:?} drown {:?} model {:?} flags {:?}",
+                    w.name,
+                    dist(w.distance),
+                    d.cells,
+                    d.scored,
+                    d.masked,
+                    e.map(|e| e.supported),
+                    e.map(|e| e.grade.clone()),
+                    w.another_source,
+                    d.guards.drown_db,
+                    d.focus.model,
+                    w.flags
+                ));
+            }
+            verdicts.push((fine, name.replace(&format!("{fine}"), ""), x.overall.verdict.clone(), x.overall.flags.clone()));
+        }
+    }
+    for l in &lines {
+        eprintln!("{l}");
+    }
+    for v in &verdicts {
+        eprintln!("PHRASE: off-note verdict {v:?}");
+    }
+    // The same instruments in tune and off the note by 32 cents: the same verdicts.
+    let tuned: Vec<_> = verdicts.iter().filter(|v| v.0 == 0.0).map(|v| (&v.1, &v.2, &v.3)).collect();
+    let off: Vec<_> = verdicts.iter().filter(|v| v.0 != 0.0).map(|v| (&v.1, &v.2, &v.3)).collect();
+    assert_eq!(tuned, off);
+}
+
 /// F8 (rv3): the output schema said `drown_db` "0 or more drowns it", while the guard fires at 3 dB (and, with a
 /// reference, 3 dB over the reference's).
 #[test]

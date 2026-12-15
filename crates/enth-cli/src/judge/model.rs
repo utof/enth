@@ -8,9 +8,10 @@
 //! A `string` or `modal` at `mix` 100 % with no route into its mix replaces what comes into it (its input is no
 //! longer heard); a `comb` and a resonator at a lower mix add theirs to it.
 //!
-//! **Per window** (its `max_harmonic` and `width_cents`): when every component follows the note fully and every
-//! partial lies within a quarter of the band's width of a whole harmonic of its own fundamental, the harmonic focus
-//! already sits on them and the window is laid out as before, bit for bit. Otherwise its bands sit on the
+//! **Per window** (its `max_harmonic` and `width_cents`): when every component follows the note fully, sits within a
+//! quarter of the band's width of a whole number of octaves from it (lane FXJ), and every partial lies within that
+//! of a whole harmonic of its own fundamental, the harmonic focus already sits on them and the window is laid out
+//! as before, bit for bit. Otherwise its bands sit on the
 //! components' partials (`Model`), and the output names the model. A component whose partials the judge cannot
 //! place (a kind the table does not classify, `wt` phase-modulated off a whole ratio) keeps the harmonic focus, with
 //! a warning that the reference is not harmonic there.
@@ -244,13 +245,16 @@ impl Model {
         out
     }
 
-    /// How a window with this partial focus is laid out.
+    /// How a window with this partial focus is laid out. A component sits on the notes' harmonics when it follows
+    /// the note fully, its own fundamental lies within a quarter of the band's width of a whole number of octaves
+    /// from the note (lane FXJ, rv3 F2: a reference tuned off the note by `fine` −32 had its partials at the bands'
+    /// edges), and its partials lie on whole harmonics of that fundamental.
     pub fn placement(&self, p: &Partials) -> Placement {
         let tol = p.width_cents / 4.0;
-        let harmonic = self
-            .components
-            .iter()
-            .all(|c| c.keytrack == 1.0 && c.harmonic_within(p.max_harmonic, tol));
+        let on_octaves = |c: f64| (c - 1200.0 * (c / 1200.0).round()).abs() <= tol;
+        let harmonic = self.components.iter().all(|c| {
+            c.keytrack == 1.0 && on_octaves(c.cents) && c.harmonic_within(p.max_harmonic, tol)
+        });
         if harmonic {
             return Placement::Harmonic;
         }
@@ -338,6 +342,23 @@ mod tests {
             ..focus()
         };
         assert_eq!(m.placement(&narrow), Placement::Model);
+    }
+
+    /// Lane FXJ (rv3 F2): a harmonic layer tuned off the note by more than a quarter of the band's width (15 cents
+    /// at 60) is laid out on its own partials; within it, or a whole number of octaves away, on the harmonics.
+    #[test]
+    fn a_harmonic_layer_off_the_note_is_placed_on_its_own_partials() {
+        let osc = |params: &str| {
+            let p = patch(&format!(
+                r#"{{"schema":1,"generators":[{{"id":"osc1","kind":"osc","params":{{{params}}}}}]}}"#
+            ));
+            Model::of(&p, &Tuning::of(&p)).placement(&focus())
+        };
+        assert_eq!(osc(r#""fine":-32"#), Placement::Model);
+        assert_eq!(osc(r#""semi":7"#), Placement::Model);
+        for on in [r#""fine":-7"#, r#""fine":15"#, r#""semi":-12"#, r#""semi":12,"fine":10"#] {
+            assert_eq!(osc(on), Placement::Harmonic, "{on}");
+        }
     }
 
     #[test]
