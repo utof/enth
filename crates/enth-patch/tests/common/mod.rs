@@ -2,8 +2,11 @@
 //! makes patches by applying them, and bit-exact comparison.
 #![allow(dead_code, reason = "each test binary uses a different part")]
 
+use std::sync::Arc;
+
 use enth_params::{Kind, ParamSpec};
 use enth_patch::addr::{MacroIndex, ModSource, ModuleId, ParamAddr, Position, SlotIndex, Target};
+use enth_patch::asset::{Asset, AssetId, MAX_ASSETS};
 use enth_patch::catalogue::{Builtin, LfoParam, MASTER_PARAMS, ModuleKind, OscParam, VOICE_PARAMS};
 use enth_patch::model::{ModuleInstance, Patch, PatchMeta, Route, Section};
 use enth_patch::ops::{Op, apply};
@@ -229,7 +232,8 @@ pub fn make_op(p: &Patch, (c, a, b, bits): Raw, fresh: &mut u32) -> Op {
         }
         pick(&ms, i).map_or_else(unknown, |(_, m)| m.id.clone())
     };
-    // A module that routes or slots refer to, if there is one (removing it exercises the cascade).
+    // A module that routes or slots refer to, or (lane TST) that plays a stored sound, if there is one (removing it
+    // exercises the cascade).
     let linked: Vec<ModuleId> = ms
         .iter()
         .map(|(_, m)| m.id.clone())
@@ -240,9 +244,13 @@ pub fn make_op(p: &Patch, (c, a, b, bits): Raw, fresh: &mut u32) -> Op {
                 || p.vias
                     .values()
                     .any(|v| matches!(v, ModSource::Module(s) if s == id))
+                || p.assets.uses.contains_key(id)
         })
         .collect();
     match c % 20 {
+        // Lane TST (F8 of the 2026-12-15 test review): stored sounds, about 1 op in 13, taken from `SetParam` and the
+        // last arm (`c / 20` is not read anywhere else, so the other arms' choices stay as they were).
+        5..=8 | 19 if c / 20 % 3 == 2 => asset_op(p, a, b, bits, fresh),
         0..=2 => {
             *fresh += 1;
             // Now and then a module for the fullest section, which a full one refuses (`too_many`; lane NTF, FU1): with
@@ -495,6 +503,171 @@ pub fn make_op(p: &Patch, (c, a, b, bits): Raw, fresh: &mut u32) -> Op {
     }
 }
 
+/// One of [`SOUNDS`] short sounds (1 to 48 frames at 8, 44.1, 48 or 96 kHz), so a put sometimes replaces an entry and
+/// sometimes adds one. `SOUNDS` itself is never put: its id is an unknown one.
+pub const SOUNDS: u32 = 12;
+
+fn sound(n: u32) -> (u32, Vec<i16>) {
+    let rate = [8_000, 44_100, 48_000, 96_000][(n % 4) as usize];
+    let len = 1 + (n * 7 + 3) % 48;
+    let samples = (0..len)
+        .map(|i| (i.wrapping_mul(2_654_435_761).wrapping_add(n << 20) >> 16) as i16)
+        .collect();
+    (rate, samples)
+}
+
+/// An entry for sound `n`: with its data, or (now and then) a reference whose data is missing; a name now and then.
+fn entry(n: u32, bits: u32) -> Arc<Asset> {
+    let (rate, samples) = sound(n);
+    let frames = samples.len() as u32;
+    let a = if bits.trailing_zeros() >= 3 {
+        Asset::reference(AssetId::of(rate, &samples), rate, frames).unwrap()
+    } else {
+        Asset::from_pcm(rate, samples).unwrap()
+    };
+    let name = (bits & 0x8 != 0).then(|| format!("sound {n}"));
+    let licence = (bits & 0x10 != 0).then(|| "CC0-1.0".to_owned());
+    Arc::new(a.with_provenance(name, None, licence).unwrap())
+}
+
+/// A `SetAsset` that puts sound `n` (lane TST); `bits` choose a reference now and then, and a name and a licence.
+pub fn put_sound(n: u32, bits: u32) -> Op {
+    let e = entry(n, bits);
+    Op::SetAsset {
+        id: e.id(),
+        asset: Some(e),
+    }
+}
+
+/// The frames of [`put_long_sound`]: three of them hold more data than a patch may
+/// ([`MAX_EMBEDDED_FRAMES`](enth_patch::asset::MAX_EMBEDDED_FRAMES)), two do not.
+pub const LONG_FRAMES: usize = 50_000;
+
+/// A `SetAsset` that puts long sound `n` (with its data, at 48 kHz).
+pub fn put_long_sound(n: u32) -> Op {
+    let samples = (0..LONG_FRAMES as u32)
+        .map(|i| ((i.wrapping_mul(2_654_435_761).wrapping_add(n * 40_503)) >> 16) as i16)
+        .collect();
+    let e = Arc::new(Asset::from_pcm(48_000, samples).unwrap());
+    Op::SetAsset {
+        id: e.id(),
+        asset: Some(e),
+    }
+}
+
+/// The asset ops (lane TST, F8): `SetAsset` puts an entry (a full patch refuses a ninth: `too_many`), replaces one,
+/// removes one (refused while a module plays it: `asset_in_use`; an unknown one: `unknown_asset`), or names the wrong
+/// id (`bad_asset`); `UseAsset` gives an `attack` or a `grain` an entry, takes it away, or asks a kind that plays none
+/// (`no_asset_input`) or an entry that is not there (`unknown_asset`). A patch without a module to play a sound gets an
+/// `attack` or a `grain` first, and one without an entry gets one, so a few of these give a module a sound to play.
+fn asset_op(p: &Patch, a: u8, b: u8, bits: u32, fresh: &mut u32) -> Op {
+    let entries: Vec<AssetId> = p.assets.entries.keys().copied().collect();
+    let players: Vec<&ModuleInstance> = modules(p)
+        .into_iter()
+        .map(|(_, m)| m)
+        .filter(|m| m.kind.takes_asset())
+        .collect();
+    let unbound = players.iter().any(|m| !p.assets.uses.contains_key(&m.id));
+    let n = u32::from(a) % SOUNDS;
+    let put = |n: u32| put_sound(n, bits >> 8);
+    if players.is_empty() && !b.is_multiple_of(4) {
+        *fresh += 1;
+        let kind = if b.is_multiple_of(2) {
+            ModuleKind::Attack
+        } else {
+            ModuleKind::Grain
+        };
+        let mut m = ModuleInstance::new(ModuleId::new(&format!("m{fresh}")).unwrap(), kind);
+        m.values = values_for(kind, bits);
+        let len = p.section(kind.section()).len();
+        return Op::AddModule {
+            at: Position {
+                section: kind.section(),
+                index: usize::from(b) % (len + 1),
+            },
+            module: m,
+        };
+    }
+    if entries.is_empty() && !b.is_multiple_of(8) {
+        return put(n);
+    }
+    let some_entry = |i: u8| {
+        if bits & 0x70 == 0 {
+            // an entry that is not there
+            let (rate, samples) = sound(SOUNDS);
+            AssetId::of(rate, &samples)
+        } else {
+            pick(&entries, i)
+                .copied()
+                .unwrap_or_else(|| AssetId::of(8_000, &[0]))
+        }
+    };
+    match (bits >> 24) % 8 {
+        // mostly, while a module has no sound, give it one
+        0..=3 if unbound || bits & 0x40 != 0 => {
+            let free: Vec<&&ModuleInstance> = players
+                .iter()
+                .filter(|m| bits & 0x80 != 0 || !p.assets.uses.contains_key(&m.id))
+                .collect();
+            let module = if bits & 0x700 == 0 {
+                // a kind that plays no sound
+                pick(&modules(p), b)
+                    .map_or_else(|| ModuleId::new("osc1").unwrap(), |(_, m)| m.id.clone())
+            } else {
+                pick(&free, b).map_or_else(|| ModuleId::new("nope").unwrap(), |m| m.id.clone())
+            };
+            Op::UseAsset {
+                module,
+                asset: Some(some_entry(a)),
+            }
+        }
+        0 | 1 => {
+            // take a module's sound away (or one that has none)
+            let bound: Vec<&ModuleId> = p.assets.uses.keys().collect();
+            let module = pick(&bound, a)
+                .map(|m| (*m).clone())
+                .or_else(|| pick(&players, a).map(|m| m.id.clone()))
+                .unwrap_or_else(|| ModuleId::new("nope").unwrap());
+            Op::UseAsset {
+                module,
+                asset: None,
+            }
+        }
+        2..=4 => {
+            // one that is there again (its data back, a new name), or another (a full patch refuses a ninth)
+            let again = pick(&entries, a).and_then(|id| {
+                (0..SOUNDS).find(|&k| {
+                    let (rate, samples) = sound(k);
+                    AssetId::of(rate, &samples) == *id
+                })
+            });
+            match again {
+                Some(k) if bits & 0x1000 == 0 && entries.len() < MAX_ASSETS => put(k),
+                _ => put(n),
+            }
+        }
+        5 | 6 => {
+            // remove an entry: refused while a module plays it (half of these ask for one a module plays)
+            let played: Vec<AssetId> = p.assets.uses.values().copied().collect();
+            Op::SetAsset {
+                id: match pick(&played, a) {
+                    Some(id) if bits & 0x80 != 0 => *id,
+                    _ => some_entry(a),
+                },
+                asset: None,
+            }
+        }
+        _ => {
+            // the entry under another id
+            let e = entry(n, bits >> 8);
+            Op::SetAsset {
+                id: some_entry(b),
+                asset: Some(e),
+            }
+        }
+    }
+}
+
 /// The patch every test builds on: `init()` stamped with an engine version.
 pub fn base_patch() -> Patch {
     let mut p = Patch::init();
@@ -600,6 +773,8 @@ pub fn rename(p: &Patch, f: impl Fn(&ModuleId) -> ModuleId) -> Patch {
         })
         .collect();
     q.voice.amp_env = f(&q.voice.amp_env);
+    // Lane TST: the modules that play a stored sound, by id.
+    q.assets.uses = p.assets.uses.iter().map(|(m, a)| (f(m), *a)).collect();
     q
 }
 

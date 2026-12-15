@@ -26,10 +26,10 @@ use super::common::show;
 use crate::out::round4;
 use crate::schema::{CombinedOut, RouteOut};
 
-/// Whether module `id` is an LFO or an MSEG set to `bipolar`; `None` for any other module.
+/// Whether module `id` is an LFO, an MSEG or a lag set to `bipolar`; `None` for any other module.
 pub fn bipolar(p: &Patch, id: &ModuleId) -> Option<bool> {
     let (_, m) = p.find(id)?;
-    if !matches!(m.kind, ModuleKind::Lfo | ModuleKind::Mseg) {
+    if !matches!(m.kind, ModuleKind::Lfo | ModuleKind::Mseg | ModuleKind::Lag) {
         return None;
     }
     let spec = m.kind.params().iter().find(|s| s.key == "polarity")?;

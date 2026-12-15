@@ -22,6 +22,11 @@
 #
 # Not part of either: `cargo xtask reaper-test` (headless REAPER under Xvfb, a local gate), `cargo xtask bench`
 # (valgrind), `golden --wasm`, and the advisories check (it needs the network; CI runs it as an allowed failure).
+# What a gate did not run is said out loud (lane TST, 2026-12-15): the last line names the checks the project promises
+# for this change that this mode does not run (`cargo xtask affected --not-run lane|full`: `host-render` when the plugin,
+# the test host, a golden case or a starter changed, in the lane gate; `reaper-test`, the only run of the shipped Lua
+# scripts, when they, the REAPER harness or the plugin changed), as "GATE PASSED ... NOT RUN: ...". A Lua-only change
+# selects `enth-cli` and `xtask` (they embed, test and load the scripts) but executes no Lua.
 #
 # Features that are off by default (lane GFX, 2026-12-05). `ear` and `create` are off in the default build, and so are
 # the measurement features (`rt-stats`, `editor-counts`, `ab-toggle`, `create-harness`) and enth-ui's `dev-window`; a
@@ -119,12 +124,10 @@ step clippy cargo clippy --workspace --all-targets --locked -- -D warnings
 step clippy-features cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 step wasm-check cargo xtask wasm-check
 
+base_args=()
+if [ -n "${ENTH_GATE_BASE:-}" ]; then base_args=(--base "$ENTH_GATE_BASE"); fi
 if [ "$mode" = lane ]; then
-  if [ -n "${ENTH_GATE_BASE:-}" ]; then
-    affected=$(cargo xtask affected --base "$ENTH_GATE_BASE")
-  else
-    affected=$(cargo xtask affected)
-  fi
+  affected=$(cargo xtask affected "${base_args[@]}")
   if [ -z "$affected" ]; then
     echo "== [test] no Rust crate is affected by this change: nothing to test"
   else
@@ -195,4 +198,13 @@ else
   step validate cargo xtask validate
 fi
 
-echo "GATE PASSED ($mode) @ $sha$dirty in $SECONDS s"
+# Lane TST: the promised checks this gate did not run, named in the last line.
+not_run=$(cargo xtask affected "${base_args[@]}" --not-run "$mode") ||
+  not_run=$'unknown\tthe change against main could not be worked out, so neither could the checks it calls for'
+not_run_tail=""
+if [ -n "$not_run" ]; then
+  echo "== not run by this gate, though this change calls for them:"
+  printf '%s\n' "$not_run" | sed 's/^/   /; s/\t/: /'
+  not_run_tail="; NOT RUN: $(printf '%s\n' "$not_run" | cut -f1 | paste -sd, - | sed 's/,/, /g') (see above)"
+fi
+echo "GATE PASSED ($mode) @ $sha$dirty in $SECONDS s$not_run_tail"

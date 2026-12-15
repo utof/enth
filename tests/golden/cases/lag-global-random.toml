@@ -1,0 +1,29 @@
+description = "Lane LAG (ADR-0010): a global `lag` smoothing a stepped source. A global sample-and-hold LFO at 6 Hz routes into lag1.input at 50 % around a base of 50 %; lag1 (global, bipolar, exponential, rise and fall 120 ms) moves chorus1.mix (+40 %) and filter1.cutoff (+30 %). lag1.rise is automated to 20 ms at 0.8 s and macro2 jumps to 1 at 1.1 s, shortening lag1.fall through a route (-50 %): the steps are followed faster without a jump. One held saw note."
+sample_rate = 48000
+seconds = 1.6
+
+[source]
+kind = "patch"
+notes = [{ key = 40, velocity = 0.9, on_s = 0.0, off_s = 1.4 }]
+automation = [{ time_s = 0.8, addr = "lag1.rise", value = 20.0 }]
+controls = [{ time_s = 1.1, source = "macro2", value = 1.0 }]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "filter1", kind = "svf", params = { mode = "lp", cutoff = "900Hz", resonance = 30 } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 20 } },
+    { id = "lfo1", kind = "lfo", params = { shape = "sample_hold", rate = 6.0, scope = "global" } },
+    { id = "lag1", kind = "lag", params = { input = 50, rise = 120, fall = 120, shape = "exponential", polarity = "bipolar", scope = "global" } },
+]
+fx = [{ id = "chorus1", kind = "chorus", params = { mix = 30 } }]
+routes = [
+    { src = "lfo1", dst = "lag1.input", depth = 50.0 },
+    { src = "macro2", dst = "lag1.fall", depth = -50.0 },
+    { src = "lag1", dst = "chorus1.mix", depth = 40.0 },
+    { src = "lag1", dst = "filter1.cutoff", depth = 30.0 },
+]

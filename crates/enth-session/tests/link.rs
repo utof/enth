@@ -299,13 +299,64 @@ fn a_gesture_opens_one_host_gesture_per_parameter() {
     assert_eq!(step.gesture, Some(g));
 }
 
+/// Lane FXA (review F2, "a later edit makes it permanent"): while the stored patch did not load, an edit is refused
+/// and changes nothing (the session would have edited the init patch that stands in, and the next save would have
+/// stored that in place of the patch); the stored text keeps being saved, and the saved `enth` field keeps saying it
+/// did not load. Loading a preset is the explicit way on: then the preset is the patch, and edits work again.
 #[test]
-fn an_edit_clears_the_kept_text_of_a_patch_that_did_not_load() {
+fn an_edit_is_refused_while_the_patch_did_not_load_and_a_preset_load_ends_that() {
     let (mut session, _engine) = active(common::custom_patch());
-    let report = session.load_patch("{\"schema\": 999}");
+    // The init patch with osc 1 of a kind this build does not know, as a kind added in a newer enth looks to it.
+    let mut v: serde_json::Value = serde_json::from_str(&Patch::init().to_json()).unwrap();
+    v["generators"][0]["kind"] = "nope".into();
+    let unloadable = v.to_string();
+    let report = session.load_patch(&unloadable);
     assert!(report.fell_back);
+    let status = session.status();
+    assert!(status.patch_unloaded);
+    let why = status
+        .patch_unloaded_why
+        .expect("why the patch did not load");
+    assert!(why.contains("nope"), "{why}");
+    let osc = session.patch().generators[0].id.clone();
+    let level = |s: &Session| s.patch().generators[0].values.clone();
+    let before = level(&session);
+    let undo = session.history().can_undo();
+    let err = session
+        .edit(
+            vec![Op::SetParam {
+                addr: ParamAddr::module(osc, "level").unwrap(),
+                value: 40.0,
+            }],
+            None,
+        )
+        .unwrap_err();
+    assert_eq!(err, SessionError::PatchUnloaded);
+    assert_eq!(err.code(), "patch_unloaded");
+    assert!(err.hint().contains("load a preset"), "{}", err.hint());
+    assert_eq!(level(&session), before, "nothing changed");
+    assert_eq!(session.history().can_undo(), undo, "no undo step");
     assert!(session.status().patch_unloaded);
-    assert_eq!(session.save_patch(None), "{\"schema\": 999}");
+    assert_eq!(
+        session.save_patch(None),
+        unloadable,
+        "the stored text stays"
+    );
+    let enth = session.save_instance();
+    let flag: serde_json::Value = serde_json::from_str(&enth).unwrap();
+    assert_eq!(flag["patch_unloaded"]["code"], "unknown_kind", "{enth}");
+    assert!(
+        flag["patch_unloaded"]["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("nope")),
+        "{enth}"
+    );
+
+    // The explicit discard: a preset (here the init patch) takes the stored patch's place; edits work again.
+    session.load_preset(&Patch::init(), None).unwrap();
+    assert!(!session.status().patch_unloaded);
+    assert_eq!(session.status().patch_unloaded_why, None);
+    assert!(!session.save_instance().contains("patch_unloaded"));
     let osc = session.patch().generators[0].id.clone();
     session
         .edit(
@@ -316,9 +367,8 @@ fn an_edit_clears_the_kept_text_of_a_patch_that_did_not_load() {
             None,
         )
         .unwrap();
-    assert!(!session.status().patch_unloaded);
     let saved = session.save_patch(None);
-    assert_ne!(saved, "{\"schema\": 999}");
+    assert_ne!(saved, unloadable);
     assert!(enth_patch::file::load(&saved).is_ok());
 }
 

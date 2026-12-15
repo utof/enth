@@ -235,6 +235,7 @@ fn browser_snapshots() {
             edited: true,
             browsing: false,
             saving: false,
+            unloaded: None,
         },
         patch_name: "Glass Pad".to_owned(),
         can_undo: true,

@@ -59,6 +59,9 @@ struct Now {
     out: CheckPatchNowOut,
     driven: Vec<usize>,
     played: Option<PlayedOut>,
+    /// The exchange record's `not_loaded` (lane FXA, review F2): the plugin could not load the patch the record
+    /// names and plays its init patch, so no clip stands for the instance.
+    not_loaded: Option<serde_json::Value>,
 }
 
 fn read_audition(path: &Path) -> Result<(PathBuf, RppAuditionOut), CliError> {
@@ -126,11 +129,29 @@ fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
                 tracks: now.tracks,
             }
         }),
+        not_loaded: None,
     })
 }
 
+/// The module kinds `patch` uses that a build knowing only the first `known` of [`enth_patch::ModuleKind::ALL`] does not (kinds
+/// are only ever appended), by key, each once.
+fn newer_kinds(patch: &enth_patch::Patch, known: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (_, m) in patch.modules() {
+        let index = enth_patch::ModuleKind::ALL
+            .iter()
+            .position(|k| *k == m.kind);
+        let key = m.kind.key().to_owned();
+        if index.is_some_and(|i| i >= known) && !out.contains(&key) {
+            out.push(key);
+        }
+    }
+    out
+}
+
 /// The instance's patch as the live actions' exchange record has it (`enth.exchange/2`, or /3 with `undone` and
-/// `changed` events).
+/// `changed` events, and since lane FXA `base` and `not_loaded`: the record's `fingerprint` is still the instance's
+/// now, which is what a clip is compared with; `not_loaded` says the plugin plays its init patch instead).
 fn from_exchange(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
     let bytes = patchio::read_bytes(path)?;
     let shown = patchio::show(path);
@@ -201,6 +222,7 @@ fn from_exchange(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
         },
         driven,
         played: None,
+        not_loaded: v.get("not_loaded").filter(|n| n.is_object()).cloned(),
     })
 }
 
@@ -304,16 +326,45 @@ pub fn run(args: &Args) -> Res {
             ));
         }
     }
+    if let Some(n) = &now.not_loaded {
+        let text = |k: &str| n.get(k).and_then(serde_json::Value::as_str).unwrap_or("?");
+        notes.push(format!(
+            "the record says the plugin could not load the instance's patch ({}: {}) and plays its init patch: no clip here is what the instance plays; in REAPER, Edit > Undo brings the patch from before the apply back (plugin engine {}, {} module kinds)",
+            text("code"),
+            text("error"),
+            text("engine"),
+            n.get("kinds").map_or_else(|| "?".to_owned(), ToString::to_string)
+        ));
+    }
     notes.push("other tracks, their effects and the master are not compared: a track or mix clip can be out of date for reasons this does not see".to_owned());
 
     // Each patch's fingerprint now: the instance's for the baseline, the file's for a candidate.
     let mut patch_now: Vec<(String, Option<String>)> = Vec::new();
+    // The plugin's build, when the record says (it could not load a patch): how many module kinds it knows.
+    let kinds = now
+        .not_loaded
+        .as_ref()
+        .and_then(|n| n.get("kinds"))
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|k| usize::try_from(k).ok());
     for p in &a.patches {
+        let loaded = p
+            .file
+            .as_ref()
+            .and_then(|f| patchio::load(Path::new(f)).ok());
+        if let (Some(k), Some((patch, _))) = (kinds, &loaded) {
+            let newer = newer_kinds(patch, k);
+            if !newer.is_empty() {
+                notes.push(format!(
+                    "{}: the plugin cannot load it either: it uses {}, which the plugin's build (it knows {k} module kinds) does not know; it needs a newer plugin build",
+                    p.label,
+                    newer.join(", ")
+                ));
+            }
+        }
         let fp = match &p.file {
             None => now.out.fingerprint.clone(),
-            Some(f) => patchio::load(Path::new(f))
-                .ok()
-                .map(|(patch, _)| rpp::fingerprint(&patch.to_json(), &now.driven)),
+            Some(_) => loaded.map(|(patch, _)| rpp::fingerprint(&patch.to_json(), &now.driven)),
         };
         if p.file.is_some() && fp.is_none() {
             notes.push(format!(
@@ -354,7 +405,9 @@ pub fn run(args: &Args) -> Res {
         let mut unchecked = Vec::new();
         if now.out.fingerprint.is_none() {
             why.push("instance_missing".to_owned());
-        } else if rendered.is_none_or(|p| fp_now.as_deref() != Some(p.fingerprint.as_str())) {
+        } else if now.not_loaded.is_some()
+            || rendered.is_none_or(|p| fp_now.as_deref() != Some(p.fingerprint.as_str()))
+        {
             why.push("patch_changed".to_owned());
         }
         match perf_changed {
@@ -382,8 +435,10 @@ pub fn run(args: &Args) -> Res {
             state: if why.is_empty() { "fresh" } else { "stale" }.to_owned(),
             why,
             unchecked,
-            is_patch_now: rendered
-                .is_some_and(|p| now.out.fingerprint.as_deref() == Some(p.fingerprint.as_str())),
+            is_patch_now: now.not_loaded.is_none()
+                && rendered.is_some_and(|p| {
+                    now.out.fingerprint.as_deref() == Some(p.fingerprint.as_str())
+                }),
         });
     }
     let stale = clips.iter().filter(|c| c.state == "stale").count();
