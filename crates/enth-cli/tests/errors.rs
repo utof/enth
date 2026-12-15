@@ -7,7 +7,7 @@
 
 mod common;
 
-use common::{Scratch, record, round_trip, run, run_tty};
+use common::{Scratch, json, record, round_trip, run, run_tty};
 use enth_cli::schema::ErrorOut;
 use insta::assert_snapshot;
 
@@ -300,4 +300,29 @@ fn help_and_version_exit_0() {
     let c = run(&["check", "--help"]);
     assert_eq!(c.code, 0);
     assert!(c.stdout.contains("--expect"));
+}
+
+/// A patch from a newer build names a kind this binary does not know: the hint says which engine this build is and
+/// that a rebuilt `enth` is the fix (code and exit status unchanged).
+#[test]
+fn unknown_kind_in_a_patch_names_the_engine_version() {
+    let s = Scratch::new("unknown_kind_engine");
+    let p = s.new_patch("init", "p.patch.json");
+    let text = std::fs::read_to_string(&p)
+        .unwrap()
+        .replace("\"kind\": \"osc\"", "\"kind\": \"from-a-newer-build\"");
+    let q = s.write("q.patch.json", &text);
+    let o = run(&["get", &q]);
+    assert_eq!(o.code, 3, "{}", o.stdout);
+    let v = json(&o);
+    assert_eq!(v["error"], "unknown_kind");
+    let hint = v["hint"].as_str().unwrap();
+    assert!(
+        hint.contains(&format!("engine {}", enth_patch::file::ENGINE_VERSION)),
+        "{hint}"
+    );
+    assert!(
+        hint.contains("a patch from a newer build needs a rebuilt enth"),
+        "{hint}"
+    );
 }

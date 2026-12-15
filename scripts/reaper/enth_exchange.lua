@@ -45,6 +45,7 @@
 --
 -- Loading the actions: Actions > Show action list > New action > Load ReaScript, once for `enth_export_patch.lua` and
 -- once for `enth_apply_patch.lua`, with this file and `enth_capture.lua` in the same folder (REAPER 6.71 or later).
+-- Install the five scripts together with `enth rpp scripts --to DIR` (any folder REAPER can open; keep them in one folder).
 
 local M = {}
 

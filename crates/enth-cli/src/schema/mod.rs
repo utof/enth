@@ -20,6 +20,7 @@ pub mod lesson;
 pub mod phrase;
 pub mod rpp_audition;
 pub mod rpp_automate;
+pub mod rpp_scripts;
 pub mod spectrum;
 pub mod types;
 
@@ -42,6 +43,7 @@ pub use lesson::*;
 pub use phrase::*;
 pub use rpp_audition::*;
 pub use rpp_automate::*;
+pub use rpp_scripts::*;
 pub use spectrum::*;
 pub use types::*;
 
@@ -151,6 +153,8 @@ pub mod ids {
     pub const RPP_CHECK: &str = "enth.rpp-check/2";
     /// `enth rpp automate` (lane ENV): a performance's macro moves written as the instance's envelopes.
     pub const RPP_AUTOMATE: &str = "enth.rpp-automate/1";
+    /// `enth rpp scripts`: the REAPER scripts written into a folder.
+    pub const RPP_SCRIPTS: &str = "enth.rpp-scripts/1";
     /// What `enth rpp automate --live` writes for the "enth: write automation" action (lane ENV).
     pub const RPP_AUTOMATION: &str = "enth.rpp-automation/1";
     /// `enth spectrum` (lane SNP).
@@ -537,6 +541,12 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::RPP_AUTOMATION,
         describes: "what enth rpp automate --live writes for REAPER's \"enth: write automation\" action (<fx-guid>.automation.json: the range and the new points per macro)",
         generate: gen_schema::<RppAutomationPlan>,
+    },
+    Entry {
+        name: "rpp-scripts",
+        id: ids::RPP_SCRIPTS,
+        describes: "the output of enth rpp scripts (the five REAPER scripts written into a folder: each file's sha256 and whether it was written, kept or replaced, the three actions to load and how)",
+        generate: gen_schema::<RppScriptsOut>,
     },
     Entry {
         name: "spectrum",

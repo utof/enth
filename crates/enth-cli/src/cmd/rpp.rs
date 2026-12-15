@@ -10,6 +10,7 @@
 //!                  (--reaper PATH | --reaper-command T) --out DIR
 //! enth rpp automate PROJECT.rpp PERF.json (--performance RECEIPT.json | --at T) [--controls …] [--replace]
 //!                  [--out COPY.rpp | --in-place | --live]
+//! enth rpp scripts --to DIR [--force]
 //! ```
 //!
 //! `audition` (lane CAP) is in `cmd/rpp_audition.rs`, `check` (lane EXC) in `cmd/rpp_check.rs`, `automate` (lane ENV)
@@ -102,6 +103,9 @@ pub enum Sub {
     /// of the project (or, with `--live`, as a plan for the running REAPER's "enth: write automation" action): the
     /// envelope's points outside the range stay, and the edges join its old curve.
     Automate(super::rpp_automate::Args),
+    /// Write the five REAPER scripts (embedded in this binary) into a folder REAPER can open: the three actions and
+    /// the two helpers they load, to be kept together. A file that differs is refused unless `--force`.
+    Scripts(super::rpp_scripts::Args),
 }
 
 /// Run `enth rpp`.
@@ -111,6 +115,7 @@ pub fn run(args: &Args) -> Res {
         Sub::Audition(a) => super::rpp_audition::run(a),
         Sub::Check(a) => super::rpp_check::run(a),
         Sub::Automate(a) => super::rpp_automate::run(a),
+        Sub::Scripts(a) => super::rpp_scripts::run(a),
         Sub::Export { project, fx, out } => export(project, fx.as_deref(), out.as_deref()),
         Sub::Apply {
             project,
