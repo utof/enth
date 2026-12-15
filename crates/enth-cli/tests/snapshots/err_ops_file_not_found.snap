@@ -9,7 +9,7 @@ exit: 5
   "error": "file_not_found",
   "exit": 5,
   "file": "[TMP]/ops.json",
-  "hint": "check the path; start a patch with `enth new --template init --out p.patch.json`",
+  "hint": "check the path (a relative one is read from the folder enth runs in)",
   "message": "no such file: [TMP]/ops.json",
   "schema": "enth.error/1"
 }
