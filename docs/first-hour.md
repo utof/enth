@@ -55,8 +55,8 @@ start Track A at step 3; the Starters tab and the Experimental modules are only 
    *Not proven:* how any starter sounds. Nobody has listened; the numbers measured for each macro are in
    [content/starters/README.md](../content/starters/README.md).
 
-6. **Move the macros.** The macro bar now reads **Morph, Tone, Edge, Attack, Chorus** (Morph Lead has five; the other
-   six starters have four), and the unnamed knobs read "Macro 6" to "Macro 8". Drag a knob up or down: its ring
+6. **Move the macros.** The macro bar now reads **Morph, Tone, Edge, Attack, Chorus** (Morph Lead has five, and so
+   does Sung Lead, whose fifth is Closure; the other five starters have four), and the unnamed knobs read "Macro 6" to "Macro 8". Drag a knob up or down: its ring
    follows, and the host sees the move as one of enth's automatable parameters, so you can record it as automation.
 
 7. **Turn on the Experimental modules.** Click **+ Add** and tick **Experimental modules**, the checkbox at the bottom
