@@ -162,6 +162,28 @@ pub enum EventKind {
         /// Beats per minute.
         bpm: f64,
     },
+    /// MIDI pitch bend (lane PB; [`crate::pitch`]): MIDI channel `channel` (0–15, or −1 for every channel) bends by
+    /// `semitones` (clamped to ±96; NaN and other channels are ignored). Channel state: it moves every note on the
+    /// channel, playing or started later, until the next bend on that channel or [`Engine::reset`](crate::Engine::reset),
+    /// and adds to each note's own [`EventKind::NotePitch`]. The shell turns the 14-bit MIDI value into semitones with
+    /// [`crate::pitch::bend_semitones`] and its bend range. The engine ramps to the new value (at most 10 ms).
+    Bend {
+        /// MIDI channel 0–15, or −1 for all.
+        channel: i16,
+        /// The bend in semitones.
+        semitones: f32,
+    },
+    /// A per-note pitch offset (lane PB; [`crate::pitch`]): every playing note `key` matches (wildcards allowed: one
+    /// note id, a key, a channel's playing notes) gets the offset `semitones` (clamped to ±96; NaN is ignored), added to
+    /// its channel's [`EventKind::Bend`]. CLAP note expression tuning, or one note of an offline performance's pitch
+    /// curve. It applies to notes already playing only (one sent before its note-on is lost), starts at 0 whenever a
+    /// note lands on a voice and is forgotten when the voice ends. The engine ramps to the new value (at most 10 ms).
+    NotePitch {
+        /// The notes to move (wildcards allowed).
+        key: NoteKey,
+        /// The offset in semitones.
+        semitones: f32,
+    },
 }
 
 #[cfg(test)]

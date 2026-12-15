@@ -1,0 +1,863 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "CollisionOut": {
+      "additionalProperties": false,
+      "description": "A partial (or band) one side has and the other lacks, each side level-matched (dB of its own scored total).",
+      "properties": {
+        "hz": {
+          "description": "Its mean frequency over the window (Hz).",
+          "format": "double",
+          "type": "number"
+        },
+        "patch_db": {
+          "description": "The patch's level there.",
+          "format": "double",
+          "type": "number"
+        },
+        "target_db": {
+          "description": "The target's (protect: the reference's) level there.",
+          "format": "double",
+          "type": "number"
+        },
+        "what": {
+          "description": "`D#2+5ct h3` (a voice's harmonic) or `1.6k-2k Hz` (a band).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "hz",
+        "target_db",
+        "patch_db"
+      ],
+      "type": "object"
+    },
+    "EvidenceOut": {
+      "additionalProperties": false,
+      "description": "The target's evidence for the played partials, in numbers.",
+      "properties": {
+        "contrast_db": {
+          "description": "Their median standing over it (dB per bin).",
+          "format": "double",
+          "type": "number"
+        },
+        "coverage": {
+          "description": "The share of the band those bands cover (what noise would put on them).",
+          "format": "double",
+          "type": "number"
+        },
+        "grade": {
+          "description": "`strong`, `fair` or `weak`.",
+          "type": "string"
+        },
+        "offset_cents": {
+          "description": "Where the target's partials sit against the performance's (cents); null when nothing is pitched.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "on_share": {
+          "description": "The band's energy on the partials' bands, as a share.",
+          "format": "double",
+          "type": "number"
+        },
+        "supported": {
+          "description": "The share of partials (per frame) standing 6 dB over the energy between the harmonics.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "grade",
+        "on_share",
+        "coverage",
+        "supported",
+        "contrast_db"
+      ],
+      "type": "object"
+    },
+    "FamilyOut": {
+      "additionalProperties": false,
+      "description": "A second harmonic family (an estimate).",
+      "properties": {
+        "f0_hz": {
+          "description": "Its fundamental, the median over the frames it was found in (Hz): an estimate.",
+          "format": "double",
+          "type": "number"
+        },
+        "frames": {
+          "description": "The share of frames it was found in.",
+          "format": "double",
+          "type": "number"
+        },
+        "share": {
+          "description": "Its share of the band's energy over the window.",
+          "format": "double",
+          "type": "number"
+        },
+        "shared_partials": {
+          "description": "Played partials left out of the distance because one of its partials lands on them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "f0_hz",
+        "share",
+        "frames",
+        "shared_partials"
+      ],
+      "type": "object"
+    },
+    "GuardsOut": {
+      "additionalProperties": false,
+      "description": "The guards' readings.",
+      "properties": {
+        "drown_db": {
+          "description": "With its partials at the target's level, the patch's energy between the partials against the target's there,\nsummed over the frames where something else plays (dB; 0 or more drowns it); null with a band focus.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "level_db": {
+          "description": "The patch's scored energy over the target's (protect: the reference's), dB.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pitch_offset_cents": {
+          "description": "The patch's partials against the performance's (cents); null when it is not pitched or the focus is a band.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reference_level_db": {
+          "description": "The reference's own (reward windows, with a reference).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reference_pitch_offset_cents": {
+          "description": "The reference's pitch offset (cents).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sub_octave": {
+          "description": "The patch has energy half-way between the harmonics: it sounds an octave under the notes too.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "OtherOut": {
+      "additionalProperties": false,
+      "description": "What else is in the window, in numbers.",
+      "properties": {
+        "dominates": {
+          "description": "The warning holds.",
+          "type": "boolean"
+        },
+        "family": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FamilyOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A second harmonic family, when one is found."
+        },
+        "off_share": {
+          "description": "The band's energy off the partials' bands, as a share (0 with a band focus).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "dominates",
+        "off_share"
+      ],
+      "type": "object"
+    },
+    "PhraseFocusOut": {
+      "additionalProperties": false,
+      "description": "A window's focus as used.",
+      "properties": {
+        "band": {
+          "description": "`[lo, hi]` in Hz.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "channel": {
+          "description": "`mid` or `side`.",
+          "type": "string"
+        },
+        "fft": {
+          "description": "The FFT length the window is read with (48 kHz samples; the hop is a quarter of it).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "description": "`partials` or `band`.",
+          "type": "string"
+        },
+        "max_harmonic": {
+          "description": "Partials: the highest harmonic followed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "metric": {
+          "description": "The distance's id: `phrase-partials-db/1` or `phrase-band-db/1`.",
+          "type": "string"
+        },
+        "tail_s": {
+          "description": "Partials: how long released notes are followed (s).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "transpose_st": {
+          "description": "Partials: semitones added to the played pitch.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "width_cents": {
+          "description": "Partials: each partial's band in cents.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "band",
+        "channel",
+        "fft",
+        "metric"
+      ],
+      "type": "object"
+    },
+    "PhrasePerfOut": {
+      "additionalProperties": false,
+      "description": "The performance as played.",
+      "properties": {
+        "dur_s": {
+          "description": "Its length (s).",
+          "format": "double",
+          "type": "number"
+        },
+        "notes": {
+          "description": "Notes in it.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pitch_from": {
+          "description": "What the partials follow: `performance` (its notes, cents, curves and bend) or `contour` (the spec's).",
+          "type": "string"
+        },
+        "source": {
+          "description": "The path, or `inline` (the spec holds it).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "notes",
+        "dur_s",
+        "pitch_from"
+      ],
+      "type": "object"
+    },
+    "PhraseRankedOut": {
+      "additionalProperties": false,
+      "description": "One candidate in a ranking.",
+      "properties": {
+        "distances": {
+          "description": "Its distance per window, in the spec's order (null where nothing could be scored).",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "loses": {
+          "description": "Why it ranks under the one above it (empty for the first).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "overall": {
+          "$ref": "#/$defs/PhraseScoreOut",
+          "description": "Its judgement."
+        },
+        "patch": {
+          "description": "The patch.",
+          "type": "string"
+        },
+        "rank": {
+          "description": "1 is the best.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "windows": {
+          "description": "Per window (`--full`).",
+          "items": {
+            "$ref": "#/$defs/PhraseWindowOut"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rank",
+        "patch",
+        "overall",
+        "distances",
+        "loses"
+      ],
+      "type": "object"
+    },
+    "PhraseScoreOut": {
+      "additionalProperties": false,
+      "description": "A patch's overall judgement.",
+      "properties": {
+        "flags": {
+          "description": "Every flag, once.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "penalty": {
+          "description": "The protect windows' penalty.",
+          "format": "double",
+          "type": "number"
+        },
+        "reward": {
+          "description": "The weighted mean of the reward windows' distances; null when none could be scored.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "score": {
+          "description": "`reward + penalty` (dB): lower is better.",
+          "format": "double",
+          "type": "number"
+        },
+        "verdict": {
+          "description": "`ok`, `flagged` (louder, gain only) or `rejected` (notes changed, drowning, a protect bound, silence).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "score",
+        "penalty",
+        "verdict",
+        "flags"
+      ],
+      "type": "object"
+    },
+    "PhraseTargetOut": {
+      "additionalProperties": false,
+      "description": "The target as read.",
+      "properties": {
+        "decoded": {
+          "description": "How it was read: `FLAC, 16-bit, 44100 Hz, stereo`.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The path given.",
+          "type": "string"
+        },
+        "offset_s": {
+          "description": "Where performance time 0 sits in it (s).",
+          "format": "double",
+          "type": "number"
+        },
+        "signal": {
+          "description": "What it is: `mix`, `track`, `synth` or `reference`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "offset_s",
+        "signal",
+        "decoded"
+      ],
+      "type": "object"
+    },
+    "PhraseWindowHeadOut": {
+      "additionalProperties": false,
+      "description": "A window's heading in a ranking.",
+      "properties": {
+        "end_s": {
+          "description": "End, performance seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "evidence": {
+          "description": "The target's evidence in words (reward windows with partials).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "focus": {
+          "description": "`partials` or `band`, its band and channel: `partials 30-16000 Hz mid`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "other_source": {
+          "description": "What else is there, in words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "description": "`reward` or `protect`.",
+          "type": "string"
+        },
+        "start_s": {
+          "description": "Start, performance seconds.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "role",
+        "start_s",
+        "end_s",
+        "focus"
+      ],
+      "type": "object"
+    },
+    "PhraseWindowOut": {
+      "additionalProperties": false,
+      "description": "One window's judgement.",
+      "properties": {
+        "another_source": {
+          "description": "Another source may dominate the window (reward windows).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WindowDetailOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The numbers (`--full`)."
+        },
+        "distance": {
+          "description": "The focused distance (dB; 0 is identical): to the target (reward) or to the reference (protect); null when\nnothing in the window can be scored.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "end_s": {
+          "description": "End, performance seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "evidence": {
+          "description": "The target's evidence in words (reward windows with partials).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flags": {
+          "description": "What the guards say here: `louder`, `gain_only`, `notes_changed`, `drowns`, `protect_broken`, `silent`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "level_db": {
+          "description": "The patch's level against the target's partials (protect: the reference's), dB.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "listen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WindowListenOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The clips (`--listen DIR`)."
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "other_source": {
+          "description": "What else is there, in words, when there is something to say.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProtectOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A protect window's bounds."
+        },
+        "reference_distance": {
+          "description": "The reference's own distance (reward windows, with a reference): what the patch should beat.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "role": {
+          "description": "`reward` or `protect`.",
+          "type": "string"
+        },
+        "start_s": {
+          "description": "Start, performance seconds.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "role",
+        "start_s",
+        "end_s",
+        "flags"
+      ],
+      "type": "object"
+    },
+    "ProtectOut": {
+      "additionalProperties": false,
+      "description": "A protect window's bounds and whether the patch stays inside them.",
+      "properties": {
+        "bound_db": {
+          "description": "The largest focused distance to the reference (dB).",
+          "format": "double",
+          "type": "number"
+        },
+        "level_bound_db": {
+          "description": "The largest level difference to the reference (dB).",
+          "format": "double",
+          "type": "number"
+        },
+        "ok": {
+          "description": "Inside both; null when the reference has nothing in the focus (nothing to protect).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "penalty": {
+          "description": "What the window adds to the score: 4 per dB beyond a bound.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bound_db",
+        "level_bound_db",
+        "penalty"
+      ],
+      "type": "object"
+    },
+    "WindowBestOut": {
+      "additionalProperties": false,
+      "description": "The best candidate of one window, judged alone.",
+      "properties": {
+        "distance": {
+          "description": "Its distance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "patch": {
+          "description": "The candidate with the smallest distance there that no guard rejects there (null: none).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "window": {
+          "description": "The window.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "window"
+      ],
+      "type": "object"
+    },
+    "WindowDetailOut": {
+      "additionalProperties": false,
+      "description": "A window's numbers behind the summary (`--full`).",
+      "properties": {
+        "ambiguous": {
+          "description": "Cells left out because another family's partial lands on them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "audition": {
+          "description": "The `enth audition` command for this window's target and patch side by side (the band and channel of the\nfocus; a partial focus has no audition flag: `--listen` makes those clips).",
+          "type": "string"
+        },
+        "cells": {
+          "description": "Cells (a harmonic of a voice, or a band, in one frame) in all.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EvidenceOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The target's evidence (reward windows with partials)."
+        },
+        "extra": {
+          "description": "Partials the patch has and the target lacks, at most five.",
+          "items": {
+            "$ref": "#/$defs/CollisionOut"
+          },
+          "type": "array"
+        },
+        "focus": {
+          "$ref": "#/$defs/PhraseFocusOut",
+          "description": "The focus as used."
+        },
+        "frames": {
+          "description": "Frames read (FFT frames, a quarter of the FFT length apart).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "guards": {
+          "$ref": "#/$defs/GuardsOut",
+          "description": "The guards' readings."
+        },
+        "missing": {
+          "description": "Partials (or bands) the target has and the patch lacks, at most five.",
+          "items": {
+            "$ref": "#/$defs/CollisionOut"
+          },
+          "type": "array"
+        },
+        "other": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OtherOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What else is in the window (reward windows)."
+        },
+        "scored": {
+          "description": "Cells scored (the target's partial stands out, or nothing at all is there).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "focus",
+        "frames",
+        "cells",
+        "scored",
+        "ambiguous",
+        "guards",
+        "missing",
+        "extra",
+        "audition"
+      ],
+      "type": "object"
+    },
+    "WindowListenOut": {
+      "additionalProperties": false,
+      "description": "Clips that let a listener hear the focus (`--listen DIR`).",
+      "properties": {
+        "dir": {
+          "description": "The window's folder: its clips and their `audition.json` (`enth.audition/2`).",
+          "type": "string"
+        },
+        "files": {
+          "description": "The clips in order: the target (or reference) as it is, then through the focus, then the patch through the\nfocus; mono 16-bit at 24 kHz, level-matched.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "dir",
+        "files"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.phrase-rank/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.phrase-rank/1`: several patches over the windows, best first, with why each loses.",
+  "properties": {
+    "best_per_window": {
+      "description": "Each window's best candidate alone (an attack and a ring-out can disagree).",
+      "items": {
+        "$ref": "#/$defs/WindowBestOut"
+      },
+      "type": "array"
+    },
+    "hint": {
+      "description": "The next step.",
+      "type": "string"
+    },
+    "notes": {
+      "description": "What to know.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "perf": {
+      "$ref": "#/$defs/PhrasePerfOut",
+      "description": "The performance."
+    },
+    "ranking": {
+      "description": "The candidates: not rejected before rejected, then by score (to 0.01 dB; a flagged one after an unflagged one\nof the same score).",
+      "items": {
+        "$ref": "#/$defs/PhraseRankedOut"
+      },
+      "type": "array"
+    },
+    "reference": {
+      "description": "The reference patch, when there is one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reference_score": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PhraseScoreOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The reference's own judgement."
+    },
+    "schema": {
+      "const": "enth.phrase-rank/1",
+      "description": "`enth.phrase-rank/1`.",
+      "type": "string"
+    },
+    "target": {
+      "$ref": "#/$defs/PhraseTargetOut",
+      "description": "The target."
+    },
+    "windows": {
+      "description": "The windows.",
+      "items": {
+        "$ref": "#/$defs/PhraseWindowHeadOut"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "target",
+    "perf",
+    "windows",
+    "ranking",
+    "best_per_window",
+    "notes",
+    "hint"
+  ],
+  "title": "PhraseRankOut",
+  "type": "object"
+}

@@ -583,7 +583,9 @@ fn route_label(preset: &Patch, r: &RouteAddr) -> String {
                     "a wavetable sweep"
                 }
                 .to_owned()
-            } else if dst_is(ModuleKind::Formant, &["f1", "f2", "shift"]) {
+            } else if dst_is(ModuleKind::Formant, &["f1", "f2", "shift"])
+                || dst_is(ModuleKind::Vocal, &["f1", "f2", "f3", "shift"])
+            {
                 if is_env {
                     "a vowel envelope"
                 } else {

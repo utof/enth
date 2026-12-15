@@ -124,7 +124,9 @@ jobs:
           cargo clippy --locked -p enth-ui -p enth-plugin --all-targets
           --features enth-ui/learn,enth-ui/create,enth-ui/recreate,enth-ui/presets,enth-ui/add-module,enth-ui/ear,enth-ui/duel,enth-plugin/learn,enth-plugin/create,enth-plugin/ear,enth-plugin/duel
           -- -D warnings
-      - run: cargo test --locked -p enth-ui --features learn,create,recreate,presets,add-module,ear,duel
+      # Lane GFX: the plugin's feature-gated tests too (`tests_ear`, `tests_create`), as `scripts/gate.sh` runs them
+      # (`test-features`). `--all-features` also builds enth-ui's `dev_window` example (eframe); nothing runs it.
+      - run: cargo test --locked -p enth-ui -p enth-plugin --all-features
 
   deny:
     name: cargo-deny ${{ matrix.checks }}

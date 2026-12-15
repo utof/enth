@@ -1,0 +1,28 @@
+description = "Lane WID delay_send: a dotted-eighth delay at 140 BPM, feedback 60 %, ping-pong, with a synced sixteenth pre-delay, a 12 dB duck with duck_feedback on and a 200 ms release, on a busy phrase of saw notes then silence; at 1.2 s pre_sync turns off, so the pre-delay crossfades from the sixteenth (107 ms) to 50 ms while echoes ring. Guards the send path of the echo loop, the ducked feedback and the pre-delay's crossfade."
+sample_rate = 48000
+seconds = 4.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 57, velocity = 0.9, on_s = 0.0, off_s = 0.1 },
+    { key = 60, velocity = 0.9, on_s = 0.15, off_s = 0.25 },
+    { key = 64, velocity = 0.9, on_s = 0.3, off_s = 0.4 },
+    { key = 67, velocity = 0.9, on_s = 0.45, off_s = 0.55 },
+    { key = 64, velocity = 0.9, on_s = 0.6, off_s = 0.7 },
+    { key = 60, velocity = 0.9, on_s = 0.75, off_s = 0.85 },
+]
+automation = [
+    { time_s = 1.2, addr = "delay_send1.pre_sync", value = 0.0 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1", polyphony = 8 }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 60, sustain = 0, release = 0 } }]
+fx = [
+    { id = "delay_send1", kind = "delay_send", params = { feedback = 60, ping_pong = true, pre_sync = true, pre_beats = "sixteenth", pre_delay = 50, duck = 12, duck_release = 200, duck_feedback = true } },
+]

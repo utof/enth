@@ -1,0 +1,136 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "RppInstanceOut": {
+      "additionalProperties": false,
+      "description": "An enth instance in a REAPER project (`enth rpp`).",
+      "properties": {
+        "bypassed": {
+          "description": "Bypassed in REAPER.",
+          "type": "boolean"
+        },
+        "chain": {
+          "description": "Which chain holds it: `track`, `take`, `input` (record input FX), `master` or `chain` (an FX chain file).",
+          "type": "string"
+        },
+        "envelopes": {
+          "description": "The parameters its automation envelopes drive, as the project names them (`0:macro_1`, …): they keep\nplaying over whatever patch is written.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fingerprint": {
+          "description": "Its patch's fingerprint (`fp2:` and 16 hex digits: FNV-1a 64 of the saved patch with the `host_driven` values\nas `null`): give it to `enth rpp apply --fingerprint`.",
+          "type": "string"
+        },
+        "format": {
+          "description": "`CLAP` or `VST3`.",
+          "type": "string"
+        },
+        "fx_guid": {
+          "description": "Its FX GUID (`{…}`): `--fx {…}` picks it whatever moves.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fx_index": {
+          "description": "Its place in its chain, from 0 (REAPER's FX index on a track).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fx_name": {
+          "description": "Its own name, when the owner renamed it in REAPER.",
+          "type": "string"
+        },
+        "host_driven": {
+          "description": "The host parameters an active envelope drives, by what they are in the patch (`macro1`,\n`slot3 filter1.cutoff`, `slot5 (empty)`): their values in the saved patch are REAPER's (the envelope at the\nedit cursor), so the fingerprint leaves them out (version 2).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "index": {
+          "description": "Its number in the file, from 1: `--fx N`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offline": {
+          "description": "Offline in REAPER.",
+          "type": "boolean"
+        },
+        "patch_name": {
+          "description": "Its patch's `meta.name`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track": {
+          "description": "Its track's name (empty when the track has none).",
+          "type": "string"
+        },
+        "track_index": {
+          "description": "Its track's number from 1 (0: none).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "format",
+        "chain",
+        "track_index",
+        "track",
+        "fx_index",
+        "bypassed",
+        "offline",
+        "envelopes",
+        "host_driven",
+        "fingerprint"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.rpp-list/2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.rpp-list/2`: the enth instances in a REAPER project.",
+  "properties": {
+    "hint": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "instances": {
+      "description": "Every enth instance, in file order.",
+      "items": {
+        "$ref": "#/$defs/RppInstanceOut"
+      },
+      "type": "array"
+    },
+    "project": {
+      "description": "The project read.",
+      "type": "string"
+    },
+    "schema": {
+      "const": "enth.rpp-list/2",
+      "description": "`enth.rpp-list/2`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "project",
+    "instances",
+    "hint"
+  ],
+  "title": "RppListOut",
+  "type": "object"
+}

@@ -17,7 +17,7 @@ use enth_analysis::Feature;
 use enth_params::{Kind, ParamSpec, Scale};
 use enth_patch::catalogue::{Builtin, CATALOGUE, ModuleKind};
 use enth_patch::{ModuleId, ParamAddr, Patch, PatchError, Target};
-use enth_render::{DEFAULT_SAMPLE_RATE, DEFAULT_SEED, RenderSpec};
+use enth_render::{DEFAULT_SAMPLE_RATE, RenderSpec};
 use enth_solver::sensitivity::{
     Change, ParamSensitivity, Sensitivity, SensitivityCfg, is_log, sensitivity, tolerance_bounds,
 };
@@ -368,7 +368,7 @@ fn measure(
         return Ok(None);
     }
     let perf = Perf::from_args(perf_args, stdin)?.unwrap_or_else(Perf::default_perf);
-    let spec = RenderSpec::new(DEFAULT_SAMPLE_RATE, DEFAULT_SEED);
+    let spec = RenderSpec::new(DEFAULT_SAMPLE_RATE, perf.render_seed(None));
     let cfg = SensitivityCfg {
         max_renders: PROBE_RENDERS,
         ..SensitivityCfg::default()
@@ -689,6 +689,50 @@ fn audio_routes_paragraph(subject: &Subject, patch: &Patch) -> String {
     t
 }
 
+/// What a `spectrum` module's two spectra are (lane SPC): each as the list `enth get` prints and in plain words, the
+/// macros that shape both, and where `morph` sits. Empty for any other subject.
+fn spectra_paragraph(subject: &Subject, patch: &Patch) -> String {
+    use enth_patch::catalogue::{SpectrumParam, SpectrumPhases};
+    use enth_patch::spectra::{self, Which};
+    let Subject::Whole {
+        module: Some(id), ..
+    } = subject
+    else {
+        return String::new();
+    };
+    let Some((_, m)) = patch.find(id) else {
+        return String::new();
+    };
+    if m.kind != ModuleKind::Spectrum {
+        return String::new();
+    }
+    let v = |p: SpectrumParam| m.values.get(p.index()).copied().unwrap_or(p.spec().default);
+    let show = |p: SpectrumParam| p.spec().display(v(p)).to_string();
+    let mut t = format!(
+        "\nIts two spectra, levels in dB from harmonic 1 (`enth get <patch> {id}.a` prints one, `enth apply <patch> --set '{id}.a=0 -6 -9.5 off'` sets one; the harmonics after the list are off):\n"
+    );
+    for which in [Which::A, Which::B] {
+        let _ = writeln!(
+            t,
+            "  {}: {}\n     {}.",
+            which.key().to_uppercase(),
+            spectra::text(&m.values, which),
+            spectra::summary(&m.values, which)
+        );
+    }
+    let phases = SpectrumPhases::from_value(v(SpectrumParam::Phases)).map_or("sine", |p| p.key());
+    let _ = writeln!(
+        t,
+        "morph is {} (0 % plays A, 100 % B, every harmonic fading at a steady loudness); both spectra are shaped by tilt {} per octave, odd/even {}, a formant bump of {} at harmonic {}, {phases} phases.",
+        show(SpectrumParam::Morph),
+        show(SpectrumParam::Tilt),
+        show(SpectrumParam::OddEven),
+        show(SpectrumParam::FormantGain),
+        show(SpectrumParam::Formant),
+    );
+    t
+}
+
 fn whole_text(owner: Owner, target: &str, module: Option<&ModuleId>) -> String {
     let mut t = match (owner, module) {
         (Owner::Builtin(b), _) => format!("{}: {}\n", b.key(), owner.summary()),
@@ -769,6 +813,7 @@ fn explain_out(
     };
     let whole = param.is_none();
     if let Some(patch) = patch {
+        text.push_str(&spectra_paragraph(subject, patch));
         text.push_str(&audio_routes_paragraph(subject, patch));
     }
     if let Some(m) = &measured {

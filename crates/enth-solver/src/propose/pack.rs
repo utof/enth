@@ -21,8 +21,8 @@
 //! | 12 | op set | `u16` | 1 to [`OP_SET`] (the kernels' op list, below) |
 //! | 14 | feature set | `u16` | 1 to [`LATEST_FEATURE`] |
 //! | 16 | output layout | `u16` | 1 to [`LATEST_LAYOUT`] |
-//! | 18 | generator | `u16` | the layout's generator (1) |
-//! | 20 | template | `u8` | the layout's template (0) |
+//! | 18 | generator | `u16` | the layout's generator (1 for layout 1, 2 for layout 2), at most [`LATEST_MODEL_GENERATOR`] |
+//! | 20 | template | `u8` | the layout's template (0 for layout 1, 1 for layout 2), at most [`LATEST_MODEL_TEMPLATE`] |
 //! | 21 | reserved | `u8` | 0 |
 //! | 22 | hypotheses K | `u16` | 1 to [`MAX_HYPOTHESES`] (8 for propose v0; the model's K, not create's K branches) |
 //! | 24 | width H | `u32` | the layout's [`width`](super::decode::OutputLayout::width) |
@@ -119,10 +119,11 @@
 
 use core::fmt;
 
-use enth_challenge::spec::{LATEST_GENERATOR, LATEST_TEMPLATE};
 use sha2::{Digest, Sha256};
 
-use super::decode::{LATEST_LAYOUT, LayoutError, OutputLayout};
+use super::decode::{
+    LATEST_LAYOUT, LAYOUT_V2_GENERATOR, LAYOUT_V2_TEMPLATE, LayoutError, OutputLayout,
+};
 use super::features::{self, LATEST_FEATURE};
 
 /// The file's magic bytes.
@@ -130,6 +131,16 @@ pub const MAGIC: [u8; 8] = *b"ENTHMODL";
 
 /// The file format this build reads. A newer one is refused ([`PackError::TooNew`]) before anything else is read.
 pub const FORMAT: u16 = 1;
+
+/// The newest generator a model file may name: the newest layout's ([`LATEST_LAYOUT`], layout 2 on the `ds2` draw
+/// table, "generator 2"; lane CRE, S2b). A model's generator is its layout's label space, not a challenge code's, so
+/// this cap is the layout's and not `enth_challenge::spec::LATEST_GENERATOR` (challenge codes stay at generator 1).
+/// A pairing the layout does not define (layout 2 on generator 1) is refused as malformed by the layout check.
+pub const LATEST_MODEL_GENERATOR: u16 = LAYOUT_V2_GENERATOR;
+
+/// The newest template a model file may name: the newest layout's (template 1; lane CRE, S2b). Not the challenge
+/// codes' `LATEST_TEMPLATE`, for the reason [`LATEST_MODEL_GENERATOR`] gives.
+pub const LATEST_MODEL_TEMPLATE: u8 = LAYOUT_V2_TEMPLATE;
 
 /// Bytes of the fixed header.
 pub const HEADER_LEN: usize = 256;
@@ -1010,12 +1021,12 @@ impl ModelPack {
         too_new(Part::OpSet, header.op_set, OP_SET)?;
         too_new(Part::Feature, header.feature, LATEST_FEATURE)?;
         too_new(Part::Layout, header.layout, LATEST_LAYOUT)?;
-        too_new(Part::Generator, header.generator, LATEST_GENERATOR)?;
-        if header.template > LATEST_TEMPLATE {
+        too_new(Part::Generator, header.generator, LATEST_MODEL_GENERATOR)?;
+        if header.template > LATEST_MODEL_TEMPLATE {
             return Err(PackError::TooNew {
                 part: Part::Template,
                 found: u16::from(header.template),
-                supported: u16::from(LATEST_TEMPLATE),
+                supported: u16::from(LATEST_MODEL_TEMPLATE),
             });
         }
         if !valid_model_id(&header.model_id) {
@@ -1466,7 +1477,8 @@ impl Val {
 
 /// A writer of `ENTHMODL` format 1 (lane ONX, additive; the byte table is the [module docs](self)'), for fixtures,
 /// output goldens and tools: feature set 1's inputs, layout 1 on generator 1 and template 0 (this build's hash and
-/// width), tensors at multiples of [`TENSOR_ALIGN`], the SHA-256 last. It writes what it is given: the reader, not
+/// width; [`ModelBuilder::on_layout`] names another, lane CRE), tensors at multiples of [`TENSOR_ALIGN`], the
+/// SHA-256 last. It writes what it is given: the reader, not
 /// the writer, decides whether a graph is valid (a subnormal `f32` weight, a bad attribute or a missing output is
 /// written as asked and refused by [`ModelPack::parse`]).
 #[derive(Clone, Debug)]
@@ -1481,6 +1493,8 @@ pub struct ModelBuilder {
     nodes: Vec<(OpCode, Vec<Val>, Vec<i32>)>,
     outputs: Vec<(String, Val, Vec<u32>)>,
     info: Vec<(String, String)>,
+    /// The output layout the header names (`None`: layout 1; lane CRE).
+    layout: Option<OutputLayout>,
 }
 
 impl ModelBuilder {
@@ -1498,7 +1512,15 @@ impl ModelBuilder {
             nodes: Vec::new(),
             outputs: Vec::new(),
             info: Vec::new(),
+            layout: None,
         }
+    }
+
+    /// The output layout the header names, with its generator, template, width and hash (lane CRE, additive; layout 1
+    /// unless this is called): `on_layout(&OutputLayout::v2())` writes a layout-2 file.
+    pub fn on_layout(&mut self, layout: &OutputLayout) -> &mut Self {
+        self.layout = Some(layout.clone());
+        self
     }
 
     /// The header's information-only fields: the engine version, the FLOP figure, the `ds1` version and the training
@@ -1579,7 +1601,7 @@ impl ModelBuilder {
                 out.extend_from_slice(&x.to_le_bytes());
             }
         }
-        let layout = OutputLayout::v1();
+        let layout = self.layout.clone().unwrap_or_else(OutputLayout::v1);
         let spec = features::SPEC_V1;
         let n_in = spec.inputs.len() as u32;
         let n_t = self.tensors.len() as u32;
@@ -2171,6 +2193,7 @@ mod tests {
         );
     }
 
+    /// Layout 2 (lane CRE) is the newest a file may name: layout 3, generator 3 and template 2 are too new.
     #[test]
     fn newer_parts_are_too_new() {
         let cases = [
@@ -2190,21 +2213,21 @@ mod tests {
             ),
             (
                 Fixture {
-                    layout: 2,
+                    layout: 3,
                     ..Fixture::default()
                 },
                 Part::Layout,
             ),
             (
                 Fixture {
-                    generator: 2,
+                    generator: 3,
                     ..Fixture::default()
                 },
                 Part::Generator,
             ),
             (
                 Fixture {
-                    template: 1,
+                    template: 2,
                     ..Fixture::default()
                 },
                 Part::Template,
@@ -2216,6 +2239,89 @@ mod tests {
                 e => panic!("{part:?}: {e}"),
             }
         }
+        assert_eq!(
+            (LATEST_LAYOUT, LATEST_MODEL_GENERATOR, LATEST_MODEL_TEMPLATE),
+            (2, 2, 1),
+            "the newest layout names the newest generator and template"
+        );
+    }
+
+    /// The fixture on layout 2: generator 2, template 1, width 346 and layout 2's hash.
+    fn layout_2() -> Fixture {
+        let l = OutputLayout::v2();
+        Fixture {
+            layout: l.id(),
+            generator: l.generator(),
+            template: l.template_id(),
+            width: l.width() as u32,
+            layout_sha256: l.sha256(),
+            ..Fixture::default()
+        }
+    }
+
+    /// Lane CRE (S2b): a layout-2 file reads back, and its layout is this build's layout 2.
+    #[test]
+    fn a_layout_2_file_reads_back() {
+        let m = parse(&layout_2()).unwrap();
+        let h = m.header();
+        assert_eq!((h.layout, h.generator, h.template, h.width), (2, 2, 1, 346));
+        assert_eq!(m.layout().id(), 2);
+        assert_eq!(m.layout().width(), 346);
+        assert_eq!(m.layout().sha256(), OutputLayout::v2().sha256());
+        // The writer names layout 2 when asked, and the reader takes it.
+        let mut b = ModelBuilder::new("layout-2-test", 1);
+        b.on_layout(&OutputLayout::v2());
+        let w = b.tensor("w", &[346, 5], &vec![0.0; 346 * 5]);
+        let h = b.node(OpCode::Linear, &[Val::CONTEXT, w], &[]);
+        let h = b.node(OpCode::Reshape, &[h], &[1, 346]);
+        let wc = b.tensor("wc", &[1, 5], &[0.0; 5]);
+        let c = b.node(OpCode::Linear, &[Val::CONTEXT, wc], &[]);
+        b.output(HYPOTHESES_OUTPUT, h, &[1, 346]);
+        b.output(CONFIDENCE_OUTPUT, c, &[1]);
+        let m = ModelPack::parse(&b.build()).unwrap();
+        assert_eq!((m.header().layout, m.layout().width()), (2, 346));
+    }
+
+    /// A layout and a generator or template it does not pair with is no writer's file: malformed, never loaded under
+    /// another layout. A layout-2 file with layout 1's hash or width is a mismatch.
+    #[test]
+    fn a_layout_is_read_only_with_its_own_generator_and_template() {
+        for (layout, generator, template) in [(2, 1, 0), (2, 2, 0), (2, 1, 1), (1, 2, 1), (1, 2, 0)]
+        {
+            let e = parse(&Fixture {
+                layout,
+                generator,
+                template,
+                ..layout_2()
+            })
+            .unwrap_err();
+            assert_eq!(
+                e.code(),
+                "model_malformed",
+                "{layout} {generator} {template}: {e}"
+            );
+        }
+        let e = parse(&Fixture {
+            layout_sha256: OutputLayout::v1().sha256(),
+            ..layout_2()
+        })
+        .unwrap_err();
+        assert!(
+            matches!(
+                e,
+                PackError::Mismatch {
+                    what: Mismatch::LayoutHash,
+                    ..
+                }
+            ),
+            "{e}"
+        );
+        let e = parse(&Fixture {
+            width: 102,
+            ..layout_2()
+        })
+        .unwrap_err();
+        assert_eq!(e.code(), "model_mismatch", "{e}");
     }
 
     #[test]

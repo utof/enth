@@ -608,7 +608,7 @@ pub fn gr3_run(args: &[String]) -> Result<(), String> {
     if let Some(tool) = o.get("--tool") {
         // A frozen tool binary (a long sweep keeps one build however the tree moves meanwhile).
         if let (Some(m), Some(p)) = (&model, &proposals_out) {
-            run_proposals(Path::new(tool), &job_path, m, p)?;
+            run_proposals(Path::new(tool), &job_path, m, p, None)?;
         }
         return run_tool(Path::new(tool), &job_path, &out);
     }
@@ -631,23 +631,34 @@ pub fn gr3_run(args: &[String]) -> Result<(), String> {
     }
     let bin = tdir.join("release/enth-datagen");
     if let (Some(m), Some(p)) = (&model, &proposals_out) {
-        run_proposals(&bin, &job_path, m, p)?;
+        run_proposals(&bin, &job_path, m, p, None)?;
     }
     run_tool(&bin, &job_path, &out)
 }
 
 /// `enth-datagen gr3 proposals`: the model's proposals for the job's targets, before the arms run (`--model`).
-fn run_proposals(bin: &Path, job_path: &Path, model: &Path, out: &Path) -> Result<(), String> {
+fn run_proposals(
+    bin: &Path,
+    job_path: &Path,
+    model: &Path,
+    out: &Path,
+    joint: Option<&str>,
+) -> Result<(), String> {
     let side = out.with_extension("side.json");
-    let status = Command::new(bin)
-        .args(["gr3", "proposals", "--job"])
+    let mut cmd = Command::new(bin);
+    cmd.args(["gr3", "proposals", "--job"])
         .arg(job_path)
         .arg("--model")
         .arg(model)
         .arg("--out")
         .arg(out)
         .arg("--side")
-        .arg(&side)
+        .arg(&side);
+    // Lane CRE: the joint decode an S2b arm names (`--joint`; lane JNT's `enth-datagen gr3 proposals --joint`).
+    if let Some(j) = joint {
+        cmd.args(["--joint", j]);
+    }
+    let status = cmd
         .status()
         .map_err(|e| format!("cannot run {}: {e}", bin.display()))?;
     if status.success() {
@@ -679,7 +690,8 @@ fn run_tool(bin: &Path, job_path: &Path, out: &Path) -> Result<(), String> {
 
 const S2B_USAGE: &str = "usage: cargo xtask gr3-run --s2b flash|look|q24|q48|test|tq24 --name ARM_NAME
        [--seeds ab|gate] [--reading ab|gate] [--sets SET,SET...] [--ids ID,ID...]
-       [--arm A|B] [--model FILE] [--objective METRIC_ID] [--templates NAME,NAME...] [--bank PATH|none] [--bank-entries N]
+       [--arm A|B] [--model FILE] [--joint off|keep-rR-eE] [--objective METRIC_ID] [--templates NAME,NAME...]
+       [--bank PATH|none] [--bank-entries N] [--bank-s2a PATH|none]
        [--workers 8] [--k 8] [--first-rung 50] [--eta 2] [--finalists 2] [--neighbours 16] [--min-spread 0.25]
        [--lambda 0] [--score-seconds 3] [--out-dir DIR (dev)] [--sealed-read (test tiers)] [--note TEXT] [--dry-run] [--tool PATH]
        cargo xtask gr3-run --s2b-budgets --from PATH[,PATH...] [--machine TEXT] [--source TEXT] [--out FILE] [--force]
@@ -687,12 +699,16 @@ const S2B_USAGE: &str = "usage: cargo xtask gr3-run --s2b flash|look|q24|q48|tes
 Every run is in render mode, one per set and seed (docs/s2b-eval.md). Sets: pairs, gr3-dev, bass, synth-gen, synth-ds2.
 Dev runs go to --out-dir (default $CARGO_TARGET_DIR/gr3/s2b/ARM_NAME), one file per run; a test tier appends to
 content/s2b-eval/runs.jsonl and needs --sealed-read and a clean tree. Arm B (with --model) is create with the
-model's proposals; the objective defaults to the product's (logmel-pool85-robust-guard/1).";
+model's proposals (a layout-1 or layout-2 model file; --joint names the joint decode, off by default); the objective
+defaults to the product's (logmel-pool85-robust-guard/1). --bank-s2a adds the S2a bank's neighbours (ENTHBANK format 2,
+enth-bank-v2.bin; none by default). The quality tiers label create's settings quality, the others flash (lane CRE).";
 
 /// The options of an S2b command.
 fn s2b_opts(args: &[String]) -> Result<Opts, String> {
-    const KNOWN: [&str; 30] = [
+    const KNOWN: [&str; 32] = [
         "--s2b",
+        "--joint",
+        "--bank-s2a",
         "--name",
         "--seeds",
         "--reading",
@@ -922,6 +938,28 @@ fn s2b_run(args: &[String]) -> Result<(), String> {
             b.display()
         ));
     }
+    // Lane CRE: the S2a bank (none unless named) and the joint decode (arm B only).
+    let bank_s2a: Option<PathBuf> = match o.get("--bank-s2a") {
+        None | Some("none") => None,
+        Some(p) => Some(PathBuf::from(p)),
+    };
+    if let Some(b) = &bank_s2a
+        && !b.is_file()
+    {
+        return Err(format!(
+            "no S2a bank at {}: build it with `cargo xtask bank --format 2`, or --bank-s2a none",
+            b.display()
+        ));
+    }
+    let joint = o.get("--joint").filter(|j| *j != "off");
+    if joint.is_some() && model.is_none() {
+        return Err("--joint is for arm B (it decodes a model's proposals)".to_owned());
+    }
+    let create_mode = if tier.is_quality() {
+        "quality"
+    } else {
+        "flash"
+    };
     let num = |k: &str, d: f64| -> Result<f64, String> {
         o.get(k).map_or(Ok(d), |v| {
             v.parse().map_err(|_| format!("{k}: not a number: {v}"))
@@ -976,6 +1014,9 @@ fn s2b_run(args: &[String]) -> Result<(), String> {
             "budgets": budgets.as_ref().map(|b| json!({"file": "content/s2b-eval/quality-budgets.toml", "sha256": b.sha256})),
             "objective": objective,
             "model": model.as_ref().map(|m| json!({"file": m, "sha256": runs::sha256_file(m).ok()})),
+            "joint": joint,
+            "bank_s2a": bank_s2a.as_ref().map(|b| json!({"file": b, "sha256": runs::sha256_file(b).ok()})),
+            "create_mode": create_mode,
             "batch": batch,
             "sealed_read": test,
             "command": std::iter::once("cargo xtask gr3-run".to_owned()).chain(args.iter().cloned()).collect::<Vec<_>>().join(" "),
@@ -995,6 +1036,8 @@ fn s2b_run(args: &[String]) -> Result<(), String> {
             "cfg": cfg(p.seed)?,
             "bank": bank,
             "bank_entries": o.get("--bank-entries").map(str::parse::<usize>).transpose().map_err(|_| "--bank-entries: not a number")?,
+            "bank_s2a": bank_s2a,
+            "create_mode": create_mode,
             "proposals": proposals,
             "templates": templates,
             "objective": objective,
@@ -1034,7 +1077,7 @@ fn s2b_run(args: &[String]) -> Result<(), String> {
                 std::fs::create_dir_all(d)
                     .map_err(|e| format!("cannot create {}: {e}", d.display()))?;
             }
-            run_proposals(&bin, job, m, p)?;
+            run_proposals(&bin, job, m, p, joint)?;
         }
         if let Err(e) = run_tool(&bin, job, out) {
             eprintln!("gr3-run --s2b: {e}");
@@ -1283,5 +1326,30 @@ mod tests {
         assert!(run(&["--s2b", "flash"]).contains("--name"));
         assert!(run(&["--s2b", "flush", "--name", "x"]).contains("one of flash"));
         assert!(run(&["--s2b", "flash", "--name", "x", "--modle", "m"]).contains("unknown option"));
+    }
+
+    /// Lane CRE: the S2a bank must exist when named, and `--joint` decodes a model's proposals (arm B only).
+    #[test]
+    fn s2b_bank_s2a_and_joint_refusals() {
+        let base = [
+            "--s2b",
+            "flash",
+            "--name",
+            "x",
+            "--bank",
+            "none",
+            "--dry-run",
+        ];
+        let with = |extra: &[&str]| -> String {
+            let mut a: Vec<&str> = base.to_vec();
+            a.extend_from_slice(extra);
+            run(&a)
+        };
+        assert!(
+            with(&["--bank-s2a", "/nonexistent/enth-bank-v2.bin"]).contains("no S2a bank"),
+            "{}",
+            with(&["--bank-s2a", "/nonexistent/enth-bank-v2.bin"])
+        );
+        assert!(with(&["--joint", "keep-r2-e4"]).contains("--joint is for arm B"));
     }
 }

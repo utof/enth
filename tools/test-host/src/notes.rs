@@ -45,6 +45,19 @@ pub enum Kind {
         note_id: u32,
         velocity: f64,
     },
+    /// A MIDI pitch bend (`CLAP_EVENT_MIDI`, port 0): the 14-bit `value`, 0–16383 with 8192 the centre, on
+    /// `channel` 0–15 (lane PB; `cli-equal` sends a case's `bends`).
+    MidiBend {
+        channel: u8,
+        value: u16,
+    },
+    /// CLAP note expression tuning (`CLAP_NOTE_EXPRESSION_TUNING`, semitones) for the note `key`/`note_id` on port 0,
+    /// channel 0 (lane PB; `cli-equal` sends a case's `note_pitch`).
+    NoteTuning {
+        key: u16,
+        note_id: u32,
+        semitones: f64,
+    },
 }
 
 impl Kind {
@@ -52,9 +65,10 @@ impl Kind {
     pub fn order(&self) -> u8 {
         match self {
             Kind::Reset => 0,
-            Kind::Param { .. } | Kind::MidiCc { .. } => 1,
+            Kind::Param { .. } | Kind::MidiCc { .. } | Kind::MidiBend { .. } => 1,
             Kind::NoteOff { .. } => 2,
             Kind::NoteOn { .. } => 3,
+            Kind::NoteTuning { .. } => 4,
         }
     }
 }
@@ -282,6 +296,10 @@ pub fn describe(schedule: &Schedule) -> String {
             Kind::Param { id, value } => write!(s, "{}:param({id}={value}) ", e.frame),
             Kind::MidiCc { channel, cc, value } => {
                 write!(s, "{}:cc({channel}:{cc}={value}) ", e.frame)
+            }
+            Kind::MidiBend { channel, value } => write!(s, "{}:bend({channel}={value}) ", e.frame),
+            Kind::NoteTuning { key, semitones, .. } => {
+                write!(s, "{}:tune({key}={semitones}) ", e.frame)
             }
             Kind::Reset => write!(s, "{}:reset ", e.frame),
         };

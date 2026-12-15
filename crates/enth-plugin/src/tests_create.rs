@@ -12,6 +12,18 @@
 //! | `tone.ogg` | the same, Ogg Vorbis (libvorbis, `-q:a 3`) |
 //! | `tone.mp3` | the same, MP3 (libmp3lame, 128 kbps) |
 //! | `high-a7-48k.mp3` | `content/templates/init.patch.json` at A7 (3520 Hz), held 0.5 s, 0.7 s, mono, MP3 at 48 kbps (the encoder low-passes near 11 kHz, where the note has two partials in the octave under the cut) |
+//!
+//! Lane CLQ's window-read fixtures (2026-12-14, `FFmpeg` 6.1.1's `aevalsrc`): two chirps a channel, so no two frames
+//! are alike and a window a frame or a channel off cannot match. Left
+//! `0.35 sin(2π(220t + 40t²)) + 0.12 sin(2π(1234.5t + 70 sin 3t))`, right
+//! `0.3 sin(2π(330t − 17t² + 5t³)) + 0.1 sin(2π·2017t)·sin(2π·0.7t)`:
+//!
+//! | File | From |
+//! | --- | --- |
+//! | `chirp-8k.flac` | the chirps at a tenth of the level, 8 kHz, 4 s, 16-bit FLAC in frames of 256 (its padding block removed) |
+//! | `chirp-16k.ogg` | the chirps, 16 kHz, 6 s, Ogg Vorbis (libvorbis, `-q:a 0`; a page a second) |
+//! | `chirp-16k.mp3` | the chirps, 16 kHz, 4 s, MP3 at 32 kbps (libmp3lame; MPEG-2, 576 samples a frame) |
+//! | `clicks-44k.ogg` | the chirps plus a 2.5 kHz click every 0.29 s on the left and a 3.1 kHz one 0.1 s later on the right, mixed to mono, 44.1 kHz, 4 s, Ogg Vorbis (`-q:a -1`, `-page_duration 250000`): blocks of 256 and 2048, and 3 of its 16 pages end on a long block that a short one follows |
 
 #![allow(
     clippy::disallowed_methods,
@@ -110,6 +122,176 @@ fn the_decoded_bits_are_pinned_on_this_machine() {
         let d = decode::decode_path(&fixture(name), &never).unwrap();
         assert_eq!(hash(&d.interleaved), want, "{name}");
     }
+}
+
+/// A stereo WAV of the chirps the window fixtures hold (module docs), `seconds` long, written in the test.
+fn chirp_wav(path: &Path, rate: u32, bits: u16, float: bool, seconds: f64) {
+    use std::f64::consts::TAU;
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: rate,
+        bits_per_sample: bits,
+        sample_format: if float {
+            hound::SampleFormat::Float
+        } else {
+            hound::SampleFormat::Int
+        },
+    };
+    let mut w = hound::WavWriter::create(path, spec).unwrap();
+    for i in 0..(seconds * f64::from(rate)) as usize {
+        let t = i as f64 / f64::from(rate);
+        let l = 0.35 * (TAU * (220.0 * t + 40.0 * t * t)).sin()
+            + 0.12 * (TAU * (1234.5 * t + 70.0 * (3.0 * t).sin())).sin();
+        let r = 0.3 * (TAU * (330.0 * t - 17.0 * t * t + 5.0 * t * t * t)).sin()
+            + 0.1 * (TAU * 2017.0 * t).sin() * (TAU * 0.7 * t).sin();
+        for v in [l, r] {
+            if float {
+                w.write_sample(v as f32).unwrap();
+            } else {
+                let scale = f64::from((1u32 << (bits - 1)) - 1);
+                w.write_sample((v * scale).round() as i32).unwrap();
+            }
+        }
+    }
+    w.finalize().unwrap();
+}
+
+/// Lane CLQ's window read against the read from the start: `Some` must hold exactly the samples
+/// `decode_path_up_to(end_s)` holds from the window's first frame on, with the same facts. Says whether it read the
+/// window (`false`: it fell back).
+fn window_matches(path: &Path, start_s: f64, end_s: f64) -> bool {
+    let name = path.file_name().unwrap().to_string_lossy();
+    let Some(w) = decode::decode_window(path, &never, start_s, end_s).unwrap() else {
+        return false;
+    };
+    let whole = decode::decode_path_up_to(path, &never, end_s).unwrap();
+    let ch = usize::from(whole.channels);
+    let first = (start_s * f64::from(whole.sample_rate)).round() as usize;
+    assert_eq!(
+        w.first, first,
+        "{name} @{start_s}: the window's first frame"
+    );
+    assert!(
+        first < whole.frames(),
+        "{name} @{start_s}: a window inside the file"
+    );
+    let want = &whole.interleaved[first * ch..];
+    let got = &w.decoded.interleaved;
+    let differ = got
+        .iter()
+        .zip(want)
+        .position(|(a, b)| a.to_bits() != b.to_bits());
+    assert!(
+        got.len() == want.len() && differ.is_none(),
+        "{name} @{start_s}..{end_s}: {} samples for {}, the first difference at {differ:?}",
+        got.len(),
+        want.len()
+    );
+    let facts = |d: &decode::Decoded| decode::Decoded {
+        interleaved: Vec::new(),
+        ..d.clone()
+    };
+    assert_eq!(
+        facts(&w.decoded),
+        facts(&whole),
+        "{name} @{start_s}..{end_s}"
+    );
+    true
+}
+
+#[test]
+fn the_window_read_gives_exactly_the_samples_of_the_read_from_the_start() {
+    let mut files: Vec<(PathBuf, f64)> = Vec::new();
+    for (name, rate, bits, float) in [
+        ("clq-16.wav", 22_050, 16, false),
+        ("clq-24.wav", 44_100, 24, false),
+        ("clq-8.wav", 11_025, 8, false),
+        ("clq-float.wav", 16_000, 32, true),
+    ] {
+        let path = scratch(name);
+        chirp_wav(&path, rate, bits, float, 3.0);
+        files.push((path, 0.0));
+    }
+    let aiff = scratch("clq-tone.aifc");
+    tone_as_aiff(&aiff, true);
+    files.push((aiff, 0.0));
+    // An Ogg stream's window is read from the start until its first frame is a second (the seek's preroll) past the
+    // first page's granule position: 15,872 and 11,072.
+    for (name, head) in [
+        ("chirp-8k.flac", 0.0),
+        ("tone.flac", 0.0),
+        ("chirp-16k.mp3", 0.0),
+        ("tone.mp3", 0.0),
+        ("high-a7-48k.mp3", 0.0),
+        ("chirp-16k.ogg", 15_872.0 + 16_000.0),
+        ("clicks-44k.ogg", 11_072.0 + 44_100.0),
+    ] {
+        files.push((fixture(name), head));
+    }
+    let mut read = 0;
+    for (path, from) in &files {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let d = decode::decode_path(path, &never).unwrap();
+        let rate = f64::from(d.sample_rate);
+        let len = d.frames() as f64 / rate;
+        // 3.03 s: `chirp-16k.ogg`'s seek lands on the page that holds it (its pages end every 16,384 samples from
+        // 15,872), so the window starts among the samples placed back from that page's end. The grid lands seeks on
+        // the pages of `clicks-44k.ogg` that end on a long block before a short one.
+        let edges = [
+            0.0,
+            0.000_4,
+            0.051,
+            0.3,
+            3.03,
+            len - 1.3,
+            len - 0.4,
+            len - 0.002,
+            len,
+            len + 0.5,
+        ];
+        let ogg = path.extension().is_some_and(|e| e == "ogg");
+        let grid = (1..32).map(|i| len * f64::from(i) / 32.0).filter(|_| ogg);
+        for (k, start) in edges.into_iter().chain(grid).enumerate() {
+            if start < 0.0 {
+                continue;
+            }
+            let durs: &[f64] = if k < edges.len() {
+                &[0.05, 2.4, 300.0]
+            } else {
+                &[2.4]
+            };
+            for &dur in durs {
+                let got = window_matches(path, start, start + dur);
+                let first = (start * rate).round();
+                let inside = first < d.frames() as f64;
+                assert_eq!(
+                    got,
+                    inside && (*from == 0.0 || first > *from),
+                    "{name} @{start} for {dur} s: read as a window"
+                );
+                read += usize::from(got);
+            }
+        }
+        // A stop is heard in the window read too.
+        let late = len * 0.8;
+        let e = decode::decode_window(path, &|| true, late, late + 1.0).unwrap_err();
+        assert_eq!(e.code, "cancelled", "{name}");
+    }
+    assert!(read > 200, "{read} windows read");
+    // 192 kHz and up is decimated, so its edges would differ: read from the start.
+    let high = scratch("clq-192k.wav");
+    chirp_wav(&high, 192_000, 16, false, 0.5);
+    assert_eq!(
+        decode::decode_window(&high, &never, 0.2, 0.4).unwrap(),
+        None
+    );
+    for (path, _) in files
+        .iter()
+        .filter(|(p, _)| p.starts_with(std::env::temp_dir()))
+    {
+        let _ = std::fs::remove_file(path);
+    }
+    let _ = std::fs::remove_file(high);
 }
 
 /// `tone.wav`'s samples as an AIFF (`sowt`: an AIFF-C with little-endian samples), written in the test (lane `INTa`):
@@ -367,6 +549,7 @@ fn run(id: u64, file: &str, seconds: f64, budget: Option<usize>, k: usize) -> Cr
             seconds,
             budget,
             seed: 1,
+            ..CreateSettings::default()
         },
     })
 }
@@ -610,6 +793,138 @@ fn the_wall_clock_cap_is_enforced() {
     // The cap plus one render per worker (debug build).
     assert!(progress.seconds < cap + 1.5, "{}", progress.seconds);
     assert!(took < cap + 2.5, "{took}");
+}
+
+/// Lane CRE (S2b): a quality job runs the same job to quality's cap under its own 15-minute clock, says its mode, and a
+/// stop (here the clock, cut short) keeps the best candidates so far.
+#[test]
+fn a_quality_job_has_its_own_cap_and_a_stop_keeps_the_best_so_far() {
+    let _serial = SERIAL.lock();
+    let c = quiet();
+    let cap = 3.0;
+    c.act(vec![CreateRequest::Run(CreateRun {
+        id: CreateJobId(7),
+        source: CreateSource::file(fixture("tone.flac")),
+        settings: CreateSettings {
+            seconds: cap,
+            candidates: 4,
+            ..CreateSettings::quality()
+        },
+    })]);
+    let posts = collect(&c, Duration::from_secs(60), ended);
+    let intake = posts
+        .iter()
+        .find_map(|(_, p)| match p {
+            CreatePost::Intake(i) => Some(i.clone()),
+            _ => None,
+        })
+        .expect("an intake post");
+    assert!(
+        intake
+            .notes
+            .iter()
+            .any(|n| n.starts_with("mode: quality (at most 128000 renders")),
+        "{:?}",
+        intake.notes
+    );
+    assert!(
+        intake.notes.iter().any(|n| n.contains("no S2a bank")),
+        "{:?}",
+        intake.notes
+    );
+    let Some((
+        _,
+        CreatePost::Done {
+            stop,
+            progress,
+            notes,
+            candidates,
+        },
+    )) = posts.last()
+    else {
+        panic!("{posts:?}");
+    };
+    assert_eq!(*stop, CreateStop::Cancelled);
+    assert_eq!(progress.budget, 128_000, "quality's cap");
+    assert!(
+        notes.iter().any(|n| n.contains("the best so far")),
+        "{notes:?}"
+    );
+    assert_ne!(candidates.len(), 0);
+    // A quality clock past flash's 5 minutes is accepted by the session, one past 15 minutes is not.
+    assert!(
+        CreateSettings {
+            seconds: 900.0,
+            ..CreateSettings::quality()
+        }
+        .check()
+        .is_ok()
+    );
+    assert!(
+        CreateSettings {
+            seconds: 900.5,
+            ..CreateSettings::quality()
+        }
+        .check()
+        .is_err()
+    );
+}
+
+#[test]
+fn the_s2a_bank_is_looked_for_beside_the_first_and_read_by_its_format() {
+    use enth_solver::nearest::v2;
+    let dir = scratch("s2a-bank");
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths = create::s2a_bank_paths(&[
+        dir.join(create::BANK_FILE),
+        dir.join("other").join(create::BANK_FILE),
+    ]);
+    assert_eq!(
+        paths,
+        [
+            dir.join(create::S2A_BANK_FILE),
+            dir.join("other").join(create::S2A_BANK_FILE)
+        ]
+    );
+    // Missing: a note, no bank.
+    let (bank, notes) = create::load_s2a_bank(&paths);
+    assert!(bank.is_none());
+    assert!(notes[0].contains("no S2a bank"), "{notes:?}");
+    // Not a bank: refused with a note naming it.
+    let file = dir.join(create::S2A_BANK_FILE);
+    std::fs::write(&file, b"ENTHBANK but not really").unwrap();
+    let (bank, notes) = create::load_s2a_bank(&paths);
+    assert!(bank.is_none());
+    assert!(
+        notes[0].contains("refused") && notes[0].contains(create::S2A_BANK_FILE),
+        "{notes:?}"
+    );
+    // A format-2 bank (no entries: its header alone) loads.
+    let header = v2::Header {
+        ds2: 1,
+        template: 1,
+        layout: 2,
+        embedding: enth_solver::nearest::EMBEDDING_VERSION,
+        velocity: 0.8,
+        hold_s: 1.0,
+        duration_s: 2.0,
+        sample_rate: 48_000,
+        render_seed: 7,
+        stream: "s2/bank".to_owned(),
+        run_seed: 1,
+        weights: [60, 25, 15, 40],
+        holdout: Vec::new(),
+        template_sha256: v2::Template::v2().sha256(),
+        layout_sha256: [5; 32],
+        exclusions_sha256: [3; 32],
+    };
+    let written = v2::Bank::new(header, Vec::new());
+    std::fs::write(&file, written.to_bytes()).unwrap();
+    let (bank, notes) = create::load_s2a_bank(&paths);
+    let (bank, at) = bank.expect("the format-2 bank loads");
+    assert_eq!((bank.sha256(), at), (written.sha256(), file.clone()));
+    assert!(notes.is_empty(), "{notes:?}");
+    let _ = std::fs::remove_file(file);
 }
 
 #[test]

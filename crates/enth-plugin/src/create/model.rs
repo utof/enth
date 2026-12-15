@@ -201,10 +201,11 @@ pub fn lookup(dirs: &[PathBuf]) -> Lookup {
                 Ok(model) => {
                     let net = model.net();
                     let found = format!(
-                        "model: {} from {} ({} hypotheses, {:.2} GFLOP per inference)",
+                        "model: {} from {} ({} hypotheses, output layout {}, {:.2} GFLOP per inference)",
                         model.id(),
                         path.display(),
                         model.hypotheses(),
+                        model.layout().id(),
                         net.flops() as f64 / 1e9
                     );
                     notes.insert(0, found);
@@ -215,7 +216,11 @@ pub fn lookup(dirs: &[PathBuf]) -> Lookup {
                             name(path)
                         ));
                     }
-                    let line = format!("Model: {} ({})", model.id(), name(path));
+                    // A model on a layout after 1 says so (lane CRE, S2b): its hypotheses can hold S2a structure.
+                    let line = match model.layout().id() {
+                        1 => format!("Model: {} ({})", model.id(), name(path)),
+                        l => format!("Model: {} ({}), layout {l}", model.id(), name(path)),
+                    };
                     return Lookup {
                         model: Some(Loaded {
                             model,

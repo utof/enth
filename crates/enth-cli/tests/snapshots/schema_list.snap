@@ -60,12 +60,12 @@ exit: 0
     },
     {
       "describes": "the output of enth apply",
-      "id": "enth.apply/2",
+      "id": "enth.apply/3",
       "name": "apply"
     },
     {
       "describes": "the output of enth get",
-      "id": "enth.get/1",
+      "id": "enth.get/2",
       "name": "get"
     },
     {
@@ -90,7 +90,7 @@ exit: 0
     },
     {
       "describes": "the output of enth step",
-      "id": "enth.step/2",
+      "id": "enth.step/3",
       "name": "step"
     },
     {
@@ -112,6 +112,11 @@ exit: 0
       "describes": "the output of enth explain",
       "id": "enth.explain/1",
       "name": "explain"
+    },
+    {
+      "describes": "the output of enth gesture (controls fitted to a target's moments, simplified to a few points, as performance moves or an MSEG, with what the simplification loses)",
+      "id": "enth.gesture/1",
+      "name": "gesture"
     },
     {
       "describes": "the output of enth bench",
@@ -207,6 +212,76 @@ exit: 0
       "describes": "the output of enth duel open (R5a: a friend's answer, opened after your own submit)",
       "id": "enth.duel-open/1",
       "name": "duel-open"
+    },
+    {
+      "describes": "the output of enth audition (labelled, level-matched listening clips; also its manifest)",
+      "id": "enth.audition/2",
+      "name": "audition"
+    },
+    {
+      "describes": "the output of enth perf from-midi (a performance read from a MIDI file, with what was dropped)",
+      "id": "enth.perf-from-midi/1",
+      "name": "perf-from-midi"
+    },
+    {
+      "describes": "the output of enth perf from-reaper and its receipt (the performance an instance played over a REAPER time selection, its lead-in, fingerprints and what REAPER does that it cannot carry)",
+      "id": "enth.perf-from-reaper/1",
+      "name": "perf-from-reaper"
+    },
+    {
+      "describes": "what REAPER's capture action writes (scripts/reaper/enth_capture.lua), read by enth perf from-reaper",
+      "id": "enth.reaper-capture/1",
+      "name": "reaper-capture"
+    },
+    {
+      "describes": "the output of enth rpp list (the enth instances in a REAPER project)",
+      "id": "enth.rpp-list/2",
+      "name": "rpp-list"
+    },
+    {
+      "describes": "the output of enth rpp export (one instance's patch and its fingerprint)",
+      "id": "enth.rpp-export/2",
+      "name": "rpp-export"
+    },
+    {
+      "describes": "the output of enth rpp apply (a patch written into a copy of a REAPER project)",
+      "id": "enth.rpp-apply/2",
+      "name": "rpp-apply"
+    },
+    {
+      "describes": "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
+      "id": "enth.rpp-audition/2",
+      "name": "rpp-audition"
+    },
+    {
+      "describes": "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
+      "id": "enth.rpp-check/1",
+      "name": "rpp-check"
+    },
+    {
+      "describes": "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
+      "id": "enth.spectrum/1",
+      "name": "spectrum"
+    },
+    {
+      "describes": "what enth phrase reads (a target that may be a full mix, the performance, the current patch, and windows with a role and a focus)",
+      "id": "enth.phrase-spec/1",
+      "name": "phrase-spec"
+    },
+    {
+      "describes": "the output of enth phrase judge (a patch over windows of a phrase: focused distances, evidence, other sources, collisions and guards)",
+      "id": "enth.phrase-judge/1",
+      "name": "phrase-judge"
+    },
+    {
+      "describes": "the output of enth phrase rank (patches in order by the phrase judge, with why each loses and each window's best)",
+      "id": "enth.phrase-rank/1",
+      "name": "phrase-rank"
+    },
+    {
+      "describes": "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
+      "id": "enth.phrase-refine/1",
+      "name": "phrase-refine"
     }
   ]
 }

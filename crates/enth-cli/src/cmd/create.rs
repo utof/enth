@@ -3,9 +3,10 @@
 //! all additive to SK3's output).
 //!
 //! ```text
-//! enth create --target kick.wav [--candidates 8] [--seconds 60] [--budget N] [--stop-at D] [--score-seconds 3]
-//!             [--bank enth-bank-v1.bin] [--model enth-model-<id>.bin] [--perf …|--note A3 --vel 100 --hold 0.4s]
-//!             [--seed 1] [--workers N] [--out best.patch.json] [--record run.json]
+//! enth create --target kick.wav [--mode flash|quality] [--candidates 8] [--seconds 60] [--budget N] [--stop-at D]
+//!             [--score-seconds 3] [--bank enth-bank-v1.bin [--bank enth-bank-v2.bin]] [--model enth-model-<id>.bin]
+//!             [--perf …|--note A3 --vel 100 --hold 0.4s] [--seed 1] [--workers N] [--out best.patch.json]
+//!             [--record run.json]
 //! ```
 //!
 //! "Create from sound" for agents and GR3 (docs/r3.md, "`enth create`"):
@@ -19,17 +20,24 @@
 //!    `--perf`, `--note`, `--vel` and `--hold` override the key, the velocity and the hold the intake inferred (the
 //!    onset and the clip stay the intake's).
 //! 3. **The portfolio**: the heuristic start, the templates (`content/templates/`) and, with `--bank`, the k-NN
-//!    neighbours; without a bank the job says so and runs on the rest. With `--model` (R3b, lane `PUIb`), the model's
+//!    neighbours; without a bank the job says so and runs on the rest. **`--bank` may be given twice** (lane CRE, S2b):
+//!    each file is read by its format, the first bank (`ENTHBANK` format 1, `enth-bank-v1.bin`) and the S2a bank
+//!    (format 2, `enth-bank-v2.bin`), and the S2a bank's neighbours join after the first bank's
+//!    (`Portfolio::build_with`, `settings.bank_s2a`). With `--model` (R3b, lane `PUIb`), the model's
 //!    hypotheses follow, in descending confidence (`create::Model::propose`: its input and cue from the intake before
 //!    any override, each row decoded under the performance played, inside the `--seconds` clock); the model file is
 //!    parsed before the clock starts, as the plugin parses one once for all its jobs. A refused model file is not an
 //!    error: the job runs search alone, and a note gives the code and the hint (docs/r3.md, "Refusals").
-//! 4. **`create`**: K branches refined by successive halving on the CLI's rayon pool, scored by lane OBJ's robust
+//! 4. **The mode** (`--mode`, lane CRE, S2b): `flash` (default: today's create, a 4,000-render cap, `--seconds` at
+//!    most 300) or `quality` (the same job to 128,000 renders, `--seconds` 900 by default and at most 900; a run the
+//!    clock stops returns its best so far, and is a prefix of the full one). Recorded as `settings.mode` (absent for
+//!    flash). `--budget` overrides either cap.
+//! 5. **`create`**: K branches refined by successive halving on the CLI's rayon pool, scored by lane OBJ's robust
 //!    distance plus lane CRO's pitch guard (`logmel-pool85-robust-guard/1`:
 //!    `RobustMetricTarget::from_intake_scored` and `ClipGuard::from_target`, one guarded `RobustWorker` per thread;
 //!    recorded as the record's `settings.objective`), distances by index, so the result is the same for any
 //!    `--workers`. `--budget` caps the renders (the schedule never depends on it); `--stop-at` ends the job once a
-//!    candidate is that close; the wall-clock cap (`--seconds`, at most 300) is checked before every render, and a
+//!    candidate is that close; the wall-clock cap (`--seconds`, at most 300 in flash, 900 in quality) is checked before every render, and a
 //!    batch it interrupts is dropped: the run is then the same job with its renders as the budget (`replay_cfg`), on
 //!    any machine.
 //!
@@ -52,7 +60,7 @@
     dead_code,
     reason = "the plugin's decoder file, shared by path: the CLI uses part of its API"
 )]
-mod decode;
+pub(crate) mod decode;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -64,10 +72,10 @@ use enth_solver::create::guard::{ClipGuard, GuardCfg, METRIC_ROBUST_GUARD};
 use enth_solver::create::pick::Scores;
 use enth_solver::create::record::{CandidateRecord, CreateRecord, RecordContext};
 use enth_solver::create::{
-    CreateCfg, CreateJob, CreateStop, Inputs, Judge, JudgeTarget, Model, ModelProposals, Portfolio,
-    Provenance, SCORE_S, Target, Template,
+    CreateJob, CreateMode, CreateStop, Inputs, Judge, JudgeTarget, Model, ModelProposals,
+    Portfolio, Provenance, SCORE_S, Target, Template,
 };
-use enth_solver::nearest::Bank;
+use enth_solver::nearest::{self, Bank, v2};
 use enth_solver::propose::pack::MAX_FILE_BYTES;
 use enth_solver::robust::RobustMetricTarget;
 use rayon::prelude::*;
@@ -79,8 +87,11 @@ use crate::perf::{Perf, PerfArgs, note_name};
 use crate::schema::{NoteRef, PerfFile, PerfNote, ids};
 use crate::{patchio, templates};
 
-/// The longest wall-clock cap (s): every result arrives in under 5 minutes (GR3, clause 3).
-const MAX_SECONDS: f64 = 300.0;
+/// The longest wall-clock cap in flash (s): every result arrives in under 5 minutes (GR3, clause 3). Quality's is
+/// `CreateMode::max_seconds` (900; lane CRE).
+const MAX_SECONDS: f64 = enth_solver::create::FLASH_MAX_SECONDS;
+/// Flash's default cap (s).
+const FLASH_SECONDS: f64 = 60.0;
 /// The most candidates.
 const MAX_CANDIDATES: usize = 16;
 
@@ -121,16 +132,16 @@ pub struct Args {
     /// heuristic and the templates are 4; `--bank` adds up to 16 neighbours).
     #[arg(long, value_name = "K", default_value_t = 8)]
     pub candidates: usize,
-    /// The wall-clock cap in seconds (above 0, at most 300), from decoding to the last candidate. A capped run depends
-    /// on the machine's speed; the record's renders replay it exactly.
-    #[arg(
-        long,
-        value_name = "SECONDS",
-        default_value_t = 60.0,
-        allow_negative_numbers = true
-    )]
-    pub seconds: f64,
-    /// The most renders (default 4000): only a cap, the schedule never depends on it.
+    /// Flash (today's create: a result in under 5 minutes) or quality (the same job continued to 128,000 renders, up to
+    /// 15 minutes; a run the clock stops returns its best so far). Recorded as `settings.mode`.
+    #[arg(long, value_name = "MODE", default_value = "flash", value_parser = ["flash", "quality"])]
+    pub mode: String,
+    /// The wall-clock cap in seconds, from decoding to the last candidate: above 0, at most 300 in flash (default 60)
+    /// and 900 in quality (default 900). A capped run depends on the machine's speed; the record's renders replay it
+    /// exactly.
+    #[arg(long, value_name = "SECONDS", allow_negative_numbers = true)]
+    pub seconds: Option<f64>,
+    /// The most renders (default 4000 in flash, 128000 in quality): only a cap, the schedule never depends on it.
     #[arg(long, value_name = "N")]
     pub budget: Option<usize>,
     /// Stop the job as soon as a candidate's distance is at or below this (`stop` reads `goal`). The distance is the
@@ -149,9 +160,10 @@ pub struct Args {
     )]
     pub score_seconds: f64,
     /// The k-NN bank (`enth-bank-v1.bin`, from `cargo xtask bank`). Without it the job runs on the heuristic and
-    /// the templates.
+    /// the templates. Give it twice for the S2a bank too (`enth-bank-v2.bin`, from `cargo xtask bank --format 2`):
+    /// each file is read by its format, and the S2a bank's neighbours join after the first bank's.
     #[arg(long, value_name = "FILE")]
-    pub bank: Option<PathBuf>,
+    pub bank: Vec<PathBuf>,
     /// A proposal model (`enth-model-<id>.bin`, R3b): its hypotheses join the starts after the k-NN neighbours. A file
     /// the model reader refuses (made for another build, damaged) is not an error: the job runs search alone and a note
     /// says why.
@@ -187,9 +199,28 @@ pub struct Args {
     /// Refused (`dur_fixed`): the clip's length is the file's; `--score-seconds` sets the scored window.
     #[arg(long, value_name = "TIME", hide = true)]
     pub dur: Option<String>,
+    /// After the job, write listening clips here (`enth audition`'s): the target's scored window and the candidates
+    /// worth hearing (the best, the held-out pick when it differs, the next two by distance), each rendered with
+    /// `played`, aligned to the same onset, level-matched, as mono 16-bit 24 kHz WAVs with `audition.json`; the
+    /// record gains `listen`. Rendered after the job: not counted in `renders` or under `--seconds`.
+    #[arg(long, value_name = "DIR")]
+    pub listen: Option<PathBuf>,
 }
 
 impl Args {
+    /// The mode `--mode` names (flash unless it says quality).
+    fn mode(&self) -> CreateMode {
+        CreateMode::from_id(&self.mode).unwrap_or_default()
+    }
+
+    /// The wall-clock cap: `--seconds`, or the mode's default (60 s in flash, 900 in quality).
+    fn seconds(&self) -> f64 {
+        self.seconds.unwrap_or(match self.mode() {
+            CreateMode::Flash => FLASH_SECONDS,
+            CreateMode::Quality => self.mode().max_seconds(),
+        })
+    }
+
     /// The performance flags as the other commands read them (without `--dur`, which `create` refuses).
     fn perf_args(&self) -> PerfArgs {
         PerfArgs {
@@ -232,15 +263,24 @@ fn check(args: &Args) -> Result<(), CliError> {
             "leave it out for 8",
         ));
     }
-    if !(args.seconds.is_finite() && args.seconds > 0.0 && args.seconds <= MAX_SECONDS) {
-        return Err(error::usage(
-            "bad_seconds",
-            format!(
-                "--seconds {}: the cap must be above 0 and at most {MAX_SECONDS}",
-                args.seconds
-            ),
-            "every result arrives in under 5 minutes; leave it out for 60",
-        ));
+    let seconds = args.seconds();
+    let max = args.mode().max_seconds();
+    if !(seconds.is_finite() && seconds > 0.0 && seconds <= max) {
+        return Err(if args.mode() == CreateMode::Flash {
+            error::usage(
+                "bad_seconds",
+                format!("--seconds {seconds}: the cap must be above 0 and at most {MAX_SECONDS}"),
+                "every result arrives in under 5 minutes; leave it out for 60",
+            )
+        } else {
+            error::usage(
+                "bad_seconds",
+                format!(
+                    "--seconds {seconds} --mode quality: the cap must be above 0 and at most {max}"
+                ),
+                format!("a quality run takes up to 15 minutes; leave it out for {max}"),
+            )
+        });
     }
     if args.budget == Some(0) {
         return Err(error::usage(
@@ -284,6 +324,17 @@ fn check(args: &Args) -> Result<(), CliError> {
     }
     game::check_workers(args.workers)?;
     let target = resolved(&args.target);
+    if let Some(dir) = &args.listen {
+        if dir.is_file() || resolved(dir) == target {
+            return Err(error::usage(
+                "bad_out",
+                format!("--listen {} is a file", patchio::show(dir)),
+                "--listen takes a directory for the clips and audition.json (made if missing)",
+            ));
+        }
+        // Made before the job, so a directory that cannot be written costs no search.
+        std::fs::create_dir_all(dir).map_err(|e| error::write_failed(&patchio::show(dir), &e))?;
+    }
     if let Some(out) = &args.out
         && let Some(record) = &args.record
         && resolved(out) == resolved(record)
@@ -363,6 +414,56 @@ fn bank_unreadable(path: &Path, why: &std::io::Error) -> CliError {
     e
 }
 
+/// The `--bank` files, each read by its format (lane CRE): at most one first bank (`ENTHBANK` format 1) and one S2a
+/// bank (format 2). A file that cannot be read is exit 5; one no reader takes, or a second of one format, exit 3.
+fn load_banks(paths: &[PathBuf]) -> Result<(Option<Bank>, Option<v2::Bank>), CliError> {
+    let refused = |path: &Path, e: &nearest::BankError| {
+        error::invalid(
+            e.code(),
+            format!("{}: {e}", patchio::show(path)),
+            "rebuild it with `cargo xtask bank` (`--format 2` for the S2a bank), or leave --bank out to run without k-NN",
+        )
+        .in_file(patchio::show(path))
+    };
+    let twice = |path: &Path, what: &str| {
+        error::invalid(
+            "bad_bank",
+            format!("{}: a second {what} (--bank takes one of each format)", patchio::show(path)),
+            "give the first bank (enth-bank-v1.bin) and the S2a bank (enth-bank-v2.bin) at most once each",
+        )
+        .in_file(patchio::show(path))
+    };
+    let (mut first, mut s2a) = (None, None);
+    for path in paths {
+        let bytes = std::fs::read(path).map_err(|e| bank_unreadable(path, &e))?;
+        // A file whose format cannot be read goes to the first bank's reader, so its error is the one before S2b.
+        if nearest::format_of(&bytes).ok() == Some(v2::FORMAT) {
+            let b = v2::Bank::parse(&bytes).map_err(|e| refused(path, &e))?;
+            if s2a.replace(b).is_some() {
+                return Err(twice(path, "S2a bank"));
+            }
+        } else {
+            let b = Bank::parse(&bytes).map_err(|e| {
+                if paths.len() == 1 {
+                    // One --bank: the error and hint before S2b, word for word.
+                    error::invalid(
+                        e.code(),
+                        format!("{}: {e}", patchio::show(path)),
+                        "rebuild it with `cargo xtask bank`, or leave --bank out to run without k-NN",
+                    )
+                    .in_file(patchio::show(path))
+                } else {
+                    refused(path, &e)
+                }
+            })?;
+            if first.replace(b).is_some() {
+                return Err(twice(path, "first bank"));
+            }
+        }
+    }
+    Ok((first, s2a))
+}
+
 /// A model file that cannot be read: exit 5 with the model's own hint.
 fn model_unreadable(path: &Path, why: &std::io::Error) -> CliError {
     let mut e = error::not_found(&patchio::show(path), why);
@@ -395,8 +496,13 @@ fn load_model(path: &Path) -> Result<(Option<Model>, String), CliError> {
     let bytes = std::fs::read(path).map_err(|e| model_unreadable(path, &e))?;
     Ok(match Model::parse(&bytes) {
         Ok(m) => {
+            // A model on a layout after 1 says so (lane CRE); a layout-1 model's note reads as before.
+            let layout = match m.layout().id() {
+                1 => String::new(),
+                l => format!(", output layout {l}"),
+            };
             let note = format!(
-                "model: {} from {shown} ({} hypotheses, {:.2} GFLOP per inference)",
+                "model: {} from {shown} ({} hypotheses{layout}, {:.2} GFLOP per inference)",
                 m.id(),
                 m.hypotheses(),
                 m.net().flops() as f64 / 1e9
@@ -447,6 +553,8 @@ impl Named {
                     "note" => n.key = true,
                     "vel" | "velocity" => n.vel = true,
                     "hold" => n.hold = true,
+                    // Pitch is reported by `override_perf` from the parsed performance.
+                    "cents" => {}
                     _ => n.times = true,
                 }
             }
@@ -490,6 +598,23 @@ fn override_perf(target: &mut Target, perf: Option<&Perf>, args: &Args) -> Vec<S
     {
         target.perf.hold_s = (off - first.on_s).max(0.0);
     }
+    if !perf.pitch.is_empty() {
+        notes.push(
+            "--perf's pitch (cents, pitch curves, bend) is not used: create plays one steady note at the key"
+                .to_owned(),
+        );
+    }
+    if !perf.controls.is_empty() {
+        notes.push(
+            "--perf's control moves (macros, mod wheel) are not used: create searches the patch with its controls where the patch leaves them"
+                .to_owned(),
+        );
+    }
+    if perf.bpm.is_some() || perf.seed.is_some() {
+        notes.push(
+            "--perf's bpm and seed are not used: create renders at 140 bpm with the target's render seed".to_owned(),
+        );
+    }
     if named.times {
         if perf.notes.len() > 1 {
             notes.push(format!(
@@ -522,8 +647,15 @@ fn played(record: &CreateRecord) -> PerfFile {
             vel,
             on_s: p.on_s,
             off_s: p.on_s + p.hold_s,
+            cents: None,
+            pitch: Vec::new(),
         }],
         dur_s: p.duration_s,
+        bend: Vec::new(),
+        bend_range: None,
+        controls: Vec::new(),
+        bpm: None,
+        seed: None,
     }
 }
 
@@ -532,6 +664,7 @@ fn start_label(p: &Provenance) -> String {
     match p {
         Provenance::Template { name } => format!("template {name}"),
         Provenance::Knn { rank, .. } => format!("k-NN {}", rank + 1),
+        Provenance::KnnS2a { rank, .. } => format!("S2a k-NN {}", rank + 1),
         Provenance::Model { hypothesis, .. } => format!("model {}", hypothesis + 1),
         other => other.kind().to_owned(),
     }
@@ -574,7 +707,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         None => (None, None),
     };
     let t0 = Instant::now();
-    let cap = args.seconds;
+    let cap = args.seconds();
     let late = || t0.elapsed().as_secs_f64() >= cap;
 
     // 1. Decode, with the cap.
@@ -605,31 +738,34 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         ));
     }
     notes.extend(override_perf(&mut target, perf.as_ref(), args));
-    // 3. The starts and the bank.
-    let bank = if let Some(path) = &args.bank {
-        let bytes = std::fs::read(path).map_err(|e| bank_unreadable(path, &e))?;
-        let bank = Bank::parse(&bytes).map_err(|e| {
-            error::invalid(
-                e.code(),
-                format!("{}: {e}", patchio::show(path)),
-                "rebuild it with `cargo xtask bank`, or leave --bank out to run without k-NN",
-            )
-            .in_file(patchio::show(path))
-        })?;
-        Some(bank)
-    } else {
+    // 3. The starts and the banks: each `--bank` read by its format (lane CRE), at most one of each.
+    let (bank, s2a) = load_banks(&args.bank)?;
+    if args.bank.is_empty() {
         notes.push(
             "no --bank: running on the heuristic and the templates (k-NN needs enth-bank-v1.bin from `cargo xtask bank`)"
                 .to_owned(),
         );
-        None
-    };
+    } else if bank.is_none() {
+        notes.push(
+            "no first bank: k-NN runs on the S2a bank alone (give enth-bank-v1.bin with a second --bank)".to_owned(),
+        );
+    }
+    let mode = args.mode();
+    let mut ccfg = mode.cfg();
+    ccfg.k = args.candidates;
+    ccfg.seed = args.seed;
+    ccfg.stop_at = args.stop_at;
+    if let Some(b) = args.budget {
+        ccfg.budget = b;
+    }
     let analysis = target
         .analyse()
         .map_err(|e| error::invalid(e.code(), e.to_string(), e.hint()))?;
     // The model's hypotheses, after the override and inside the clock: its input and cue are the intake's, each row is
     // decoded under the performance played.
-    let proposals: Option<ModelProposals> = model.as_ref().map(|m| m.propose(&intake, &target));
+    let proposals: Option<ModelProposals> = model
+        .as_ref()
+        .map(|m| m.propose_with(&intake, &target, ccfg.joint));
     if let Some(mp) = &proposals {
         notes.extend(mp.notes.iter().cloned());
     }
@@ -650,16 +786,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         bank: bank.as_ref(),
         proposals: proposals.as_ref().map_or(&[], |mp| mp.starts.as_slice()),
     };
-    let mut ccfg = CreateCfg {
-        k: args.candidates,
-        seed: args.seed,
-        stop_at: args.stop_at,
-        ..CreateCfg::default()
-    };
-    if let Some(b) = args.budget {
-        ccfg.budget = b;
-    }
-    let portfolio = Portfolio::build(&target, &analysis, &inputs, &ccfg);
+    let portfolio = Portfolio::build_with(&target, &analysis, &inputs, s2a.as_ref(), &ccfg);
     let mut job = CreateJob::new(&target, &analysis, portfolio, &ccfg)
         .map_err(|e| error::invalid(e.code(), e.to_string(), e.hint()))?;
     // 4. The search on the CLI's pool, the cap checked before every render, scored by lane OBJ's robust distance from
@@ -711,7 +838,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             format!(
                 "K is {} but the portfolio held {starts} starts, so {n} candidates (a branch per start){}",
                 ccfg.k,
-                if bank.is_none() {
+                if bank.is_none() && s2a.is_none() {
                     "; --bank adds up to 16 k-NN neighbours"
                 } else {
                     ""
@@ -725,7 +852,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         });
     }
     let names: Vec<String> = tmpl.iter().map(|t| t.name.clone()).collect();
-    let mut record = CreateRecord::new(
+    let mut record = CreateRecord::new_with_s2a(
         &result,
         &RecordContext {
             target: &target,
@@ -735,6 +862,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
             bank: bank.as_ref(),
             templates: &names,
         },
+        s2a.as_ref(),
     );
     for (r, s) in record.rounds.iter_mut().zip(&stamps) {
         r.seconds = Some(*s);
@@ -742,6 +870,13 @@ pub fn run(args: &Args, stdin: &str) -> Res {
     record.settings.model = proposals.as_ref().map(ModelProposals::record);
     record.notes.splice(0..0, notes);
     let elapsed = t0.elapsed().as_secs_f64();
+    // Lane AUD: the clips worth hearing, after the clock (not under --seconds, not in `renders`).
+    let heard = match &args.listen {
+        Some(dir) => Some(listen(
+            dir, &result, &target, &intake, &described, &record, args,
+        )?),
+        None => None,
+    };
 
     if let Some(path) = &args.out {
         patchio::write(path, &named(best.patch, &args.target))?;
@@ -749,6 +884,7 @@ pub fn run(args: &Args, stdin: &str) -> Res {
     let mut wrote: Vec<String> = Vec::new();
     wrote.extend(args.out.iter().map(|p| patchio::show(p)));
     wrote.extend(args.record.iter().map(|p| patchio::show(p)));
+    wrote.extend(heard.as_ref().and_then(|h| h.manifest.clone()));
     let hint = next_hint(&record, args, args.out.is_some());
     let mut value = serde_json::to_value(&record)
         .unwrap_or_else(|e| unreachable!("a create record always serialises: {e}"));
@@ -764,6 +900,14 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         );
         m.insert("wrote".to_owned(), Value::from(wrote));
         m.insert("hint".to_owned(), Value::from(hint.clone()));
+        if let Some(h) = &heard {
+            // Exact, as the rest of the record (the manifest in DIR is the same object).
+            m.insert(
+                "listen".to_owned(),
+                serde_json::to_value(h)
+                    .unwrap_or_else(|e| unreachable!("an audition always serialises: {e}")),
+            );
+        }
     }
     if let Some(path) = &args.record {
         let mut text = serde_json::to_string_pretty(&value)
@@ -777,20 +921,181 @@ pub fn run(args: &Args, stdin: &str) -> Res {
         stderr.push_str(n);
         stderr.push('\n');
     }
+    let mut text = table(&record, &described, &args.target, elapsed, cap, &hint);
+    if let Some(h) = &heard {
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            text,
+            "listen: {} clips ({}) in {}",
+            h.clips.len(),
+            h.clips
+                .iter()
+                .map(|c| c.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            h.manifest.as_deref().unwrap_or("-")
+        );
+    }
     Ok(Reply {
-        text: Some(table(
-            &record,
-            &described,
-            &args.target,
-            elapsed,
-            cap,
-            &hint,
-        )),
+        text: Some(text),
         value,
         code: EXIT_OK,
         stderr,
         columns: &[],
     })
+}
+
+/// The clips `--listen DIR` writes (lane AUD): the target's scored window, then the objective's best, the held-out
+/// pick when it is another patch, and the next two final candidates by distance, each rendered once more exactly as
+/// the job rendered it (`played`, the file's rate, the job's seed), so every clip has the target's onset and window;
+/// all through `enth audition`'s core and level-matched.
+fn listen(
+    dir: &Path,
+    result: &enth_solver::create::CreateResult,
+    target: &Target,
+    intake: &Intake,
+    described: &str,
+    record: &CreateRecord,
+    args: &Args,
+) -> Result<crate::schema::AuditionOut, CliError> {
+    use super::audition::{Prepared, deliver, empty_source};
+    use crate::listen::{self, Settings, View};
+    use crate::schema::{ClipSourceOut, ListenCandidateOut, RenderSettingsOut};
+
+    let ranked = result.ranked();
+    let rank_of = |branch: usize| {
+        ranked
+            .iter()
+            .position(|c| c.branch == branch)
+            .map(|i| i + 1)
+    };
+    // (label, candidate, patch)
+    let mut picked: Vec<(String, ListenCandidateOut, &Patch)> = Vec::new();
+    let mut seen: Vec<usize> = Vec::new();
+    if let Some(best) = ranked.first().filter(|c| c.distance.is_finite()) {
+        picked.push((
+            "best".to_owned(),
+            ListenCandidateOut {
+                role: "best".to_owned(),
+                rank: Some(1),
+                branch: best.branch,
+                distance: best.distance,
+                marks: Vec::new(),
+            },
+            &best.patch,
+        ));
+        seen.push(best.branch);
+    }
+    if let Some(p) = result.pick.as_ref().filter(|p| p.disagrees) {
+        let e = p.chosen();
+        picked.push((
+            "pick".to_owned(),
+            ListenCandidateOut {
+                role: "pick".to_owned(),
+                rank: if e.last { rank_of(e.branch) } else { None },
+                branch: e.branch,
+                distance: e.distance,
+                marks: if e.last { Vec::new() } else { e.marks.clone() },
+            },
+            &e.patch,
+        ));
+        if e.last {
+            seen.push(e.branch);
+        }
+    }
+    for c in ranked
+        .iter()
+        .filter(|c| c.distance.is_finite() && !seen.contains(&c.branch))
+        .take(2)
+    {
+        let rank = rank_of(c.branch);
+        picked.push((
+            format!("rank {}", rank.unwrap_or(0)),
+            ListenCandidateOut {
+                role: "rank".to_owned(),
+                rank,
+                branch: c.branch,
+                distance: c.distance,
+                marks: Vec::new(),
+            },
+            &c.patch,
+        ));
+    }
+    let perf = target.performance();
+    let spec = target.render_spec();
+    let renders = game::with_workers(args.workers, || {
+        picked
+            .par_iter()
+            .map(|(_, _, p)| enth_render::render(p, &perf, &spec))
+            .collect::<Vec<_>>()
+    })?;
+    let rate = target.sample_rate;
+    let span = &intake.report.span;
+    let start_s = span.start_s - span.lead_pad_s;
+    let mut prepared = vec![Prepared {
+        label: "target".to_owned(),
+        source: ClipSourceOut {
+            kind: "audio".to_owned(),
+            signal: "reference".to_owned(),
+            file: Some(patchio::show(&args.target)),
+            decoded: Some(described.to_owned()),
+            sample_rate: Some(rate),
+            scored: Some(true),
+            ..empty_source()
+        },
+        audio: listen::Source {
+            label: "target".to_owned(),
+            channels: vec![target.audio.clone()],
+            rate,
+            start: 0,
+            cut_in: span.start_s > 0.0 && span.lead_pad_s == 0.0,
+        },
+        start_s,
+    }];
+    // The performance as played (lane PRF, `enth.audition/2`): with the render seed when it is not the default.
+    let mut played = played(record);
+    played.seed = (target.render_seed != DEFAULT_SEED).then_some(target.render_seed);
+    for ((label, cand, patch), r) in picked.into_iter().zip(renders) {
+        let r = r.map_err(|e| error::from_render(&e))?;
+        prepared.push(Prepared {
+            source: ClipSourceOut {
+                kind: "patch".to_owned(),
+                signal: "synth".to_owned(),
+                patch_hash: Some(enth_patch::canon::exact_hash(patch).to_hex()),
+                perf: Some(played.clone()),
+                render: Some(RenderSettingsOut {
+                    sample_rate: rate,
+                    seed: target.render_seed,
+                    bpm: perf.tempo_bpm,
+                    engine: enth_patch::file::ENGINE_VERSION.to_owned(),
+                }),
+                candidate: Some(cand),
+                ..empty_source()
+            },
+            audio: listen::Source {
+                label: label.clone(),
+                channels: vec![r.left, r.right],
+                rate,
+                start: 0,
+                cut_in: false,
+            },
+            start_s: 0.0,
+            label,
+        });
+    }
+    let settings = Settings {
+        rate: listen::DEFAULT_RATE,
+        window_s: target.audio.len() as f64 / f64::from(rate),
+        view: View::Mid,
+        band: None,
+        matched: true,
+        extra_db: 0.0,
+        gap_s: None,
+    };
+    let notes = vec![
+        "the candidates were rendered again after the job, as it rendered them (`played`, the file's rate, its seed): not counted in `renders` and not under --seconds".to_owned(),
+    ];
+    deliver(prepared, &settings, Some(dir), false, notes, true)
 }
 
 /// The best patch named after the file (as the plugin's "Use this" names it).
@@ -911,11 +1216,35 @@ fn table(
             .collect();
         let _ = writeln!(
             s,
-            "model: {} ({} of {} hypotheses as starts, {} of them branches)",
+            "model: {} ({} of {} hypotheses as starts, {} of them branches){}",
             m.id,
             from_model.len(),
             m.hypotheses,
-            from_model.iter().filter(|st| st.branch.is_some()).count()
+            from_model.iter().filter(|st| st.branch.is_some()).count(),
+            m.layout
+                .map(|l| format!(
+                    ", layout {l}, decode {}",
+                    m.decode.as_deref().unwrap_or("scalar")
+                ))
+                .unwrap_or_default()
+        );
+    }
+    // Lane CRE: the mode (quality only: flash reads as before) and the S2a bank.
+    if let Some(mode) = &record.settings.mode {
+        let _ = writeln!(s, "mode: {mode} (cap {} renders)", record.settings.budget);
+    }
+    if let Some(b) = &record.settings.bank_s2a {
+        let from_s2a: Vec<_> = record
+            .starts
+            .iter()
+            .filter(|st| matches!(st.provenance, Provenance::KnnS2a { .. }))
+            .collect();
+        let _ = writeln!(
+            s,
+            "S2a bank: {} entries ({} neighbours as starts, {} of them branches)",
+            b.entries,
+            from_s2a.len(),
+            from_s2a.iter().filter(|st| st.branch.is_some()).count()
         );
     }
     let _ = writeln!(

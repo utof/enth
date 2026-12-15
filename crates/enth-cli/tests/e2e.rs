@@ -134,7 +134,8 @@ fn new_step_check_on_a_template() {
     assert!(c.pass, "{:?}", c.results);
     assert_eq!(st.applied.len(), 2);
     assert_eq!(st.perf.notes[0].note.as_deref(), Some("A3"));
-    assert!(std::path::Path::new(&st.wav).exists());
+    let wav = st.wav.expect("step writes a WAV by default");
+    assert!(std::path::Path::new(&wav).exists());
 
     // The judge: the same list and performance on the written patch.
     let (code, out) = spawn(&["check", &next, "--expect", goal, "--perf", perf], None);
@@ -151,7 +152,7 @@ fn new_step_check_on_a_template() {
     }
 
     // The WAV step wrote carries the performance, so describe reads it without being told.
-    let (code, out) = spawn(&["describe", &st.wav], None);
+    let (code, out) = spawn(&["describe", &wav], None);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("\"source\":\"wav\""), "{out}");
 

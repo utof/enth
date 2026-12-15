@@ -552,6 +552,87 @@ pub fn mod_wheel(out: &Path, report: &mut Report, format: Format) {
     );
 }
 
+// ---- pitch-bend (lane PB) ------------------------------------------------------------------------------------------
+
+/// What `pitch.lua`'s bends mean at the plugin's default range of 2 semitones, in cents: 12288 is
+/// `4096 / 8191 * 2` semitones, 0 is exactly -2.
+const BEND_UP_CENTS: f64 = 4096.0 / 8191.0 * 200.0;
+const BEND_DOWN_CENTS: f64 = -200.0;
+/// A3, the key every note of `pitch.lua` plays.
+const A3_HZ: f64 = 220.0;
+
+/// The median cents of the notes `at` that sounded.
+fn median_cents(cents: &[Option<f64>], at: &[usize]) -> Option<f64> {
+    let mut part: Vec<f64> = at
+        .iter()
+        .filter_map(|&i| cents.get(i).copied().flatten())
+        .collect();
+    part.sort_by(f64::total_cmp);
+    (!part.is_empty()).then(|| part[part.len() / 2])
+}
+
+/// `pitch-bend`: the notes of the first render play at the centre, +1 semitone after 1 s, -2 after 2 s and the centre
+/// again after 3 s; the render of the reopened project does the same; the mid-phrase render (2.5-3.0 s) plays -2: REAPER
+/// 7.82 chases the bend set at 2 s, and the plugin's transport-start reset comes before the host's events, so the chased
+/// value wins.
+pub fn pitch_bend(out: &Path, report: &mut Report, format: Format) {
+    let scope = format!("{}/pitch-bend", format.tag());
+    let tag = format.tag();
+    let groups: [(&str, [usize; 3], f64); 4] = [
+        ("centre", [2, 4, 6], 0.0),
+        ("up", [10, 12, 14], BEND_UP_CENTS),
+        ("down", [18, 20, 22], BEND_DOWN_CENTS),
+        ("back", [26, 28, 30], 0.0),
+    ];
+    for (render, name) in [("a", "bends-follow-the-midi"), ("b", "bends-after-reopen")] {
+        let Some(wav) = load_render(
+            out,
+            report,
+            &scope,
+            &format!("render-pitch-{tag}-{render}.wav"),
+            4.0,
+        ) else {
+            continue;
+        };
+        let cents = Notes::cents(&wav, NOTES, A3_HZ);
+        let mut ok = true;
+        let mut detail = Vec::new();
+        for (label, at, want) in groups {
+            let got = median_cents(&cents, &at);
+            ok &= got.is_some_and(|c| (c - want).abs() < 2.0);
+            detail.push(match got {
+                Some(c) => format!("{label} {c:+.2} ct (want {want:+.2})"),
+                None => format!("{label} silent"),
+            });
+        }
+        report.add(&scope, name, ok, detail.join(", "));
+    }
+    // From mid-phrase: notes 1-3 of the 0.5 s render (2.625-2.875 s of the project), under the -2 semitones set at 2 s.
+    let Some(wav) = load_render(
+        out,
+        report,
+        &scope,
+        &format!("render-pitch-{tag}-mid.wav"),
+        0.45,
+    ) else {
+        return;
+    };
+    let cents = Notes::cents(&wav, 4, A3_HZ);
+    let got = median_cents(&cents, &[1, 2, 3]);
+    let chased = got.is_some_and(|c| (c - BEND_DOWN_CENTS).abs() < 2.0);
+    let detail = match got {
+        Some(c) if chased => format!(
+            "{c:+.2} ct: REAPER chases the bend set at 2 s into a render that starts at 2.5 s"
+        ),
+        Some(c) => format!(
+            "{c:+.2} ct, want {BEND_DOWN_CENTS:+.2}: the bend REAPER chases into a render that starts at 2.5 s is lost \
+             (it chased in REAPER 7.82; did the plugin's transport-start reset move after the host's events?)"
+        ),
+        None => "the notes are silent".to_owned(),
+    };
+    report.add(&scope, "mid-phrase-bend", chased, detail);
+}
+
 // ---- wt ------------------------------------------------------------------------------------------------------------
 
 /// The notes of `wt.lua` that are measured: the even ones play key 48 (C3) and the odd ones key 55 (G3), from the third

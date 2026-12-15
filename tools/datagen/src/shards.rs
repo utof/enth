@@ -533,6 +533,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("verify") => {
             let dir = args.get(1).ok_or("usage: shards verify RUN_DIR")?;
+            if crate::ds2::is_ds2_run(&PathBuf::from(dir)) {
+                let m = crate::ds2::shard::verify(&PathBuf::from(dir))?;
+                println!(
+                    "ok: {} shards, {} samples kept of {} candidates (ds2 {} stream {}, run seed {}), every hash, header and stratum checked",
+                    m.shards.len(),
+                    m.kept,
+                    m.count,
+                    m.role,
+                    m.stream,
+                    m.run_seed
+                );
+                return Ok(());
+            }
             let m = verify(&PathBuf::from(dir))?;
             println!(
                 "ok: {} shards, {} samples kept of {} candidates ({} stream {}, run seed {}), every hash and header checked",

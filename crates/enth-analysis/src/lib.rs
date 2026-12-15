@@ -13,6 +13,8 @@
 //! - [`beat`] and [`envelope`]: the multi-harmonic beating estimator and fitted beat removal; [`sweep`]: filter
 //!   envelopes and filter LFOs from the centroid over time.
 //! - [`fft`]: the scalar (identical everywhere) and dispatched FFT paths; [`loudness`], [`pitch`] (YIN), [`units`].
+//! - [`snapshot`]: a harmonic snapshot of a short window (harmonics 1–24 of a pitch, whether each tracks it, the
+//!   noise beside them, the peaks off the grid), what `enth spectrum` prints (lane SNP).
 //! - [`test_signals`]: synthetic signals with known answers, for tests and sweeps.
 //!
 //! R3 files, pre-declared empty by lane S0s so the lanes that fill them never edit this one (every file above is
@@ -42,6 +44,7 @@ pub mod margin;
 pub mod pitch;
 pub mod pooled;
 pub mod robust;
+pub mod snapshot;
 pub mod sweep;
 pub mod test_signals;
 pub mod units;

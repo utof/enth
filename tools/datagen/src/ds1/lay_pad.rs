@@ -4,7 +4,8 @@
 //! **The pad equals `encode` on regenerated `ds1` samples** (the F2b row). A `ds1` sample is a template-0 patch
 //! labelled under layout 1. The same patch on template 1 (every new module off), labelled under layout 2, must be
 //! that label on entries 0 to 101 and the layout's pad on the rest, the four copied masks included
-//! (`enth_solver::propose::decode::Pad`). Here the patches and phrases are the `ds1` sampler's own draws, from all
+//! (`enth_solver::propose::decode::Pad`), bar the pad's `unlabelled` columns (the interval classes of `osc1.semi`
+//! and `osc2.semi`, which the pad gives no loss: the F3m judge's M2). Here the patches and phrases are the `ds1` sampler's own draws, from all
 //! three sources (generator v1, perturbed anchors, uniform); `decode.rs`'s tests run the same check on generator
 //! targets.
 
@@ -51,7 +52,8 @@ fn the_pad_equals_encode_on_regenerated_ds1_samples() {
                     (Ok(a), Ok(b)) => {
                         assert_eq!(b.values[..102], a.values[..], "{stream} {index}");
                         assert_eq!(b.mask[..102], a.mask[..], "{stream} {index}");
-                        assert_eq!(pad.apply(&a).unwrap(), b, "{stream} {index}");
+                        // Everywhere the pad can know it; the classes of a layout-1 semi carry no loss in the pad.
+                        assert!(pad.agrees(&pad.apply(&a).unwrap(), &b), "{stream} {index}");
                         live += usize::from(b.mask[190] == 1 || b.mask[196] == 1);
                     }
                     (Err(a), Err(b)) => {

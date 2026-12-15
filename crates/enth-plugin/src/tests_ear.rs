@@ -50,6 +50,9 @@ struct Shell {
 impl Shell {
     fn new() -> Shell {
         let game = Game::new();
+        // No Learn folder (lane EUI): the Ear view reads the progress file every frame, and a test never reads or
+        // writes the user's.
+        game.set_lessons(std::sync::Arc::new(crate::learn::Lessons::new(None, None)));
         game.set_host_rate(RATE as f32);
         let mut player = Player::new(game.mailbox());
         player.activate(RATE as f32);
@@ -142,10 +145,23 @@ fn fade() -> usize {
 }
 
 #[test]
-fn the_panel_lists_the_two_skeleton_games_from_their_crates() {
+fn the_panel_lists_the_choice_games_from_their_crates() {
     let games = games();
     let titles: Vec<&str> = games.iter().map(|g| g.title.as_str()).collect();
-    assert_eq!(titles, ["Spot the change", "Interval stacks"]);
+    // Lane EUI: every game answered by a choice, the two skeleton games first (the REAPER scenario's click points).
+    assert_eq!(
+        titles,
+        [
+            "Spot the change",
+            "Interval stacks",
+            "Ear check",
+            "Frequency finder",
+            "Chord quality",
+            "Rhythm pattern",
+            "Progressions"
+        ]
+    );
+    assert!(games.iter().all(|g| !g.matches && g.skills.is_empty()));
     assert_eq!(games[0].id, SPOT_THE_CHANGE);
     assert_eq!(games[1].id, enth_music::ear::Game::IntervalStacks.id());
     for g in &games {
@@ -178,7 +194,10 @@ fn play_a_run(game: u8, level: u8, clips: usize) {
         let q = sh.view().question.expect("a question");
         assert_eq!(q.item, item);
         assert!((2..=12).contains(&q.options.len()));
-        assert_eq!(q.examples.len(), clips);
+        // The question's own clips, then the replay-only ones (lane EUI), which wait for the answer.
+        let open = q.examples.iter().filter(|e| !e.after_answer).count();
+        assert_eq!(open, clips);
+        assert!(q.examples[..open].iter().all(|e| !e.after_answer));
         assert!(q.key.is_none(), "the key is hidden until the answer");
         assert_ne!(q.skill, "");
         // Play every clip: each is a fresh from-the-top set at the host's rate.
@@ -310,6 +329,12 @@ fn clips_are_level_matched_and_never_clip() {
     ] {
         let view = sh.start(spec(game, level, 3));
         let clips = view.question.unwrap().examples.len();
+        // Answered first (lane EUI), so the replay-only clips play too: they are level-matched like the rest.
+        sh.session
+            .ear_answer(0, EarAnswer::Choice(0), sh.now + 10)
+            .unwrap();
+        sh.drain();
+        assert!(clips >= 2, "a replay clip beside the question's own");
         for example in 0..clips {
             sh.play(example);
             sh.until_set(sh.game.ear.newest_set());
@@ -440,15 +465,24 @@ fn a_closed_run_frees_its_clips_at_the_next_frame() {
     assert_eq!(sh.game.ear.kept_questions(), 0);
 }
 
+/// Lane EUI: the glue plays the view's drill loop. A game picked on the panel is one-question runs of the session, one
+/// per item; closing it writes the drill to the progress file (after unlocking), and the view gets the file back.
 #[test]
-fn the_glue_runs_a_game_from_the_panels_intents_and_logs_it() {
+fn the_glue_runs_a_drill_from_the_panels_intents_and_logs_it() {
     use enth_ui::editor::cards::Intent;
     use enth_ui::editor::ear::EarIntent;
-    let dir = std::env::temp_dir().join(format!("enth-ske-log-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("enth-eui-log-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("ear.jsonl");
     let _ = std::fs::remove_file(&log);
     let mut sh = Shell::new();
+    // The progress file of this test alone: never the user's.
+    let progress = dir.join("progress.json");
+    sh.game
+        .set_lessons(std::sync::Arc::new(crate::learn::Lessons::new(
+            None,
+            Some(progress.clone()),
+        )));
     sh.game.ear.set_log_path(Some(log.clone()));
     let mut editor = enth_ui::editor::Editor::new(&enth_ui::Theme::dark());
     let mut frame = |sh: &mut Shell, intents: Vec<EarIntent>| {
@@ -461,19 +495,52 @@ fn the_glue_runs_a_game_from_the_panels_intents_and_logs_it() {
     };
     frame(&mut sh, vec![]);
     let stacks = enth_music::ear::Game::IntervalStacks.id();
-    frame(&mut sh, vec![EarIntent::Level(2), EarIntent::Start(stacks)]);
+    frame(&mut sh, vec![EarIntent::Start(stacks)]);
     frame(&mut sh, vec![]);
     let view = sh.view();
     assert_eq!(view.phase, EarPhase::Asking);
-    assert_eq!((view.plan.spec.game, view.plan.spec.level), (stacks, 2));
-    assert_eq!(view.count, 20);
+    // A game never played starts at level 1, and an item is a one-question run.
+    assert_eq!((view.plan.spec.game, view.plan.spec.level), (stacks, 1));
+    assert_eq!(view.count, 1);
+    let first = view.id;
     frame(&mut sh, vec![EarIntent::Play(0)]);
     frame(&mut sh, vec![EarIntent::Answer(0)]);
+    // The replay: the counterfactual clips open with the answer, and one renders and plays when asked.
+    let q = sh.view().question.unwrap();
+    let replay = q.examples.iter().position(|e| e.after_answer);
+    let replay = replay.expect("what another option would have sounded like");
+    assert!(q.examples[replay].label.ends_with(" instead"));
+    let before = sh.game.ear.newest_set();
+    frame(&mut sh, vec![EarIntent::Play(replay)]);
+    sh.settle();
+    sh.until_set(before + 1);
+    let held = sh.player.current().expect("the set arrived");
+    assert_eq!(
+        held.example_count(),
+        q.examples.len(),
+        "every clip of the replay"
+    );
     frame(&mut sh, vec![EarIntent::Next]);
-    assert_eq!(sh.view().item, Some(1));
+    frame(&mut sh, vec![]);
+    let second = sh.view();
+    assert_ne!(second.id, first, "the next item is a run of its own");
+    assert_eq!((second.phase, second.item), (EarPhase::Asking, Some(0)));
     frame(&mut sh, vec![EarIntent::Close]);
     frame(&mut sh, vec![]);
     assert!(sh.session.ear().is_none());
+    // The drill reached the progress file, and the view was handed the file back.
+    let saved = crate::learn::ProgressFile::new(Some(progress)).load();
+    let game = saved.drills.game(stacks);
+    assert_eq!((game.sessions, game.items), (1, 1));
+    assert!(saved.drills.practised(crate::learn::today()));
+    assert_eq!(editor.ear().shell().progress.drills.game(stacks).items, 1);
+    let listed = &editor.ear().shell().games;
+    assert!(
+        listed
+            .iter()
+            .any(|g| g.id == stacks && !g.skills.is_empty()),
+        "the games carry the skills their reached levels train"
+    );
     let text = std::fs::read_to_string(&log).unwrap();
     let lines: Vec<serde_json::Value> = text
         .lines()
@@ -485,7 +552,10 @@ fn the_glue_runs_a_game_from_the_panels_intents_and_logs_it() {
         .filter(|l| l["event"] == "state" && l["run"] == true)
         .map(|l| l["phase"].as_str().unwrap())
         .collect();
-    assert_eq!(phases, ["preparing", "asking", "answered", "asking"]);
+    assert_eq!(
+        phases,
+        ["preparing", "asking", "answered", "preparing", "asking"]
+    );
     // The key is in the log only once the question is answered.
     let asking = lines.iter().find(|l| l["phase"] == "asking").unwrap();
     assert!(asking["key"].is_null());
@@ -501,6 +571,47 @@ fn the_glue_runs_a_game_from_the_panels_intents_and_logs_it() {
             .unwrap()
             .starts_with("ear.interval.")
     );
-    assert_eq!(lines.last().unwrap()["run"], false);
+    let drills: Vec<&serde_json::Value> = lines.iter().filter(|l| l["event"] == "drill").collect();
+    assert_eq!(drills.len(), 1);
+    assert_eq!(
+        (&drills[0]["game"], &drills[0]["items"]),
+        (&serde_json::json!(stacks), &serde_json::json!(1))
+    );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Lane EUI: the skills a game offers the workout composer are those of the levels the learner has reached.
+#[test]
+fn the_games_offer_the_skills_of_the_levels_reached() {
+    use enth_learn::drill::{Answer, Drill, DrillSpec};
+    let fresh = crate::ear::games_for(&enth_learn::Progress::new());
+    let stacks = enth_music::ear::Game::IntervalStacks.id();
+    let at = |games: &[enth_ui::editor::ear::EarGame], id: u8| {
+        games.iter().find(|g| g.id == id).unwrap().skills.clone()
+    };
+    let level1 = at(&fresh, stacks);
+    assert!(!level1.is_empty() && level1.iter().all(|s| s.starts_with("ear.interval.")));
+    assert!(
+        at(&fresh, SPOT_THE_CHANGE)
+            .iter()
+            .all(|s| !s.starts_with("ear."))
+    );
+    for skills in fresh.iter().map(|g| &g.skills) {
+        assert!(
+            skills
+                .iter()
+                .all(|s| enth_learn::review::Skill::parse(s).is_some())
+        );
+    }
+    // After a session that climbed, the higher levels' skills join.
+    let mut drill = Drill::new(DrillSpec::new(stacks, 10, 30, 3)).unwrap();
+    while let Some(item) = drill.next_item() {
+        drill.answer(Answer::new(item.index, None, true)).unwrap();
+    }
+    let mut progress = enth_learn::Progress::new();
+    progress.observe_drill(&drill.summary(), 20_000);
+    assert!(progress.drills.game(stacks).level > 3);
+    let climbed = at(&crate::ear::games_for(&progress), stacks);
+    assert!(climbed.len() > level1.len(), "{climbed:?}");
+    assert!(level1.iter().all(|s| climbed.contains(s)));
 }

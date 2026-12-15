@@ -8,8 +8,8 @@
 //!    added or removed, or an audible audio route removed; remembered host slot values re-applied), epoch-tagged
 //!    value and depth events (stale ones dropped), macros, events sent from the main thread (audition notes);
 //! 2. apply the events due at this boundary, in arrival order (notes through the voice manager, parameter values,
-//!    slot values, macros and their per-voice offsets, the mod wheel, chokes, the tempo), then advance glides one
-//!    segment;
+//!    slot values, macros and their per-voice offsets, the mod wheel, chokes, the tempo, pitch bends and per-note
+//!    pitch), then advance glides and the pitch offsets one segment ([`crate::pitch`]) and write the sounding pitch;
 //! 3. advance the smoothers (normalised domain; settled parameters deliver the exact plain value) and the route
 //!    depth ramps;
 //! 4. global modulators, in patch order, each after its own modulated parameters;
@@ -20,10 +20,12 @@
 //!    amp envelope's previous to current value, times a steal fade) with the constant-power pan, into the stereo sum
 //!    in ascending voice order;
 //! 8. `fx` in order (a processor whose state is silent and whose input is zero is skipped; the monitor bypass fades
-//!    `time_based` ones out over 20 ms and then skips them), then `master.level`;
+//!    `time_based` ones out over 20 ms and then skips them), then `master.level`, then every `safety` module in `fx`
+//!    order wherever it sits (lane SAF: its ceiling holds at the output);
 //! 9. end finished voices (past the attack and below −100 dB, or a steal fade over); modules flush their own state
 //!    below 1e-15;
-//! 10. write the FIFO.
+//! 10. write the FIFO; a non-finite sample becomes 0.0 first and is counted (`EngineStats::non_finite_samples`;
+//!     debug builds assert there is none).
 //!
 //! During a crossfade, steps 3–8 run for both plans (the replaced one first) over the same notes, and the output is
 //! `old + (new − old)·w` with a raised-cosine `w` over 256 frames: an equal-gain fade, exact where both plans agree.
@@ -37,6 +39,7 @@ use core::sync::atomic::AtomicU32;
 use core::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
+use enth_dsp::safety::SafetyReading;
 use enth_dsp::util::math::{constant_power_pan, cos, db_to_gain};
 use enth_patch::catalogue::{GlideMode, MasterParam, VoiceParam};
 use enth_patch::model::SLOTS;
@@ -48,13 +51,14 @@ use crate::module::{
     VoiceCx, VoiceIdx, VoiceModCx,
 };
 use crate::params::ParamId;
+use crate::pitch::PitchOffsets;
 use crate::plan::Plan;
 use crate::segment::{EVENT_CAPACITY, EventQueue, Fifo};
 use crate::stereo::{Gains, StereoPath, mix_voice};
 use crate::swap::{AudioLink, Cmd, Link, LinkCapacity, rings};
 use crate::tap::{Tap, store_f32};
 use crate::tempo::{self, DEFAULT_TEMPO_BPM};
-use crate::voice::{Glide, NoteEnd, NoteOn, VoiceManager, VoiceState, glide_segments};
+use crate::voice::{Glide, KeyPitch, NoteEnd, NoteOn, VoiceManager, VoiceState, glide_segments};
 
 /// Frames a plan-swap crossfade lasts (only when modules were added or removed, or an audible audio route removed).
 pub const CROSSFADE_FRAMES: usize = 256;
@@ -114,6 +118,18 @@ pub struct EngineStats {
     pub crossfades: u64,
     /// Voice ends that did not fit one `process` call's report.
     pub dropped_note_ends: u64,
+    /// Output samples that were not finite (NaN or ±∞) and left the engine as 0.0 instead (lane SAF; each channel
+    /// counts). 0 for every patch the tests know: a module that makes one is a bug, which debug builds also assert.
+    pub non_finite_samples: u64,
+}
+
+/// What the `safety` stages of a plan did ([`Engine::safety`]; lane SAF).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SafetyStatus {
+    /// The ceiling in use, dBFS (the lowest, with several stages).
+    pub ceiling_db: f32,
+    /// The deepest gain reduction, the frames it acted on and the non-finite samples it silenced.
+    pub reading: SafetyReading,
 }
 
 /// How the monitor bypass treats the `time_based` effects in one segment.
@@ -141,6 +157,10 @@ pub struct Engine {
     voices: VoiceManager,
     notes: NoteState,
     glide: Glide,
+    /// The key pitch after glide, before the pitch offsets.
+    key_pitch: KeyPitch,
+    /// Pitch bends and per-note pitch ([`crate::pitch`]): engine state, not plan state, so a swap keeps them.
+    pitch: PitchOffsets,
     buses: Box<Buses>,
     fifo: Fifo,
     queue: EventQueue,
@@ -168,6 +188,8 @@ pub struct Engine {
     stale_events: u64,
     swaps: u64,
     crossfades: u64,
+    /// Non-finite output samples replaced by 0.0 ([`EngineStats::non_finite_samples`]).
+    non_finite: u64,
 }
 
 impl Engine {
@@ -186,6 +208,7 @@ impl Engine {
         let fade_frames =
             f64::from(MONITOR_BYPASS_FADE_MS) * f64::from(plan.cfg.sample_rate) / 1000.0;
         let bypass_segments = (fade_frames / SEG as f64).round().clamp(1.0, 1e6) as u32;
+        let pitch = PitchOffsets::new(plan.cfg.sample_rate);
         Self {
             render_seed,
             plan,
@@ -195,6 +218,8 @@ impl Engine {
             voices,
             notes: NoteState::new(),
             glide: Glide::new(),
+            key_pitch: KeyPitch::new(),
+            pitch,
             buses: Box::new(Buses {
                 voice: [[0.0; SEG]; MAX_VOICES],
                 voice_r: [[0.0; SEG]; MAX_VOICES],
@@ -227,6 +252,7 @@ impl Engine {
             stale_events: 0,
             swaps: 0,
             crossfades: 0,
+            non_finite: 0,
         }
     }
 
@@ -292,7 +318,8 @@ impl Engine {
     /// (host and editor values), the remembered slot values, the commands queued in the ring, the monitor bypass
     /// (snapped, no fade), the tap, and the link counters (stale events, swaps, crossfades) and dropped events. A
     /// crossfade in progress ends: the replaced plan goes back on the return ring, or waits in the pending slot, never
-    /// freed here. The tempo returns to [`DEFAULT_TEMPO_BPM`] (the host sends its tempo again). Never allocates.
+    /// freed here. The tempo returns to [`DEFAULT_TEMPO_BPM`] (the host sends its tempo again), and every pitch bend and
+    /// note offset to 0 ([`crate::pitch`]). Never allocates.
     pub fn reset(&mut self) {
         if self.old.is_some() {
             self.xfade_seg = CROSSFADE_SEGMENTS;
@@ -302,6 +329,8 @@ impl Engine {
         self.voices = VoiceManager::with_mode(self.plan.mode, self.plan.polyphony);
         self.notes = NoteState::new();
         self.glide = Glide::new();
+        self.key_pitch = KeyPitch::new();
+        self.pitch = PitchOffsets::new(self.plan.cfg.sample_rate);
         self.fifo = Fifo::new();
         self.queue.clear();
         self.position = 0;
@@ -384,6 +413,12 @@ impl Engine {
         &self.notes
     }
 
+    /// The pitch offsets: the channel bends and each voice's offset ([`crate::pitch`]).
+    #[must_use]
+    pub fn pitch(&self) -> &PitchOffsets {
+        &self.pitch
+    }
+
     /// The running plan's base value of parameter `id` (the patch value or the latest value event), before smoothing
     /// and modulation; `None` for an unknown id.
     #[must_use]
@@ -441,7 +476,27 @@ impl Engine {
             swaps: self.swaps,
             crossfades: self.crossfades,
             dropped_note_ends: self.voices.dropped_ends(),
+            non_finite_samples: self.non_finite,
         }
+    }
+
+    /// What the running plan's `safety` stages did since the engine started or was reset (lane SAF;
+    /// `docs/dsp/safety.md`), or `None` when the plan has none. Several stages read as one: the lowest ceiling, the
+    /// deepest reduction, the longest time. A plan swap carries a surviving stage's reading. Cheap, never allocates.
+    #[must_use]
+    pub fn safety(&self) -> Option<SafetyStatus> {
+        self.plan
+            .fx
+            .iter()
+            .filter_map(|slot| slot.module.as_safety())
+            .map(|m| SafetyStatus {
+                ceiling_db: m.ceiling_db(),
+                reading: m.reading(),
+            })
+            .reduce(|a, b| SafetyStatus {
+                ceiling_db: a.ceiling_db.min(b.ceiling_db),
+                reading: a.reading.merge(b.reading),
+            })
     }
 
     /// The render seed every random stream derives from.
@@ -504,7 +559,9 @@ impl Engine {
             a.len()
         };
         let active = &active_buf[..n_active];
-        self.glide.advance(active, &mut self.notes);
+        self.glide.advance(active, &mut self.key_pitch);
+        self.pitch.advance(frame, active, &self.voices);
+        self.pitch.compose(&self.key_pitch, &mut self.notes);
         if self.poly_dirty {
             self.poly_dirty = false;
             self.poly_active = self
@@ -577,6 +634,9 @@ impl Engine {
                 .all(|x| x.is_finite()),
             "non-finite output sample"
         );
+        // No NaN or infinity leaves the engine (lane SAF): in a release build such a sample becomes 0.0 and is
+        // counted; debug builds stop at the assertion above, because a module that makes one has a bug.
+        self.non_finite += silence_non_finite(out.left, out.right);
         if b0 > 0 && b1 == 0 {
             // The bypass fade-out is over: the time-based effects stop here, and restart from silence when released.
             self.plan.reset_time_based(self.render_seed);
@@ -641,6 +701,8 @@ impl Engine {
             voices,
             notes,
             glide,
+            key_pitch,
+            pitch,
             render_seed,
             buses,
             host_slots,
@@ -657,6 +719,8 @@ impl Engine {
                 voices,
                 notes,
                 glide,
+                key_pitch,
+                pitch,
                 render_seed: *render_seed,
                 frame,
                 host_slots,
@@ -788,6 +852,7 @@ impl Engine {
         n.release = [false; MAX_VOICES];
         n.phrase_start = false;
         n.pitch_prev = n.pitch_cur;
+        self.key_pitch.begin();
     }
 
     /// End of `process`: publish this block into the enabled tap (reads engine state only).
@@ -946,6 +1011,8 @@ struct NoteCx<'a> {
     voices: &'a mut VoiceManager,
     notes: &'a mut NoteState,
     glide: &'a mut Glide,
+    key_pitch: &'a mut KeyPitch,
+    pitch: &'a mut PitchOffsets,
     render_seed: u64,
     frame: u64,
     host_slots: &'a mut [f32; SLOTS],
@@ -983,6 +1050,12 @@ impl NoteCx<'_> {
                 if let Some(bpm) = tempo::sanitize(bpm) {
                     *self.tempo_bpm = bpm;
                 }
+            }
+            EventKind::Bend { channel, semitones } => {
+                self.pitch.set_bend(channel, semitones, self.frame);
+            }
+            EventKind::NotePitch { key, semitones } => {
+                self.pitch.set_note(key, semitones, self.voices, self.frame);
             }
         }
     }
@@ -1050,8 +1123,11 @@ impl NoteCx<'_> {
             }
         }
         let (segments, mode) = self.glide_settings();
-        let from = self.glide.origin(action, mode, segments, self.notes);
+        let from = self.glide.origin(action, mode, segments, self.key_pitch);
+        // Whatever the action, a note landed on the voice: its pitch offset jumps to the new note's.
+        self.pitch.land(v, self.frame);
         let n = &mut *self.notes;
+        let key_pitch = &mut *self.key_pitch;
         match action {
             NoteOn::Start { .. } => {
                 n.velocity[v] = velocity;
@@ -1060,7 +1136,10 @@ impl NoteCx<'_> {
                 n.fresh[v] = true;
                 n.release[v] = false;
                 n.note_index[v] = note_index;
-                self.glide.go(v, pitch, from, segments, true, n);
+                self.glide.go(v, pitch, from, segments, true, key_pitch);
+                // The voice's key pitch, for `start_voice` (the pitch offsets are added after the events).
+                n.pitch_prev[v] = key_pitch.prev[v];
+                n.pitch_cur[v] = key_pitch.cur[v];
                 self.plan.start_voice(v, n, self.render_seed);
                 if let Some(old) = self.old.as_deref_mut() {
                     old.start_voice(v, n, self.render_seed);
@@ -1071,9 +1150,9 @@ impl NoteCx<'_> {
                 n.gate[v] = true;
                 n.trigger[v] = true;
                 n.release[v] = false;
-                self.glide.go(v, pitch, from, segments, false, n);
+                self.glide.go(v, pitch, from, segments, false, key_pitch);
             }
-            NoteOn::Legato { .. } => self.glide.go(v, pitch, from, segments, false, n),
+            NoteOn::Legato { .. } => self.glide.go(v, pitch, from, segments, false, key_pitch),
         }
     }
 
@@ -1086,9 +1165,12 @@ impl NoteCx<'_> {
         // Mono and legato: back to the newest held key, gliding (the keys overlap) if glide is on.
         if let Some((v, k)) = back {
             let (segments, _) = self.glide_settings();
-            let from = (segments > 0).then_some(self.notes.pitch_cur[v]);
+            let from = (segments > 0).then_some(self.key_pitch.cur[v]);
             let pitch = f32::from(k.key.clamp(0, 127));
-            self.glide.go(v, pitch, from, segments, false, self.notes);
+            self.glide
+                .go(v, pitch, from, segments, false, self.key_pitch);
+            // The voice plays another note now: its channel's bend, without the released note's offset.
+            self.pitch.land(v, self.frame);
         }
     }
 }
@@ -1407,8 +1489,12 @@ fn render_plan(plan: &mut Plan, cx: &SegmentCx<'_>, buses: &mut Out<'_>) {
     }
 
     // 8. Global effects in order (time-based ones faded out and skipped by the monitor bypass), then the master
-    //    level.
+    //    level, then the safety stages (lane SAF): every `safety` module runs after the master level, in `fx` order,
+    //    wherever it sits in `fx`, so its ceiling holds at the engine's output.
     for (slot, &time_based) in fx.iter_mut().zip(fx_time_based.iter()) {
+        if slot.module.as_safety().is_some() {
+            continue;
+        }
         let bypass = if time_based { cx.bypass } else { Bypass::Off };
         if bypass == Bypass::On
             || (slot.module.is_silent() && is_zero(buses.left) && is_zero(buses.right))
@@ -1457,8 +1543,98 @@ fn render_plan(plan: &mut Plan, cx: &SegmentCx<'_>, buses: &mut Out<'_>) {
             *r *= g;
         }
     }
+    for slot in fx.iter_mut() {
+        if slot.module.as_safety().is_none()
+            || (slot.module.is_silent() && is_zero(buses.left) && is_zero(buses.right))
+        {
+            continue;
+        }
+        slot.module.process(&mut GlobalCx {
+            params: global_table.view(slot.params),
+            tempo_bpm: cx.tempo_bpm,
+            left: buses.left,
+            right: buses.right,
+        });
+    }
+}
+
+/// Replace every non-finite sample (NaN, ±∞) of a stereo segment by 0.0 and return how many there were.
+///
+/// The test is an OR over both channels with no branch: `(bits & EXP) + (1 << 23)` carries into bit 31 exactly when
+/// every exponent bit is set, so the common case (none) costs three vector instructions per four samples and one
+/// branch per segment; only a segment that has one is walked again.
+fn silence_non_finite(left: &mut Block, right: &mut Block) -> u64 {
+    const EXP: u32 = 0x7f80_0000;
+    const CARRY: u32 = 0x0080_0000;
+    let flag = |b: &Block| {
+        b.iter()
+            .fold(0u32, |a, x| a | ((x.to_bits() & EXP) + CARRY))
+    };
+    if (flag(left) | flag(right)) & 0x8000_0000 == 0 {
+        return 0;
+    }
+    let mut bad = 0;
+    for x in left.iter_mut().chain(right.iter_mut()) {
+        if !x.is_finite() {
+            *x = 0.0;
+            bad += 1;
+        }
+    }
+    bad
 }
 
 fn is_zero(block: &Block) -> bool {
     block.iter().all(|x| *x == 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lane SAF: the scan finds every non-finite value and only those, at any place in either channel, and leaves a
+    /// finite segment's bits alone (the largest finite values, subnormals and both zeros included).
+    #[test]
+    fn silence_non_finite_finds_exactly_the_non_finite_samples() {
+        let finite = [
+            0.0,
+            -0.0,
+            f32::MAX,
+            -f32::MAX,
+            f32::MIN_POSITIVE,
+            1e-45,
+            -1e-45,
+            1.0,
+            -3.5,
+        ];
+        let (mut l, mut r): (Block, Block) = ([0.0; SEG], [0.0; SEG]);
+        for (i, v) in finite.iter().cycle().take(SEG).enumerate() {
+            l[i] = *v;
+            r[SEG - 1 - i] = *v;
+        }
+        let (l0, r0) = (l, r);
+        assert_eq!(silence_non_finite(&mut l, &mut r), 0);
+        assert!(l.iter().zip(&l0).all(|(a, b)| a.to_bits() == b.to_bits()));
+        assert!(r.iter().zip(&r0).all(|(a, b)| a.to_bits() == b.to_bits()));
+        for bad in [f32::NAN, -f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for at in [0, 7, SEG - 1] {
+                for channel in 0..2 {
+                    let (mut l, mut r) = (l0, r0);
+                    if channel == 0 {
+                        l[at] = bad;
+                    } else {
+                        r[at] = bad;
+                    }
+                    assert_eq!(silence_non_finite(&mut l, &mut r), 1, "{bad} at {at}");
+                    let (fixed, orig) = if channel == 0 { (&l, &l0) } else { (&r, &r0) };
+                    assert_eq!(fixed[at].to_bits(), 0.0f32.to_bits());
+                    for i in (0..SEG).filter(|&i| i != at) {
+                        assert_eq!(fixed[i].to_bits(), orig[i].to_bits());
+                    }
+                }
+            }
+        }
+        let (mut l, mut r): (Block, Block) = ([f32::NAN; SEG], [f32::INFINITY; SEG]);
+        assert_eq!(silence_non_finite(&mut l, &mut r), 2 * SEG as u64);
+        assert!(l.iter().chain(&r).all(|x| *x == 0.0));
+    }
 }

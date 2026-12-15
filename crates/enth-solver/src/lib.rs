@@ -15,7 +15,7 @@
 //! | [`cmaes`] | CMA-ES ported from `spike-metric`: ask-tell, seeded, bounded, IPOP restarts | MT |
 //! | [`search`] | `enth match`: free parameters, a distance, a render budget; probe, CMA-ES runs and restarts (`docs/dsp/match.md`) | MT |
 //! | [`heuristic`] | the search's start: envelope, pitch, cutoff and detune from a target's descriptors | MT |
-//! | [`nearest`] | k-NN retrieval over a pre-rendered bank of generator patches (`knn-logmel-rel/1`), one of a create job's starts; the stub MT left became R3a's (R2's "how close am I" is [`closest`]) | TP (R3a) |
+//! | [`nearest`] | k-NN retrieval over a pre-rendered bank of generator patches (`knn-logmel-rel/1`), one of a create job's starts; the stub MT left became R3a's (R2's "how close am I" is [`closest`]); [`nearest::v2`] is `ENTHBANK` format 2, the S2a bank (`ds2`'s patches with structure signatures, a stratified pick) | TP (R3a), BNK (S2b) |
 //!
 //! R2 file, pre-declared empty by lane S0l (`hint/` and `search.rs` stay untouched):
 //!
@@ -41,6 +41,12 @@
 //! | File | Holds | Lane |
 //! | --- | --- | --- |
 //! | [`create::guard`] | the create objective's pitch guard: `ClipGuard::from_target`, used through `RobustMetricTarget::guarded_worker` (`logmel-pool85-robust-guard/1`) | CRO |
+//!
+//! Gesture file added by lane MOM (additive; `search.rs`, `search/free.rs`, `heuristic.rs` and `create/` untouched):
+//!
+//! | File | Holds | Lane |
+//! | --- | --- | --- |
+//! | [`gesture`] | `enth gesture`: the controls fitted at a few moments and along a grid (the window metric `window-logmel-l1/1`, CMA-ES per frame), the curves simplified to a few points, performance moves or an MSEG, and what the simplification loses | MOM |
 //!
 //! The solver spawns no threads, reads no clocks and does no I/O: parallelism comes from the caller's evaluator (an
 //! [`Objective`](search::Objective) for a match), which returns results by job index, so a hint or a match is
@@ -69,6 +75,7 @@ pub mod cmaes;
 pub mod coach;
 pub mod create;
 pub mod eval;
+pub mod gesture;
 pub mod heuristic;
 pub mod hint;
 pub mod mixed;

@@ -822,8 +822,10 @@ fn the_overflow_report_at_1200_by_800() {
     println!("{}", report.join("\n"));
 }
 
-/// The full P1 default with the pane open overflows as report 03 measured (the band by 276 px; the effects lane by
-/// 84 px, since the overview row spans the window); hidden, layout 1 has no overflow.
+/// The full P1 default with the pane open does not fit the layout `learn` at 1200 × 800, and scrolls down only (lane
+/// UIL: report 03 measured the band 276 px past its right edge, its third card cut and its fourth out of sight): the
+/// strips wrap their cells and scroll by 144 px, the band wraps its cards and scrolls by 214 px, the effects lane by
+/// 84 px, since the overview row spans the window. Hidden, layout 1 has no overflow.
 #[test]
 fn a_full_patch_beside_the_pane_and_the_pane_hidden() {
     let mut h = harness_with(common::patches::p1_default(), false, false);
@@ -831,13 +833,17 @@ fn a_full_patch_beside_the_pane_and_the_pane_hidden() {
     click(&mut h, "Learn");
     let over = h.state().editor.report().overflow.clone();
     println!("P1 default, browser open: {over:?}");
-    let band = over.iter().find(|(n, _)| *n == "modulators").unwrap().1;
-    assert!((band.x - 276.0).abs() < 2.0, "{over:?}");
-    let effects = over.iter().find(|(n, _)| *n == "effects").unwrap().1;
-    assert!((effects.y - 84.0).abs() < 2.0, "{over:?}");
+    let of = |name: &str| over.iter().find(|(n, _)| *n == name).unwrap().1;
+    assert!((of("sources").y - 144.0).abs() < 2.0, "{over:?}");
+    assert!((of("modulators").y - 214.0).abs() < 2.0, "{over:?}");
+    assert!((of("effects").y - 84.0).abs() < 2.0, "{over:?}");
+    assert!(
+        over.iter().all(|(n, o)| *n == "learn" || o.x < 0.5),
+        "nothing is cut sideways: {over:?}"
+    );
     assert_eq!(
         over.iter().filter(|(n, _)| *n != "learn").count(),
-        2,
+        3,
         "the browser's own list scrolls in the pane: {over:?}"
     );
     click(&mut h, "Hide lessons");

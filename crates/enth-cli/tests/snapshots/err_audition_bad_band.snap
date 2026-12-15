@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/audition.rs
+expression: "err(&s, &[&p, \"--embed\", \"--band\", \"2k-200\"], 2, \"bad_band\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_band",
+  "exit": 2,
+  "hint": "LO-HI in Hz: `1.5k-` high-passes at 1.5 kHz (an ear zoom on the highs), `0-300` keeps the lows, `200-2k` a band; corners above 0 and up to 10800 Hz at --rate 24000",
+  "message": "--band 2k-200: 2000 Hz is not below 200 Hz",
+  "schema": "enth.error/1"
+}
+--- stderr

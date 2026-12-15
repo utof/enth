@@ -1,0 +1,24 @@
+description = "Lane VOX, a soft 'th' into 'a' (the comparison kit's after patch, shortened): a saw at C3 voiced in at 115-175 ms through a vocal filter at 'a' (850/1610 Hz, mix 100 % throughout), whose consonant (25 %, a 4-octave band at 6 kHz) is held to 90 ms and fades across the voicing to 0 at 200 ms. Guards the consonant path beside the formants, its start from cold, and the overlap of hiss and vowel that a formant filter cannot make."
+sample_rate = 48000
+seconds = 0.75
+
+[source]
+kind = "patch"
+notes = [{ key = 48, velocity = 0.8, on_s = 0.0, off_s = 0.6 }]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", level = 0, phase_mode = "reset" } }]
+voice_fx = [{ id = "vocal1", kind = "vocal", params = { f1 = 850, f2 = 1610 } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 5, decay = 0, sustain = 100, release = 100 } },
+    { id = "mseg1", kind = "mseg", params = { mode = "one_shot", sync = false, length = 1000, points = 4, time1 = 0, level1 = 0, time2 = 11.5, level2 = 0, time3 = 17.5, level3 = 100, time4 = 100, level4 = 100 } },
+    { id = "mseg2", kind = "mseg", params = { mode = "one_shot", sync = false, length = 1000, points = 5, time1 = 0, level1 = 0, time2 = 1, level2 = 100, time3 = 9, level3 = 100, time4 = 20, level4 = 0, time5 = 100, level5 = 0 } },
+]
+routes = [
+    { src = "mseg1", dst = "osc1.level", depth = 100 },
+    { src = "mseg2", dst = "vocal1.consonant", depth = 25 },
+]

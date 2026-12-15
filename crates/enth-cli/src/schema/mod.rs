@@ -5,29 +5,45 @@
 //! another version. There is no `jsonschema` crate: its default features build C code. The typed round trip in the
 //! tests keeps the schemas honest instead.
 
+pub mod audition;
+pub mod capture;
 pub mod create;
 pub mod duel;
 pub mod ear;
 pub mod game;
+pub mod gesture;
+pub mod handoff;
 pub mod lesson;
+pub mod phrase;
+pub mod rpp_audition;
+pub mod spectrum;
 pub mod types;
 
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::Value;
 
+pub use audition::*;
+pub use capture::*;
 pub use create::*;
 pub use duel::*;
 pub use ear::*;
 pub use game::*;
+pub use gesture::*;
+pub use handoff::*;
 pub use lesson::*;
+pub use phrase::*;
+pub use rpp_audition::*;
+pub use spectrum::*;
 pub use types::*;
 
 /// The schema id of every object, `enth.<name>/<version>`. A shape change or a change of meaning bumps the
 /// version (AGENTS.md). Version 2 (2026-10-20, lane EV, the P1a G1 eval findings): `params` adds `reads_as`;
 /// `apply`, `diff` and `step` add `means` to route changes; `describe` adds `tonal` and
 /// `modulation.filter_sweep`, and its envelope fits out a tremolo; `check` and `step` no longer call a true/false
-/// item `thin` unless the nuisance renders disagree.
+/// item `thin` unless the nuisance renders disagree. Lane CLQ (2026-12-14): `apply/3` and `step/3` add `ranges` and
+/// `combined` (the touched routes' ranges on the patch after every op), `get/2` adds each route's range and
+/// `combined`.
 pub mod ids {
     /// `enth schema`.
     pub const SCHEMA: &str = "enth.schema/1";
@@ -40,9 +56,9 @@ pub mod ids {
     /// `enth new --list`.
     pub const TEMPLATES: &str = "enth.templates/1";
     /// `enth apply`.
-    pub const APPLY: &str = "enth.apply/2";
+    pub const APPLY: &str = "enth.apply/3";
     /// `enth get`.
-    pub const GET: &str = "enth.get/1";
+    pub const GET: &str = "enth.get/2";
     /// `enth diff`.
     pub const DIFF: &str = "enth.diff/2";
     /// `enth render`.
@@ -52,13 +68,15 @@ pub mod ids {
     /// `enth check`.
     pub const CHECK: &str = "enth.check/2";
     /// `enth step`.
-    pub const STEP: &str = "enth.step/2";
+    pub const STEP: &str = "enth.step/3";
     /// `enth guide`.
     pub const GUIDE: &str = "enth.guide/1";
     /// `enth suggest` (lane CL).
     pub const SUGGEST: &str = "enth.suggest/1";
     /// `enth match` (lane CL).
     pub const MATCH: &str = "enth.match/1";
+    /// `enth gesture` (lane MOM): a target's moments as simplified control curves.
+    pub const GESTURE: &str = "enth.gesture/1";
     /// `enth explain` (lane CL).
     pub const EXPLAIN: &str = "enth.explain/1";
     /// `enth bench`.
@@ -99,6 +117,35 @@ pub mod ids {
     pub const DUEL_START: &str = "enth.duel-start/1";
     /// `enth duel open` (R5a, lane EV4).
     pub const DUEL_OPEN: &str = "enth.duel-open/1";
+    /// `enth audition`, its manifest, and `enth create --listen`'s `listen` (lane AUD).
+    pub const AUDITION: &str = "enth.audition/2";
+    /// `enth perf from-midi` (lane PRF).
+    pub const PERF_FROM_MIDI: &str = "enth.perf-from-midi/1";
+    /// `enth perf from-reaper` and its receipt (lane CAP).
+    pub const PERF_FROM_REAPER: &str = "enth.perf-from-reaper/1";
+    /// What REAPER's capture action writes, read by `enth perf from-reaper` (lane CAP).
+    pub const REAPER_CAPTURE: &str = "enth.reaper-capture/1";
+    /// `enth rpp list` (lane PRF; /2, lane EXC: each instance's `host_driven`, and the fingerprint is scheme 2,
+    /// `fp2:`, which leaves the automated values out).
+    pub const RPP_LIST: &str = "enth.rpp-list/2";
+    /// `enth rpp export` (lane PRF; /2 as `rpp-list/2`).
+    pub const RPP_EXPORT: &str = "enth.rpp-export/2";
+    /// `enth rpp apply` (lane PRF; /2 as `rpp-list/2`).
+    pub const RPP_APPLY: &str = "enth.rpp-apply/2";
+    /// `enth rpp audition` (lane CAP; /2, lane EXC: the instance as `rpp-list/2`).
+    pub const RPP_AUDITION: &str = "enth.rpp-audition/2";
+    /// `enth rpp check` (lane EXC): whether an audition's clips still stand for the project.
+    pub const RPP_CHECK: &str = "enth.rpp-check/1";
+    /// `enth spectrum` (lane SNP).
+    pub const SPECTRUM: &str = "enth.spectrum/1";
+    /// What `enth phrase` reads: the target, the performance, the reference and the windows (lane PHR).
+    pub const PHRASE_SPEC: &str = "enth.phrase-spec/1";
+    /// `enth phrase judge` (lane PHR).
+    pub const PHRASE_JUDGE: &str = "enth.phrase-judge/1";
+    /// `enth phrase rank` (lane PHR).
+    pub const PHRASE_RANK: &str = "enth.phrase-rank/1";
+    /// `enth phrase refine` (lane PHR).
+    pub const PHRASE_REFINE: &str = "enth.phrase-refine/1";
     /// Every error.
     pub const ERROR: &str = "enth.error/1";
     /// A performance (`--perf`, the WAV chunk).
@@ -259,6 +306,12 @@ pub const ENTRIES: &[Entry] = &[
         generate: gen_schema::<ExplainOut>,
     },
     Entry {
+        name: "gesture",
+        id: ids::GESTURE,
+        describes: "the output of enth gesture (controls fitted to a target's moments, simplified to a few points, as performance moves or an MSEG, with what the simplification loses)",
+        generate: gen_schema::<GestureOut>,
+    },
+    Entry {
         name: "bench",
         id: ids::BENCH,
         describes: "the output of enth bench",
@@ -371,6 +424,90 @@ pub const ENTRIES: &[Entry] = &[
         id: ids::DUEL_OPEN,
         describes: "the output of enth duel open (R5a: a friend's answer, opened after your own submit)",
         generate: gen_schema::<DuelOpenOut>,
+    },
+    Entry {
+        name: "audition",
+        id: ids::AUDITION,
+        describes: "the output of enth audition (labelled, level-matched listening clips; also its manifest)",
+        generate: gen_schema::<AuditionOut>,
+    },
+    Entry {
+        name: "perf-from-midi",
+        id: ids::PERF_FROM_MIDI,
+        describes: "the output of enth perf from-midi (a performance read from a MIDI file, with what was dropped)",
+        generate: gen_schema::<PerfFromMidiOut>,
+    },
+    Entry {
+        name: "perf-from-reaper",
+        id: ids::PERF_FROM_REAPER,
+        describes: "the output of enth perf from-reaper and its receipt (the performance an instance played over a REAPER time selection, its lead-in, fingerprints and what REAPER does that it cannot carry)",
+        generate: gen_schema::<PerfFromReaperOut>,
+    },
+    Entry {
+        name: "reaper-capture",
+        id: ids::REAPER_CAPTURE,
+        describes: "what REAPER's capture action writes (scripts/reaper/enth_capture.lua), read by enth perf from-reaper",
+        generate: gen_schema::<ReaperCapture>,
+    },
+    Entry {
+        name: "rpp-list",
+        id: ids::RPP_LIST,
+        describes: "the output of enth rpp list (the enth instances in a REAPER project)",
+        generate: gen_schema::<RppListOut>,
+    },
+    Entry {
+        name: "rpp-export",
+        id: ids::RPP_EXPORT,
+        describes: "the output of enth rpp export (one instance's patch and its fingerprint)",
+        generate: gen_schema::<RppExportOut>,
+    },
+    Entry {
+        name: "rpp-apply",
+        id: ids::RPP_APPLY,
+        describes: "the output of enth rpp apply (a patch written into a copy of a REAPER project)",
+        generate: gen_schema::<RppApplyOut>,
+    },
+    Entry {
+        name: "rpp-audition",
+        id: ids::RPP_AUDITION,
+        describes: "the output of enth rpp audition (a passage rendered by REAPER from copies of a project, with its patch and candidates, as synth, track or mix clips)",
+        generate: gen_schema::<RppAuditionOut>,
+    },
+    Entry {
+        name: "rpp-check",
+        id: ids::RPP_CHECK,
+        describes: "the output of enth rpp check (whether an audition's clips still stand for the project: fresh or stale, and why)",
+        generate: gen_schema::<RppCheckOut>,
+    },
+    Entry {
+        name: "spectrum",
+        id: ids::SPECTRUM,
+        describes: "the output of enth spectrum (a harmonic snapshot of a window of a sound: harmonics 1 to 24 of a pitch, the noise beside them, the peaks off their grid, and the op that sets the levels into a spectrum module)",
+        generate: gen_schema::<SpectrumSnapshotOut>,
+    },
+    Entry {
+        name: "phrase-spec",
+        id: ids::PHRASE_SPEC,
+        describes: "what enth phrase reads (a target that may be a full mix, the performance, the current patch, and windows with a role and a focus)",
+        generate: gen_schema::<PhraseSpecFile>,
+    },
+    Entry {
+        name: "phrase-judge",
+        id: ids::PHRASE_JUDGE,
+        describes: "the output of enth phrase judge (a patch over windows of a phrase: focused distances, evidence, other sources, collisions and guards)",
+        generate: gen_schema::<PhraseJudgeOut>,
+    },
+    Entry {
+        name: "phrase-rank",
+        id: ids::PHRASE_RANK,
+        describes: "the output of enth phrase rank (patches in order by the phrase judge, with why each loses and each window's best)",
+        generate: gen_schema::<PhraseRankOut>,
+    },
+    Entry {
+        name: "phrase-refine",
+        id: ids::PHRASE_REFINE,
+        describes: "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
+        generate: gen_schema::<PhraseRefineOut>,
     },
 ];
 

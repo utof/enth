@@ -78,6 +78,17 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Eq => "EQ",
         ModuleKind::Delay => "Delay",
         ModuleKind::Ladder => "Ladder",
+        // Lane VOX's hidden kind: not in the Add menu; a patch that has one still shows its card.
+        ModuleKind::Vocal => "Vocal",
+        // Lane WID's hidden kinds (not in the Add menu; a patch may still hold one).
+        ModuleKind::Width => "Width",
+        ModuleKind::ReverbSend => "Rev send",
+        ModuleKind::DelaySend => "Dly send",
+        ModuleKind::Spectrum => "Spectrum",
+        ModuleKind::Safety => "Safety",
+        ModuleKind::Glottis => "Glottis",
+        // Lane SNP's hidden kind.
+        ModuleKind::Partials => "Partials",
     }
 }
 
@@ -125,8 +136,35 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("reverb", "early", "Early"),
     ("reverb", "low_damp", "Low damp"),
     ("reverb", "high_damp", "High damp"),
+    // Lane WID's hidden `reverb_send` starts with the reverb's table: the same labels.
+    ("reverb_send", "room", "Room"),
+    ("reverb_send", "early", "Early"),
+    ("reverb_send", "low_damp", "Low damp"),
+    ("reverb_send", "high_damp", "High damp"),
     ("voice", "mode", "Mode"),
     ("master", "level", "Level"),
+    // Lane VOX's hidden `vocal`: the levels and the consonant's three knobs.
+    ("vocal", "level1", "Level 1"),
+    ("vocal", "level2", "Level 2"),
+    ("vocal", "level3", "Level 3"),
+    ("vocal", "consonant", "Cons"),
+    ("vocal", "consonant_freq", "Cons freq"),
+    ("vocal", "consonant_width", "Cons width"),
+    // Lane SPC's hidden `spectrum` (no card of its own yet; these keep the generic card's cells readable).
+    ("spectrum", "semi", "Semi"),
+    ("spectrum", "formant_gain", "F gain"),
+    ("spectrum", "odd_even", "Odd/ev"),
+    ("spectrum", "phase_mode", "Start"),
+    ("spectrum", "phase", "Phase"),
+    // Lane GLO's hidden `glottis`, the same way.
+    ("glottis", "semi", "Semi"),
+    ("glottis", "breath_pulse", "Pulse"),
+    ("glottis", "phase_mode", "Start"),
+    ("glottis", "phase", "Phase"),
+    // Lane SNP's hidden `partials` (no card of its own yet; the same).
+    ("partials", "semi", "Semi"),
+    ("partials", "decay_tilt", "Tilt"),
+    ("partials", "phase_mode", "Start"),
 ];
 
 /// Short item labels for segments and a stepped knob's value line: (kind, key, item key, label).
@@ -189,6 +227,29 @@ pub const DENSE_LABELS: &[(&str, &str, &str)] = &[
     ("eq", "high_gain", "Hi gain"),
     ("eq", "bell1_gain", "B1 gain"),
     ("eq", "bell2_gain", "B2 gain"),
+    ("vocal", "f1", "Form 1"),
+    ("vocal", "f2", "Form 2"),
+    ("vocal", "f3", "Form 3"),
+    ("vocal", "resonance", "Reso"),
+    ("vocal", "consonant_freq", "C freq"),
+    ("vocal", "consonant_width", "C width"),
+    // Lane WID's hidden kinds (2026-12-14).
+    ("width", "crossover", "Split"),
+    ("width", "low_width", "Lows"),
+    ("width", "high_width", "Highs"),
+    ("width", "stereoize", "Stereo"),
+    ("reverb_send", "pre_delay", "Pre"),
+    ("reverb_send", "pre_sync", "Pre sync"),
+    ("reverb_send", "pre_beats", "Pre div"),
+    ("reverb_send", "duck_threshold", "Thresh"),
+    ("reverb_send", "duck_release", "Release"),
+    ("delay_send", "feedback", "Feedbk"),
+    ("delay_send", "ping_pong", "Ping"),
+    ("delay_send", "pre_delay", "Pre"),
+    ("delay_send", "pre_sync", "Pre sync"),
+    ("delay_send", "pre_beats", "Pre div"),
+    ("delay_send", "duck_threshold", "Thresh"),
+    ("delay_send", "duck_release", "Release"),
 ];
 
 /// Shorter item labels for the dense layout's stepped knobs, whose value line is a cell wide (lane EDS): (kind, key,

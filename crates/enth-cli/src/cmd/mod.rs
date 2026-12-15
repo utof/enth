@@ -1,6 +1,7 @@
 //! Parsing, dispatch and printing. Each command returns a [`Reply`] (a typed output, normalised) or a
 //! [`CliError`]; this module turns either into an [`Output`].
 
+pub(crate) mod audition;
 pub(crate) mod challenge;
 mod common;
 pub(crate) mod compare;
@@ -10,10 +11,18 @@ pub(crate) mod ear;
 mod edit;
 pub(crate) mod explain;
 mod game;
+pub(crate) mod gesture;
 mod info;
 pub(crate) mod lesson;
 pub(crate) mod matching;
+pub(crate) mod perf;
+pub(crate) mod phrase;
+mod ranges;
+pub(crate) mod rpp;
+mod rpp_audition;
+mod rpp_check;
 mod sound;
+pub(crate) mod spectrum;
 pub(crate) mod suggest;
 
 use std::ffi::OsString;
@@ -47,6 +56,29 @@ impl Reply {
     pub fn new<T: Serialize>(t: &T) -> Self {
         Reply {
             value: out::to_value(t),
+            code: EXIT_OK,
+            text: None,
+            stderr: String::new(),
+            columns: &[],
+        }
+    }
+
+    /// A reply with exit code 0, rounded as usual except under the keys `exact` (lane PRF).
+    pub fn keeping<T: Serialize>(t: &T, exact: &[&str]) -> Self {
+        Reply {
+            value: out::to_value_keeping(t, exact),
+            code: EXIT_OK,
+            text: None,
+            stderr: String::new(),
+            columns: &[],
+        }
+    }
+
+    /// A reply with exit code 0 whose numbers print exactly (keys sorted, no 4-digit rounding): for objects that carry
+    /// a performance or a fingerprint to pass on (lane PRF).
+    pub fn exact<T: Serialize>(t: &T) -> Self {
+        Reply {
+            value: out::to_exact_value(t),
             code: EXIT_OK,
             text: None,
             stderr: String::new(),
@@ -140,13 +172,21 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
             bits,
             seed,
             bpm,
-        } => sound::render(&patch, &perf, out.as_deref(), bits, seed, &bpm, stdin),
+        } => sound::render(
+            &patch,
+            &perf,
+            out.as_deref(),
+            bits,
+            seed,
+            bpm.as_deref(),
+            stdin,
+        ),
         Cmd::Describe {
             input,
             perf,
             seed,
             bpm,
-        } => sound::describe(&input, &perf, seed, &bpm, stdin),
+        } => sound::describe(&input, &perf, seed, bpm.as_deref(), stdin),
         Cmd::Check {
             input,
             expect,
@@ -154,7 +194,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
             fix,
             seed,
             bpm,
-        } => sound::check(&input, &expect, &perf, &fix, seed, &bpm, stdin),
+        } => sound::check(&input, &expect, &perf, &fix, seed, bpm.as_deref(), stdin),
         Cmd::Step {
             patch,
             edits,
@@ -162,6 +202,7 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
             perf,
             out,
             wav,
+            no_wav,
             full,
             fix,
             seed,
@@ -173,10 +214,11 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
             perf: &perf,
             out: out.as_deref(),
             wav: wav.as_deref(),
+            no_wav,
             full,
             fix: &fix,
             seed,
-            bpm: &bpm,
+            bpm: bpm.as_deref(),
             stdin,
         }),
         Cmd::Bench {
@@ -187,12 +229,18 @@ fn run(cmd: Cmd, stdin: &str) -> Res {
         Cmd::Compare(args) => compare::run(&args, stdin),
         Cmd::Suggest(args) => suggest::run(&args),
         Cmd::Match(args) => matching::run(&args, stdin),
+        Cmd::Gesture(args) => gesture::run(&args, stdin),
         Cmd::Explain(args) => explain::run(&args, stdin),
         Cmd::Challenge(args) => challenge::run(&args),
         Cmd::Lesson(args) => lesson::run(&args),
         Cmd::Create(args) => create::run(&args, stdin),
         Cmd::Ear(args) => ear::run(&args),
         Cmd::Duel(args) => duel::run(&args, stdin),
+        Cmd::Audition(args) => audition::run(&args, stdin),
+        Cmd::Perf(args) => perf::run(&args),
+        Cmd::Rpp(args) => rpp::run(&args),
+        Cmd::Spectrum(args) => spectrum::run(&args),
+        Cmd::Phrase(args) => phrase::run(&args, stdin),
     }
 }
 

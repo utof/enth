@@ -1,0 +1,538 @@
+//! **Owner: lane PRF** (2026-12-14). `enth rpp`: patches in and out of a REAPER project file, safely
+//! (docs/agent-cli.md, "Patches in a REAPER project"; the file format in `crate::rpp`).
+//!
+//! ```text
+//! enth rpp list    PROJECT.rpp
+//! enth rpp export  PROJECT.rpp [--fx N|{GUID}] [--out p.patch.json]
+//! enth rpp apply   PROJECT.rpp CANDIDATE.patch.json [--fx N|{GUID}] (--fingerprint fp2:… | --force)
+//!                  [--out COPY.rpp [--overwrite] | --in-place]
+//! enth rpp audition PROJECT.rpp [CANDIDATE.patch.json …] --start S --end E (--reaper PATH | --reaper-command T) --out DIR
+//! ```
+//!
+//! `audition` (lane CAP) is in `cmd/rpp_audition.rs`.
+//!
+//! `apply` reads the candidate as every command does (validated and migrated), writes it as `Patch::to_json()` (what
+//! the plugin saves, so the next export gives the same text) into one instance, and writes the result to a copy
+//! (`PROJECT.enth.rpp` beside the project unless `--out`); `--in-place` writes the project itself, its old bytes kept
+//! in `PROJECT.rpp.enth-backup`. Only that instance's state lines change. The fingerprint `export` printed must still
+//! be the project's (else `stale_fingerprint`: the owner changed the sound in REAPER since), unless `--force`. The
+//! copy is read back before the command answers (`verified`).
+//!
+//! **Errors:** exit 2 `which_fx`, `unknown_fx`, `fingerprint_required`, `fingerprint_scheme`, `out_exists`,
+//! `same_file`, `usage`; exit 3
+//! `bad_rpp`, `no_instance`, `stale_fingerprint`, a candidate patch's own codes; exit 4 `write_failed`,
+//! `verify_failed`; exit 5 `file_not_found`.
+
+use std::path::{Path, PathBuf};
+
+use super::{Reply, Res};
+use crate::error::{self, CliError};
+use crate::patchio;
+use crate::rpp::{self, Instance};
+use crate::schema::{RppApplyOut, RppExportOut, RppInstanceOut, RppLinesOut, RppListOut, ids};
+
+/// `enth rpp`'s arguments.
+#[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    pub cmd: Sub,
+}
+
+/// `enth rpp`'s subcommands.
+#[derive(Clone, Debug, PartialEq, Eq, clap::Subcommand)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "parsed once per run; `audition`'s flags are the largest"
+)]
+pub enum Sub {
+    /// The enth instances in a REAPER project (or FX chain): track, FX index and GUID, format, automation envelopes,
+    /// patch name and fingerprint.
+    List {
+        /// The project (`.rpp`) or FX chain (`.RfxChain`).
+        #[arg(value_name = "PROJECT.rpp")]
+        project: PathBuf,
+    },
+    /// One instance's patch, exactly as the plugin saved it, with the fingerprint `apply` checks.
+    Export {
+        /// The project (`.rpp`) or FX chain (`.RfxChain`).
+        #[arg(value_name = "PROJECT.rpp")]
+        project: PathBuf,
+        /// Which instance: its number in `list` (from 1) or its FX GUID (`{…}`). Needed when there are several.
+        #[arg(long, value_name = "N|{GUID}")]
+        fx: Option<String>,
+        /// Write the patch here (else it is printed as `patch`).
+        #[arg(long, value_name = "p.patch.json")]
+        out: Option<PathBuf>,
+    },
+    /// Write a patch into one instance, in a copy of the project: only that instance's state changes (MIDI,
+    /// envelopes, slots and every other line stay), and a stale fingerprint is refused.
+    Apply {
+        /// The project (`.rpp`) or FX chain (`.RfxChain`).
+        #[arg(value_name = "PROJECT.rpp")]
+        project: PathBuf,
+        /// The patch to write.
+        #[arg(value_name = "CANDIDATE.patch.json")]
+        candidate: PathBuf,
+        /// Which instance: its number in `list` (from 1) or its FX GUID (`{…}`). Needed when there are several.
+        #[arg(long, value_name = "N|{GUID}")]
+        fx: Option<String>,
+        /// The fingerprint `export` (or `list`) gave: the write is refused if the project's patch has changed since.
+        #[arg(long, value_name = "fp2:…")]
+        fingerprint: Option<String>,
+        /// Write even without a fingerprint, or over one that no longer matches.
+        #[arg(long)]
+        force: bool,
+        /// Where to write the copy (default: `PROJECT.enth.rpp` beside the project).
+        #[arg(long, value_name = "COPY.rpp", conflicts_with = "in_place")]
+        out: Option<PathBuf>,
+        /// Replace an existing copy at `--out` (or the default copy).
+        #[arg(long)]
+        overwrite: bool,
+        /// Write the project itself (close it in REAPER first); its old bytes go to `PROJECT.rpp.enth-backup`.
+        #[arg(long)]
+        in_place: bool,
+    },
+    /// A passage rendered by REAPER itself from copies of the project (never the project), with its patch and with
+    /// candidates, as the synth alone, its track or the mix, handed to `enth audition` as aligned, labelled clips.
+    Audition(super::rpp_audition::Args),
+    /// Whether an audition's clips still stand for the project, clip by clip: fresh, or stale because the patch, the
+    /// performance or the span changed since.
+    Check(super::rpp_check::Args),
+}
+
+/// Run `enth rpp`.
+pub fn run(args: &Args) -> Res {
+    match &args.cmd {
+        Sub::List { project } => list(project),
+        Sub::Audition(a) => super::rpp_audition::run(a),
+        Sub::Check(a) => super::rpp_check::run(a),
+        Sub::Export { project, fx, out } => export(project, fx.as_deref(), out.as_deref()),
+        Sub::Apply {
+            project,
+            candidate,
+            fx,
+            fingerprint,
+            force,
+            out,
+            overwrite,
+            in_place,
+        } => apply(&Apply {
+            project,
+            candidate,
+            fx: fx.as_deref(),
+            fingerprint: fingerprint.as_deref(),
+            force: *force,
+            out: out.as_deref(),
+            overwrite: *overwrite,
+            in_place: *in_place,
+        }),
+    }
+}
+
+/// A project read: its text and instances.
+pub(super) struct Project {
+    pub name: String,
+    pub text: String,
+    pub instances: Vec<Instance>,
+}
+
+pub(super) fn read(path: &Path) -> Result<Project, CliError> {
+    let name = patchio::show(path);
+    let bytes = patchio::read_bytes(path)?;
+    let text = String::from_utf8(bytes).map_err(|_| {
+        error::invalid(
+            "bad_rpp",
+            format!("{name} is not text (a REAPER project is UTF-8 lines)"),
+            "give a REAPER project (.rpp) or FX chain (.RfxChain)",
+        )
+        .in_file(name.clone())
+    })?;
+    let instances = rpp::instances(&text).map_err(|e| {
+        error::invalid(
+            "bad_rpp",
+            format!("{name}: {e}"),
+            "give a project REAPER saved (File > Save project); a damaged file is not written to",
+        )
+        .in_file(name.clone())
+    })?;
+    Ok(Project {
+        name,
+        text,
+        instances,
+    })
+}
+
+pub(super) fn instance_out(index: usize, i: &Instance) -> RppInstanceOut {
+    let patch_name = serde_json::from_str::<serde_json::Value>(&i.patch)
+        .ok()
+        .and_then(|v| v["meta"]["name"].as_str().map(str::to_owned));
+    RppInstanceOut {
+        index: index + 1,
+        format: i.format.name().to_owned(),
+        chain: i.chain.to_owned(),
+        track_index: i.track_index,
+        track: i.track.clone(),
+        fx_index: i.fx_index,
+        fx_name: i.fx_name.clone(),
+        fx_guid: i.fx_guid.clone(),
+        bypassed: i.bypassed,
+        offline: i.offline,
+        envelopes: i.envelopes.clone(),
+        host_driven: rpp::describe_driven(&i.patch, &i.driven),
+        patch_name,
+        fingerprint: i.fingerprint(),
+    }
+}
+
+/// `N` (from 1) or a GUID (braces optional, any case).
+pub(super) fn pick(p: &Project, fx: Option<&str>) -> Result<usize, CliError> {
+    if p.instances.is_empty() {
+        return Err(error::invalid(
+            "no_instance",
+            format!("{} holds no enth instance (CLAP or VST3)", p.name),
+            "add enth to a track in REAPER, save, and try again; `enth rpp list` shows what a project holds",
+        )
+        .in_file(p.name.clone()));
+    }
+    let known = || {
+        p.instances
+            .iter()
+            .enumerate()
+            .map(|(k, i)| {
+                format!(
+                    "{} ({}{}, FX {}, {})",
+                    k + 1,
+                    if i.track.is_empty() {
+                        format!("track {}", i.track_index)
+                    } else {
+                        i.track.clone()
+                    },
+                    if i.chain == "track" {
+                        String::new()
+                    } else {
+                        format!(" {}", i.chain)
+                    },
+                    i.fx_index,
+                    i.fx_guid.as_deref().unwrap_or("no GUID")
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let Some(sel) = fx.map(str::trim) else {
+        if p.instances.len() == 1 {
+            return Ok(0);
+        }
+        return Err(error::usage(
+            "which_fx",
+            format!("{} holds {} enth instances", p.name, p.instances.len()),
+            "pick one with --fx N (its number) or --fx {GUID}",
+        )
+        .known(known()));
+    };
+    let bare = |g: &str| g.trim_matches(['{', '}']).to_ascii_uppercase();
+    let found = match sel.parse::<usize>() {
+        Ok(n) => (1..=p.instances.len()).contains(&n).then(|| n - 1),
+        Err(_) => p
+            .instances
+            .iter()
+            .position(|i| i.fx_guid.as_deref().is_some_and(|g| bare(g) == bare(sel))),
+    };
+    found.ok_or_else(|| {
+        error::usage(
+            "unknown_fx",
+            format!("--fx {sel}: {} has no such enth instance", p.name),
+            "give a number from `enth rpp list` or an FX GUID it shows",
+        )
+        .known(known())
+    })
+}
+
+fn list(path: &Path) -> Res {
+    let p = read(path)?;
+    let instances: Vec<RppInstanceOut> = p
+        .instances
+        .iter()
+        .enumerate()
+        .map(|(k, i)| instance_out(k, i))
+        .collect();
+    let hint = if instances.is_empty() {
+        "no enth instance: add enth to a track in REAPER and save".to_owned()
+    } else {
+        format!(
+            "enth rpp export {} --fx N --out p.patch.json gives a patch and its fingerprint",
+            p.name
+        )
+    };
+    Ok(Reply::exact(&RppListOut {
+        schema: ids::RPP_LIST.to_owned(),
+        project: p.name,
+        instances,
+        hint,
+    }))
+}
+
+fn export(path: &Path, fx: Option<&str>, out: Option<&Path>) -> Res {
+    let p = read(path)?;
+    let k = pick(&p, fx)?;
+    let inst = &p.instances[k];
+    let written = match out {
+        Some(o) => {
+            std::fs::write(o, &inst.patch)
+                .map_err(|e| error::write_failed(&patchio::show(o), &e))?;
+            Some(patchio::show(o))
+        }
+        None => None,
+    };
+    let patch = if written.is_none() {
+        Some(serde_json::from_str(&inst.patch).map_err(|e| {
+            error::invalid(
+                "bad_rpp",
+                format!("{}: instance {}'s patch is not JSON: {e}", p.name, k + 1),
+                "save the project from REAPER again",
+            )
+        })?)
+    } else {
+        None
+    };
+    let fp = inst.fingerprint();
+    let hint = format!(
+        "edit it with enth (apply, step, match …), then: enth rpp apply {} CANDIDATE.patch.json --fx {} --fingerprint {fp}",
+        p.name,
+        inst.fx_guid.clone().unwrap_or_else(|| format!("{}", k + 1))
+    );
+    Ok(Reply::exact(&RppExportOut {
+        schema: ids::RPP_EXPORT.to_owned(),
+        project: p.name.clone(),
+        instance: instance_out(k, inst),
+        fingerprint: fp,
+        out: written,
+        patch,
+        hint,
+    }))
+}
+
+/// A `--fingerprint` of another scheme, or none at all: refused before anything is compared (scheme 1's
+/// `fnv1a64:` counted automated values, so comparing it with a scheme-2 one would only ever say "stale").
+pub(super) fn scheme_error(fp: &str, project: &str, k: usize) -> CliError {
+    let message = match rpp::fingerprint_scheme(fp) {
+        Some(1) => format!(
+            "{fp} is a fingerprint of scheme 1 (fnv1a64:, from an enth before 2026-12-15), which counted the values REAPER's automation puts into the patch; this enth gives and checks fp2: fingerprints"
+        ),
+        _ => format!("'{fp}' is not a fingerprint enth gives (fp2: and 16 hex digits)"),
+    };
+    error::usage(
+        "fingerprint_scheme",
+        message,
+        format!(
+            "export it again (enth rpp export {project} --fx {}) and give the fp2: fingerprint it prints; nothing was written",
+            k + 1
+        ),
+    )
+}
+
+struct Apply<'a> {
+    project: &'a Path,
+    candidate: &'a Path,
+    fx: Option<&'a str>,
+    fingerprint: Option<&'a str>,
+    force: bool,
+    out: Option<&'a Path>,
+    overwrite: bool,
+    in_place: bool,
+}
+
+/// `PROJECT.enth.rpp` beside `PROJECT.rpp`.
+fn default_copy(project: &Path) -> PathBuf {
+    let stem = project
+        .file_stem()
+        .map_or_else(|| "project".into(), |s| s.to_string_lossy().into_owned());
+    let ext = project
+        .extension()
+        .map_or_else(|| "rpp".into(), |s| s.to_string_lossy().into_owned());
+    project.with_file_name(format!("{stem}.enth.{ext}"))
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "read, check, write, read back and say what happened, in order"
+)]
+fn apply(a: &Apply<'_>) -> Res {
+    let p = read(a.project)?;
+    let k = pick(&p, a.fx)?;
+    let inst = &p.instances[k];
+    let before = inst.fingerprint();
+    // The fingerprint first: a stale one costs nothing else.
+    let forced = match a.fingerprint.map(str::trim) {
+        Some(fp) if fp == before => false,
+        _ if a.force => true,
+        Some(fp) if rpp::fingerprint_scheme(fp) != Some(2) => {
+            return Err(scheme_error(fp, &p.name, k));
+        }
+        Some(fp) => {
+            return Err(error::invalid(
+                "stale_fingerprint",
+                format!(
+                    "instance {} of {} has fingerprint {before}, not {fp}: its patch changed since that export (an edit in REAPER: a knob, a route, a slot, a macro's name, a preset; automated values do not count)",
+                    k + 1,
+                    p.name
+                ),
+                format!(
+                    "export it again (enth rpp export {} --fx {}) and merge your change into what REAPER has, or --force to overwrite it",
+                    p.name,
+                    k + 1
+                ),
+            )
+            .in_file(p.name.clone()));
+        }
+        None => {
+            return Err(error::usage(
+                "fingerprint_required",
+                "apply needs the fingerprint the export gave (--fingerprint fp2:…), so a newer edit in REAPER is never overwritten",
+                format!(
+                    "enth rpp export {} --fx {} prints it; --force writes without one",
+                    p.name,
+                    k + 1
+                ),
+            ));
+        }
+    };
+    let (patch, mut notes) = patchio::load(a.candidate)?;
+    let text = patch.to_json();
+    let (out, backup) = if a.in_place {
+        (
+            a.project.to_path_buf(),
+            Some(PathBuf::from(format!(
+                "{}.enth-backup",
+                a.project.display()
+            ))),
+        )
+    } else {
+        let out = a
+            .out
+            .map_or_else(|| default_copy(a.project), Path::to_path_buf);
+        if same_file(&out, a.project) {
+            return Err(error::usage(
+                "same_file",
+                format!("--out {} is the project itself", patchio::show(&out)),
+                "apply writes a copy; give another --out, or --in-place to write the project (close it in REAPER first)",
+            ));
+        }
+        if out.exists() && !a.overwrite {
+            return Err(error::usage(
+                "out_exists",
+                format!("{} exists", patchio::show(&out)),
+                "give another --out, or --overwrite to replace it",
+            ));
+        }
+        (out, None)
+    };
+    let written = rpp::write_patch(&p.text, inst, &text).map_err(|e| {
+        error::invalid(
+            "bad_rpp",
+            format!("{}: {e}", p.name),
+            "save the project from REAPER again",
+        )
+        .in_file(p.name.clone())
+    })?;
+    // Read it back before anything is written: the instance holds the new patch, and every other line is the
+    // project's.
+    let verify_failed = |why: String| {
+        error::failed(
+            "verify_failed",
+            format!("the written project would not be right: {why}"),
+            "nothing was written; report this with the project",
+        )
+    };
+    let again = rpp::instances(&written).map_err(|e| verify_failed(e.to_string()))?;
+    let new = again
+        .get(k)
+        .filter(|n| n.patch == text && n.format == inst.format && n.fx_guid == inst.fx_guid)
+        .ok_or_else(|| verify_failed(format!("instance {} does not hold the new patch", k + 1)))?;
+    let (first, end) = inst.state_lines();
+    let (_, new_end) = new.state_lines();
+    let old_lines: Vec<&str> = p.text.split_inclusive('\n').collect();
+    let new_lines: Vec<&str> = written.split_inclusive('\n').collect();
+    let kept = old_lines[..first] == new_lines[..first] && old_lines[end..] == new_lines[new_end..];
+    let others = p
+        .instances
+        .iter()
+        .zip(&again)
+        .enumerate()
+        .all(|(j, (x, y))| j == k || instance_out(j, x) == instance_out(j, y));
+    if !kept || !others || again.len() != p.instances.len() {
+        return Err(verify_failed("other lines changed".to_owned()));
+    }
+    if let Some(b) = &backup {
+        std::fs::write(b, p.text.as_bytes())
+            .map_err(|e| error::write_failed(&patchio::show(b), &e))?;
+    }
+    std::fs::write(&out, written.as_bytes())
+        .map_err(|e| error::write_failed(&patchio::show(&out), &e))?;
+    // And from the disk.
+    let on_disk =
+        std::fs::read_to_string(&out).map_err(|e| error::write_failed(&patchio::show(&out), &e))?;
+    if on_disk != written {
+        return Err(error::failed(
+            "verify_failed",
+            format!("{} does not read back as written", patchio::show(&out)),
+            "check the disk and write again",
+        ));
+    }
+    let fingerprint = new.fingerprint();
+    if !new.envelopes.is_empty() {
+        notes.push(format!(
+            "automation on {} keeps playing over the new patch: an envelope sets its parameter whatever the patch says",
+            new.envelopes.join(", ")
+        ));
+    }
+    if new.bypassed || new.offline {
+        notes.push(format!(
+            "the instance is {} in REAPER: it will not sound until that is undone",
+            if new.offline { "offline" } else { "bypassed" }
+        ));
+    }
+    if forced {
+        notes.push(if a.fingerprint.is_some() {
+            format!("--force wrote over a patch whose fingerprint was {before}, not the one given")
+        } else {
+            "--force wrote without a fingerprint check".to_owned()
+        });
+    }
+    let shown = patchio::show(&out);
+    let hint = if a.in_place {
+        format!(
+            "reopen {shown} in REAPER (File > Open; a project open in REAPER is saved over it on its next save); the next apply checks --fingerprint {fingerprint}"
+        )
+    } else {
+        format!(
+            "open {shown} in REAPER (File > Open) to hear it; the next apply on it checks --fingerprint {fingerprint}"
+        )
+    };
+    Ok(Reply::exact(&RppApplyOut {
+        schema: ids::RPP_APPLY.to_owned(),
+        project: p.name.clone(),
+        candidate: patchio::show(a.candidate),
+        out: shown,
+        backup: backup.as_deref().map(patchio::show),
+        instance: instance_out(k, new),
+        fingerprint_before: before,
+        changed: inst.patch != text,
+        fingerprint,
+        forced,
+        lines: RppLinesOut {
+            first: first + 1,
+            before: end - first,
+            after: new_end - first,
+        },
+        verified: true,
+        notes,
+        hint,
+    }))
+}

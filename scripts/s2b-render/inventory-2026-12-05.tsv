@@ -1,0 +1,29 @@
+part	stream	run_seed	candidates	kept	manifest_sha256	path	render_seconds	gen_invocations	cache_manifest_sha256
+dev-s1	s2/dev	1	10000	9242	55468e2d30dcb0992bf3de5a439b0d95d66b071a3c2dde873cb8e50df0836081	~/utof/enth-train/data/ds2/dev-s1	198.0	1	
+train-s101	s2/train	101	65536	59876	02df0b9bc2a87851d481c4039a3b69f550d3ba7eefcba6e2eb3d721a914f839e	~/utof/enth-train/data/ds2/train-s101	1244.0	1	
+train-s102	s2/train	102	65536	59810	b94bd897db0a589f55eda4f3eba74403cd543bd71f646c41876c0c3e57ff5118	~/utof/enth-train/data/ds2/train-s102	1259.0	1	
+train-s103	s2/train	103	65536	59853	a87fd57e3ea53c6f494cb23bd18ba57c0ea019442a3a2e42b1db8c9827a40f85	~/utof/enth-train/data/ds2/train-s103	1258.0	1	
+train-s104	s2/train	104	65536	59934	48386ebd9599bcd86dec3c6c298bc641600ff67cce753f3bb5b8ecb3413d763b	~/utof/enth-train/data/ds2/train-s104	1262.0	1	
+train-s105	s2/train	105	65536	59700	137aa96a9dde4ceb7ba15f8dec40d2e150f7f57d2483a44fbbdc66cf798acac9	~/utof/enth-train/data/ds2/train-s105	1258.0	1	
+train-s106	s2/train	106	65536	59833	30497bddb960b8fe057569bf8df53a1efd9d1dd8c7b7d1b5a0643c2dfdd6655f	~/utof/enth-train/data/ds2/train-s106	1259.0	1	
+train-s107	s2/train	107	65536	59712	1b6ec5c2b4504196c3f7eb190322d337b4599a9cfe15f54d64e8a0a2fda85a39	~/utof/enth-train/data/ds2/train-s107	1256.0	1	
+train-s108	s2/train	108	65536	59836	b215aa8fea416af5a897002bfa07ef3da2ea5dd537be61efbe5a50c7ae4c1ab8	~/utof/enth-train/data/ds2/train-s108	1259.0	1	
+train-s109	s2/train	109	65536	59738	a6fd33506ec92439a0c4364546ddc022489d90da6143f79bd5734263e132e6d2	~/utof/enth-train/data/ds2/train-s109	1257.0	1	
+train-s110	s2/train	110	65536	59889	9e30df9e3629942f755ca3f3adb0b3900d5378c0c2b8635cf20be3bbde62924a	~/utof/enth-train/data/ds2/train-s110	1256.0	1	
+train-s111	s2/train	111	65536	59851	09965e1fb7553816ad392a5c050a7cca0c45b7c9febc8fef43edaa3d38dee2dd	~/utof/enth-train/data/ds2/train-s111	1263.0	1	
+train-s112	s2/train	112	65536	59751	5ecbe1e192ed492db82667abedf3dfa233cf7439007453ec2e6ae747eb5c8e84	~/utof/enth-train/data/ds2/train-s112	1257.0	1	
+train-s113	s2/train	113	65536	59856	73b5e97f85983069704679831e7f2877b84bfb3640bc8996587a4bf3efd1a8ee	~/utof/enth-train/data/ds2/train-s113	1259.0	1	
+train-s114	s2/train	114	65536	59861	879231ffd0c94b9efdc3fa7fdb6b704a644309f1f635f35b7ca020606dc6382a	~/utof/enth-train/data/ds2/train-s114	1258.0	1	
+train-s115	s2/train	115	65536	59816	cda17e9012b1997786cdfbe68aa8e8d4a8eb0fe54e75a4497279dafa521baf1e	~/utof/enth-train/data/ds2/train-s115	1382.0	1	
+train-s116	s2/train	116	65536	59729	f02fb8d29c2b6dade89fd6596edf1ac22af2ed0c039827bb96ab9b267d581d74	~/utof/enth-train/data/ds2/train-s116	1357.0	1	
+train-s117	s2/train	117	65536	59867	c9c90542deac44ce70034cb2185da8f51a8a60065c09ed74d3197721c5b8f5eb	~/utof/enth-train/data/ds2/train-s117	1593.0	1	
+ds1-train-s108	r3/train	108	65536	61072	1d83fc9462b82f035a6a18e5d447e9d11026b31dfabe5e40a003ca6bc129e354	~/utof/enth-train/data/ds1/train-s108-f16	421.0	1	ba185491469bd28a84703cca525809eaba7ddd328d4e9edbdfb9ea42a4948e81
+ds1-train-s109	r3/train	109	65536	60905	489f113bda309a0504ae7f68749cd0e427d4bec62de527d1392bb81d1bed48a2	~/utof/enth-train/data/ds1/train-s109-f16	444.0	1	f6ae8a6120965b866efb87e81362ec8bc2e6d4f5dca5dce937c94f7bfb898ec2
+ds1-train-s110	r3/train	110	65536	61025	f93146ae324d146b995ba7972216b38bb5841119a03c153bbfc9c3f9db13a069	~/utof/enth-train/data/ds1/train-s110-f16	451.0	1	5a3323dffc146e99adbb51930684b1dd494599862498abd21d1ba987ab4e7978
+ds1-train-s111	r3/train	111	65536	60931	4e3b9e41baa41f9dd5459a0e0532b4aee2bcb2bbe015a31b0b039ceb84639c95	~/utof/enth-train/data/ds1/train-s111-f16	465.0	1	114620a99b06496240e303cf100e6a531e79144e8de21303636f433be1cc3c67
+ds1-train-s112	r3/train	112	65536	60978	ff8b174dd536f0c51c8871479f49a83edb3f96d2ec4b4d80126221cc40f80805	~/utof/enth-train/data/ds1/train-s112-f16	450.0	1	9856f6d78ff97a9cf2dfb04e04de4b8ec6deba6e0320738cf72d07cd8386d064
+ds1-train-s113	r3/train	113	65536	60981	c050fadb0ce97fb8b05f3e960755948d10a21957f5408cd75f7194b1c1ebef7b	~/utof/enth-train/data/ds1/train-s113-f16	438.0	1	af464da2770a960dceed32efab606b4f8b2edc915534a2efa8db816dad07971c
+ds1-train-s114	r3/train	114	65536	61068	97b95cf9445fd7bbab469fa5c76d356904b0f1d74df50e12eb6361fdc6b4cdeb	~/utof/enth-train/data/ds1/train-s114-f16	412.0	1	da4ff4aae108bbdbf00ec9bc09111a1d7d706c7c0f7a1453fa31577bb11026d8
+ds1-train-s115	r3/train	115	65536	61055	fd654d333884f1f63896a6cec4f33047c3cfb0520c48a8a27312cd0dd6b94e71	~/utof/enth-train/data/ds1/train-s115-f16	422.0	1	2d7d7504ca8609ef5fbff822531ee2406c21694859e83b6174fc7993206b2a99
+ds1-train-s116	r3/train	116	65536	60979	5c024d7b3254d5edacf9610cc928fbd07eafcd94e51f4ba2a45c1e13279221ab	~/utof/enth-train/data/ds1/train-s116-f16	423.0	1	a65ef2d13d8a47c5cbbfadb28b9cf8a31b31c09fcc8d4b83eabe21a6c53890a1
+ds1-train-s117	r3/train	117	65536	60962	25b46e5d65f49ba4862be7353d521a4be2e2767f67ce099eb6f5c7dc8055615f	~/utof/enth-train/data/ds1/train-s117-f16	457.0	1	fef0ac1d5a85e1395e37f27507b6f1ac4ad97e8f3b85cafab75dbf432a218b6a

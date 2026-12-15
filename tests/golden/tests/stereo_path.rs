@@ -11,14 +11,14 @@
 //!   changes nothing, and `StereoMode::Off` (the mono reference: the copies' mono mix) must give two equal channels
 //!   (when the voice pan is centred). `wt-unison-reese` has spread 0 throughout, so its stereo render equals the mono
 //!   reference on both channels bit for bit; the cases with a spread differ between the channels.
+//! - **A case whose voice effect makes its own noise** (lane VOX's `vocal` with `breath` or `consonant`): the right
+//!   instance's seed is the right channel's (docs/dsp/engine.md, "Stereo voice path"), so its noise is another
+//!   stream and only the left channel of the forced render equals the mono path; the right one must differ.
 
 use enth_golden::patch::patch_from_file;
 use enth_golden::{Case, Source, root};
 use enth_patch::catalogue::VoiceParam;
-use enth_render::{
-    Automation, Control, Controller, DEFAULT_BLOCK, Note, Performance, RenderSpec, StereoMode,
-    render_with_stereo,
-};
+use enth_render::{DEFAULT_BLOCK, RenderSpec, StereoMode, render_with_stereo};
 
 fn bits(x: &[f32]) -> Vec<u32> {
     x.iter().map(|v| v.to_bits()).collect()
@@ -27,6 +27,22 @@ fn bits(x: &[f32]) -> Vec<u32> {
 /// The cases that hold a unison `wt`: lane UNI's `wt-unison-*` and the G2 reference patch (lane G2B, `g2-*`).
 fn has_unison_wt(name: &str) -> bool {
     name.starts_with("wt-unison-") || name.starts_with("g2-")
+}
+
+/// Whether a voice effect of the patch draws on its seed in its audio path: an enabled `vocal` whose `breath` or
+/// `consonant` is above 0 or is a route's destination.
+fn has_seeded_voice_fx(patch: &enth_patch::Patch) -> bool {
+    use enth_patch::catalogue::VocalParam;
+    patch.voice_fx.iter().any(|m| {
+        m.enabled
+            && m.kind == enth_patch::ModuleKind::Vocal
+            && (m.values[VocalParam::Breath.index()] > 0.0
+                || m.values[VocalParam::Consonant.index()] > 0.0
+                || patch.routes.iter().any(|r| {
+                    r.dst.module_id() == Some(&m.id)
+                        && matches!(r.dst.param(), "breath" | "consonant")
+                }))
+    })
 }
 
 #[test]
@@ -38,48 +54,22 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
         .filter(|p| p.extension().is_some_and(|e| e == "toml"))
         .collect();
     names.sort();
-    let (mut patches, mut cases, mut flagged) = (0, 0, 0);
+    let (mut patches, mut cases, mut flagged, mut seeded) = (0, 0, 0, 0);
     for path in names {
         cases += 1;
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         let case: Case = toml::from_str(&std::fs::read_to_string(&path).unwrap())
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let Source::Patch {
-            seed,
-            notes,
-            automation,
-            controls,
-            patch,
-        } = &case.source
-        else {
+        let Source::Patch { seed, patch, .. } = &case.source else {
             continue; // the harness's own sine: no engine
         };
         patches += 1;
         let patch = patch_from_file(patch).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let perf = Performance {
-            notes: notes
-                .iter()
-                .map(|n| Note::new(n.key, n.velocity, n.on_s, n.off_s))
-                .collect(),
-            automation: automation
-                .iter()
-                .map(|a| Automation {
-                    time_s: a.time_s,
-                    addr: a.addr.parse().unwrap(),
-                    value: a.value,
-                })
-                .collect(),
-            controls: controls
-                .iter()
-                .map(|c| Control {
-                    time_s: c.time_s,
-                    controller: c.source.parse::<Controller>().unwrap(),
-                    value: c.value,
-                })
-                .collect(),
-            duration_s: case.frames() as f64 / f64::from(case.sample_rate),
-            ..Performance::default()
-        };
+        let perf = case
+            .source
+            .performance(case.sample_rate, case.frames())
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .unwrap();
         let spec = RenderSpec::new(case.sample_rate, seed.unwrap_or(enth_render::DEFAULT_SEED));
         let auto = render_with_stereo(&patch, &perf, &spec, DEFAULT_BLOCK, StereoMode::Auto)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -116,12 +106,24 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
                     "{name}: a spread widens"
                 );
             }
+        } else if has_seeded_voice_fx(&patch) {
+            seeded += 1;
+            assert_eq!(bits(&forced.left), bits(&auto.left), "{name}: left");
+            assert_ne!(
+                bits(&forced.right),
+                bits(&auto.right),
+                "{name}: the right instance's noise is its own stream"
+            );
         } else {
             assert_eq!(bits(&forced.left), bits(&auto.left), "{name}: left");
             assert_eq!(bits(&forced.right), bits(&auto.right), "{name}: right");
         }
     }
+    assert_eq!(seeded, 4, "vocal-you, -th, -levels and -cascade");
     assert!(cases >= 73, "{cases} case files");
     assert!(patches >= 70, "{patches} patch cases");
-    assert_eq!(flagged, 8, "the seven wt-unison-* cases and g2-growl");
+    assert_eq!(
+        flagged, 9,
+        "the eight wt-unison-* cases (lane WID's wt-unison-width-pad among them) and g2-growl"
+    );
 }

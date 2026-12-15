@@ -257,6 +257,21 @@ impl Session {
         }
     }
 
+    /// Set the MIDI pitch-bend range in semitones (lane PB; clamped to 0–[`MAX_BEND_RANGE`](crate::state::MAX_BEND_RANGE),
+    /// 0 ignores pitch bend): saved with the instance state, outside the patch, so renders and scores never see it.
+    /// The default range is stored as no `midi` object, so the bytes of a state that never changed it do not change.
+    /// Pushes [`ShellRequest::BendRange`] when it changes; the shell stores it into the atomic `process()` reads. Not
+    /// an undo step.
+    pub fn set_bend_range(&mut self, semitones: u8) {
+        let range = semitones.min(crate::state::MAX_BEND_RANGE);
+        if self.instance.bend_range() != range {
+            self.unloaded_instance = None;
+            self.instance.midi = (range != crate::state::DEFAULT_BEND_RANGE)
+                .then_some(crate::state::MidiState { bend_range: range });
+            self.requests.push(ShellRequest::BendRange(range));
+        }
+    }
+
     /// The address map of the telemetry tap's values for `epoch`, if the session still knows that plan. The tap
     /// may publish an older epoch for a few blocks after a plan is sent; a reader hides values with no map.
     pub fn telemetry_map(&self, epoch: u64) -> Option<&TelemetryMap> {
@@ -379,6 +394,9 @@ pub enum ShellRequest {
     RenameParams,
     /// The monitor FX bypass changed: store it into the atomic `process()` reads.
     MonitorBypass(bool),
+    /// The MIDI pitch-bend range (semitones) changed or was loaded (lane PB): store it into the atomic `process()`
+    /// reads.
+    BendRange(u8),
     /// The patch changed through the editor (edits, undo, redo), which the host cannot see. Coalesce per frame; the
     /// shell marks the host project dirty through the fork's `HostRequests::mark_dirty()` (patch 6).
     PatchEdited,

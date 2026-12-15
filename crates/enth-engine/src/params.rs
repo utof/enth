@@ -85,6 +85,28 @@ use enth_patch::catalogue::{ChorusParam, PhaserParam};
 
 param_index!(ChorusParam, PhaserParam);
 
+// Lane WID (2026-12-14): its own invocation and import, likewise.
+use enth_patch::catalogue::{DelaySendParam, ReverbSendParam, WidthParam};
+
+param_index!(WidthParam, ReverbSendParam, DelaySendParam);
+// Lane SPC (the hidden `spectrum` kind): its own invocation, like MOD's.
+use enth_patch::catalogue::SpectrumParam;
+
+param_index!(SpectrumParam);
+// Lane SAF: its own invocation and import, for the same reason.
+use enth_patch::catalogue::SafetyParam;
+
+param_index!(SafetyParam);
+// Lane GLO (the hidden `glottis` kind).
+use enth_patch::catalogue::GlottisParam;
+
+param_index!(GlottisParam);
+
+// Lane SNP (the hidden `partials` kind).
+use enth_patch::catalogue::PartialsParam;
+
+param_index!(PartialsParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {

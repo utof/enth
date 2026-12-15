@@ -8,7 +8,11 @@
 //! cargo xtask bank check PATH          # re-reads a bank, regenerates every entry, re-asserts the exclusions
 //! cargo xtask bank cost [--evals 24]   # the per-evaluation cost table (render + features, 1 worker and 8)
 //! cargo xtask bank probe PATH          # does retrieval help? start distances of k-NN against templates and chance
+//! cargo xtask bank --format 2 ...      # the S2a bank, ENTHBANK format 2, drawn from ds2 (lane BNK, `bank/v2.rs`)
 //! ```
+//!
+//! `check` and `probe` read the file's format and run the matching pass; a format-2 file goes to [`v2`]. Format 1's
+//! build, its stream, its bytes and its checks are unchanged.
 //!
 //! # What it does
 //!
@@ -71,6 +75,8 @@ use rayon::prelude::*;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+mod v2;
+
 /// The bank's own stream key (not `r3/test`, `r3/dev` or any `gr3/*` stream: the builder asserts it).
 const STREAM: &str = "r3/bank/v1";
 /// The default size of the shipped bank.
@@ -120,17 +126,34 @@ const KNOWN_TYPES: [&str; 17] = [
 /// `bank`: build, check or time.
 pub fn run(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
-        Some("check") => check(
-            args.get(1).ok_or("usage: bank check <bank file>")?,
-            &args[2..],
-        ),
+        Some("check") => {
+            let path = args.get(1).ok_or("usage: bank check <bank file>")?;
+            match format(path)? {
+                (2, bytes) => v2::check(path, &bytes, &args[2..]),
+                _ => check(path, &args[2..]),
+            }
+        }
         Some("cost") => cost(&args[1..]),
-        Some("probe") => probe(
-            args.get(1).ok_or("usage: bank probe <bank file>")?,
-            &args[2..],
-        ),
-        _ => build(args),
+        Some("probe") => {
+            let path = args.get(1).ok_or("usage: bank probe <bank file>")?;
+            match format(path)? {
+                (2, bytes) => v2::probe(path, &bytes, &args[2..]),
+                _ => probe(path, &args[2..]),
+            }
+        }
+        _ => match opt(args, "--format") {
+            None | Some("1") => build(args),
+            Some("2") => v2::build(args),
+            Some(f) => Err(format!("--format: 1 or 2, not {f}")),
+        },
     }
+}
+
+/// A bank file's format and bytes.
+fn format(path: &str) -> Result<(u16, Vec<u8>), String> {
+    let bytes = fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let f = enth_solver::nearest::format_of(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    Ok((f, bytes))
 }
 
 // ---------------------------------------------------------------------------------------------------------------

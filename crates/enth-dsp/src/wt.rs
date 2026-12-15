@@ -132,9 +132,11 @@ impl WtKind {
     }
 }
 
-/// One generated table: [`FRAMES`] frames of [`LEVELS`] levels (see the module docs).
+/// One table: [`FRAMES`] frames of [`LEVELS`] levels (see the module docs), one of the five generated ones or frames
+/// compiled from spectra ([`Table::compiled`], the `spectrum` oscillator's).
 pub struct Table {
-    kind: WtKind,
+    /// The generated table this is; `None` for compiled frames.
+    kind: Option<WtKind>,
     data: Box<[f32]>,
 }
 
@@ -153,7 +155,20 @@ impl Table {
     #[must_use]
     pub fn generate(kind: WtKind) -> Self {
         let data = wavetable::build(&mut |pos, s, c| fill(kind, pos, s, c));
-        Self { kind, data }
+        Self {
+            kind: Some(kind),
+            data,
+        }
+    }
+
+    /// A table of frames compiled from spectra ([`crate::spectral::compile`]): played exactly as a generated table
+    /// is. `None` unless there are [`FRAMES`] frames.
+    #[must_use]
+    pub fn compiled(frames: crate::spectral::Frames) -> Option<Self> {
+        (frames.count() == FRAMES).then(|| Self {
+            kind: None,
+            data: frames.into_data(),
+        })
     }
 
     /// The process-wide copy of `kind`: generated on first use, then shared (a memo of a pure function; nothing on
@@ -164,9 +179,9 @@ impl Table {
         Arc::clone(CACHE[kind.index()].get_or_init(|| Arc::new(Table::generate(kind))))
     }
 
-    /// Which table this is.
+    /// Which generated table this is; `None` for compiled frames.
     #[must_use]
-    pub fn kind(&self) -> WtKind {
+    pub fn kind(&self) -> Option<WtKind> {
         self.kind
     }
 
@@ -191,7 +206,7 @@ impl Table {
 }
 
 /// Fill the harmonic coefficients of one frame (`s[k]` of `sin(k·x)`, `c[k]` of `cos(k·x)`).
-fn fill(kind: WtKind, pos: f64, s: &mut [f64], c: &mut [f64]) {
+pub(crate) fn fill(kind: WtKind, pos: f64, s: &mut [f64], c: &mut [f64]) {
     match kind {
         WtKind::Basic => harmonics(TableKind::Basic, pos, s, c),
         WtKind::Fm => fm(1, pos, s),
@@ -983,7 +998,7 @@ mod tests {
         let a = Table::shared(WtKind::Metal);
         let b = Table::shared(WtKind::Metal);
         assert!(Arc::ptr_eq(&a, &b));
-        assert_eq!(a.kind(), WtKind::Metal);
+        assert_eq!(a.kind(), Some(WtKind::Metal));
     }
 
     #[test]

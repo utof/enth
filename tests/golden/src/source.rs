@@ -18,6 +18,9 @@
 //! notes = [{ key = 60, velocity = 0.8, on_s = 0.0, off_s = 0.5 }]
 //! automation = [{ time_s = 0.25, addr = "osc1.level", value = 50.0 }]   # optional
 //! controls = [{ time_s = 0.5, source = "macro1", value = 1.0 }]         # optional: macro1..macro8, modwheel
+//! bends = [{ time_s = 0.2, value = 12288 }]   # optional: 14-bit MIDI pitch bend on channel 0 (8192 = none)
+//! bend_range = 2.0                            # optional: semitones at full bend (default 2)
+//! note_pitch = [{ time_s = 0.3, note = 0, semitones = 0.5 }]   # optional: per-note offset (CLAP note tuning)
 //!
 //! [source.patch]
 //! schema = 1
@@ -28,7 +31,9 @@
 //! ```
 
 use enth_patch::file::PatchFile;
-use enth_render::{Automation, Control, Controller, Note, Performance, RenderSpec};
+use enth_render::{
+    Automation, Bend, Control, Controller, Note, NotePitch, Performance, RenderSpec, bend_semitones,
+};
 use serde::Deserialize;
 
 /// The `[source]` table of a case file, tagged by `kind`.
@@ -48,6 +53,15 @@ pub enum Source {
         /// Macro and mod-wheel moves.
         #[serde(default)]
         controls: Vec<CaseControl>,
+        /// MIDI pitch bends on channel 0, as 14-bit values (lane PB).
+        #[serde(default)]
+        bends: Vec<CaseBend>,
+        /// The bend range in semitones the 14-bit values are read with (default 2, the plugin's default).
+        #[serde(default = "default_bend_range")]
+        bend_range: f32,
+        /// Per-note pitch offsets (lane PB).
+        #[serde(default)]
+        note_pitch: Vec<CaseNotePitch>,
         /// The patch, as a patch file.
         patch: Box<PatchFile>,
     },
@@ -68,6 +82,28 @@ pub struct CaseNote {
 
 fn default_velocity() -> f32 {
     0.8
+}
+
+fn default_bend_range() -> f32 {
+    2.0
+}
+
+/// A MIDI pitch bend in a case (lane PB): the 14-bit value 0–16383 (8192 is no bend) on channel 0, read as
+/// semitones with the case's `bend_range` through `enth_engine::bend_semitones`, as the plugin reads it.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CaseBend {
+    pub time_s: f64,
+    pub value: u16,
+}
+
+/// A per-note pitch offset in a case (lane PB): note `note` (its index) moves to `semitones` from `time_s`.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CaseNotePitch {
+    pub time_s: f64,
+    pub note: usize,
+    pub semitones: f32,
 }
 
 /// An automation point in a case.
@@ -117,53 +153,88 @@ impl Rendered {
 }
 
 impl Source {
+    /// The performance a patch source plays over `frames` frames at `sample_rate` (`None` for the harness's sine).
+    ///
+    /// # Errors
+    /// An automation address or a controller that does not parse.
+    pub fn performance(
+        &self,
+        sample_rate: u32,
+        frames: usize,
+    ) -> Result<Option<Performance>, String> {
+        let Self::Patch {
+            notes,
+            automation,
+            controls,
+            bends,
+            bend_range,
+            note_pitch,
+            ..
+        } = self
+        else {
+            return Ok(None);
+        };
+        let automation = automation
+            .iter()
+            .map(|a| {
+                Ok(Automation {
+                    time_s: a.time_s,
+                    addr: a.addr.parse().map_err(|e| format!("automation: {e}"))?,
+                    value: a.value,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let controls = controls
+            .iter()
+            .map(|c| {
+                Ok(Control {
+                    time_s: c.time_s,
+                    controller: c
+                        .source
+                        .parse::<Controller>()
+                        .map_err(|e| format!("controls: {e}"))?,
+                    value: c.value,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Some(Performance {
+            notes: notes
+                .iter()
+                .map(|n| Note::new(n.key, n.velocity, n.on_s, n.off_s))
+                .collect(),
+            automation,
+            controls,
+            duration_s: frames as f64 / f64::from(sample_rate),
+            bends: bends
+                .iter()
+                .map(|b| Bend {
+                    time_s: b.time_s,
+                    semitones: bend_semitones(b.value, *bend_range),
+                })
+                .collect(),
+            note_pitch: note_pitch
+                .iter()
+                .map(|p| NotePitch {
+                    time_s: p.time_s,
+                    note: p.note,
+                    semitones: p.semitones,
+                })
+                .collect(),
+            ..Performance::default()
+        }))
+    }
+
     /// Render `frames` frames at `sample_rate`.
     ///
     /// # Errors
     /// A source whose parameters make no sense, or a patch or performance the engine rejects.
     pub fn render(&self, sample_rate: u32, frames: usize) -> Result<Rendered, String> {
         match self {
-            Self::Patch {
-                seed,
-                notes,
-                automation,
-                controls,
-                patch,
-            } => {
+            Self::Patch { seed, patch, .. } => {
                 let patch = crate::patch::patch_from_file(patch)?;
-                let automation = automation
-                    .iter()
-                    .map(|a| {
-                        Ok(Automation {
-                            time_s: a.time_s,
-                            addr: a.addr.parse().map_err(|e| format!("automation: {e}"))?,
-                            value: a.value,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, String>>()?;
-                let controls = controls
-                    .iter()
-                    .map(|c| {
-                        Ok(Control {
-                            time_s: c.time_s,
-                            controller: c
-                                .source
-                                .parse::<Controller>()
-                                .map_err(|e| format!("controls: {e}"))?,
-                            value: c.value,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, String>>()?;
-                let perf = Performance {
-                    notes: notes
-                        .iter()
-                        .map(|n| Note::new(n.key, n.velocity, n.on_s, n.off_s))
-                        .collect(),
-                    automation,
-                    controls,
-                    duration_s: frames as f64 / f64::from(sample_rate),
-                    ..Performance::default()
-                };
+                let perf = self
+                    .performance(sample_rate, frames)?
+                    .ok_or("a patch source has a performance")?;
                 let spec = RenderSpec::new(sample_rate, seed.unwrap_or(enth_render::DEFAULT_SEED));
                 let out = enth_render::render(&patch, &perf, &spec)
                     .map_err(|e| format!("render: {e} ({})", e.code()))?;

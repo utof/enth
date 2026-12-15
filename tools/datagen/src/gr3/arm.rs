@@ -12,7 +12,7 @@ use enth_solver::create::guard::{ClipGuard, GuardCfg};
 use enth_solver::create::{
     Analysis, CreateJob, Inputs, Portfolio, Provenance, Start, Target, Template, run as drive,
 };
-use enth_solver::nearest::Bank;
+use enth_solver::nearest::{Bank, v2};
 use enth_solver::robust::{RobustMetricTarget, RobustWorker};
 use enth_solver::search::{MetricTarget, MetricWorker, Objective};
 use rayon::prelude::*;
@@ -31,6 +31,8 @@ pub struct Ctx<'a> {
     pub templates: &'a [Template],
     /// The k-NN bank, if any.
     pub bank: Option<&'a Bank>,
+    /// The S2a bank, if any (lane CRE, S2b): its neighbours join after the first bank's.
+    pub bank_s2a: Option<&'a v2::Bank>,
     /// The pool every batch runs on.
     pub pool: &'a rayon::ThreadPool,
     /// The model's proposer (arms B and C).
@@ -346,6 +348,7 @@ pub fn run_target(
     let ct = Target::from_intake_scored(&intake, DEFAULT_SEED, job.cfg.score_s);
     let analysis = ct.analyse().map_err(|e| format!("analyse: {e}"))?;
     let mut cfg = job.cfg.create_cfg(budget);
+    cfg.mode = job.create_mode()?;
     let tp = Instant::now();
     let (proposals, charged) = match (job.arm, ctx.proposer) {
         (Arm::B | Arm::C, Some(p)) => (p.propose(&t.id, &ct, &analysis)?, p.charged_s(&t.id)),
@@ -370,7 +373,7 @@ pub fn run_target(
             bank: ctx.bank,
             proposals: &proposals,
         };
-        Portfolio::build(&ct, &analysis, &inputs, &cfg)
+        Portfolio::build_with(&ct, &analysis, &inputs, ctx.bank_s2a, &cfg)
     };
     // The proposer's own time (already on the clock) plus what it declares on top.
     let inference_s = if matches!(job.arm, Arm::B | Arm::C) {

@@ -122,6 +122,36 @@ impl Notes {
     }
 }
 
+/// The frequency of a steady sine in `x` (lane PB's `pitch-bend`): the rising zero crossings, each placed between its
+/// two samples by linear interpolation, and the time from the first to the last. `None` with fewer than three.
+pub fn sine_hz(x: &[f32], rate: u32) -> Option<f64> {
+    let crossings: Vec<f64> = x
+        .windows(2)
+        .enumerate()
+        .filter(|(_, w)| w[0] < 0.0 && w[1] >= 0.0)
+        .map(|(i, w)| {
+            let (a, b) = (f64::from(w[0]), f64::from(w[1]));
+            i as f64 + a / (a - b)
+        })
+        .collect();
+    let (first, last) = (crossings.first()?, crossings.last()?);
+    (crossings.len() >= 3 && last > first)
+        .then(|| (crossings.len() - 1) as f64 * f64::from(rate) / (last - first))
+}
+
+impl Notes {
+    /// Each note's frequency over its body, in cents from `reference_hz` (`None` for a silent or dropped note).
+    pub fn cents(wav: &Wav, count: usize, reference_hz: f64) -> Vec<Option<f64>> {
+        (0..count)
+            .map(|i| {
+                let start = NOTE_PERIOD * i as f64;
+                sine_hz(wav.window(start + BODY.0, start + BODY.1), wav.rate)
+                    .map(|hz| 1200.0 * (hz / reference_hz).log2())
+            })
+            .collect()
+    }
+}
+
 /// The median of the values at the indices `at` (the mean of the middle two for an even count).
 pub fn median_at(values: &[f64], at: &[usize]) -> f64 {
     let mut part: Vec<f64> = at.iter().filter_map(|&i| values.get(i).copied()).collect();

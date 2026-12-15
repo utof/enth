@@ -93,7 +93,9 @@ pub struct ErrorItem {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `enth.perf/1`: what is played. Given to `--perf` as a file or inline JSON (`schema` may be left out), and stored
-/// in the `enth` chunk of every WAV that `enth render` writes.
+/// in the `enth` chunk of every WAV that `enth render` writes. The pitch fields (`bend`, `bend_range`, a note's `cents`
+/// and `pitch`; lane PB) are optional and left out when empty, so a performance without them reads and prints as
+/// before.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PerfFile {
@@ -104,6 +106,55 @@ pub struct PerfFile {
     pub notes: Vec<PerfNote>,
     /// Length of the render in seconds; it should cover the release you want measured.
     pub dur_s: f64,
+    /// Pitch bend of every note (MIDI pitch bend on channel 0, which the plugin plays the same): a curve of points in
+    /// cents, linear between points, held before the first and after the last, rounded to the 14-bit MIDI grid of
+    /// `bend_range`. It moves every note, playing or started later, and adds to each note's own `cents` and `pitch`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bend: Vec<PitchPointFile>,
+    /// What a full MIDI bend means, in semitones (default 2, the plugin's default; MPE's per-note convention is 48):
+    /// `bend` must stay within it. Set it to the plugin's bend range to play the same bits as a MIDI bend there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bend_range: Option<f64>,
+    /// Timed moves of the eight macros and the mod wheel (lane PRF), in time order per control: what a DAW's macro
+    /// automation and MIDI CC 1 play. A move sets the control at its time (the engine smooths it over 10 ms); one
+    /// with `ramp` glides there in a straight line from the control's previous move. Before a control's first move it
+    /// is where the patch leaves it (a macro at its patch value, the mod wheel at 0). The mod wheel is rounded to the
+    /// 7-bit MIDI grid (`k / 127`), so a plugin given the same CC 1 plays the same bits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<ControlMoveFile>,
+    /// The tempo in beats per minute, 20 to 999 (lane PRF): what tempo-synced modules follow. `--bpm` wins over it;
+    /// without either the tempo is 140.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bpm: Option<f64>,
+    /// The render seed (lane PRF): `--seed` wins over it; without either the seed is the fixed default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u64>,
+}
+
+/// A move of a macro or the mod wheel (lane PRF).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ControlMoveFile {
+    /// `macro1` to `macro8`, or `modwheel`.
+    pub control: String,
+    /// Seconds from the start of the clip, `>= 0`.
+    pub time_s: f64,
+    /// The position, 0 to 1 (a macro's knob, the mod wheel's travel).
+    pub value: f64,
+    /// Glide from this control's previous move to `value` in a straight line, ending at `time_s` (one step per
+    /// 32-frame segment); otherwise the control jumps at `time_s`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ramp: bool,
+}
+
+/// A point of a pitch curve: at `time_s` (seconds from the start of the clip), `cents`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PitchPointFile {
+    /// Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).
+    pub time_s: f64,
+    /// The pitch offset in cents (100 to a semitone).
+    pub cents: f64,
 }
 
 /// One note of a performance.
@@ -120,6 +171,14 @@ pub struct PerfNote {
     pub on_s: f64,
     /// Note-off time in seconds.
     pub off_s: f64,
+    /// A fixed pitch offset of this note in cents (`38.71` is 1200/31 cents), on top of the bend; up to +-9600.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cents: Option<f64>,
+    /// This note's own pitch curve in cents (CLAP note expression tuning in the plugin): points with times from the
+    /// start of the clip, linear between, held before the first and after the last, added to `cents` and the bend.
+    /// It applies from the note-on through the release; another note is never moved by it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pitch: Vec<PitchPointFile>,
 }
 
 fn default_vel() -> u8 {
@@ -413,29 +472,36 @@ pub struct ChangeOut {
     pub means: Option<String>,
 }
 
-/// `enth.apply/2`: ops applied to a patch.
+/// `enth.apply/3`: ops applied to a patch (/3, lane CLQ: `ranges` and `combined`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ApplyOut {
-    /// `enth.apply/2`.
+    /// `enth.apply/3`.
     pub schema: String,
     /// The path written; null with `--dry-run`.
     pub wrote: Option<String>,
     /// True when nothing was written.
     pub dry_run: bool,
-    /// What changed, in order.
+    /// What changed, in order. A route's `means` describes the patch at that point in the op list.
     pub applied: Vec<ChangeOut>,
+    /// The routes the edit touched, on the patch after every op (a route, depth or unroute op on their
+    /// destination; a `set` of their destination or of their source's `polarity`; an `enable` of either module).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ranges: Vec<RouteOut>,
+    /// Those routes' destinations that more than one route moves: the range of them all at once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combined: Vec<CombinedOut>,
     /// The applied ops in resolved wire form (plain numbers), exact.
     pub ops: Vec<serde_json::Value>,
     /// The ops that undo them, in order, exact: `enth apply <patch> --ops '<inverse>'`.
     pub inverse: Vec<serde_json::Value>,
 }
 
-/// `enth.get/1`: values read from a patch.
+/// `enth.get/2`: values read from a patch (/2, lane CLQ: each route's range, and `combined`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GetOut {
-    /// `enth.get/1`.
+    /// `enth.get/2`.
     pub schema: String,
     /// The patch file.
     pub source: String,
@@ -448,6 +514,9 @@ pub struct GetOut {
     /// The routes in summation order, when asked for (no addresses, or `routes`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes: Option<Vec<RouteOut>>,
+    /// With `routes`: each destination that more than one route moves, all of them at once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combined: Vec<CombinedOut>,
     /// The metadata, when asked for (`meta`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<MetaOut>,
@@ -467,7 +536,9 @@ pub struct ModuleOut {
     pub enabled: bool,
 }
 
-/// One route.
+/// One route, and where it takes its destination (lane CLQ): the engine adds `depth / 100` times the source to the
+/// destination's normalised position, every route of a destination in patch order, and clamps the sum to the range
+/// once (`from` and `to` are exact to the engine's `f32` sum).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RouteOut {
@@ -475,6 +546,44 @@ pub struct RouteOut {
     pub route: String,
     /// Depth in percent of the destination's range.
     pub depth: f64,
+    /// The source's full swing as the engine runs it: `0..1` (envelopes, velocity, macros, the mod wheel, a
+    /// unipolar LFO or MSEG), `-1..1` (bipolar), `-0.5..0.5583` (`key`, notes 0 to 127 unbent; a pitch bend takes
+    /// it further).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swing: Option<String>,
+    /// The destination with this route alone (the others' sources at 0) at the low end of the swing, in its units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The same at the high end of the swing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// True when the destination's range stops the route short at an end of the swing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clamped: Option<bool>,
+    /// Why the route moves nothing (a bypassed source or destination module), or what it is instead (an audio
+    /// route's depth is a share of the source's output).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// A destination more than one route moves (lane CLQ): how far all of them reach at once. Each source is taken at
+/// either end of its swing (a source in two routes is at the same end in both), the sums made as the engine makes
+/// them and clamped once. Not the single-route figures added up: the clamp applies to the sum.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CombinedOut {
+    /// The destination.
+    pub dst: String,
+    /// Its own value, unmodulated.
+    pub base: String,
+    /// The routes that move it, in the order the engine sums them.
+    pub routes: Vec<String>,
+    /// The lowest value they reach together, in its units.
+    pub low: String,
+    /// The highest value they reach together, in its units.
+    pub high: String,
+    /// True when the range stops them short.
+    pub clamped: bool,
 }
 
 /// Patch metadata.
@@ -556,6 +665,26 @@ pub struct RenderOut {
     pub patch_hash: String,
     /// The render seed.
     pub seed: u64,
+    /// What the patch's `safety` stage did (a hidden `fx` kind that the engine runs last; lane SAF). Left out when
+    /// the patch has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety: Option<SafetyOut>,
+}
+
+/// What a render's `safety` stage did: its ceiling, how far it turned the sound down and for how long.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SafetyOut {
+    /// The ceiling, dBFS: no output sample goes above it.
+    pub ceiling_db: f64,
+    /// The deepest gain reduction, dB (0: it never acted, and the render is bit for bit the one without it).
+    pub max_reduction_db: f64,
+    /// How long it acted: seconds with the gain below 1.
+    pub reduced_s: f64,
+    /// The same as a share of the render, percent.
+    pub reduced_pct: f64,
+    /// Non-finite samples (NaN, infinity) that reached it and were replaced by silence.
+    pub non_finite: u64,
 }
 
 /// `enth.describe/2`: perceptual descriptors of one sound. Null means not measurable (see `missing`).
@@ -844,7 +973,7 @@ pub struct BlockedOut {
     pub conflicts_with: Vec<usize>,
 }
 
-/// The `check` part of `enth.step/2` (the fields of `enth.check/2` without `schema`, `source` and `perf`).
+/// The `check` part of `enth.step/3` (the fields of `enth.check/2` without `schema`, `source` and `perf`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckBody {
@@ -864,18 +993,25 @@ pub struct CheckBody {
     pub blocked: Vec<BlockedOut>,
 }
 
-/// `enth.step/2`: apply, render, describe and check in one call.
+/// `enth.step/3`: apply, render, describe and check in one call (/3, lane CLQ: `ranges` and `combined`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StepOut {
-    /// `enth.step/2`.
+    /// `enth.step/3`.
     pub schema: String,
     /// The patch written.
     pub patch: String,
-    /// The WAV written.
-    pub wav: String,
+    /// The WAV written; absent with `--no-wav` (the readings are the same).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wav: Option<String>,
     /// What changed (empty when no ops were given).
     pub applied: Vec<ChangeOut>,
+    /// The routes the edit touched, on the patch after every op, as in `enth.apply/3`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ranges: Vec<RouteOut>,
+    /// Those routes' destinations that more than one route moves, as in `enth.apply/3`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combined: Vec<CombinedOut>,
     /// The ops that undo this step, exact.
     pub inverse: Vec<serde_json::Value>,
     /// The performance rendered and judged.

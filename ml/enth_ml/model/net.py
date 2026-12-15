@@ -180,7 +180,15 @@ class ProposeV0(nn.Module):
         k, h1, w = self.cfg.hypotheses, self.cfg.hyp_hidden, self.cfg.width
         b = e.shape[0]
         h = self.act(self.hyp_in(e)).reshape(b, k, h1)
-        raw = torch.matmul(h.transpose(0, 1), self.hyp_w).transpose(0, 1) + self.hyp_b  # [B, K, W]
+        p = self.layout.old_width
+        if p < w:
+            # Layout 2: the prefix's columns (layout 1's) as their own product, so a model warm-started from a layout-1
+            # checkpoint gives its first 102 outputs bit for bit (a product over all 346 columns rounds some of them
+            # differently: sgemm's blocking depends on the width). The same numbers up to rounding as one product.
+            ht = h.transpose(0, 1)
+            raw = torch.cat([torch.matmul(ht, self.hyp_w[..., :p]), torch.matmul(ht, self.hyp_w[..., p:])], dim=-1).transpose(0, 1) + self.hyp_b
+        else:
+            raw = torch.matmul(h.transpose(0, 1), self.hyp_w).transpose(0, 1) + self.hyp_b  # [B, K, W]
         # Sigmoid on the layout's 0-1 ranges, logits between them. Layout 1: sigmoid(0:33), 33:86, sigmoid(86:102).
         pieces, at = [], 0
         for a, b in self.layout.sigmoid_ranges:

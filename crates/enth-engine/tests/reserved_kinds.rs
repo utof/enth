@@ -17,7 +17,12 @@ static ALLOCATOR: AllocDisabler = AllocDisabler;
 
 #[test]
 fn every_reserved_kind_compiles_and_renders_without_allocating() {
-    for kind in ModuleKind::S2A {
+    // S2a's kinds, and the hidden kinds after them (lane SPC's `spectrum`, lane GLO's `glottis`).
+    let after_s2a = ModuleKind::ALL
+        .iter()
+        .copied()
+        .skip(7 + ModuleKind::S2A.len());
+    for kind in ModuleKind::S2A.into_iter().chain(after_s2a) {
         let mut p = Patch::init();
         let m = ModuleInstance::new(id(&format!("{}1", kind.spec().id_prefix)), kind);
         p.section_mut(kind.section()).push(m);

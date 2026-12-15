@@ -1,0 +1,463 @@
+//! `enth rpp list|export|apply` (lane PRF, 2026-12-14) on projects REAPER 7.82 saved (the harness's fixtures, CRLF),
+//! one instance in CLAP and in VST3 and four on four tracks: the instances are found with their tracks, FX GUIDs and
+//! fingerprints; an export is the plugin's text byte for byte; an apply writes a copy whose only changed lines are the
+//! instance's state, with MIDI and automation envelopes untouched; a stale fingerprint is refused.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests read and write scratch projects"
+)]
+
+mod common;
+
+use common::{Scratch, json, run};
+use enth_cli::rpp;
+use enth_cli::schema::{RppApplyOut, RppExportOut, RppListOut};
+
+fn fixture(name: &str) -> String {
+    format!(
+        "{}/../../xtask/src/preset/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+/// A fixture copied into the scratch directory.
+fn project(s: &Scratch, name: &str) -> String {
+    let to = s.path(name);
+    std::fs::copy(fixture(name), &to).unwrap();
+    to
+}
+
+fn ok<T: serde::de::DeserializeOwned>(args: &[&str]) -> T {
+    let o = run(args);
+    assert_eq!(o.code, 0, "{args:?}: {}", o.stdout);
+    let v = json(&o);
+    serde_json::from_value(v).unwrap_or_else(|e| panic!("{e}: {}", o.stdout))
+}
+
+fn fails(args: &[&str], exit: i32, code: &str) -> serde_json::Value {
+    let o = run(args);
+    let v = json(&o);
+    assert_eq!(
+        (o.code, v["error"].as_str()),
+        (exit, Some(code)),
+        "{args:?}: {}",
+        o.stdout
+    );
+    assert_ne!(v["hint"].as_str().unwrap_or(""), "");
+    v
+}
+
+/// The candidate: Init a fifth up, as `enth apply` writes it.
+fn candidate(s: &Scratch) -> String {
+    let p = s.new_patch("init", "cand.patch.json");
+    let o = run(&["apply", &p, "--set", "osc1.semi=7"]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    p
+}
+
+fn lines(text: &str) -> Vec<&str> {
+    text.split_inclusive('\n').collect()
+}
+
+#[test]
+fn list_finds_every_instance_with_its_track_guid_and_fingerprint() {
+    let s = Scratch::new("rpp_list");
+    for (file, format, guid) in [
+        (
+            "roundtrip-clap.rpp",
+            "CLAP",
+            "{F58DA28D-7006-6EA4-EB77-35A3387EC5C7}",
+        ),
+        (
+            "roundtrip-vst3.rpp",
+            "VST3",
+            "{A64FE5F7-2AC7-4D69-E4DA-F8612AFA0D99}",
+        ),
+    ] {
+        let p = project(&s, file);
+        let l: RppListOut = ok(&["rpp", "list", &p]);
+        assert_eq!(l.schema, "enth.rpp-list/2");
+        assert_eq!(l.instances.len(), 1);
+        let i = &l.instances[0];
+        assert_eq!(
+            (
+                i.format.as_str(),
+                i.chain.as_str(),
+                i.track_index,
+                i.fx_index,
+                i.fx_guid.as_deref()
+            ),
+            (format, "track", 1, 0, Some(guid))
+        );
+        assert_eq!(i.patch_name.as_deref(), Some("reaper-test roundtrip"));
+        assert_eq!(
+            (i.bypassed, i.offline, i.envelopes.len()),
+            (false, false, 0)
+        );
+        // No envelope: the fingerprint is FNV-1a 64 of the patch the export gives, under scheme 2's prefix.
+        assert_eq!(i.host_driven, Vec::<String>::new());
+        let out = s.path(&format!("{format}.patch.json"));
+        let e: RppExportOut = ok(&["rpp", "export", &p, "--out", &out]);
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(e.fingerprint, rpp::fingerprint(&text, &[]));
+        assert_eq!(e.fingerprint[4..], rpp::fnv1a64(&text)[8..]);
+        assert_eq!(e.fingerprint, i.fingerprint);
+        assert_eq!(e.patch, None);
+        // The text is the plugin's: the patch field of the state, byte for byte.
+        let inst = &rpp::instances(&std::fs::read_to_string(&p).unwrap()).unwrap()[0];
+        assert_eq!(text, inst.patch);
+        // Without --out the patch is printed.
+        let e: RppExportOut = ok(&["rpp", "export", &p]);
+        assert_eq!(
+            e.patch.unwrap(),
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()
+        );
+    }
+    // Both formats of the same patch have the same fingerprint.
+    let c: RppListOut = ok(&["rpp", "list", &fixture("roundtrip-clap.rpp")]);
+    let v: RppListOut = ok(&["rpp", "list", &fixture("roundtrip-vst3.rpp")]);
+    assert_eq!(c.instances[0].fingerprint, v.instances[0].fingerprint);
+    // Four tracks: names, and an instance is picked by number or by GUID in any case, braces optional.
+    let p = project(&s, "starter-clap-saved.rpp");
+    let l: RppListOut = ok(&["rpp", "list", &p]);
+    let names: Vec<(&str, usize)> = l
+        .instances
+        .iter()
+        .map(|i| (i.track.as_str(), i.track_index))
+        .collect();
+    assert_eq!(names, [("bass", 1), ("pad", 2), ("pluck", 3), ("lead", 4)]);
+    let v = fails(&["rpp", "export", &p], 2, "which_fx");
+    assert_eq!(v["known"].as_array().unwrap().len(), 4);
+    let guid = l.instances[2].fx_guid.clone().unwrap();
+    let bare = guid.trim_matches(['{', '}']).to_ascii_lowercase();
+    let e: RppExportOut = ok(&["rpp", "export", &p, "--fx", &bare]);
+    assert_eq!(e.instance.track, "pluck");
+    let e: RppExportOut = ok(&["rpp", "export", &p, "--fx", "4"]);
+    assert_eq!(e.instance.track, "lead");
+    fails(&["rpp", "export", &p, "--fx", "5"], 2, "unknown_fx");
+    fails(
+        &[
+            "rpp",
+            "export",
+            &p,
+            "--fx",
+            "{00000000-0000-0000-0000-000000000000}",
+        ],
+        2,
+        "unknown_fx",
+    );
+}
+
+#[test]
+fn apply_changes_only_the_state_lines_in_a_copy() {
+    let s = Scratch::new("rpp_apply");
+    let cand = candidate(&s);
+    let want = enth_patch::file::load(&std::fs::read_to_string(&cand).unwrap())
+        .unwrap()
+        .patch
+        .to_json();
+    for file in ["roundtrip-clap.rpp", "roundtrip-vst3.rpp"] {
+        let p = project(&s, file);
+        let original = std::fs::read_to_string(&p).unwrap();
+        let fp = rpp::instances(&original).unwrap()[0].fingerprint();
+        let a: RppApplyOut = ok(&["rpp", "apply", &p, &cand, "--fingerprint", &fp]);
+        assert_eq!(a.schema, "enth.rpp-apply/2");
+        assert!(a.verified && a.changed && !a.forced);
+        assert_eq!(a.fingerprint_before, fp);
+        assert_eq!(a.fingerprint, rpp::fingerprint(&want, &[]));
+        assert_eq!(a.instance.fingerprint, a.fingerprint);
+        // The project itself is untouched; the copy is beside it.
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
+        assert!(
+            a.out.ends_with(&file.replace(".rpp", ".enth.rpp")),
+            "{}",
+            a.out
+        );
+        let copy = std::fs::read_to_string(&a.out).unwrap();
+        // The instance holds the candidate as the plugin writes it.
+        let inst = &rpp::instances(&copy).unwrap()[0];
+        assert_eq!(inst.patch, want);
+        // Every line outside the state is the project's, CRLF kept, and the new lines are REAPER's width.
+        let (old, new) = (lines(&original), lines(&copy));
+        let first = a.lines.first - 1;
+        assert_eq!(old[..first], new[..first]);
+        assert_eq!(old[first + a.lines.before..], new[first + a.lines.after..]);
+        assert!(new.iter().all(|l| l.ends_with("\r\n")));
+        assert!(
+            new[first..first + a.lines.after]
+                .iter()
+                .all(|l| l.trim().len() <= 128)
+        );
+        // A second apply on the copy checks the new fingerprint: the old one is stale now.
+        fails(
+            &[
+                "rpp",
+                "apply",
+                &a.out,
+                &cand,
+                "--fingerprint",
+                &fp,
+                "--out",
+                &s.path("x.rpp"),
+            ],
+            3,
+            "stale_fingerprint",
+        );
+        let b: RppApplyOut = ok(&[
+            "rpp",
+            "apply",
+            &a.out,
+            &cand,
+            "--fingerprint",
+            &a.fingerprint,
+            "--out",
+            &s.path("y.rpp"),
+        ]);
+        assert!(!b.changed, "the same patch again");
+        assert_eq!(
+            std::fs::read_to_string(&b.out).unwrap(),
+            copy,
+            "and the same bytes"
+        );
+        std::fs::remove_file(s.path("y.rpp")).unwrap();
+    }
+}
+
+#[test]
+fn midi_envelopes_and_other_instances_stay_byte_for_byte() {
+    let s = Scratch::new("rpp_envelopes");
+    let cand = candidate(&s);
+    // The CLAP fixture with a macro 1 envelope after the instance and a MIDI item on its track, as REAPER writes them.
+    let text = std::fs::read_to_string(fixture("roundtrip-clap.rpp")).unwrap();
+    let envelope = "      <PARMENV 0:macro_1 0 1 0\r\n        EGUID {11111111-2222-3333-4444-555555555555}\r\n        ACT 1 -1\r\n        PT 0 0 0\r\n        PT 2 1 0\r\n      >\r\n";
+    let item = "    <ITEM\r\n      POSITION 0\r\n      LENGTH 4\r\n      <SOURCE MIDI\r\n        HASDATA 1 960 QN\r\n        E 0 90 3c 64\r\n        E 960 80 3c 00\r\n      >\r\n    >\r\n";
+    let fxid = text.find("      FXID ").unwrap();
+    let mut doc = format!("{}{envelope}{}", &text[..fxid], &text[fxid..]);
+    let track_end = doc.rfind("  >\r\n>").unwrap();
+    doc.insert_str(track_end, item);
+    let p = s.write("env.rpp", &doc);
+    let l: RppListOut = ok(&["rpp", "list", &p]);
+    assert_eq!(l.instances[0].envelopes, ["0:macro_1"]);
+    assert_eq!(l.instances[0].host_driven, ["macro1"]);
+    // Lane EXC: REAPER saved the project again with the edit cursor elsewhere, so macro 1 holds the envelope's value
+    // there. The patch text differs (scheme 1's fingerprint did); the fingerprint does not, and an apply with the
+    // first export's fingerprint is accepted.
+    let inst = &rpp::instances(&doc).unwrap()[0];
+    let at = inst.patch.find(r#""macros":[{"value":"#).unwrap() + r#""macros":[{"value":"#.len();
+    let end = at + inst.patch[at..].find([',', '}']).unwrap();
+    let moved = format!("{}0.75{}", &inst.patch[..at], &inst.patch[end..]);
+    assert_ne!(moved, inst.patch);
+    let moved_doc = rpp::write_patch(&doc, inst, &moved).unwrap();
+    let q = s.write("env-cursor.rpp", &moved_doc);
+    let m: RppListOut = ok(&["rpp", "list", &q]);
+    assert_eq!(m.instances[0].fingerprint, l.instances[0].fingerprint);
+    assert_ne!(rpp::fnv1a64(&moved), rpp::fnv1a64(&inst.patch));
+    let fp = l.instances[0].fingerprint.clone();
+    let a: RppApplyOut = ok(&["rpp", "apply", &q, &cand, "--fingerprint", &fp]);
+    assert!(!a.forced && a.fingerprint_before == fp);
+    // The copy keeps the envelope, so its fingerprint leaves macro 1 out too.
+    let after = rpp::instances(&std::fs::read_to_string(&a.out).unwrap()).unwrap();
+    assert_eq!(after[0].driven, [0]);
+    assert_eq!(a.fingerprint, after[0].fingerprint());
+    // A knob with no envelope is an edit: refused.
+    let edited = moved.replacen(r#"{"value":0.0}"#, r#"{"value":0.5}"#, 1);
+    assert_ne!(edited, moved);
+    let r = s.write(
+        "env-edited.rpp",
+        &rpp::write_patch(&doc, inst, &edited).unwrap(),
+    );
+    fails(
+        &[
+            "rpp",
+            "apply",
+            &r,
+            &cand,
+            "--fingerprint",
+            &fp,
+            "--out",
+            &s.path("z.rpp"),
+        ],
+        3,
+        "stale_fingerprint",
+    );
+    // An inactive envelope plays nothing: macro 1's value counts again.
+    let off = doc.replacen("        ACT 1 -1\r\n", "        ACT 0 -1\r\n", 1);
+    let o: RppListOut = ok(&["rpp", "list", &s.write("env-off.rpp", &off)]);
+    assert_eq!(o.instances[0].envelopes, ["0:macro_1"]);
+    assert_eq!(o.instances[0].host_driven, Vec::<String>::new());
+    assert_eq!(
+        o.instances[0].fingerprint,
+        rpp::fingerprint(&inst.patch, &[])
+    );
+    let a: RppApplyOut = ok(&["rpp", "apply", &p, &cand, "--force"]);
+    assert!(a.forced);
+    assert!(
+        a.notes
+            .iter()
+            .any(|n| n.contains("0:macro_1 keeps playing")),
+        "{:?}",
+        a.notes
+    );
+    let copy = std::fs::read_to_string(&a.out).unwrap();
+    assert!(copy.contains(envelope) && copy.contains(item));
+    // Four instances: writing the third leaves the other three's lines as they were.
+    let p = project(&s, "starter-clap-saved.rpp");
+    let original = std::fs::read_to_string(&p).unwrap();
+    let before = rpp::instances(&original).unwrap();
+    let a: RppApplyOut = ok(&[
+        "rpp",
+        "apply",
+        &p,
+        &cand,
+        "--fx",
+        "3",
+        "--fingerprint",
+        &before[2].fingerprint(),
+    ]);
+    let after = rpp::instances(&std::fs::read_to_string(&a.out).unwrap()).unwrap();
+    for k in [0, 1, 3] {
+        assert_eq!(after[k].patch, before[k].patch);
+        assert_eq!(after[k].fx_guid, before[k].fx_guid);
+    }
+    assert_ne!(after[2].patch, before[2].patch);
+}
+
+#[test]
+fn the_guards_refuse_before_anything_is_written() {
+    let s = Scratch::new("rpp_guards");
+    let cand = candidate(&s);
+    let p = project(&s, "roundtrip-vst3.rpp");
+    let original = std::fs::read_to_string(&p).unwrap();
+    let copy = p.replace(".rpp", ".enth.rpp");
+    fails(&["rpp", "apply", &p, &cand], 2, "fingerprint_required");
+    let v = fails(
+        &[
+            "rpp",
+            "apply",
+            &p,
+            &cand,
+            "--fingerprint",
+            "fp2:0000000000000000",
+        ],
+        3,
+        "stale_fingerprint",
+    );
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .contains("changed since that export")
+    );
+    // Scheme 1 (an export by an older enth), even when it still matches the text, and junk: another scheme.
+    let old_fp = rpp::fnv1a64(&rpp::instances(&original).unwrap()[0].patch);
+    for (given, says) in [
+        (old_fp.as_str(), "scheme 1"),
+        ("fnv1a64:0000000000000000", "scheme 1"),
+        ("abc", "not a fingerprint"),
+    ] {
+        let v = fails(
+            &["rpp", "apply", &p, &cand, "--fingerprint", given],
+            2,
+            "fingerprint_scheme",
+        );
+        assert!(v["message"].as_str().unwrap().contains(says), "{v}");
+        assert!(v["hint"].as_str().unwrap().contains("enth rpp export"));
+    }
+    assert!(!std::path::Path::new(&copy).exists(), "nothing written");
+    fails(
+        &["rpp", "apply", &p, &cand, "--force", "--out", &p],
+        2,
+        "same_file",
+    );
+    let a: RppApplyOut = ok(&[
+        "rpp",
+        "apply",
+        &p,
+        &cand,
+        "--fingerprint",
+        "fnv1a64:0000000000000000",
+        "--force",
+    ]);
+    assert!(a.forced);
+    fails(&["rpp", "apply", &p, &cand, "--force"], 2, "out_exists");
+    let b: RppApplyOut = ok(&["rpp", "apply", &p, &cand, "--force", "--overwrite"]);
+    assert_eq!(b.out, a.out);
+    // --in-place keeps the old bytes beside it.
+    let fp = rpp::instances(&original).unwrap()[0].fingerprint();
+    let c: RppApplyOut = ok(&[
+        "rpp",
+        "apply",
+        &p,
+        &cand,
+        "--fingerprint",
+        &fp,
+        "--in-place",
+    ]);
+    assert_eq!(c.out, p);
+    assert_eq!(
+        std::fs::read_to_string(c.backup.unwrap()).unwrap(),
+        original
+    );
+    assert_eq!(
+        rpp::instances(&std::fs::read_to_string(&p).unwrap()).unwrap()[0].fingerprint(),
+        c.fingerprint
+    );
+    // A bad candidate is the patch's own error; a damaged project is bad_rpp; none is no_instance.
+    let bad = s.write("bad.patch.json", r#"{"schema":1,"nonsense":true}"#);
+    let o = run(&[
+        "rpp",
+        "apply",
+        &p,
+        &bad,
+        "--force",
+        "--out",
+        &s.path("z.rpp"),
+    ]);
+    assert_eq!(o.code, 3, "{}", o.stdout);
+    let cut = s.write("cut.rpp", &original[..original.len() / 2]);
+    fails(&["rpp", "list", &cut], 3, "bad_rpp");
+    let none = s.write(
+        "none.rpp",
+        "<REAPER_PROJECT 0.1 \"7.82\" 0\n  TEMPO 120 4 4\n>\n",
+    );
+    let l: RppListOut = ok(&["rpp", "list", &none]);
+    assert_eq!(l.instances.len(), 0, "{:?}", l.instances);
+    fails(&["rpp", "export", &none], 3, "no_instance");
+    fails(
+        &["rpp", "list", &s.path("missing.rpp")],
+        5,
+        "file_not_found",
+    );
+}
+
+#[test]
+fn lf_projects_and_fx_chains_work_too() {
+    let s = Scratch::new("rpp_lf");
+    let cand = candidate(&s);
+    // LF line endings stay LF.
+    let text = std::fs::read_to_string(fixture("roundtrip-clap.rpp"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let p = s.write("lf.rpp", &text);
+    let a: RppApplyOut = ok(&["rpp", "apply", &p, &cand, "--force"]);
+    assert!(!std::fs::read_to_string(&a.out).unwrap().contains('\r'));
+    // An FX chain file (.RfxChain): the FXCHAIN block's lines without it.
+    let start = text.find("      BYPASS").unwrap();
+    let end = text.find("      WAK 0 0\n").unwrap() + "      WAK 0 0\n".len();
+    let chain: String = text[start..end]
+        .lines()
+        .flat_map(|l| [l.strip_prefix("      ").unwrap_or(l), "\n"])
+        .collect();
+    let c = s.write("enth.RfxChain", &chain);
+    let l: RppListOut = ok(&["rpp", "list", &c]);
+    assert_eq!(
+        (
+            l.instances.len(),
+            l.instances[0].chain.as_str(),
+            l.instances[0].track_index
+        ),
+        (1, "chain", 0)
+    );
+    let a: RppApplyOut = ok(&["rpp", "apply", &c, &cand, "--force"]);
+    assert!(a.out.ends_with("enth.enth.RfxChain"), "{}", a.out);
+}

@@ -1013,12 +1013,11 @@ mod tests {
         let r = root();
         let tdir = std::env::temp_dir().join(format!("enth-s2b-tdir-{}", std::process::id()));
         let (sets, gr3) = real();
-        assert!(
-            !sets.ds2_filled(),
-            "update this test when the ds2 half is filled"
-        );
+        // Amendment 1 (lane EVS) filled the ds2 half: the tiers are the design's, no longer the interim ones.
+        assert!(sets.ds2_filled());
         let p = plan_in(&gr3, &tdir, &r);
-        // The flash tier: pairs 23, GR3 dev 30, bass dev 30, synth-gen dev 60, one seed each: 143 runs.
+        // The flash tier: pairs 23, GR3 dev 30, bass dev 30, synth-gen dev 60, synth-ds2 dev 60, one seed each:
+        // 203 runs (143 before the amendment).
         let flash = plan(&sets, Tier::Flash, &p).unwrap();
         let sizes: Vec<(String, u64, usize)> = flash
             .iter()
@@ -1030,10 +1029,12 @@ mod tests {
                 ("pairs".to_owned(), 1, 23),
                 ("gr3-dev".to_owned(), 1, 30),
                 ("bass".to_owned(), 1, 30),
-                ("synth-gen".to_owned(), 1, 60)
+                ("synth-gen".to_owned(), 1, 60),
+                ("synth-ds2".to_owned(), 1, 60)
             ]
         );
-        // The gate's seeds: pairs 1-3, bass 1-2: 219 runs, as lane BAS ran base0.
+        assert_eq!(flash.iter().map(|r| r.ids.len()).sum::<usize>(), 203);
+        // The gate's seeds: pairs 1-3, bass 1-2: 279 runs (lane BAS ran base0's 219 before the ds2 half).
         let gate = plan(
             &sets,
             Tier::Flash,
@@ -1043,7 +1044,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(gate.iter().map(|r| r.ids.len()).sum::<usize>(), 219);
+        assert_eq!(gate.iter().map(|r| r.ids.len()).sum::<usize>(), 279);
         // GR3 dev presets read their frozen bytes, with the listed hash.
         let dev = &flash[1];
         for t in &dev.targets {
@@ -1051,9 +1052,12 @@ mod tests {
                 assert_eq!(sha256_file(Path::new(f)).unwrap(), sha);
             }
         }
-        // The quick look: pairs, bass dev and 40 generator ids until the ds2 half exists: 93 runs.
+        // The quick look: pairs, bass dev, 20 generator ids and 20 ds2 ids (`[flash] look`): 93 runs.
         let look = plan(&sets, Tier::Look, &p).unwrap();
         assert_eq!(look.iter().map(|r| r.ids.len()).sum::<usize>(), 93);
+        let look_ds2 = look.iter().find(|r| r.set == "synth-ds2").unwrap();
+        assert_eq!(look_ds2.ids.len(), 20);
+        assert!(look_ds2.ids.iter().all(|i| sets.flash.look.contains(i)));
         // A quality tier needs the budgets; with them, each target's own budget and grid.
         assert!(
             plan(&sets, Tier::Q24, &p)
@@ -1061,7 +1065,7 @@ mod tests {
                 .contains("quality-budgets")
         );
         let mut b = Budgets::default();
-        for id in &sets.quality.q24_interim {
+        for id in &sets.quality.q48 {
             b.targets.insert(id.clone(), Budget::from_cost(0.05));
         }
         let q = plan(
@@ -1075,6 +1079,42 @@ mod tests {
         .unwrap();
         assert_eq!(q.iter().map(|r| r.ids.len()).sum::<usize>(), 24);
         assert!(q.iter().all(|r| r.seed == 1));
+        // Q24 and Q48 are the design's cores now: 8 and 16 ds2 ids among them, none from an interim list alone.
+        let q_ids: Vec<&String> = q.iter().flat_map(|r| &r.ids).collect();
+        assert!(q_ids.iter().all(|i| sets.quality.q24.contains(i)));
+        assert_eq!(q_ids.iter().filter(|i| i.starts_with("sd-d-")).count(), 8);
+        let q48 = plan(
+            &sets,
+            Tier::Q48,
+            &PlanIn {
+                budgets: Some(&b),
+                ..plan_in(&gr3, &tdir, &r)
+            },
+        )
+        .unwrap();
+        let q48_ids: Vec<&String> = q48.iter().flat_map(|r| &r.ids).collect();
+        assert_eq!(q48_ids.len(), 48);
+        assert_eq!(
+            q48_ids.iter().filter(|i| i.starts_with("sd-d-")).count(),
+            16
+        );
+        // A ds2 core target whose budget was never measured is refused by name, not run on a guess.
+        let mut short = Budgets::default();
+        for id in &sets.quality.q24_interim {
+            short.targets.insert(id.clone(), Budget::from_cost(0.05));
+        }
+        assert!(
+            plan(
+                &sets,
+                Tier::Q24,
+                &PlanIn {
+                    budgets: Some(&short),
+                    ..plan_in(&gr3, &tdir, &r)
+                },
+            )
+            .unwrap_err()
+            .contains("has no row in quality-budgets.toml")
+        );
         // 4,000 / 0.05 = 80,000 renders; the grid stops there and holds the gate's 120,000 only in a gate run.
         let t = &q[0].targets[0];
         assert_eq!(t["budget"], json!(80_000));
@@ -1085,16 +1125,49 @@ mod tests {
             ])
         );
         // The sealed read is refused while the ds2 half is pending.
+        let mut pending = sets.clone();
+        pending.ds2.status = "pending".to_owned();
         assert!(
-            plan(&sets, Tier::Test, &p)
+            plan(&pending, Tier::Test, &p)
                 .unwrap_err()
                 .contains("ds2 half")
         );
         assert!(
-            plan(&sets, Tier::Tq24, &p)
+            plan(&pending, Tier::Tq24, &p)
                 .unwrap_err()
                 .contains("ds2 half")
         );
+        // The seal: no dev tier plans a test target (a ds2 one included), and only the test tiers do. The test
+        // tier is the whole test half: bass 30 (two seeds), synth-gen 40, synth-ds2 40.
+        let test_ids: Vec<&str> = sets
+            .targets
+            .iter()
+            .filter(|t| t.split == "test")
+            .map(|t| t.id.as_str())
+            .collect();
+        assert_eq!(test_ids.len(), 110);
+        for dev_plan in [&flash, &gate, &look, &q, &q48] {
+            for run in dev_plan {
+                assert_ne!(run.split, "test", "{}", run.set);
+                assert!(run.ids.iter().all(|i| !test_ids.contains(&i.as_str())));
+                assert!(run.targets.iter().all(|t| t["split"] != "test"));
+            }
+        }
+        let test = plan(&sets, Tier::Test, &p).unwrap();
+        let sizes: Vec<(String, u64, usize)> = test
+            .iter()
+            .map(|r| (r.set.clone(), r.seed, r.ids.len()))
+            .collect();
+        assert_eq!(
+            sizes,
+            [
+                ("bass".to_owned(), 1, 30),
+                ("bass".to_owned(), 2, 30),
+                ("synth-gen".to_owned(), 1, 40),
+                ("synth-ds2".to_owned(), 1, 40)
+            ]
+        );
+        assert!(test.iter().all(|r| r.split == "test"));
         // Narrowing.
         let only = ["bass".to_owned()];
         let ids = ["bass-sub-tri-soft-dry".to_owned()];
@@ -1138,5 +1211,17 @@ mod tests {
         assert_eq!(m["hand-d-wobble-machine-a"].cluster, "wobble-machine-a");
         assert!(!m["gen-d-l1-01"].duplicate);
         assert_eq!(m["s09-foghorn"].strata, ["pairs group sketch"]);
+        // The ds2 half's stratum is its register class: 30 bass and 30 above in dev, 20 and 20 in test.
+        for (prefix, half) in [("sd-d-", 30), ("sd-t-", 20)] {
+            for reg in ["bass", "above"] {
+                let n = m
+                    .iter()
+                    .filter(|(id, x)| {
+                        id.starts_with(prefix) && x.strata.contains(&format!("ds2 register {reg}"))
+                    })
+                    .count();
+                assert_eq!(n, half, "{prefix} {reg}");
+            }
+        }
     }
 }

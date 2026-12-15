@@ -1,0 +1,14 @@
+---
+source: crates/enth-cli/tests/gesture.rs
+expression: "err(&s, &[&p, \"--target\", &at_start], 2, \"perf_required\")"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "perf_required",
+  "exit": 2,
+  "hint": "pass the performance the window plays: --perf note=A3,vel=100,hold=1.5s,dur=3s (or a perf file); WAVs written by `enth render` carry theirs (from their start)",
+  "message": "[TMP]/target.wav: the notes it plays are unknown, and every candidate plays them",
+  "schema": "enth.error/1"
+}

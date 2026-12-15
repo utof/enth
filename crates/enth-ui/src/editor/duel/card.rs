@@ -158,6 +158,11 @@ pub fn show(duel: &mut Duel, ui: &mut Ui, t: &Theme, rect: Rect, out: &mut Inten
             .max_rect(inner)
             .layout(Layout::top_down(Align::Min)),
     );
+    // The floating bar gets a lane of its own while the card scrolls (the room a solid bar would take), so it never
+    // covers the end of a full-width line (lane UIP's fix in the Create panel, here by lane UIL); a card that fits
+    // reserves nothing.
+    let bar = &mut col.spacing_mut().scroll;
+    bar.floating_allocated_width = bar.bar_inner_margin + bar.bar_width + bar.bar_outer_margin;
     let shown = ScrollArea::vertical()
         .id_salt("enth.duel.scroll")
         .auto_shrink([false, false])

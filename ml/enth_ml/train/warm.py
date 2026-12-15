@@ -63,15 +63,19 @@ def load_source(path: str | pathlib.Path) -> tuple[dict, dict]:
     return state, info
 
 
-def label_prior(shards: list[tuple[pathlib.Path, int]], layout: L.Layout, max_shards: int = 64, seed: int = 0) -> dict:
+def label_prior(shards: list[tuple[pathlib.Path, int]], layout: L.Layout, max_shards: int = 64, seed: int = 0, pad=None) -> dict:
     """The masked mean of the training labels per entry, from up to ``max_shards`` shards picked by ``seed`` (the same
-    pick as the standardisation's). ``mean`` [W] (NaN where no sample's mask keeps the entry) and ``count`` [W]."""
+    pick as the standardisation's). ``mean`` [W] (NaN where no sample's mask keeps the entry) and ``count`` [W].
+
+    ``pad``: a ``ds1`` shard among ``shards`` is widened as the loader widens it, so its appended entries count where
+    the pad's mask keeps them (a new module off, an MSEG route into an old destination absent). With ``ds1`` and
+    ``ds2`` parts mixed, ``shards`` is the first epoch's draw (the loop passes it), so the prior follows the share."""
     pick = np.random.default_rng([seed, 7]).permutation(len(shards))[:max_shards]
     s = np.zeros(layout.width, dtype=np.float64)
     n = np.zeros(layout.width, dtype=np.float64)
     samples = 0
     for i in pick:
-        a = read_shard(shards[i][0], ("label", "mask"))
+        a = read_shard(shards[i][0], ("label", "mask"), pad=pad)
         if a["label"].shape[1] != layout.width:
             raise ValueError(f"{shards[i][0]}: labels {a['label'].shape[1]} wide, the layout is {layout.width}")
         m = a["mask"].astype(np.float64)
@@ -88,7 +92,7 @@ def prior_bias(layout: L.Layout, prior: dict) -> tuple[np.ndarray, list[str]]:
     (their bias is 0: a value of 0.5, an even logit).
 
     Continuous and depth entries: the logit of the mean value. Structure and presence: the logit of the rate.
-    A categorical group: the log of each item's share, centred on the group."""
+    A categorical group or an interval-class group: the log of each item's share, centred on the group."""
     mean, count = np.asarray(prior["mean"], dtype=np.float64), np.asarray(prior["count"], dtype=np.float64)
     bias = np.zeros(layout.width, dtype=np.float64)
     unseen = [layout.entries[i] for i in range(layout.width) if not count[i] > 0]
@@ -97,7 +101,7 @@ def prior_bias(layout: L.Layout, prior: dict) -> tuple[np.ndarray, list[str]]:
     for kind in ("continuous", "depth", "structure", "presence"):
         idx = layout.indices(kind)
         bias[idx] = np.log(p[idx] / (1.0 - p[idx]))
-    for _, a, b in layout.groups:
+    for a, b in [(a, b) for _, a, b in layout.groups] + [(a, b) for _, a, b, _ in layout.classes]:
         if seen[a:b].all():
             logp = np.log(np.clip(mean[a:b], PRIOR_FLOOR, 1.0))
             bias[a:b] = logp - logp.mean()
@@ -163,13 +167,14 @@ def warm_start(model: torch.nn.Module, src_model: dict, src_layout: L.Layout, la
     return rec
 
 
-def init_run(model: torch.nn.Module, path: str | pathlib.Path, layout: L.Layout, train_shards, stats_shards: int, seed: int, log=print) -> tuple[dict, dict]:
+def init_run(model: torch.nn.Module, path: str | pathlib.Path, layout: L.Layout, train_shards, stats_shards: int, seed: int, log=print, pad=None) -> tuple[dict, dict]:
     """Warm-start ``model`` from the checkpoint at ``path``; returns ``run.json``'s ``init_from`` record and the
-    checkpoint's standardisation statistics (which the run then uses as its own)."""
+    checkpoint's standardisation statistics (which the run then uses as its own). ``pad``: the training set's
+    (``label_prior``)."""
     state, info = load_source(path)
     src_layout = L.of_checkpoint(state)
     new = [n for n in layout.entries if n not in src_layout.index_of()]
-    prior = label_prior(train_shards, layout, stats_shards, seed) if new else None
+    prior = label_prior(train_shards, layout, stats_shards, seed, pad) if new else None
     rec = warm_start(model, state["model"], src_layout, layout, prior)
     stats = {k: np.asarray(v) for k, v in state["stats"].items()}
     c = rec["counts"]

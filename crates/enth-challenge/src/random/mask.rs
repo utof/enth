@@ -46,11 +46,12 @@
 //!   always a nuisance.
 //! - **Mode-dependent parameters** ([`Dead::NotMode`]): `dist.bits` outside `bitcrush`, `dist.rate` outside
 //!   `downsample`, `dist.oversample` in those two modes; an MSEG's loop points outside `sustain_loop`, its last used
-//!   point's curve unless the shape loops and that point sits before 100 %, and its `velocity` when global.
+//!   point's curve unless the shape loops and that point sits before 100 %, and its `velocity` when global; the
+//!   levels of lane VOX's hidden `vocal` in its `cascade` structure.
 //!   **Tempo sync:** `rate` (chorus) and `length` (MSEG) are dead while `sync` is on ([`Dead::Synced`]), `beats`
 //!   while it is off ([`Dead::Unsynced`]).
 //! - **An effect at `mix` 0 %** with no route on its mix returns its input, so everything but the mix is dead
-//!   ([`Dead::Dry`]): `dist`, `comb`, `formant`, `ott`, `chorus`.
+//!   ([`Dead::Dry`]): `dist`, `comb`, `formant`, `ott`, `chorus` (and the hidden `vocal`).
 //! - **`comb.keytrack`** is `svf.keytrack`'s case: without two notes an octave apart it equals a `semi` move.
 //! - **MSEG points:** those beyond `points` are dead ([`Dead::BeyondPoints`]). So are those the phrase ends before
 //!   reaching ([`Dead::BeyondPhrase`]): an unsynced shape from phase 0 with no route on its length has covered at
@@ -71,7 +72,8 @@ use std::collections::BTreeMap;
 
 use enth_patch::catalogue::{
     AdsrParam, ChorusParam, DistMode, DistParam, GlideMode, LfoParam, MSEG_POINT_BASE, MSEG_POINTS,
-    MsegMode, MsegParam, MsegScope, OscParam, VoiceMode, VoiceParam, Warp, Wave, WtParam,
+    MsegMode, MsegParam, MsegScope, OscParam, VocalParam, VocalStructure, VoiceMode, VoiceParam,
+    Warp, Wave, WtParam,
 };
 use enth_patch::{
     ModSource, ModuleId, ModuleInstance, ModuleKind, ParamAddr, Patch, RouteAddr, Section, Target,
@@ -508,6 +510,18 @@ fn module_visibility(
             _ if dry() => Visibility::Dead(Dead::Dry),
             _ => Visibility::Observable,
         },
+        // Lane VOX's hidden `vocal` (no layout slot, never generated): as `formant`, and its levels are the parallel
+        // bank's weights, so the cascade never reads them.
+        ModuleKind::Vocal => {
+            let cascade = VocalStructure::from_value(m.values[VocalParam::Structure.index()])
+                == Some(VocalStructure::Cascade);
+            match key {
+                "mix" => Visibility::Observable,
+                _ if dry() => Visibility::Dead(Dead::Dry),
+                "level1" | "level2" | "level3" if cascade => Visibility::Dead(Dead::NotMode),
+                _ => Visibility::Observable,
+            }
+        }
         ModuleKind::Ott => match key {
             "mix" => Visibility::Observable,
             _ if dry() => Visibility::Dead(Dead::Dry),
@@ -528,14 +542,24 @@ fn module_visibility(
         }
         // Modulators are classified by `modulator_visibility`. The four S2a kinds without a slot in layout 2
         // (`phaser`, `eq`, `delay`, `ladder`) keep the placeholder: every parameter counts as observable until
-        // layout 3 gives them rules.
+        // layout 3 gives them rules. So does lane SPC's hidden `spectrum` (no generator draws it), and lane SAF's
+        // hidden `safety`: random patches never hold it.
         ModuleKind::Adsr
         | ModuleKind::Lfo
         | ModuleKind::Mseg
         | ModuleKind::Phaser
         | ModuleKind::Eq
         | ModuleKind::Delay
-        | ModuleKind::Ladder => Visibility::Observable,
+        | ModuleKind::Ladder
+        // Lane WID's hidden kinds: never drawn by a generator, the same placeholder; lane SAF's `safety` too.
+        | ModuleKind::Width
+        | ModuleKind::ReverbSend
+        | ModuleKind::DelaySend
+        | ModuleKind::Spectrum
+        | ModuleKind::Safety
+        | ModuleKind::Glottis
+        // Lane SNP's hidden `partials`: the same placeholder.
+        | ModuleKind::Partials => Visibility::Observable,
     }
 }
 

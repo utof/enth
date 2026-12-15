@@ -32,7 +32,13 @@
 //!   polls the same flag between chunks, and the pool stops within one render.
 //! - **The k-NN bank** (`enth-bank-v1.bin`) is looked for beside the plugin's binary, then in
 //!   `$ENTH_MODELS_DIR` or `<Documents>/enth/Models/` ([`bank_paths`]); a missing or refused bank means the job runs on
-//!   the heuristic and the templates, and its notes say so.
+//!   the heuristic and the templates, and its notes say so. **The S2a bank** (`enth-bank-v2.bin`, `ENTHBANK` format
+//!   2, lane BNK; lane CRE, S2b) is looked for in the same places ([`s2a_bank_paths`]) and loaded beside it: its
+//!   neighbours join the starts after the first bank's (`Portfolio::build_with`); a missing or refused file means
+//!   the job runs on the first bank alone, and the notes say so.
+//! - **The two modes** (lane CRE, S2b): the job's `CreateSettings::mode` picks `CreateMode::cfg` (flash, today's
+//!   create; or quality, the same job to 128,000 renders) and its clock's cap (`CreateMode::max_seconds`: 5 minutes
+//!   in flash, 15 in quality). A cancel stops either at once, and the last post holds the best candidates so far.
 //! - **The proposal model** (R3b, lane `PUIb`, [`model`]): any `enth-model-*.bin` in the same two folders, chosen
 //!   deterministically, parsed once on this thread and kept between jobs until its folder's model files change. Per
 //!   job, after the intake and inside the job's clock, `Model::propose` gives the starts that join the portfolio after
@@ -73,10 +79,10 @@ use enth_session::create::{
 };
 use enth_solver::create::guard::{ClipGuard, GuardCfg, METRIC_ROBUST_GUARD};
 use enth_solver::create::{
-    Candidate, CreateCfg, CreateJob, CreateResult, CreateStop, Inputs, ModelProposals, Portfolio,
-    Provenance, Target, Template,
+    Candidate, CreateJob, CreateResult, CreateStop, Inputs, ModelProposals, Portfolio, Provenance,
+    Target, Template,
 };
-use enth_solver::nearest::Bank;
+use enth_solver::nearest::{self, Bank, v2};
 use enth_solver::robust::RobustMetricTarget;
 use enth_solver::search::MetricTarget;
 use parking_lot::{Condvar, Mutex};
@@ -86,6 +92,8 @@ use crate::presets::{Environment, Os, SystemEnv, documents_dir};
 
 /// The k-NN bank's file name (`cargo xtask bank` writes it; docs/r3.md, "The bank").
 pub const BANK_FILE: &str = "enth-bank-v1.bin";
+/// The S2a bank's file name (`cargo xtask bank --format 2` writes it; docs/r3.md, "The S2a bank"; lane CRE).
+pub const S2A_BANK_FILE: &str = "enth-bank-v2.bin";
 /// The objective a job scores with: lane OBJ's robust distance (docs/r3.md, "The robust objective") with lane CRO's
 /// pitch guard (`logmel-pool85-robust-guard/1`; docs/r3.md, "The pitch guard"), since
 /// 2026-11-30. It was the robust distance alone ([`METRIC_ROBUST`]) since main merged OBJ.
@@ -248,6 +256,52 @@ pub fn load_bank(paths: &[PathBuf]) -> (Option<(Bank, PathBuf)>, Vec<String>) {
             } else {
                 looked.join(", ")
             }
+        ));
+    }
+    (None, notes)
+}
+
+/// Where the S2a bank is looked for (lane CRE): the first bank's places with its own file name ([`S2A_BANK_FILE`]),
+/// in the same order.
+pub fn s2a_bank_paths(bank_paths: &[PathBuf]) -> Vec<PathBuf> {
+    bank_paths
+        .iter()
+        .map(|p| p.with_file_name(S2A_BANK_FILE))
+        .collect()
+}
+
+/// The S2a bank (`ENTHBANK` format 2) at the first of `paths` that holds a file, with notes on what was found or
+/// refused (lane CRE). A file in another format, or one the reader refuses, is passed over with a note; none means
+/// the job runs on the first bank alone.
+pub fn load_s2a_bank(paths: &[PathBuf]) -> (Option<(v2::Bank, PathBuf)>, Vec<String>) {
+    let mut notes = Vec::new();
+    for path in paths {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        let parsed = match nearest::format_of(&bytes) {
+            Ok(v2::FORMAT) => v2::Bank::parse(&bytes),
+            Ok(f) => {
+                notes.push(format!(
+                    "the S2a bank {} was refused (bank format {f}, not {}): running without its neighbours",
+                    path.display(),
+                    v2::FORMAT
+                ));
+                continue;
+            }
+            Err(e) => Err(e),
+        };
+        match parsed {
+            Ok(bank) => return (Some((bank, path.clone())), notes),
+            Err(e) => notes.push(format!(
+                "the S2a bank {} was refused ({e}): running without its neighbours",
+                path.display()
+            )),
+        }
+    }
+    if notes.is_empty() {
+        notes.push(format!(
+            "no S2a bank ({S2A_BANK_FILE}) found: the starts hold no S2a neighbours"
         ));
     }
     (None, notes)
@@ -1001,10 +1055,8 @@ fn failed(code: &str, message: impl Into<String>, hint: impl Into<String>) -> Cr
 /// One job, from the file to its last post.
 fn run_job(inner: &Inner, run: &CreateRun, cancel: &AtomicBool, models: &mut model::Models) {
     let t0 = Instant::now();
-    let cap = run
-        .settings
-        .seconds
-        .clamp(0.001, enth_session::create::MAX_SECONDS);
+    let mode = run.settings.mode;
+    let cap = run.settings.seconds.clamp(0.001, mode.max_seconds());
     let id = run.id;
     let stopped = || cancel.load(Ordering::Acquire) || inner.quit.load(Ordering::Acquire);
     let late = || t0.elapsed().as_secs_f64() >= cap;
@@ -1066,6 +1118,16 @@ fn run_job(inner: &Inner, run: &CreateRun, cancel: &AtomicBool, models: &mut mod
     if let Some((_, path)) = &bank {
         notes.push(format!("k-NN bank: {}", path.display()));
     }
+    // Lane CRE: the S2a bank beside the first, by the same lookup.
+    let (s2a, s2a_notes) = load_s2a_bank(&s2a_bank_paths(&paths));
+    notes.extend(s2a_notes);
+    if let Some((b, path)) = &s2a {
+        notes.push(format!(
+            "S2a bank: {} ({} entries)",
+            path.display(),
+            b.len()
+        ));
+    }
     // The proposal model (lane PUIb): looked up and parsed on this thread, kept between jobs while its files stay.
     let dirs = inner
         .model_dirs
@@ -1078,6 +1140,19 @@ fn run_job(inner: &Inner, run: &CreateRun, cancel: &AtomicBool, models: &mut mod
     }
     notes.extend(found.notes.iter().cloned());
     notes.push(format!("objective: {OBJECTIVE}"));
+    // The job's settings, from the mode's (lane CRE): flash is today's create; quality the same job to its larger cap.
+    let mut ccfg = mode.cfg();
+    ccfg.k = run.settings.candidates;
+    ccfg.seed = run.settings.seed;
+    if let Some(budget) = run.settings.budget {
+        ccfg.budget = budget;
+    }
+    notes.push(format!(
+        "mode: {} (at most {} renders and {:.0} s)",
+        mode.id(),
+        ccfg.budget,
+        cap
+    ));
     inner.post(
         id,
         CreatePost::Intake(Box::new(
@@ -1096,7 +1171,7 @@ fn run_job(inner: &Inner, run: &CreateRun, cancel: &AtomicBool, models: &mut mod
     let proposed: Option<(&model::Loaded, ModelProposals, f64)> = match &found.model {
         Some(loaded) if !(stopped() || late()) => {
             let t = Instant::now();
-            let mp = loaded.model.propose(&intake, &target);
+            let mp = loaded.model.propose_with(&intake, &target, ccfg.joint);
             Some((loaded, mp, t.elapsed().as_secs_f64()))
         }
         _ => None,
@@ -1110,15 +1185,13 @@ fn run_job(inner: &Inner, run: &CreateRun, cancel: &AtomicBool, models: &mut mod
             .as_ref()
             .map_or(&[], |(_, mp, _)| mp.starts.as_slice()),
     };
-    let mut ccfg = CreateCfg {
-        k: run.settings.candidates,
-        seed: run.settings.seed,
-        ..CreateCfg::default()
-    };
-    if let Some(budget) = run.settings.budget {
-        ccfg.budget = budget;
-    }
-    let portfolio = Portfolio::build(&target, &analysis, &inputs, &ccfg);
+    let portfolio = Portfolio::build_with(
+        &target,
+        &analysis,
+        &inputs,
+        s2a.as_ref().map(|(b, _)| b),
+        &ccfg,
+    );
     let mut job = match CreateJob::new(&target, &analysis, portfolio, &ccfg) {
         Ok(j) => j,
         Err(e) => {
@@ -1179,7 +1252,10 @@ fn run_job(inner: &Inner, run: &CreateRun, cancel: &AtomicBool, models: &mut mod
         }
     }
     if job.result().stop == CreateStop::Cancelled {
-        end_notes.push(stop_note(stopped()));
+        end_notes.push(match mode {
+            enth_solver::create::CreateMode::Quality => quality_stop_note(stopped()),
+            enth_solver::create::CreateMode::Flash => stop_note(stopped()),
+        });
     }
     let result = job.result();
     if let Some((loaded, mp, seconds)) = &proposed {
@@ -1234,6 +1310,16 @@ fn stop_note(cancelled: bool) -> String {
         "cancelled".to_owned()
     } else {
         "stopped at the time cap".to_owned()
+    }
+}
+
+/// [`stop_note`] in a quality run (lane CRE): a stop there is the normal way to end it early, and it keeps the best
+/// candidates so far.
+fn quality_stop_note(cancelled: bool) -> String {
+    if cancelled {
+        "stopped: the candidates are the best so far".to_owned()
+    } else {
+        "stopped at the time cap: the candidates are the best so far".to_owned()
     }
 }
 

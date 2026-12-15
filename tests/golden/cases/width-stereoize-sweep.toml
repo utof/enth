@@ -1,0 +1,26 @@
+description = "Lane WID width: a mono saw stereoized (stereoize 100 %, high width 150 %, low width 0 %), its crossover swept by a global triangle LFO at 0.5 Hz over 40 % of its range and stepped from 120 to 600 Hz by automation at 0.8 s. Guards the fixed-seed velvet decorrelator, the per-sample coefficient ramps of a modulated crossover and the gain ramps."
+sample_rate = 48000
+seconds = 1.6
+
+[source]
+kind = "patch"
+notes = [{ key = 45, velocity = 1.0, on_s = 0.0, off_s = 1.4 }]
+
+automation = [
+    { time_s = 0.8, addr = "width1.crossover", value = 600.0 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1", polyphony = 8 }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 50 } },
+    { id = "lfo1", kind = "lfo", params = { shape = "triangle", rate = 0.5, scope = "global" } },
+]
+fx = [{ id = "width1", kind = "width", params = { crossover = 120, low_width = 0, high_width = 150, stereoize = 100 } }]
+routes = [
+    { src = "lfo1", dst = "width1.crossover", depth = 40.0 },
+]

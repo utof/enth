@@ -10,6 +10,7 @@ mod agent_eval;
 mod bank;
 mod bench;
 mod bundle;
+mod cost;
 mod ear;
 mod engine;
 mod golden;
@@ -175,7 +176,9 @@ const USAGE: &str = "usage: cargo xtask <command>
   gr3-run --arm A|B|C|D [options]   GR3's four arms over a held-out set of content/gr3/ (wall-clock or render
                                     budget); test runs append to content/gr3/runs.jsonl (R3 lane EVK, docs/gr3.md)
   gr3-report [--run R | --a R --b R] GR3's clause-1 endpoints and decision from content/gr3/runs.jsonl (lane EVK)
-  bank [options]                    (not built yet: R3 lane TP) build the k-NN retrieval bank (drives `enth-datagen bank`)
+  bank [options]                    the k-NN retrieval bank (drives `enth-datagen bank`): format 1 (generator v1, lane
+                                    TP) by default, `--format 2` the S2a bank drawn from ds2 (lane BNK); `bank check`
+                                    and `bank probe` read either format (docs/r3.md)
   ear-check [options]               GR4's mechanical half (docs/ear.md): the ear games deterministic (golden digests),
                                     audible, solvable, without leaks (bias bots at chance), staircases simulated;
                                     --strict hardens the ladder checks, --help lists the options (R4 lane ECK)
@@ -186,6 +189,8 @@ const USAGE: &str = "usage: cargo xtask <command>
   golden --challenges [--only <c>]  the golden challenges of tests/golden/challenges (same flags; --update only adds
                                     pins, a pinned result changes with its scorer id; R1/S1 lane GC)
   bench [-p <pkg>] [--bench <name>] gungraun instruction budgets (default package enth-engine; alias: budget)
+  cost [--write] [--from F] [--save F] the CPU budget table: instructions per module kind and per reference patch at
+                                    16 voices (callgrind; docs/dsp/cost.md; --write updates the page; lane SAF)
   agent-eval [--dry-run] [...]      the agent-eval harness: agents design sounds with `enth` (--dry-run: scripted fake
                                     agent, no model call; a real run needs --confirm-spend); see `agent-eval --help`
 
@@ -223,6 +228,7 @@ fn main() -> ExitCode {
         Some("wasm-hash") => engine::wasm_hash(&args[1..]),
         Some("golden") => golden::golden(&args[1..]),
         Some("bench" | "budget") => bench::bench(&args[1..]),
+        Some("cost") => cost::cost(&args[1..]),
         Some("agent-eval") => agent_eval::agent_eval(&args[1..]),
         _ => Err(USAGE.to_owned()),
     };

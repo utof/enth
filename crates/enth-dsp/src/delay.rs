@@ -346,8 +346,46 @@ impl Delay {
 
     /// Process one block in place: `left` and `right` hold the input and get `input + mix·echo`.
     pub fn process(&mut self, p: &BlockParams, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
+        self.run::<false>(p, None, &[1.0; BLOCK], false, left, right);
+    }
+
+    /// A send (lane WID, `docs/dsp/send.md`): the loop is fed with `send` (left, right: a pre-delayed copy of the dry
+    /// signal) while `left` and `right` hold the dry signal and get `dry + (mix·echo)·duck`, `duck` being the ducker's
+    /// gain per frame; with `duck_feedback` the returning repeats are scaled by it too (`soft_clip(feedback·duck·e)`,
+    /// as Bitwig's Delay+ ducks its feedback). With the send equal to the dry signal and `duck` all exactly 1 this is
+    /// [`Delay::process`], bit for bit (`x·1` is `x`). An idle core with a silent send leaves the dry signal alone.
+    pub fn process_send(
+        &mut self,
+        p: &BlockParams,
+        send: (&[f32; BLOCK], &[f32; BLOCK]),
+        duck: &[f32; BLOCK],
+        duck_feedback: bool,
+        left: &mut [f32; BLOCK],
+        right: &mut [f32; BLOCK],
+    ) {
+        self.run::<true>(p, Some(send), duck, duck_feedback, left, right);
+    }
+
+    /// The loop of [`Delay::process`] (`SEND = false`: the input is `left`/`right`, no duck; the compiler drops every
+    /// send term) and of [`Delay::process_send`].
+    #[inline(always)]
+    fn run<const SEND: bool>(
+        &mut self,
+        p: &BlockParams,
+        send: Option<(&[f32; BLOCK], &[f32; BLOCK])>,
+        duck: &[f32; BLOCK],
+        duck_feedback: bool,
+        left: &mut [f32; BLOCK],
+        right: &mut [f32; BLOCK],
+    ) {
+        let (send_l, send_r): (&[f32; BLOCK], &[f32; BLOCK]) = match send {
+            Some((l, r)) if SEND => (l, r),
+            _ => (&*left, &*right),
+        };
+        let send_l = *send_l;
+        let send_r = *send_r;
         if self.s.idle {
-            if left.iter().all(|x| *x == 0.0) && right.iter().all(|x| *x == 0.0) {
+            if send_l.iter().all(|x| *x == 0.0) && send_r.iter().all(|x| *x == 0.0) {
                 return;
             }
             self.wake(p);
@@ -427,11 +465,14 @@ impl Delay {
             s.hc[1] = er + v;
 
             // What returns, and what is written.
-            let fb = fb0 + d_fb * r;
+            let mut fb = fb0 + d_fb * r;
+            if SEND && duck_feedback {
+                fb *= duck[i];
+            }
             let rl = soft_clip(fb * el);
             let rr = soft_clip(fb * er);
-            let xl = sanitize(left[i]);
-            let xr = sanitize(right[i]);
+            let xl = sanitize(send_l[i]);
+            let xr = sanitize(send_r[i]);
             let c = pp0 + d_pp * r;
             let (il, ir) = if c == 0.0 {
                 (xl + rl, xr + rr)
@@ -454,8 +495,13 @@ impl Delay {
             // The output.
             if write_out {
                 let m = m0 + d_m * r;
-                left[i] += m * el;
-                right[i] += m * er;
+                if SEND {
+                    left[i] += (m * el) * duck[i];
+                    right[i] += (m * er) * duck[i];
+                } else {
+                    left[i] += m * el;
+                    right[i] += m * er;
+                }
             }
         }
 

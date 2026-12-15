@@ -152,6 +152,11 @@ fn find_enth_chunk(bytes: &[u8]) -> Option<&[u8]> {
     None
 }
 
+/// The `enth` chunk in the first bytes of a WAV (`enth render` writes it before `data`), if it parses.
+pub fn meta_of(head: &[u8]) -> Option<WavMeta> {
+    find_enth_chunk(head).and_then(|j| serde_json::from_slice::<WavMeta>(j.trim_ascii_end()).ok())
+}
+
 /// Read a WAV. The error text says what was wrong.
 pub fn decode(bytes: &[u8]) -> Result<Decoded, String> {
     let reader = hound::WavReader::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;

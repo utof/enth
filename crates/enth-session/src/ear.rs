@@ -45,6 +45,7 @@ pub const MAX_SEED: u64 = enth_music::ear::MAX_SEED;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EarRunId(pub u64);
 
+pub use enth_challenge::ear::scorers::{ValueKey, ValueScale};
 pub use enth_challenge::model::EarSpec;
 
 /// What a run is asked for (the F1e review's M3 and should-fix S3): **the one ear spec** (`enth-music`'s `EarSpec`,
@@ -132,6 +133,8 @@ impl EarExample {
 pub enum EarKey {
     /// The index of the right option.
     Choice(u8),
+    /// The right value, the scale its error is measured on and the tolerance (`ear-value/1`; lane EUI, additive).
+    Value(ValueKey),
 }
 
 /// What the player answered.
@@ -140,6 +143,76 @@ pub enum EarKey {
 pub enum EarAnswer {
     /// The index of the option picked.
     Choice(u8),
+    /// A value set on a slider, as its `f32` bits so the type stays `Eq` ([`EarAnswer::value`], [`EarAnswer::as_value`];
+    /// lane EUI, additive).
+    ValueBits(u32),
+}
+
+impl EarAnswer {
+    /// A value answer (a slider estimate).
+    #[must_use]
+    pub fn value(value: f32) -> Self {
+        EarAnswer::ValueBits(value.to_bits())
+    }
+
+    /// The value of a value answer.
+    #[must_use]
+    pub fn as_value(&self) -> Option<f32> {
+        match self {
+            EarAnswer::ValueBits(bits) => Some(f32::from_bits(*bits)),
+            EarAnswer::Choice(_) => None,
+        }
+    }
+}
+
+/// The slider of a value question (a slider estimate: "the attack?", "the cutoff?"): what it is called, its unit and
+/// its range, in thousandths so the type stays `Eq` (lane EUI, additive).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EarSlider {
+    /// What the slider sets, in the editor's own knob name ("Cutoff").
+    pub name: String,
+    /// The unit after the value ("Hz", "ms").
+    pub unit: String,
+    /// The low end, in thousandths of the unit.
+    pub min_milli: i64,
+    /// The high end, in thousandths of the unit.
+    pub max_milli: i64,
+    /// The slider is logarithmic (a frequency, a time); its low end is then above 0.
+    pub log: bool,
+}
+
+impl EarSlider {
+    /// A slider called `name` from `min` to `max` in `unit`.
+    #[must_use]
+    pub fn new(
+        name: impl Into<String>,
+        unit: impl Into<String>,
+        min: f32,
+        max: f32,
+        log: bool,
+    ) -> Self {
+        let milli = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+        EarSlider {
+            name: name.into(),
+            unit: unit.into(),
+            min_milli: milli(min),
+            max_milli: milli(max),
+            log,
+        }
+    }
+
+    /// The low end.
+    #[must_use]
+    pub fn min(&self) -> f32 {
+        (self.min_milli as f64 / 1000.0) as f32
+    }
+
+    /// The high end.
+    #[must_use]
+    pub fn max(&self) -> f32 {
+        (self.max_milli as f64 / 1000.0) as f32
+    }
 }
 
 /// One question as the shell posts it ([`EarPost::Ready`]): the labels the generator gave, the clips it rendered and
@@ -156,6 +229,11 @@ pub struct EarQuestion {
     pub examples: Vec<EarExample>,
     /// The right answer; hidden from the read model until the question is answered.
     pub key: EarKey,
+    /// The slider of a value question ([`EarQuestion::value`]); `None` for a choice.
+    pub slider: Option<EarSlider>,
+    /// Words about the sound, shown with the answer in the replay ("Cutoff moved 4 steps up"); hidden from the read
+    /// model until the question is answered. Empty for none ([`EarQuestion::about`]).
+    pub about: String,
 }
 
 impl EarQuestion {
@@ -167,7 +245,30 @@ impl EarQuestion {
             options,
             examples: Vec::new(),
             key: EarKey::Choice(key),
+            slider: None,
+            about: String::new(),
         }
+    }
+
+    /// A slider-estimate question (lane EUI, additive): the player sets `slider`, and the answer is right within the
+    /// key's tolerance on its scale (`enth-challenge`'s `ear-value/1`).
+    #[must_use]
+    pub fn value(skill: impl Into<String>, slider: EarSlider, key: ValueKey) -> Self {
+        EarQuestion {
+            skill: skill.into(),
+            options: Vec::new(),
+            examples: Vec::new(),
+            key: EarKey::Value(key),
+            slider: Some(slider),
+            about: String::new(),
+        }
+    }
+
+    /// With words about the sound for the replay (shown only once the question is answered).
+    #[must_use]
+    pub fn about(mut self, about: impl Into<String>) -> Self {
+        self.about = about.into();
+        self
     }
 
     /// With the clips the shell rendered.
@@ -178,15 +279,32 @@ impl EarQuestion {
     }
 
     fn check(&self) -> Result<(), EarError> {
-        if !(2..=MAX_OPTIONS).contains(&self.options.len()) {
-            return Err(EarError::BadPost("a question needs 2 to 12 options"));
-        }
         if self.examples.len() > MAX_EXAMPLES {
             return Err(EarError::BadPost("a question renders at most 8 clips"));
         }
-        let EarKey::Choice(key) = self.key;
-        if usize::from(key) >= self.options.len() {
-            return Err(EarError::BadPost("the key is not one of the options"));
+        match self.key {
+            EarKey::Choice(key) => {
+                if !(2..=MAX_OPTIONS).contains(&self.options.len()) {
+                    return Err(EarError::BadPost("a question needs 2 to 12 options"));
+                }
+                if usize::from(key) >= self.options.len() {
+                    return Err(EarError::BadPost("the key is not one of the options"));
+                }
+            }
+            EarKey::Value(key) => {
+                let Some(slider) = &self.slider else {
+                    return Err(EarError::BadPost("a value question needs a slider"));
+                };
+                if !self.options.is_empty() {
+                    return Err(EarError::BadPost("a value question has no options"));
+                }
+                if slider.min_milli >= slider.max_milli || (slider.log && slider.min_milli <= 0) {
+                    return Err(EarError::BadPost("the slider's range is empty"));
+                }
+                if key.scale.error(key.target(), key.target()).is_none() {
+                    return Err(EarError::BadPost("the scale cannot measure the key"));
+                }
+            }
         }
         Ok(())
     }
@@ -327,6 +445,10 @@ pub struct EarQuestionView {
     pub key: Option<EarKey>,
     /// Whether the answer was right, once given.
     pub correct: Option<bool>,
+    /// The slider of a value question (lane EUI, additive); `None` for a choice.
+    pub slider: Option<EarSlider>,
+    /// Words about the sound, **only once the question is answered** (lane EUI, additive); empty for none.
+    pub about: String,
 }
 
 /// The Ear view's read model ([`EarEdit::ear`]), rebuilt on every call.
@@ -638,6 +760,8 @@ impl EarEdit for Session {
                 chosen: judged.map(|r| r.answer),
                 key: judged.map(|r| r.key),
                 correct: judged.map(|r| r.correct),
+                slider: q.slider.clone(),
+                about: judged.map(|_| q.about.clone()).unwrap_or_default(),
             }
         });
         Some(EarView {
@@ -698,18 +822,36 @@ impl EarEdit for Session {
         if run.phase == EarPhase::Answered {
             return Err(EarError::AlreadyAnswered { item });
         }
-        let EarAnswer::Choice(picked) = answer;
-        if usize::from(picked) >= options {
-            return Err(EarError::BadAnswer("the option does not exist"));
-        }
-        let EarKey::Choice(right) = key;
+        let correct = match (answer, key) {
+            (EarAnswer::Choice(picked), EarKey::Choice(right)) => {
+                if usize::from(picked) >= options {
+                    return Err(EarError::BadAnswer("the option does not exist"));
+                }
+                picked == right
+            }
+            (EarAnswer::ValueBits(bits), EarKey::Value(right)) => {
+                // `ear-value/1`: right when the error on the key's scale is within its tolerance.
+                let error = right
+                    .scale
+                    .error(right.target(), f32::from_bits(bits))
+                    .ok_or(EarError::BadAnswer(
+                        "the value cannot be measured on its scale",
+                    ))?;
+                error <= right.tolerance()
+            }
+            _ => {
+                return Err(EarError::BadAnswer(
+                    "the answer is not of the question's kind",
+                ));
+            }
+        };
         let at = run.stamp(at_ms);
         let result = EarItemResult {
             item,
             skill: skill.clone(),
             answer,
             key,
-            correct: picked == right,
+            correct,
             response_ms: at.saturating_sub(run.opened_ms),
         };
         run.results.push(result.clone());

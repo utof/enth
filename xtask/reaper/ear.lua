@@ -1,4 +1,6 @@
--- ear (lane SKE, F2e): the two skeleton ear games played through the plugin's minimal Ear panel, with real X events
+-- ear (lane SKE, F2e; lane EUI moved the click points to its Ear column and the two log markers its one-question
+-- runs and replay clips changed, and has not run the scenario since): the two skeleton ear games played through the
+-- plugin's Ear column, with real X events
 -- (xinput.py, under Xvfb only), **the transport stopped**. Needs a bundle built with the `ear` feature
 -- (`cargo xtask reaper-test --features ear`). The project starts from Init (a fresh instance).
 -- Phase `play` (REAPER's defaults: "Run FX when stopped" on). Checks:
@@ -31,14 +33,14 @@ local POINTS = {
   ear = { 490, 28 },
   -- With the Create entry in the header too (a bundle built with `create`: ENTH_EAR_BESIDE_CREATE).
   ear_beside_create = { 429, 28 },
-  spot = { 900, 132 },
-  stacks = { 900, 160 },
-  close_game = { 1140, 104 },
-  play_first = { 875, 132 },
-  play_b = { 925, 132 },
-  stop_two = { 980, 132 },
-  option_first = { 872, 160 },
-  next = { 880, 205 },
+  spot = { 900, 194 },
+  stacks = { 900, 222 },
+  close_game = { 1140, 132 },
+  play_first = { 875, 194 },
+  play_b = { 925, 194 },
+  stop_two = { 980, 194 },
+  option_first = { 872, 222 },
+  next = { 880, 250 },
 }
 local LOG = os.getenv("ENTH_EAR_LOG")
 local CRASHES = os.getenv("ENTH_CRASH_DIR")
@@ -192,7 +194,9 @@ safe(function()
                 check("stacks-judged", judged, judged and ("judged at once: " .. tostring(line))
                   or "no judged answer in the ear log")
                 click("next")
-                wait_until(function() return state_is('"phase":"asking"', '"item":1') end, 10, 0.2, function(moved)
+                -- Lane EUI: an item is a one-question run, so the next question is a new run asking (the newest state was
+                -- `answered` until the click).
+                wait_until(function() return state_is('"phase":"asking"', '"game":5') end, 10, 0.2, function(moved)
                   check("stacks-next", moved, moved and "question 2 is asked" or "the run did not move on")
                   click("close_game")
                   wait_until(function() return state_is('"run":false') end, 10, 0.2, function(closed)
@@ -200,7 +204,7 @@ safe(function()
                     click("spot")
                     local t_spot = reaper.time_precise()
                     wait_until(function()
-                      return state_is('"phase":"asking"', '"game":1', '"clips":["A","B"]')
+                      return state_is('"phase":"asking"', '"game":1', '"clips":["A","B"')
                     end, 30, 0.2, function(spot)
                       check("spot-prepared", spot, spot
                         and string.format("Spot the change asks, with A and B, %.1f s after the click", reaper.time_precise() - t_spot)

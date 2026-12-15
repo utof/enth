@@ -1088,3 +1088,310 @@ fn small_bank() -> enth_solver::nearest::Bank {
         entries,
     )
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The two modes, the S2a bank and a layout-2 model (lane CRE, S2b)
+
+/// An S2a bank (`ENTHBANK` format 2) of three template-1 patches near the tone: the pluck on template 1, then with
+/// `wt1` and with `dist1` on; each embedding its own render's, as the builder makes it.
+fn small_s2a_bank() -> enth_solver::nearest::v2::Bank {
+    use enth_analysis::descriptors::Want;
+    use enth_analysis::features::{FeatureCfg, FeatureExtractor};
+    use enth_analysis::{Describer, Descriptors};
+    use enth_patch::{ModuleId, Op, apply};
+    use enth_render::{Performance, RenderSpec, render};
+    use enth_solver::nearest::v2::{self, Entry, Header, Signature, Template};
+    use enth_solver::nearest::{EMBEDDING_VERSION, REF_NOTE, UNPITCHED, embed, reference_hz};
+
+    const SR: u32 = 22_050;
+    let perf = Performance::note(REF_NOTE, 0.8, 0.6, 1.0);
+    let spec = RenderSpec::new(SR, 3);
+    let cfg = FeatureCfg {
+        sample_rate: f64::from(SR),
+        ..FeatureCfg::default()
+    };
+    let template = Template::v2();
+    let mut fx = FeatureExtractor::new(cfg);
+    let mut describer = Describer::new(f64::from(SR));
+    let mut entries = Vec::new();
+    for (i, on) in [None, Some("wt1"), Some("dist1")].into_iter().enumerate() {
+        let mut p = template.patch().clone();
+        if let Some(id) = on {
+            apply(
+                &mut p,
+                Op::SetEnabled {
+                    id: ModuleId::new(id).unwrap(),
+                    enabled: true,
+                },
+            )
+            .unwrap();
+        }
+        let mid = render(&p, &perf, &spec).unwrap().mid();
+        let f = fx.extract(&mid);
+        let desc: Option<Descriptors> = describer
+            .describe_some(&mid, enth_solver::note_timing(&perf), Want::CORE)
+            .ok();
+        entries.push(Entry {
+            index: 10 + i as u64,
+            stratum: 0,
+            note: REF_NOTE,
+            pitch_cents: UNPITCHED,
+            signature: Signature::of(&p),
+            embedding: embed(
+                &f,
+                &cfg,
+                0.0,
+                reference_hz(desc.as_ref()),
+                f64::from(SR) / 2.0,
+            ),
+            delta: template.delta(&p).unwrap(),
+        });
+    }
+    v2::Bank::new(
+        Header {
+            ds2: 1,
+            template: 1,
+            layout: 2,
+            embedding: EMBEDDING_VERSION,
+            velocity: 0.8,
+            hold_s: 0.6,
+            duration_s: 1.0,
+            sample_rate: SR,
+            render_seed: 3,
+            stream: "s2/bank".to_owned(),
+            run_seed: 1,
+            weights: [60, 25, 15, 40],
+            holdout: Vec::new(),
+            template_sha256: template.sha256(),
+            layout_sha256: [0; 32],
+            exclusions_sha256: [0; 32],
+        },
+        entries,
+    )
+}
+
+/// A K = 8 layout-2 model (`ModelBuilder` on layout 2): a linear head on the mel's mean and the context, `wt1` on in
+/// every hypothesis and every other switchable module off.
+fn layout_2_model(s: &Scratch) -> String {
+    use enth_solver::propose::decode::OutputLayout;
+    use enth_solver::propose::pack::{ModelBuilder, OpCode, Val};
+    const KM: u32 = 8;
+    let layout = OutputLayout::v2();
+    let w = layout.width() as u32;
+    let mut b = ModelBuilder::new("cli-l2", KM as u16);
+    b.on_layout(&layout);
+    let g = b.node(OpCode::GlobalAvgPool, &[Val::MEL], &[]);
+    let g = b.node(OpCode::Reshape, &[g], &[3]);
+    let x = b.node(OpCode::Concat, &[g, Val::CONTEXT], &[0]);
+    let wt: Vec<f32> = (0..KM * w * 8)
+        .map(|i| ((i % 17) as f32 - 8.0) / 512.0 + 1.0 / 1024.0)
+        .collect();
+    let wt = b.tensor("hyp.w", &[KM * w, 8], &wt);
+    let mut bias: Vec<f32> = (0..KM * w).map(|i| 0.25 + (i % 7) as f32 / 14.0).collect();
+    for k in 0..KM as usize {
+        for e in layout.enables() {
+            bias[k * w as usize + e.offset] = if e.id.as_str() == "wt1" { 1.0 } else { -1.0 };
+        }
+    }
+    let bias = b.tensor("hyp.b", &[KM * w], &bias);
+    let h = b.node(OpCode::Linear, &[x, wt, bias], &[]);
+    let h = b.node(OpCode::Reshape, &[h], &[KM as i32, w as i32]);
+    let wc = b.tensor("conf.w", &[KM, 8], &[1.0 / 64.0; (KM * 8) as usize]);
+    let bc: Vec<f32> = (0..KM).map(|k| k as f32 / 8.0 + 0.5).collect();
+    let bc = b.tensor("conf.b", &[KM], &bc);
+    let c = b.node(OpCode::Linear, &[x, wc, bc], &[]);
+    b.output("hypotheses", h, &[KM, w]);
+    b.output("confidence", c, &[KM]);
+    let path = s.path("enth-model-cli-l2.bin");
+    std::fs::write(&path, b.build()).unwrap();
+    path
+}
+
+#[test]
+fn quality_mode_has_its_own_cap_and_clock_and_is_recorded() {
+    let s = Scratch::new("create_quality");
+    let wav = tone(&s);
+    let (_, out) = create(&[
+        "--target",
+        &wav,
+        "--mode",
+        "quality",
+        "--candidates",
+        "3",
+        "--budget",
+        "30",
+    ]);
+    assert_eq!(out.settings.mode.as_deref(), Some("quality"));
+    assert_eq!((out.cap_s, out.settings.budget), (900.0, 30));
+    // Without --budget, quality's cap is 128,000 renders (here stopped by a short clock: its best so far).
+    let o = run(&[
+        "create",
+        "--target",
+        &wav,
+        "--mode",
+        "quality",
+        "--candidates",
+        "2",
+        "--seconds",
+        "4",
+    ]);
+    if o.code == 0 {
+        let v = json(&o);
+        assert_eq!(v["settings"]["budget"], 128_000);
+        assert_eq!(v["stop"], "cancelled");
+        assert_eq!(v["cap_s"], 4.0);
+        let back: CreateOut = serde_json::from_value(v).unwrap();
+        assert!(back.best.is_some());
+    } else {
+        assert_eq!(json(&o)["error"], "time_cap", "{}", o.stdout);
+    }
+    // Flash writes no mode (the output is what it was before S2b); its clock stays at most 300 s, quality's 900.
+    let (_, flash) = create(&["--target", &wav, "--candidates", "2", "--budget", "8"]);
+    assert_eq!((flash.settings.mode.as_deref(), flash.cap_s), (None, 60.0));
+    assert_eq!(
+        json(&run(&["create", "--target", &wav, "--seconds", "600"]))["error"],
+        "bad_seconds"
+    );
+    let o = run(&[
+        "create",
+        "--target",
+        &wav,
+        "--mode",
+        "quality",
+        "--seconds",
+        "901",
+    ]);
+    assert_eq!(o.code, 2);
+    let v = json(&o);
+    assert_eq!(v["error"], "bad_seconds");
+    assert!(
+        v["message"].as_str().unwrap().contains("at most 900"),
+        "{v}"
+    );
+    assert_eq!(
+        json(&run(&["create", "--target", &wav, "--mode", "turbo"]))["error"],
+        "usage"
+    );
+}
+
+#[test]
+fn a_second_bank_of_format_2_adds_s2a_neighbours_after_the_first_banks() {
+    let s = Scratch::new("create_s2a_bank");
+    let wav = tone(&s);
+    let v1 = s.path("enth-bank-v1.bin");
+    std::fs::write(&v1, small_bank().to_bytes()).unwrap();
+    let v2 = s.path("enth-bank-v2.bin");
+    let s2a = small_s2a_bank();
+    std::fs::write(&v2, s2a.to_bytes()).unwrap();
+    // Either order: each file is read by its format.
+    for banks in [[&v1, &v2], [&v2, &v1]] {
+        let (_, out) = create(&[
+            "--target",
+            &wav,
+            "--candidates",
+            "3",
+            "--budget",
+            "40",
+            "--bank",
+            banks[0],
+            "--bank",
+            banks[1],
+        ]);
+        assert_eq!(out.settings.bank.as_ref().map(|b| b.entries), Some(5));
+        let b = out
+            .settings
+            .bank_s2a
+            .as_ref()
+            .expect("the S2a bank is recorded");
+        assert_eq!(
+            (
+                b.entries,
+                b.ds2,
+                b.template,
+                b.layout,
+                b.neighbours,
+                b.sha256.len()
+            ),
+            (3, 1, 1, 2, 16, 64)
+        );
+        let kinds: Vec<&str> = out
+            .starts
+            .iter()
+            .map(|st| match st.provenance {
+                CreateProvenanceOut::Knn { .. } => "knn",
+                CreateProvenanceOut::KnnS2a { .. } => "knn_s2a",
+                _ => "other",
+            })
+            .collect();
+        let last_knn = kinds.iter().rposition(|k| *k == "knn").unwrap();
+        let first_s2a = kinds.iter().position(|k| *k == "knn_s2a").unwrap();
+        assert!(last_knn < first_s2a, "{kinds:?}");
+        assert_eq!(kinds.iter().filter(|k| **k == "knn_s2a").count(), 3);
+    }
+    // The S2a bank alone, and a second file of one format.
+    let (_, out) = create(&[
+        "--target",
+        &wav,
+        "--candidates",
+        "2",
+        "--budget",
+        "20",
+        "--bank",
+        &v2,
+    ]);
+    assert!(out.settings.bank.is_none() && out.settings.bank_s2a.is_some());
+    assert!(
+        out.notes.iter().any(|n| n.contains("no first bank")),
+        "{:?}",
+        out.notes
+    );
+    let o = run(&["create", "--target", &wav, "--bank", &v2, "--bank", &v2]);
+    assert_eq!((o.code, json(&o)["error"].as_str()), (3, Some("bad_bank")));
+}
+
+#[test]
+fn a_layout_2_model_proposes_and_settings_model_names_its_layout_and_decode() {
+    let s = Scratch::new("create_model_l2");
+    let wav = tone(&s);
+    let model = layout_2_model(&s);
+    let (_, out) = create(&[
+        "--target",
+        &wav,
+        "--candidates",
+        "16",
+        "--budget",
+        "40",
+        "--model",
+        &model,
+    ]);
+    let m = out.settings.model.as_ref().expect("settings.model");
+    assert_eq!(
+        (m.id.as_str(), m.layout, m.decode.as_deref()),
+        ("cli-l2", Some(2), Some("scalar"))
+    );
+    let n = model_starts(&out);
+    assert!(n >= 1, "{:?}", m.dropped);
+    for st in &out.starts {
+        if matches!(st.provenance, CreateProvenanceOut::Model { .. }) {
+            assert!(
+                serde_json::to_string(&st.patch)
+                    .unwrap()
+                    .contains("\"wt1\""),
+                "a template-1 start"
+            );
+        }
+    }
+    // v0-b's layout (1) writes neither key: the exp-tiny fixture's record is what it was.
+    let (_, out) = create(&[
+        "--target",
+        &wav,
+        "--candidates",
+        "2",
+        "--budget",
+        "8",
+        "--model",
+        &exp_tiny(&s),
+    ]);
+    let m = out.settings.model.as_ref().unwrap();
+    assert_eq!((m.layout, m.decode.as_deref()), (None, None));
+}

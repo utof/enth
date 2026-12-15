@@ -176,3 +176,88 @@ fn a_bank_built_against_other_lists_is_refused() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("other exclusion lists"));
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Format 2 (lane BNK): the S2a bank, drawn from ds2
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `bank --format 2` writes a format-2 file and its manifest, `bank check` reads the format from the file and
+/// re-asserts it. (That the entries do not depend on the thread count is the unit test in `bank/v2.rs`, which shares
+/// one set of references.)
+#[test]
+fn a_v2_bank_builds_and_passes_its_check() {
+    use enth_solver::nearest::v2;
+    let path = scratch("v2.bin");
+    ok(&run(&[
+        "bank",
+        "--format",
+        "2",
+        "--entries",
+        "3",
+        "--threads",
+        "3",
+        "--holdout",
+        "s2/dev:1:2",
+        "--out",
+        path.to_str().unwrap(),
+    ]));
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(enth_solver::nearest::format_of(&bytes), Ok(2));
+    assert!(Bank::parse(&bytes).is_err(), "format 1's reader refuses it");
+    let bank = v2::Bank::parse(&bytes).unwrap();
+    assert_eq!(bank.len(), 3);
+    assert_eq!(bank.header().stream, "s2/bank");
+    assert_eq!(bank.header().holdout.len(), 1);
+    for i in 0..bank.len() {
+        let p = bank.entry_patch(i).unwrap();
+        assert_eq!(v2::Signature::of(&p), bank.entries()[i].signature);
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path.with_extension("json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["schema"], "enth.bank-manifest/2");
+    assert_eq!(manifest["entries"], 3);
+    assert_eq!(
+        manifest["sha256"],
+        enth_solver::create::record::hex(&Sha256::digest(&bytes))
+    );
+    ok(&run(&["bank", "check", path.to_str().unwrap()]));
+}
+
+#[test]
+fn a_v2_bank_screened_against_other_lists_is_refused() {
+    use enth_solver::nearest::v2;
+    let t = v2::Template::v2();
+    let header = v2::Header {
+        ds2: 1,
+        template: 1,
+        layout: 2,
+        embedding: EMBEDDING_VERSION,
+        velocity: 100.0 / 127.0,
+        hold_s: 1.0,
+        duration_s: 2.0,
+        sample_rate: 48_000,
+        render_seed: 1,
+        stream: "s2/bank".to_owned(),
+        run_seed: 1,
+        weights: [60, 25, 15, 40],
+        holdout: vec![],
+        template_sha256: t.sha256(),
+        layout_sha256: [0; 32],
+        exclusions_sha256: [9; 32],
+    };
+    let entry = v2::Entry {
+        index: 0,
+        stratum: 0,
+        note: 36,
+        pitch_cents: UNPITCHED,
+        signature: v2::Signature::default(),
+        embedding: Embedding { codes: [60; DIMS] },
+        delta: t.delta(t.patch()).unwrap(),
+    };
+    let path = scratch("v2-stale.bin");
+    std::fs::write(&path, v2::Bank::new(header, vec![entry]).to_bytes()).unwrap();
+    let out = run(&["bank", "check", path.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("other lists or targets"));
+}

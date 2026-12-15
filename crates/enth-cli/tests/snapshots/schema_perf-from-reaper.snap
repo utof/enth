@@ -1,0 +1,767 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "CaptureSpan": {
+      "description": "A time span (project seconds).",
+      "properties": {
+        "end_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "start_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s",
+        "end_s"
+      ],
+      "type": "object"
+    },
+    "ControlMoveFile": {
+      "additionalProperties": false,
+      "description": "A move of a macro or the mod wheel (lane PRF).",
+      "properties": {
+        "control": {
+          "description": "`macro1` to `macro8`, or `modwheel`.",
+          "type": "string"
+        },
+        "ramp": {
+          "description": "Glide from this control's previous move to `value` in a straight line, ending at `time_s` (one step per\n32-frame segment); otherwise the control jumps at `time_s`.",
+          "type": "boolean"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`.",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "The position, 0 to 1 (a macro's knob, the mod wheel's travel).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "control",
+        "time_s",
+        "value"
+      ],
+      "type": "object"
+    },
+    "NoteRef": {
+      "anyOf": [
+        {
+          "description": "A MIDI key number, 0-127.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "description": "A note name such as `C3`.",
+          "type": "string"
+        }
+      ],
+      "description": "A note name or a MIDI key number."
+    },
+    "PerfFile": {
+      "additionalProperties": false,
+      "description": "`enth.perf/1`: what is played. Given to `--perf` as a file or inline JSON (`schema` may be left out), and stored\nin the `enth` chunk of every WAV that `enth render` writes. The pitch fields (`bend`, `bend_range`, a note's `cents`\nand `pitch`; lane PB) are optional and left out when empty, so a performance without them reads and prints as\nbefore.",
+      "properties": {
+        "bend": {
+          "description": "Pitch bend of every note (MIDI pitch bend on channel 0, which the plugin plays the same): a curve of points in\ncents, linear between points, held before the first and after the last, rounded to the 14-bit MIDI grid of\n`bend_range`. It moves every note, playing or started later, and adds to each note's own `cents` and `pitch`.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "bend_range": {
+          "description": "What a full MIDI bend means, in semitones (default 2, the plugin's default; MPE's per-note convention is 48):\n`bend` must stay within it. Set it to the plugin's bend range to play the same bits as a MIDI bend there.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bpm": {
+          "description": "The tempo in beats per minute, 20 to 999 (lane PRF): what tempo-synced modules follow. `--bpm` wins over it;\nwithout either the tempo is 140.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "controls": {
+          "description": "Timed moves of the eight macros and the mod wheel (lane PRF), in time order per control: what a DAW's macro\nautomation and MIDI CC 1 play. A move sets the control at its time (the engine smooths it over 10 ms); one\nwith `ramp` glides there in a straight line from the control's previous move. Before a control's first move it\nis where the patch leaves it (a macro at its patch value, the mod wheel at 0). The mod wheel is rounded to the\n7-bit MIDI grid (`k / 127`), so a plugin given the same CC 1 plays the same bits.",
+          "items": {
+            "$ref": "#/$defs/ControlMoveFile"
+          },
+          "type": "array"
+        },
+        "dur_s": {
+          "description": "Length of the render in seconds; it should cover the release you want measured.",
+          "format": "double",
+          "type": "number"
+        },
+        "notes": {
+          "description": "The notes, at least one.",
+          "items": {
+            "$ref": "#/$defs/PerfNote"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "description": "`enth.perf/1`; optional on input.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seed": {
+          "description": "The render seed (lane PRF): `--seed` wins over it; without either the seed is the fixed default.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "notes",
+        "dur_s"
+      ],
+      "type": "object"
+    },
+    "PerfNote": {
+      "additionalProperties": false,
+      "description": "One note of a performance.",
+      "properties": {
+        "cents": {
+          "description": "A fixed pitch offset of this note in cents (`38.71` is 1200/31 cents), on top of the bend; up to +-9600.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/NoteRef",
+          "description": "A note name (`C3`, `A#4`, `Db2`; A4 = 440 Hz) or a MIDI key number (60 = C4)."
+        },
+        "off_s": {
+          "description": "Note-off time in seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "on_s": {
+          "default": 0,
+          "description": "Note-on time in seconds (default 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "pitch": {
+          "description": "This note's own pitch curve in cents (CLAP note expression tuning in the plugin): points with times from the\nstart of the clip, linear between, held before the first and after the last, added to `cents` and the bend.\nIt applies from the note-on through the release; another note is never moved by it.",
+          "items": {
+            "$ref": "#/$defs/PitchPointFile"
+          },
+          "type": "array"
+        },
+        "vel": {
+          "default": 100,
+          "description": "MIDI velocity 1-127 (default 100).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note",
+        "off_s"
+      ],
+      "type": "object"
+    },
+    "PitchPointFile": {
+      "additionalProperties": false,
+      "description": "A point of a pitch curve: at `time_s` (seconds from the start of the clip), `cents`.",
+      "properties": {
+        "cents": {
+          "description": "The pitch offset in cents (100 to a semitone).",
+          "format": "double",
+          "type": "number"
+        },
+        "time_s": {
+          "description": "Seconds from the start of the clip, `>= 0`; points in time order (two at one time make a step).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time_s",
+        "cents"
+      ],
+      "type": "object"
+    },
+    "ReaperChannelBendOut": {
+      "additionalProperties": false,
+      "description": "A channel's bend.",
+      "properties": {
+        "cents": {
+          "format": "double",
+          "type": "number"
+        },
+        "channel": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "channel",
+        "cents"
+      ],
+      "type": "object"
+    },
+    "ReaperControlValueOut": {
+      "additionalProperties": false,
+      "description": "A control's value.",
+      "properties": {
+        "control": {
+          "type": "string"
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "control",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ReaperCountsOut": {
+      "additionalProperties": false,
+      "description": "What was kept.",
+      "properties": {
+        "bends": {
+          "description": "Pitch-bend changes (the value at the start included).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cut_at_window_start": {
+          "description": "Notes that started before the window and sounded into it, not at the span's start: left out.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "held_at_span_start": {
+          "description": "Notes sounding at the span's start, replayed from their own note-on (the lead-in).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "held_past_end": {
+          "description": "Notes whose note-off is after the span's end: the clip ends with them held.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "macro_moves": {
+          "description": "Macro moves from automation envelopes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mod_wheel_moves": {
+          "description": "Mod-wheel moves (CC 1; the value at the start included).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "description": "Notes in the performance.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "notes",
+        "held_at_span_start",
+        "held_past_end",
+        "cut_at_window_start",
+        "mod_wheel_moves",
+        "bends",
+        "macro_moves"
+      ],
+      "type": "object"
+    },
+    "ReaperEnvelopeOut": {
+      "additionalProperties": false,
+      "description": "An automation envelope of the instance.",
+      "properties": {
+        "carried": {
+          "description": "The performance carries it (macros only).",
+          "type": "boolean"
+        },
+        "how": {
+          "description": "How it was carried: `exact` (straight lines and steps), `sampled` (REAPER's own curve every 5 ms), or why\nnot.",
+          "type": "string"
+        },
+        "lane_name": {
+          "description": "The lane's name in REAPER (`<parameter> / <FX>`, with the parameter's name from when the lane was made).",
+          "type": "string"
+        },
+        "macro_name": {
+          "description": "For a macro: its name in the patch (when it has one) and what it drives (`osc1.level -100%`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "param_index": {
+          "description": "The parameter's index in the instance.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "param_name": {
+          "description": "The parameter's name now, as the instance reports it.",
+          "type": "string"
+        },
+        "points_in_window": {
+          "description": "Points inside the window.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "renamed": {
+          "description": "The lane's name, the parameter's name and the macro's name in the patch disagree, or (with the previous\nreceipt) the macro's name or routes changed since the last capture: it may mean something else now than when\nthe lane was drawn.",
+          "type": "boolean"
+        },
+        "routes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "target": {
+          "description": "What it drives: `macro1`..`macro8`, `slot 7`, or REAPER's name for another parameter.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "param_index",
+        "target",
+        "param_name",
+        "lane_name",
+        "renamed",
+        "carried",
+        "how",
+        "points_in_window"
+      ],
+      "type": "object"
+    },
+    "ReaperFingerprintsOut": {
+      "additionalProperties": false,
+      "description": "The two fingerprints.",
+      "properties": {
+        "patch": {
+          "type": "string"
+        },
+        "perf": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "patch",
+        "perf"
+      ],
+      "type": "object"
+    },
+    "ReaperInstanceOut": {
+      "additionalProperties": false,
+      "description": "The instance, as REAPER reported it.",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "fx_guid": {
+          "type": "string"
+        },
+        "fx_index": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fx_name": {
+          "type": "string"
+        },
+        "track": {
+          "type": "string"
+        },
+        "track_index": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "track_index",
+        "track",
+        "fx_index",
+        "fx_guid",
+        "fx_name",
+        "format"
+      ],
+      "type": "object"
+    },
+    "ReaperItemOut": {
+      "additionalProperties": false,
+      "description": "An item read.",
+      "properties": {
+        "end_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "index": {
+          "description": "Its number on its track, from 1.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "description": "Notes it gave the performance.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "take": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "take",
+        "start_s",
+        "end_s",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "ReaperSourceOut": {
+      "additionalProperties": false,
+      "description": "A source of notes: a track and the route its MIDI takes to the instance.",
+      "properties": {
+        "channels": {
+          "description": "The channels the route lets through and where it puts them: `all`, `2`, `all -> 5`.",
+          "type": "string"
+        },
+        "items": {
+          "description": "The items read, with the notes each gave the performance.",
+          "items": {
+            "$ref": "#/$defs/ReaperItemOut"
+          },
+          "type": "array"
+        },
+        "route": {
+          "description": "`own` (items on the instance's track) or the sends, `send 4 -> 10`, `send 3 -> 4 -> 10`.",
+          "type": "string"
+        },
+        "track": {
+          "type": "string"
+        },
+        "track_index": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "track_index",
+        "track",
+        "route",
+        "channels",
+        "items"
+      ],
+      "type": "object"
+    },
+    "ReaperStartOut": {
+      "additionalProperties": false,
+      "description": "The values in effect at the span's start.",
+      "properties": {
+        "bend": {
+          "description": "The bend of each channel of the notes kept, in cents (`channel`, `cents`).",
+          "items": {
+            "$ref": "#/$defs/ReaperChannelBendOut"
+          },
+          "type": "array"
+        },
+        "macros": {
+          "description": "Each automated macro, 0-1 (REAPER's own evaluation).",
+          "items": {
+            "$ref": "#/$defs/ReaperControlValueOut"
+          },
+          "type": "array"
+        },
+        "mod_wheel": {
+          "description": "The mod wheel, 0-1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bend",
+        "mod_wheel",
+        "macros"
+      ],
+      "type": "object"
+    },
+    "ReaperTempoOut": {
+      "additionalProperties": false,
+      "description": "The tempo.",
+      "properties": {
+        "at_span_start": {
+          "description": "At the span's start (REAPER's).",
+          "format": "double",
+          "type": "number"
+        },
+        "bpm": {
+          "description": "At the window's start: the performance's `bpm`.",
+          "format": "double",
+          "type": "number"
+        },
+        "changes_inside": {
+          "description": "Tempo markers inside the window: the note times follow them, the performance carries the first tempo only.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bpm",
+        "at_span_start",
+        "changes_inside"
+      ],
+      "type": "object"
+    },
+    "ReaperWindowOut": {
+      "additionalProperties": false,
+      "description": "A window in project seconds.",
+      "properties": {
+        "dur_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "start_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s",
+        "dur_s"
+      ],
+      "type": "object"
+    },
+    "UnrepresentedOut": {
+      "additionalProperties": false,
+      "description": "Something in REAPER the patch and the performance do not carry.",
+      "properties": {
+        "detail": {
+          "description": "What it is, in words.",
+          "type": "string"
+        },
+        "what": {
+          "description": "A short code: `fx_before`, `fx_after`, `source_fx`, `take_fx`, `audio_receive`, `audio_send`, `muted_send`,\n`midi_bus`, `tempo_change`, `dropped_events`, `slot_automation`, `param_automation`, `inactive_envelope`,\n`driven_param`, `macro_renamed`, `macro_changed`, `instance_bypassed`, `instance_offline`, `instance_wet`, `track_muted`,\n`released_before`, `curve_approximated`, `duplicate_route`, `before_item`, `ignores_tempo`, `bend_ignored`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "detail"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.perf-from-reaper/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.perf-from-reaper/1`: the performance an instance played over a REAPER time selection, and its receipt:\nwhere the notes came from, the window with its lead-in, the starting values, both fingerprints and everything\nthe performance cannot carry. `--receipt` writes this object without `perf`.",
+  "properties": {
+    "at_span_start": {
+      "$ref": "#/$defs/ReaperStartOut",
+      "description": "The values in effect at the span's start (not the window's)."
+    },
+    "bend": {
+      "description": "How pitch bend was carried: `none`, `bend` or `pitch` (as `enth perf from-midi`).",
+      "type": "string"
+    },
+    "bend_range": {
+      "description": "The bend range (semitones), from the instance's state.",
+      "format": "double",
+      "type": "number"
+    },
+    "bend_range_from": {
+      "description": "Where the range came from: `state` (the `enth` field's `midi` object) or `default` (none saved: 2).",
+      "type": "string"
+    },
+    "capture": {
+      "description": "The capture file read.",
+      "type": "string"
+    },
+    "channels": {
+      "description": "The MIDI channels (1-16) of the notes kept, as the instance receives them.",
+      "items": {
+        "format": "uint8",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "counts": {
+      "$ref": "#/$defs/ReaperCountsOut",
+      "description": "What was kept."
+    },
+    "envelopes": {
+      "description": "Every automation envelope of the instance: what it drives and whether the performance carries it.",
+      "items": {
+        "$ref": "#/$defs/ReaperEnvelopeOut"
+      },
+      "type": "array"
+    },
+    "fingerprints": {
+      "$ref": "#/$defs/ReaperFingerprintsOut",
+      "description": "The fingerprints, each FNV-1a 64: of the patch (`fp2:`, as `enth rpp` and the exchange record: automated\nvalues left out, so the edit cursor does not move it), and of the performance (`fnv1a64:`, its compact JSON).\nA patch unchanged with a performance changed means the playing changed."
+    },
+    "hint": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "instance": {
+      "$ref": "#/$defs/ReaperInstanceOut",
+      "description": "The instance."
+    },
+    "lead_in_s": {
+      "description": "How long before the span the performance starts (s): a note held at the span's start is replayed from its\nown note-on.",
+      "format": "double",
+      "type": "number"
+    },
+    "notes": {
+      "description": "What a listener should know.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "out": {
+      "description": "The performance file written (`--out`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "perf": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PerfFile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The performance (`enth.perf/1`): pass it as `--perf`. Left out of the receipt file."
+    },
+    "project": {
+      "description": "The project's file name.",
+      "type": "string"
+    },
+    "reaper": {
+      "description": "REAPER's version.",
+      "type": "string"
+    },
+    "receipt": {
+      "description": "The receipt file written (`--receipt`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema": {
+      "const": "enth.perf-from-reaper/1",
+      "description": "`enth.perf-from-reaper/1`.",
+      "type": "string"
+    },
+    "seed": {
+      "description": "The render seed: the plugin's, which the performance leaves at the default.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sources": {
+      "description": "Where the notes came from.",
+      "items": {
+        "$ref": "#/$defs/ReaperSourceOut"
+      },
+      "type": "array"
+    },
+    "span": {
+      "$ref": "#/$defs/CaptureSpan",
+      "description": "The time selection (project seconds)."
+    },
+    "tempo": {
+      "$ref": "#/$defs/ReaperTempoOut",
+      "description": "The tempo."
+    },
+    "unrepresented": {
+      "description": "Everything in REAPER that shapes what is heard but is not in the patch or the performance.",
+      "items": {
+        "$ref": "#/$defs/UnrepresentedOut"
+      },
+      "type": "array"
+    },
+    "window": {
+      "$ref": "#/$defs/ReaperWindowOut",
+      "description": "The performance's window (project seconds): `start_s` is its time 0, `dur_s` its length."
+    }
+  },
+  "required": [
+    "schema",
+    "capture",
+    "reaper",
+    "project",
+    "instance",
+    "span",
+    "lead_in_s",
+    "window",
+    "sources",
+    "bend",
+    "bend_range",
+    "bend_range_from",
+    "channels",
+    "counts",
+    "at_span_start",
+    "envelopes",
+    "tempo",
+    "seed",
+    "fingerprints",
+    "unrepresented",
+    "notes",
+    "hint"
+  ],
+  "title": "PerfFromReaperOut",
+  "type": "object"
+}

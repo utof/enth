@@ -6,10 +6,10 @@
 
 | Item | Module | What it is | State (F1b) |
 | --- | --- | --- | --- |
-| `Session` | `model` | The owner: `new`, `patch`, `history`, `instance`, `status` (with `patch_unloaded`), `drain_requests`, `set_ui`, `set_monitor_bypass`, telemetry accessors | Implemented |
+| `Session` | `model` | The owner: `new`, `patch`, `history`, `instance`, `status` (with `patch_unloaded`), `drain_requests`, `set_ui`, `set_monitor_bypass`, `set_bend_range` (lane PB), telemetry accessors | Implemented |
 | `SessionView` | `model` | The editor's read model: patch, history, status, instance state, telemetry map and source | Implemented for `Session`; fakes can implement it |
 | `SessionEdit` | `model` | The editor's edit trait: gestures, `edit(ops, gesture)`, undo, redo, UI state, monitor bypass, audition | Gestures, `undo` and `redo` implemented (S2s); `edit` and audition are SK's stubs |
-| `ShellRequest` | `model` | The outbox the shell drains: host gesture writes, renames, the monitor bypass, "patch edited" | Implemented |
+| `ShellRequest` | `model` | The outbox the shell drains: host gesture writes, renames, the monitor bypass, the pitch bend range (`BendRange`, lane PB; also pushed by `load_instance`), "patch edited" | Implemented |
 | `SessionError` | `model` | `Edit`, `Compile`, `State`, `Inactive`, `Busy`, `Offline`, `Unsupported`; each with `code()` and `hint()` | Implemented |
 | `Routing`, `Delivery`, `route`, `delivery` | `apply` | How an op reaches the engine (the table below) | Implemented and tested per op kind |
 | `HostParam`, `HostValues`, `HOST_PARAM_IDS` | `bridge` | The 72 host parameters with permanent ids (`macro_1`…`macro_8`, `slot_1`…`slot_64`) | Implemented |
@@ -148,7 +148,7 @@ Two nice-plug persistent fields, both permanent names ([naming.md](naming.md)):
 | Field | Text | Versioned by |
 | --- | --- | --- |
 | `patch` | Exactly `Patch::to_json()`, carried raw (never re-parsed through `serde_json::Value`) | The patch file's `schema` number and `enth_patch::migrate`, the same path as `enth render` |
-| `enth` | `{"schema":"enth.plugin-state/1","monitor":{"fx_bypass":false},"ui":{"layout":"lanes","scale_percent":100,"advanced":false}}`, plus `"game":{"round":{…}}` while a Recreate round is live ([below](#what-a-round-saves)) and PBC's `preset`, and SL's `learn` while a lesson is live ([below](#what-a-lesson-saves)) | Its `schema` string and `state::INSTANCE_STEPS` |
+| `enth` | `{"schema":"enth.plugin-state/1","monitor":{"fx_bypass":false},"ui":{"layout":"lanes","scale_percent":100,"advanced":false}}`, plus `"game":{"round":{…}}` while a Recreate round is live ([below](#what-a-round-saves)) and PBC's `preset`, and SL's `learn` while a lesson is live ([below](#what-a-lesson-saves)), and PB's `"midi":{"bend_range":12}` when the pitch bend range is not the default 2 ([plugin.md](plugin.md#pitch-bend-and-note-tuning-lane-pb)) | Its `schema` string and `state::INSTANCE_STEPS` |
 
 - The slot assignments and the macros (values and names) live in the patch; the 72 host values are nice-plug's own `params` and are never needed to rebuild the sound.
 - Byte-deterministic (clap-validator's `state-reproducibility-binary`); each field at most 1 MiB; the two fields load independently (nice-plug sets `enth` before `patch`).
@@ -502,7 +502,7 @@ The Review queue's round source is `crates/enth-session/src/review.rs`: `LearnEd
 | --- | --- | --- |
 | `Intake(CreateIntake)` | The file decoded and the intake ran | How it decoded ("MP3, 128 kbps, 44100 Hz, mono"), FE's `IntakeReport` whole (the inferred performance, the degradation, the warnings, which `warning_text` turns into sentences), the shell's notes (a 2:1 decimation, no k-NN bank) |
 | `Round { progress, candidates }` | After every told round | The progress (rounds, renders against the cap, seconds against the time cap, `fraction()` the larger of the two) and the K branches as `enth_solver::create::Candidate`s (re-exported here with `CandidateState`, `CreateStop` and `Provenance`, so the editor needs no solver dependency) |
-| `Done { progress, stop, candidates, notes }` | The job ended | Its stop (a time cap and a cancel both read `cancelled`; the notes say which) and the final candidates |
+| `Done { progress, stop, candidates, notes }` | The job ended | Its stop (a time cap and a cancel both read `cancelled`; the view's `time_capped()` tells them apart: a `cancelled` end is the cap when no cancel was asked for, `stop_asked`) and the final candidates |
 | `Failed { code, message, hint }` | It could not run | The error |
 
 ### "Use this"
@@ -550,6 +550,8 @@ For the Create view's A/B, `CreateEdit::create_audition_upload()` (a default met
 ### The seam is data
 
 **The plan is the one ear spec plus a start item** (lane F1E, the F1e review's M3 and should-fix S3): `EarPlan { spec: EarSpec, first: u32 }`, built with `EarPlan::new(spec).starting_at(first)`, where `EarSpec` is `enth-music`'s type as `enth-challenge` re-exports it (`seed` below 2^53, `count` 1 to 64; a game or level this build cannot play is the shell's prepare job's refusal). Question `k` of the run is item `first + k` of the spec (`enth_challenge::ear::question::questions_at`), so a burst starts where `enth_challenge::ear::find_item(&spec, skill, from)` found its skill; a drill item becomes a plan through `enth_learn::drill::Item::plan` (one mapping). A question arrives as labels, clips and an integer key, and a result leaves as plain fields. Label-choice questions are judged here; value and tap answers join through `enth-challenge`'s `ear-value/1` and `taps/1` (the enums are `non_exhaustive`, so that is additive).
+
+**Value answers and the replay's words (lane EUI, 2026-12-05, additive).** A question may be a slider estimate: `EarQuestion::value(skill, EarSlider, ValueKey)` (the slider's name, unit, range and whether it is logarithmic; `enth-challenge`'s `ValueKey`), answered with `EarAnswer::value(f32)` (kept as `ValueBits`, the `f32`'s bits, so the types stay `Eq`) and judged as `ear-value/1` judges: right when the error on the key's scale is within its tolerance. `EarKey::Value` joins `EarKey::Choice`; an answer of the other kind is `BadAnswer`; a value question with options, without a slider or with an empty range is a `BadPost`. A question may also carry words about the sound (`EarQuestion::about`), which the read model shows only once the question is answered, like the key. `EarQuestionView` gained `slider` and `about`. No generator asks a value question yet.
 
 ### Nothing is saved
 

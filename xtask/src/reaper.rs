@@ -15,6 +15,7 @@
 //! | `slot-automation` | automation on slots 1 and 64 makes the rendered sound brighter and louder, as the patch maps them |
 //! | `macro-automation` | automation on macros 1 and 8 makes it louder and brighter, and a second offline render of the project is the same audio |
 //! | `mod-wheel` | the mod wheel (MIDI CC 1 in a MIDI item) reaches the patch: VST3 through the one CC parameter the plugin maps |
+//! | `pitch-bend` | (lane PB) MIDI pitch bend in a MIDI item bends the notes by the default range of 2 semitones (each note's frequency read from the render), the same after a save and a reopen in a new process; a render that starts mid-phrase plays the bend REAPER chases |
 //! | `wt` | (lane SKS, F2m) a patch with a wavetable oscillator phase-modulated through an audio route, loaded as state: saved byte for byte, played by short notes whose level and brightness are the engine's own (the route is heard), reloaded in a new process, saved and rendered again |
 //! | `undo-state-load` | REAPER's undo and redo across plugin state loads restore the patch and the parameters |
 //! | `two-instances` | two instances keep their own patch and values, through a reload and a deleted neighbour |
@@ -40,9 +41,12 @@ use std::time::Instant;
 use crate::{bundle, plugin};
 
 mod audio;
+mod capture;
 mod checks;
 mod chunk;
 mod ear;
+mod exchange;
+mod rpp_audition;
 mod soak;
 
 /// The state-chunk code `cargo xtask extract-presets` and `starter-project` share with the scenarios (`crate::preset`).
@@ -97,6 +101,7 @@ enum Scenario {
     SlotAutomation,
     MacroAutomation,
     ModWheel,
+    PitchBend,
     Wt,
     UndoStateLoad,
     TwoInstances,
@@ -108,18 +113,28 @@ enum Scenario {
     Round,
     Lesson,
     Duel,
+    /// Lane PRF: a patch out of REAPER and back in, live (the shipped `ReaScript`s) and through the project file
+    /// (`enth rpp`).
+    PatchExchange,
+    /// Lane CAP: the passage an instance played over a time selection, captured by the shipped export action and set
+    /// against REAPER's render of it.
+    Capture,
+    /// Lane CAP: a passage rendered by REAPER's command line from copies of a saved project, with its patch and a
+    /// candidate, as the synth, the track and the mix (`enth rpp audition`).
+    RppAudition,
     /// Lane SKE (F2e): not in [`Scenario::PRODUCT`], because it needs a bundle built with the `ear` feature; it joins
     /// the run when `--features` names `ear`, or by name.
     Ear,
 }
 
 impl Scenario {
-    const PRODUCT: [Scenario; 16] = [
+    const PRODUCT: [Scenario; 20] = [
         Scenario::State,
         Scenario::PatchRoundtrip,
         Scenario::SlotAutomation,
         Scenario::MacroAutomation,
         Scenario::ModWheel,
+        Scenario::PitchBend,
         Scenario::Wt,
         Scenario::UndoStateLoad,
         Scenario::TwoInstances,
@@ -131,6 +146,9 @@ impl Scenario {
         Scenario::Round,
         Scenario::Lesson,
         Scenario::Duel,
+        Scenario::PatchExchange,
+        Scenario::Capture,
+        Scenario::RppAudition,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -139,6 +157,7 @@ impl Scenario {
             Scenario::SlotAutomation => "slot-automation",
             Scenario::MacroAutomation => "macro-automation",
             Scenario::ModWheel => "mod-wheel",
+            Scenario::PitchBend => "pitch-bend",
             Scenario::Wt => "wt",
             Scenario::UndoStateLoad => "undo-state-load",
             Scenario::TwoInstances => "two-instances",
@@ -150,6 +169,9 @@ impl Scenario {
             Scenario::Round => "round",
             Scenario::Lesson => "lesson",
             Scenario::Duel => "duel",
+            Scenario::PatchExchange => "patch-exchange",
+            Scenario::Capture => "capture",
+            Scenario::RppAudition => "rpp-audition",
             Scenario::Ear => "ear",
         }
     }
@@ -326,6 +348,9 @@ struct Sandbox {
     home: PathBuf,
     out: PathBuf,
     lua: PathBuf,
+    /// The workspace root and cargo's target directory (lane PRF's `patch-exchange` builds the `enth` CLI).
+    root: PathBuf,
+    target: PathBuf,
     /// The extra cargo features the bundle was built with (`--features`): lane SKE's `ear` scenario clicks the header's
     /// Ear entry, which sits further left on a bundle that also has `create`.
     features: Vec<String>,
@@ -338,8 +363,13 @@ struct Chunks {
     slot: Option<String>,
     macros: Option<String>,
     wheel: Option<String>,
+    pitch: Option<String>,
     wt: Option<String>,
     dirty_control: Option<String>,
+    exchange: Option<String>,
+    capture: Option<String>,
+    capture_b: Option<String>,
+    rpp_audition: Option<String>,
 }
 
 /// The product plugin's patch for `state-create` (lane SK, F2b): a non-default patch (a label, a route, a named
@@ -354,6 +384,8 @@ const PRODUCT_SLOT_PATCH: &str = include_str!("../reaper/enth-slot-automation.pa
 const PRODUCT_MACRO_PATCH: &str = include_str!("../reaper/enth-macro-automation.patch.json");
 /// `mod-wheel`: the mod wheel turns osc1's level down by 100 %.
 const PRODUCT_WHEEL_PATCH: &str = include_str!("../reaper/enth-mod-wheel.patch.json");
+/// `pitch-bend` (lane PB): a sine with a reset phase, so each note's frequency reads cleanly.
+const PRODUCT_PITCH_PATCH: &str = include_str!("../reaper/enth-pitch.patch.json");
 /// `wt` (lane SKS, F2m): a wavetable oscillator phase-modulated by a sine operator through an audio route, with two
 /// slots on its parameters, in the plugin's own serialisation.
 const PRODUCT_WT_PATCH: &str = include_str!("../reaper/enth-wt.patch.json");
@@ -373,8 +405,13 @@ impl Chunks {
             slot: make("slot", PRODUCT_SLOT_PATCH)?,
             macros: make("macro", PRODUCT_MACRO_PATCH)?,
             wheel: make("wheel", PRODUCT_WHEEL_PATCH)?,
+            pitch: make("pitch", PRODUCT_PITCH_PATCH)?,
             wt: make("wt", PRODUCT_WT_PATCH)?,
             dirty_control: make("dirty-control", PRODUCT_DIRTY_CONTROL_PATCH)?,
+            exchange: make("exchange", exchange::PATCH_A)?,
+            capture: make("capture", capture::PATCH)?,
+            capture_b: make("capture-b", capture::PATCH_B)?,
+            rpp_audition: make("rpp-audition", rpp_audition::PATCH)?,
         })
     }
 }
@@ -503,6 +540,8 @@ pub fn reaper_test(args: &[String]) -> Result<(), String> {
         home: work.join("home"),
         out: work.join("out"),
         lua: meta.workspace_root.join("xtask/reaper"),
+        root: meta.workspace_root.clone(),
+        target: meta.target_directory.clone(),
         features: options
             .features
             .iter()
@@ -688,6 +727,25 @@ fn run_scenario(
             )?;
             checks::mod_wheel(&sb.out, report, format);
         }
+        Scenario::PitchBend => {
+            // Build and render; reopen in a new process, save and render again; then render from mid-phrase.
+            for (phase, project) in [("create", "a"), ("reload", "b"), ("mid", "mid")] {
+                let extra = if phase == "create" {
+                    chunk_env(chunks.pitch.as_ref(), None)
+                } else {
+                    Vec::new()
+                };
+                run_script(sb, report, format, "pitch-bend", "pitch", phase, &extra);
+                render_project(
+                    sb,
+                    report,
+                    format,
+                    "pitch-bend",
+                    &format!("pitch-{tag}-{project}.rpp"),
+                )?;
+            }
+            checks::pitch_bend(&sb.out, report, format);
+        }
         Scenario::Wt => {
             // Build and render the project, then reload it in a new process, save it again and render that too.
             for (phase, project) in [("create", "a"), ("reload", "b")] {
@@ -765,6 +823,17 @@ fn run_scenario(
         Scenario::Round => round(sb, report, format)?,
         Scenario::Lesson => lesson(sb, report, format)?,
         Scenario::Duel => duel(sb, report, format)?,
+        Scenario::PatchExchange => exchange::run(sb, report, format, chunks.exchange.as_ref())?,
+        Scenario::Capture => capture::run(
+            sb,
+            report,
+            format,
+            chunks.capture.as_ref(),
+            chunks.capture_b.as_ref(),
+        )?,
+        Scenario::RppAudition => {
+            rpp_audition::run(sb, report, format, chunks.rpp_audition.as_ref())?;
+        }
         Scenario::Ear => ear::ear(
             sb,
             report,

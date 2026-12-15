@@ -1,0 +1,16 @@
+---
+source: crates/enth-cli/tests/audition.rs
+expression: "err(&s, &[&text, \"--embed\"], 3, \"unknown_format\")"
+---
+exit: 3
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "unknown_format",
+  "exit": 3,
+  "file": "[TMP]/notes.txt",
+  "hint": "give patches (*.patch.json) and sound files (WAV, AIFF, FLAC, Ogg Vorbis or MP3)",
+  "message": "[TMP]/notes.txt is neither a patch nor a sound file this build reads",
+  "schema": "enth.error/1"
+}
+--- stderr

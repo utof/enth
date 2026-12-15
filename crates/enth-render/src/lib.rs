@@ -8,9 +8,18 @@
 //!
 //! Times in a [`Performance`] are seconds; they become frames as `round(t · sample_rate)` in `f64`, and the engine
 //! applies each event at the first 32-frame segment boundary at or after its frame. Events at the same frame apply
-//! in this order: automation first, then controls (macros and the mod wheel) in performance order, then notes in
-//! performance order, each note's on before its off. The tempo events (the performance's `tempo_bpm` at time 0, then
+//! in this order: automation first, then controls (macros and the mod wheel) in performance order, then bends in
+//! performance order, then notes in performance order, each note's on before its off, then note pitch moves in
+//! performance order. The tempo events (the performance's `tempo_bpm` at time 0, then
 //! its `tempo_changes`) come before all of these at the same frame.
+//!
+//! **Pitch (lane PB).** [`Performance::bends`] is MIDI pitch bend on channel 0, where every performance note plays:
+//! it moves every note, playing or started later. [`Performance::note_pitch`] moves one note (CLAP note expression
+//! tuning), on top of the bend. Both are step values the engine ramps to (`enth_engine::pitch`: one segment behind a
+//! stream one segment apart, at most 10 ms after a jump); [`curve_moves`] turns a curve (points, linear in cents) into
+//! such steps, one per 32-frame segment boundary. Bend moves go after the controls and note pitch moves after the notes
+//! on the same frame, so a bend at a note-on's frame starts the note bent, and a note's own move at its note-on's frame
+//! reaches it. A performance without them renders the bits it always did.
 //!
 //! **Tempo (S2a, lane TMP).** [`Performance::tempo_bpm`] is a render input like the notes: the renderer sends it to
 //! the engine as a tempo event at frame 0 (and each of [`Performance::tempo_changes`] at its time), so it applies at
@@ -40,6 +49,8 @@ use enth_patch::{MacroIndex, ModSource, ParamAddr, Patch};
 /// The stereo voice path's switch, for [`render_with_stereo`] (re-exported so the golden harness needs no engine
 /// dependency).
 pub use enth_engine::StereoMode;
+/// What a render's `safety` stage did ([`RenderStats::safety`]; lane SAF).
+pub use enth_engine::{SafetyReading, SafetyStatus};
 
 /// The render seed used when nothing else is given (the engine spike's, `0x0E17_5EED`). The CLI's `--seed` and a
 /// challenge's seed replace it.
@@ -191,6 +202,108 @@ pub struct TempoChange {
     pub bpm: f64,
 }
 
+/// A channel pitch-bend move (lane PB): from `time_s` on, MIDI channel 0, where every performance note plays, is
+/// bent by `semitones`; it moves every note, playing or started later, and adds to each note's own
+/// [`NotePitch`]. The engine ramps to the new value (`enth_engine::pitch`). What a plugin gets from a MIDI pitch bend
+/// is `enth_engine::bend_semitones(value, range)`: a performance that means to match one uses that function (the CLI's
+/// `bend` does).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bend {
+    /// Time in seconds, `>= 0`.
+    pub time_s: f64,
+    /// The bend in semitones, within ±[`MAX_PITCH_OFFSET`].
+    pub semitones: f32,
+}
+
+/// A per-note pitch move (lane PB; CLAP note expression tuning): from `time_s` on, note `note` (its index in
+/// [`Performance::notes`]) is offset by `semitones`, on top of the bend. It must come at or after the note's note-on
+/// frame (the engine moves playing notes only); after the note-off it still moves the note's release while it sounds.
+/// The engine ramps to the new value (`enth_engine::pitch`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NotePitch {
+    /// Time in seconds, `>= 0`, at or after the note's note-on.
+    pub time_s: f64,
+    /// The note, as its index in [`Performance::notes`].
+    pub note: usize,
+    /// The offset in semitones, within ±[`MAX_PITCH_OFFSET`].
+    pub semitones: f32,
+}
+
+/// The largest pitch offset a [`Bend`] or a [`NotePitch`] may carry, in semitones (the engine's clamp).
+pub const MAX_PITCH_OFFSET: f32 = enth_engine::pitch::MAX_OFFSET;
+
+/// A point of a pitch curve (lane PB): `cents` at `time_s`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PitchPoint {
+    /// Time in seconds.
+    pub time_s: f64,
+    /// The offset in cents.
+    pub cents: f64,
+}
+
+/// A pitch curve's value at `t`: linear in cents between the points (in time order; two points at one time make a
+/// step), the first point's value before it and the last one's after it, 0 for no points.
+#[must_use]
+pub fn curve_at(points: &[PitchPoint], t: f64) -> f64 {
+    let Some(first) = points.first() else {
+        return 0.0;
+    };
+    let i = points.partition_point(|p| p.time_s <= t);
+    if i == 0 {
+        return first.cents;
+    }
+    let a = points[i - 1];
+    match points.get(i) {
+        Some(b) => a.cents + (b.cents - a.cents) * (t - a.time_s) / (b.time_s - a.time_s),
+        None => a.cents,
+    }
+}
+
+/// The steps that play a pitch curve (lane PB): `offset_cents + curve(t)` ([`curve_at`]) sampled at `from_s`, then
+/// at every 32-frame segment boundary after it (`k · 32 / sample_rate` seconds) up to the first boundary at or after
+/// the last point and before `until_s`, each converted to semitones by `semitones` (the identity cast for a note's
+/// curve, the 14-bit grid of a bend range for a bend). A sample equal to the previous one, starting from 0, gives no
+/// step, so a curve that stays at 0 gives none. Returns `(time_s, semitones)` in time order.
+#[must_use]
+pub fn curve_moves(
+    points: &[PitchPoint],
+    offset_cents: f64,
+    from_s: f64,
+    until_s: f64,
+    sample_rate: u32,
+    semitones: impl Fn(f64) -> f32,
+) -> Vec<(f64, f32)> {
+    let sr = f64::from(sample_rate);
+    let seg = enth_engine::SEG as u64;
+    let mut out = Vec::new();
+    let mut last = 0.0f32;
+    let mut push = |t: f64, out: &mut Vec<(f64, f32)>| {
+        let v = semitones((offset_cents + curve_at(points, t)) / 100.0);
+        if v.to_bits() != last.to_bits() {
+            last = v;
+            out.push((t, v));
+        }
+    };
+    if !(from_s.is_finite() && from_s < until_s) {
+        return out;
+    }
+    push(from_s, &mut out);
+    let end_s = points.last().map_or(from_s, |p| p.time_s);
+    let mut b = ((from_s * sr).round() as u64 / seg + 1) * seg;
+    loop {
+        let t = b as f64 / sr;
+        if t >= until_s {
+            break;
+        }
+        push(t, &mut out);
+        if t >= end_s {
+            break;
+        }
+        b += seg;
+    }
+    out
+}
+
 /// What is played: notes, automation, controller moves, the tempo and the length of the render. Build with
 /// `..Default::default()` (fields may be added, with defaults), or [`Performance::note`].
 #[derive(Clone, Debug, PartialEq)]
@@ -212,9 +325,16 @@ pub struct Performance {
     /// Tempo changes during the render, in any order (same-frame changes apply in this order), each applied at the
     /// first segment boundary at or after its time. Empty by default; `enth render --bpm` sets only `tempo_bpm`.
     pub tempo_changes: Vec<TempoChange>,
+    /// Pitch-bend moves of channel 0 (lane PB), in any order (same-frame moves apply in this order). Empty by default.
+    pub bends: Vec<Bend>,
+    /// Per-note pitch moves (lane PB), in any order (same-frame moves apply in this order). Empty by default.
+    pub note_pitch: Vec<NotePitch>,
 }
 
 pub use tempo::{DEFAULT_TEMPO_BPM, MAX_TEMPO_BPM, MIN_TEMPO_BPM, is_valid as tempo_is_valid};
+
+/// The 14-bit MIDI pitch bend conversions the plugin uses (lane PB), for performances that mean to match a MIDI bend.
+pub use enth_engine::pitch::{BEND_CENTRE, BEND_MAX, bend_semitones, bend_value};
 
 impl Default for Performance {
     fn default() -> Self {
@@ -225,6 +345,8 @@ impl Default for Performance {
             duration_s: 0.0,
             tempo_bpm: DEFAULT_TEMPO_BPM,
             tempo_changes: Vec::new(),
+            bends: Vec::new(),
+            note_pitch: Vec::new(),
         }
     }
 }
@@ -242,7 +364,7 @@ impl Performance {
 }
 
 /// Counters from a render.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RenderStats {
     /// Note-ons played.
     pub notes: u64,
@@ -256,6 +378,11 @@ pub struct RenderStats {
     /// The plan ran the stereo voice path (its stereo flag; lane SVP). Set by the patch alone when an enabled `wt`
     /// has `unison` of 2 or more (lane UNI), or by forcing it ([`render_with_stereo`]); `false` for every other patch.
     pub stereo: bool,
+    /// What the patch's `safety` stage did: its ceiling, the deepest gain reduction and how long it acted (lane SAF;
+    /// `None` when the patch has none).
+    pub safety: Option<SafetyStatus>,
+    /// Non-finite samples the engine replaced by silence at its output (0 for every sound patch; lane SAF).
+    pub non_finite_samples: u64,
 }
 
 /// A stereo render.
@@ -362,7 +489,8 @@ impl From<CompileError> for RenderError {
 /// # Errors
 /// A patch that does not compile, a sample rate outside 8–384 kHz, or a bad performance (non-finite or negative
 /// times, an off before its on, a key above 127, a velocity outside 0–1, a length over [`MAX_SECONDS`], automation
-/// of an unknown parameter or with a non-finite value, a control value outside 0–1, a tempo outside 20–999 BPM).
+/// of an unknown parameter or with a non-finite value, a control value outside 0–1, a tempo outside 20–999 BPM, a
+/// bend or note pitch beyond ±96 semitones, a note pitch move for no note or before its note's note-on).
 pub fn render(
     patch: &Patch,
     perf: &Performance,
@@ -437,7 +565,9 @@ pub fn render_with_stereo(
         1 + perf.tempo_changes.len()
             + perf.automation.len()
             + perf.controls.len()
-            + 2 * perf.notes.len(),
+            + perf.bends.len()
+            + 2 * perf.notes.len()
+            + perf.note_pitch.len(),
     );
     events.push((
         0,
@@ -485,6 +615,22 @@ pub fn render_with_stereo(
         };
         events.push((to_frame(c.time_s), kind));
     }
+    let pitch_ok = |s: f32| s.is_finite() && s.abs() <= MAX_PITCH_OFFSET;
+    for b in &perf.bends {
+        if !(b.time_s.is_finite() && b.time_s >= 0.0 && pitch_ok(b.semitones)) {
+            return Err(RenderError::BadPerformance(format!(
+                "bend to {} semitones at time {}: times are finite and >= 0, bends within +-{MAX_PITCH_OFFSET} semitones",
+                b.semitones, b.time_s
+            )));
+        }
+        events.push((
+            to_frame(b.time_s),
+            EventKind::Bend {
+                channel: 0,
+                semitones: b.semitones,
+            },
+        ));
+    }
     for (i, n) in perf.notes.iter().enumerate() {
         let times_ok =
             n.on_s.is_finite() && n.off_s.is_finite() && n.on_s >= 0.0 && n.off_s >= n.on_s;
@@ -503,6 +649,33 @@ pub fn render_with_stereo(
             },
         ));
         events.push((to_frame(n.off_s), EventKind::NoteOff { key, velocity: 0.0 }));
+    }
+    for p in &perf.note_pitch {
+        let Some(n) = perf.notes.get(p.note) else {
+            return Err(RenderError::BadPerformance(format!(
+                "note pitch move for note {}: the performance has {} notes",
+                p.note,
+                perf.notes.len()
+            )));
+        };
+        let ok = p.time_s.is_finite()
+            && p.time_s >= 0.0
+            && pitch_ok(p.semitones)
+            && to_frame(p.time_s) >= to_frame(n.on_s);
+        if !ok {
+            return Err(RenderError::BadPerformance(format!(
+                "note {} pitch move to {} semitones at time {}: times are finite and at or after the note-on ({} s), offsets within +-{MAX_PITCH_OFFSET} semitones",
+                p.note, p.semitones, p.time_s, n.on_s
+            )));
+        }
+        let key = NoteKey::new(n.key, i32::try_from(p.note).unwrap_or(i32::MAX));
+        events.push((
+            to_frame(p.time_s),
+            EventKind::NotePitch {
+                key,
+                semitones: p.semitones,
+            },
+        ));
     }
     events.sort_by_key(|(frame, _)| *frame);
 
@@ -540,6 +713,8 @@ pub fn render_with_stereo(
             dropped_events: s.dropped_events,
             voices_at_end: engine.active_voices().len(),
             stereo: stereo_path,
+            safety: engine.safety(),
+            non_finite_samples: s.non_finite_samples,
         },
     })
 }

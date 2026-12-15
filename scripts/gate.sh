@@ -1,21 +1,37 @@
 #!/usr/bin/env bash
 # enth merge gates. Judge them by the exit status and nothing else: 0 means every check passed.
 #
-#   scripts/gate.sh lane <worktree>   Fast, for a lane before it reports: fmt, workspace clippy (-D warnings),
-#                                     layers, wasm-check, and `cargo test` of the crates the change touches plus
-#                                     every crate that depends on them (`cargo xtask affected`, against the merge
-#                                     base with main; ENTH_GATE_BASE=<rev> names another base). When the change
+#   scripts/gate.sh lane <worktree>   Fast, for a lane before it reports: fmt, workspace clippy (-D warnings) with
+#                                     the default features and again with `--all-features`, layers, wasm-check,
+#                                     and `cargo test` of the crates the change touches plus every crate that
+#                                     depends on them (`cargo xtask affected`, against the merge base with main;
+#                                     ENTH_GATE_BASE=<rev> names another base). When `enth-ui` or `enth-plugin` is
+#                                     among them, their tests run a second time with `--all-features` (step
+#                                     `test-features`, below). When the change
 #                                     touches content/lessons/, also `cargo xtask lesson-check` (every pack) and
 #                                     `lesson-check --cross --solve` on the packs it touches. When it touches the
 #                                     ear generator, the ear files or `sound/1` (enth-music, the challenge crate's ear
 #                                     files, tools/lesson/src/ear*), also `cargo xtask ear-check` (R4, lane ECK).
 #   scripts/gate.sh full <worktree>   Everything, for the coordinator before a merge: the lane checks with the
-#                                     whole workspace's tests, plus cargo-deny (bans, licenses, sources), golden,
+#                                     whole workspace's tests (and `test-features` always), plus cargo-deny (bans,
+#                                     licenses, sources), golden,
 #                                     host-render and validate on the default plugin (`cargo xtask host-render`,
 #                                     `cargo xtask validate`; see xtask/src/plugin.rs for the default).
 #
 # Not part of either: `cargo xtask reaper-test` (headless REAPER under Xvfb, a local gate), `cargo xtask bench`
 # (valgrind), `golden --wasm`, and the advisories check (it needs the network; CI runs it as an allowed failure).
+#
+# Features that are off by default (lane GFX, 2026-12-05). `ear` and `create` are off in the default build, and so are
+# the measurement features (`rt-stats`, `editor-counts`, `ab-toggle`, `create-harness`) and enth-ui's `dev-window`; a
+# default-features build compiles none of their code. So two steps use `--all-features`, which needs no list to keep
+# up to date when a feature is added:
+#   - `clippy-features`: the whole workspace, after the default-features `clippy` (which stays: it is the build that
+#     ships, and only it sees the code and the unused items of a feature being off);
+#   - `test-features`: the tests of `enth-ui` and `enth-plugin`, the only crates whose features gate tests
+#     (`tests/ear.rs`, `tests/create*.rs`, the plugin's `tests_ear`, `tests_create`), after the default-features `test`.
+#     `dev-window` only builds the example (eframe); nothing opens a window, and no display variable is set here.
+# Both reuse the default steps' target directory (the dependencies are already built), so they add about 25 s and
+# about 2 minutes on a 10-job machine.
 #
 # Rules this script keeps (P1a's gate lesson):
 #   - `set -euo pipefail`, and no pipe whose first stage's status matters: every step's output goes to a log file
@@ -90,7 +106,7 @@ step() {
 
 # The `test result:` lines of the last step's log, summed. Display only: the step's own status already decided.
 test_totals() {
-  awk '/^test result/ { p += $4; f += $6 } END { print "   tests passed:", p + 0, "failed:", f + 0 }' "$logdir/$mode-$count-test.log"
+  awk '/^test result/ { p += $4; f += $6 } END { print "   tests passed:", p + 0, "failed:", f + 0 }' "$logdir/$mode-$count-${1:-test}.log"
 }
 
 # Cheap checks first, so the first failure comes early.
@@ -98,6 +114,7 @@ step metadata cargo metadata --format-version 1 --locked
 step fmt cargo fmt --all --check
 step layers cargo xtask check-layers
 step clippy cargo clippy --workspace --all-targets --locked -- -D warnings
+step clippy-features cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 step wasm-check cargo xtask wasm-check
 
 if [ "$mode" = lane ]; then
@@ -118,6 +135,17 @@ if [ "$mode" = lane ]; then
     echo "== crates to test: ${names[*]}"
     step test cargo test --locked "${packages[@]}"
     test_totals
+    # Lane GFX: the crates with feature-gated tests, of those affected, once more with every feature on.
+    feature_packages=()
+    for name in "${names[@]}"; do
+      case "$name" in
+        enth-ui | enth-plugin) feature_packages+=(-p "$name") ;;
+      esac
+    done
+    if [ "${#feature_packages[@]}" -gt 0 ]; then
+      step test-features cargo test --locked "${feature_packages[@]}" --all-features
+      test_totals test-features
+    fi
   fi
   # R2 lane LCK: a change under content/lessons/ (against the same base as `affected`: committed, uncommitted and
   # untracked) runs `lesson-check`: the files and the playthrough of every pack, then `--cross --solve` on each pack
@@ -151,6 +179,8 @@ else
   step golden cargo xtask golden
   step test cargo test --workspace --locked
   test_totals
+  step test-features cargo test --locked -p enth-ui -p enth-plugin --all-features
+  test_totals test-features
   step host-render cargo xtask host-render
   step validate cargo xtask validate
 fi

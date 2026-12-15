@@ -1,0 +1,621 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "CaptureDriven": {
+      "description": "A parameter driven by something other than an envelope.",
+      "properties": {
+        "by": {
+          "description": "`modulation` (REAPER's parameter modulation), `link` (a parameter link) or `learn` (MIDI or OSC learn).",
+          "type": "string"
+        },
+        "param_index": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "param_name": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "param_index",
+        "by"
+      ],
+      "type": "object"
+    },
+    "CaptureEnvPoint": {
+      "description": "One envelope point.",
+      "properties": {
+        "shape": {
+          "default": 0,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "t": {
+          "format": "double",
+          "type": "number"
+        },
+        "tension": {
+          "default": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "v": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "v"
+      ],
+      "type": "object"
+    },
+    "CaptureEnvelope": {
+      "description": "One automation envelope of the instance.",
+      "properties": {
+        "active": {
+          "default": true,
+          "description": "Active (REAPER plays it).",
+          "type": "boolean"
+        },
+        "at_span_start": {
+          "description": "The value at the span's start, as REAPER evaluates it.",
+          "format": "double",
+          "type": "number"
+        },
+        "automation_items": {
+          "default": 0,
+          "description": "Automation items on the lane (when there are any, `samples` cover the whole range and replace `points`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ident": {
+          "default": "",
+          "description": "The parameter's identifier as REAPER reports it (`0:825615486` for a CLAP's macro 1; empty when REAPER gave\nnone). Informative: the index tells macros (0-7) from slots (8-71).",
+          "type": "string"
+        },
+        "lane_name": {
+          "default": "",
+          "description": "The envelope lane's name (`GetEnvelopeName`: `<parameter> / <FX>`). REAPER keeps the parameter's name from when\nthe lane was made: after a macro is renamed, the lane still reads the old name (REAPER 7.82, measured).",
+          "type": "string"
+        },
+        "max": {
+          "default": 1,
+          "format": "double",
+          "type": "number"
+        },
+        "min": {
+          "default": 0,
+          "description": "The parameter's range: values are mapped to 0-1 by it.",
+          "format": "double",
+          "type": "number"
+        },
+        "param_index": {
+          "description": "The parameter's index in the instance (0-7 the macros, 8-71 the slots).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "param_name": {
+          "default": "",
+          "description": "The parameter's name now (`TrackFX_GetParamName`).",
+          "type": "string"
+        },
+        "points": {
+          "default": [],
+          "description": "The lane's points (shapes: 0 linear, 1 square, 2 slow start/end, 3 fast start, 4 fast end, 5 bezier).",
+          "items": {
+            "$ref": "#/$defs/CaptureEnvPoint"
+          },
+          "type": "array"
+        },
+        "samples": {
+          "default": [],
+          "description": "REAPER's own value (`Envelope_Evaluate`) every 5 ms over each curved segment inside the capture's range, or\nover the whole range with automation items: `[time, value]`.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "param_index",
+        "at_span_start"
+      ],
+      "type": "object"
+    },
+    "CaptureEvent": {
+      "description": "One MIDI event as `MIDI_GetAllEvts` gives it.",
+      "properties": {
+        "f": {
+          "default": 0,
+          "description": "REAPER's flags: 1 selected, 2 muted, bits 4-7 the CC shape (0 square, 1 linear, 2 slow start/end, 3 fast\nstart, 4 fast end, 5 bezier).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "m": {
+          "description": "The message's bytes (status first).",
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "t": {
+          "description": "Project seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "z": {
+          "default": 0,
+          "description": "The bezier tension (-1 to 1), for shape 5.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "m"
+      ],
+      "type": "object"
+    },
+    "CaptureFx": {
+      "description": "An FX in a chain.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Not bypassed.",
+          "type": "boolean"
+        },
+        "index": {
+          "description": "Its place, from 0.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "The name REAPER shows.",
+          "type": "string"
+        },
+        "offline": {
+          "default": false,
+          "description": "Offline.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "index",
+        "name"
+      ],
+      "type": "object"
+    },
+    "CaptureInstance": {
+      "description": "The captured instance.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Not bypassed.",
+          "type": "boolean"
+        },
+        "format": {
+          "description": "`CLAP` or `VST3`.",
+          "type": "string"
+        },
+        "fx_guid": {
+          "description": "Its FX GUID (`{…}`).",
+          "type": "string"
+        },
+        "fx_index": {
+          "description": "Its place in the track's chain, from 0.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fx_name": {
+          "default": "",
+          "description": "The name REAPER shows for it.",
+          "type": "string"
+        },
+        "offline": {
+          "default": false,
+          "description": "Offline.",
+          "type": "boolean"
+        },
+        "track_index": {
+          "description": "Its track's number, from 1.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wet": {
+          "description": "REAPER's wet/dry for it (1 = all wet), when REAPER gave it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "track_index",
+        "fx_index",
+        "fx_guid",
+        "format"
+      ],
+      "type": "object"
+    },
+    "CaptureItem": {
+      "description": "An item: its active take's MIDI events in project seconds.",
+      "properties": {
+        "chase": {
+          "default": true,
+          "description": "REAPER chases CC and pitch before the take's start offset (`CHASE_CC_TAKEOFFS`, on for new items).",
+          "type": "boolean"
+        },
+        "end_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "events": {
+          "default": [],
+          "description": "Every event, in the take's order (loops unrolled), timed by `MIDI_GetProjTimeFromPPQPos`.",
+          "items": {
+            "$ref": "#/$defs/CaptureEvent"
+          },
+          "type": "array"
+        },
+        "ignores_tempo": {
+          "default": false,
+          "description": "The source plays at its own tempo, not the project's.",
+          "type": "boolean"
+        },
+        "index": {
+          "description": "Its number on its track, from 1.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "looped": {
+          "default": false,
+          "description": "The source loops within the item (its events are repeated per loop in `events`).",
+          "type": "boolean"
+        },
+        "midi": {
+          "default": true,
+          "description": "The take is MIDI (an audio take has no events).",
+          "type": "boolean"
+        },
+        "muted": {
+          "default": false,
+          "description": "Muted.",
+          "type": "boolean"
+        },
+        "playrate": {
+          "default": 1,
+          "description": "The take's play rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "start_s": {
+          "description": "Where it starts and ends (project seconds).",
+          "format": "double",
+          "type": "number"
+        },
+        "take": {
+          "default": "",
+          "description": "Its active take's name.",
+          "type": "string"
+        },
+        "take_fx": {
+          "default": [],
+          "description": "The take's FX, by name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "index",
+        "start_s",
+        "end_s"
+      ],
+      "type": "object"
+    },
+    "CaptureSend": {
+      "description": "A send between two tracks (REAPER's send settings, as `GetTrackSendInfo_Value` gives them).",
+      "properties": {
+        "audio": {
+          "default": false,
+          "description": "It carries audio (`I_SRCCHAN` is not -1).",
+          "type": "boolean"
+        },
+        "dst_bus": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
+        },
+        "from": {
+          "description": "The sending track's number, from 1.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "midi_flags": {
+          "description": "`I_MIDIFLAGS`: the low 5 bits the source channel (0 all, 1-16, 31 no MIDI), the next 5 the destination\nchannel (0 the original, 1-16).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "mode": {
+          "default": 0,
+          "description": "`I_SENDMODE`: 0 post-fader, 1 pre-FX, 3 post-FX (pre-fader).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "muted": {
+          "default": false,
+          "description": "Muted.",
+          "type": "boolean"
+        },
+        "src_bus": {
+          "default": 0,
+          "description": "The MIDI buses (`I_MIDI_SRCBUS`, `I_MIDI_DSTBUS`; 0 the first).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "to": {
+          "description": "The receiving track's number, from 1.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "midi_flags"
+      ],
+      "type": "object"
+    },
+    "CaptureSpan": {
+      "description": "A time span (project seconds).",
+      "properties": {
+        "end_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "start_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s",
+        "end_s"
+      ],
+      "type": "object"
+    },
+    "CaptureState": {
+      "description": "The instance's saved state (its `clap_chunk` / `vst_chunk`).",
+      "properties": {
+        "enth": {
+          "default": "",
+          "description": "The `enth` field (`enth.plugin-state/1`: the bend range lives in its `midi` object); empty when absent.",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "The patch fingerprint as `enth rpp` and the exchange record compute it (`fp2:`, scheme 2: the values of the\nparameters an active envelope drives left out; an older action's `fnv1a64:`, scheme 1, is read too).",
+          "type": "string"
+        },
+        "patch": {
+          "description": "The `patch` field: the patch file's text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "patch",
+        "fingerprint"
+      ],
+      "type": "object"
+    },
+    "CaptureTempo": {
+      "description": "The tempo map.",
+      "properties": {
+        "bpm_at_span_start": {
+          "description": "REAPER's tempo at the span's start (`TimeMap2_GetDividedBpmAtTime`).",
+          "format": "double",
+          "type": "number"
+        },
+        "markers": {
+          "default": [],
+          "description": "Every tempo marker.",
+          "items": {
+            "$ref": "#/$defs/CaptureTempoMarker"
+          },
+          "type": "array"
+        },
+        "project_bpm": {
+          "description": "The project's tempo without markers.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_bpm",
+        "bpm_at_span_start"
+      ],
+      "type": "object"
+    },
+    "CaptureTempoMarker": {
+      "description": "A tempo marker.",
+      "properties": {
+        "bpm": {
+          "format": "double",
+          "type": "number"
+        },
+        "ramp": {
+          "default": false,
+          "description": "The tempo glides from here to the next marker.",
+          "type": "boolean"
+        },
+        "t": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "bpm"
+      ],
+      "type": "object"
+    },
+    "CaptureTrack": {
+      "description": "A track.",
+      "properties": {
+        "fx": {
+          "default": [],
+          "description": "Its FX chain, in order.",
+          "items": {
+            "$ref": "#/$defs/CaptureFx"
+          },
+          "type": "array"
+        },
+        "index": {
+          "description": "Its number, from 1.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "default": [],
+          "description": "Its items that overlap the capture's range (from `lookback_s` to the span's end).",
+          "items": {
+            "$ref": "#/$defs/CaptureItem"
+          },
+          "type": "array"
+        },
+        "muted": {
+          "default": false,
+          "description": "Muted.",
+          "type": "boolean"
+        },
+        "name": {
+          "default": "",
+          "description": "Its name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "index"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.reaper-capture/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`enth.reaper-capture/1`: the facts REAPER gave about the passage an enth instance plays, written by\n`scripts/reaper/enth_capture.lua` (the \"enth: export patch\" action with a time selection). Only REAPER's own\nanswers, in project seconds: every MIDI event of the items that can reach the instance, the sends between the\ntracks, the instance's automation envelopes, its chain, the tempo map and its saved state. `enth perf from-reaper`\ninterprets them (`crate::capture`).",
+  "properties": {
+    "driven": {
+      "default": [],
+      "description": "Parameters of the instance driven by something other than an envelope (REAPER's parameter modulation, link\nor MIDI learn).",
+      "items": {
+        "$ref": "#/$defs/CaptureDriven"
+      },
+      "type": "array"
+    },
+    "envelopes": {
+      "default": [],
+      "description": "The instance's automation envelopes.",
+      "items": {
+        "$ref": "#/$defs/CaptureEnvelope"
+      },
+      "type": "array"
+    },
+    "instance": {
+      "$ref": "#/$defs/CaptureInstance",
+      "description": "The instance."
+    },
+    "lookback_s": {
+      "description": "Items were read from here on (project seconds): the earliest start of an item that sounds in the span or\nleads into it.",
+      "format": "double",
+      "type": "number"
+    },
+    "project": {
+      "default": "",
+      "description": "The project's file name, without its folder (empty when unsaved).",
+      "type": "string"
+    },
+    "reaper": {
+      "default": "",
+      "description": "REAPER's version (`GetAppVersion`).",
+      "type": "string"
+    },
+    "sample_rate": {
+      "default": 0,
+      "description": "The project's sample rate (Hz; 0 when REAPER did not say).",
+      "format": "double",
+      "type": "number"
+    },
+    "schema": {
+      "const": "enth.reaper-capture/1",
+      "description": "`enth.reaper-capture/1`.",
+      "type": "string"
+    },
+    "sends": {
+      "default": [],
+      "description": "The sends between those tracks, the instance track's other receives, and its own sends.",
+      "items": {
+        "$ref": "#/$defs/CaptureSend"
+      },
+      "type": "array"
+    },
+    "span": {
+      "$ref": "#/$defs/CaptureSpan",
+      "description": "The time selection (project seconds)."
+    },
+    "state": {
+      "$ref": "#/$defs/CaptureState",
+      "description": "The instance's saved state."
+    },
+    "tempo": {
+      "$ref": "#/$defs/CaptureTempo",
+      "description": "The tempo map."
+    },
+    "tracks": {
+      "description": "The instance's track and every track that sends MIDI to it (directly or through others), with their items.",
+      "items": {
+        "$ref": "#/$defs/CaptureTrack"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "span",
+    "lookback_s",
+    "instance",
+    "state",
+    "tracks",
+    "tempo"
+  ],
+  "title": "ReaperCapture",
+  "type": "object"
+}

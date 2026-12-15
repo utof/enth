@@ -1,0 +1,306 @@
+-- patch-exchange (lane PRF): the live half of the patch exchange, `scripts/reaper/enth_exchange.lua` (the library the
+-- shipped "enth: export patch" and "enth: apply patch" scripts use), on one enth instance with a macro 1 envelope and
+-- a MIDI item; the xtask runs the `.rpp` half (`enth rpp export|apply`) between the phases and renders the projects.
+--
+--   build:  patch A (ENTH_STATE_CHUNK_FILE) loaded, macro 1 automated (0 until 2 s, up to 1 at 2.5 s: A and B route
+--           macro 1 to osc1's level at -100 %, so the notes after 2.5 s are silent), 32 short A3 notes; saved as
+--           exchange-<tag>-a.rpp. Export: the exported text is A exactly. A host move of macro 2 changes the
+--           fingerprint, so an apply then is refused and changes nothing; macro 2 back to 0 gives A's fingerprint
+--           again. Apply B (ENTH_EXCHANGE_B, a fifth up): the plugin holds B, the step is one undo point named
+--           "enth: apply patch" (above a checkpoint holding A), the envelope is still there; saved as exchange-<tag>-live.rpp. Undo gives A back,
+--           redo B. Then the shipped actions themselves: "enth: export patch" writes B to the exchange folder, and
+--           "enth: apply patch" applies A from the edited file as one undo point.
+--           Lane EXC, last: the edit cursor. At 0 s the instance holds A; an envelope on slot 2 is an edit (the
+--           fingerprint changes); moving the cursor to 3 s changes the saved patch text (macro 1 and osc1.pw take the
+--           envelopes' values there: scheme 1's fingerprint changed) and not the fingerprint; saved at both
+--           positions (exchange-<tag>-cursor0.rpp, -cursor3.rpp); a hand move of the automated macro 1 is not
+--           counted; an export record with a scheme-1 fingerprint is refused.
+--   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
+--           wrote (exchange-<tag>-cli.rpp), with its MIDI.
+dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
+local X = dofile(os.getenv("ENTH_LUA_DIR") .. "/../../scripts/reaper/enth_exchange.lua")
+
+local tag = os.getenv("ENTH_TAG")
+local phase = os.getenv("ENTH_PHASE")
+local MACRO_1, MACRO_2 = 0, 1
+local NOTES = 32
+
+local function slurp(path)
+  local f = assert(io.open(path, "rb"))
+  local text = f:read("a")
+  f:close()
+  return text
+end
+
+local function render_to(name)
+  reaper.GetSetProjectInfo_String(0, "RENDER_FILE", OUT, true)
+  reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", name, true)
+  reaper.GetSetProjectInfo_String(0, "RENDER_FORMAT", "evaw", true)
+  reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 1, true)
+  reaper.GetSetProjectInfo(0, "RENDER_SRATE", 48000, true)
+  reaper.GetSetProjectInfo(0, "RENDER_CHANNELS", 2, true)
+end
+
+local function envelope_points(track, fx)
+  local env = reaper.GetFXEnvelope(track, fx, MACRO_1, false)
+  return env and reaper.CountEnvelopePoints(env) or 0
+end
+
+-- The shared fingerprint vectors (xtask/reaper/fingerprint-vectors.json, which the CLI's unit test reads too): the
+-- library must give every case's normalised text and fingerprint.
+local function vector_checks()
+  local text = slurp(os.getenv("ENTH_LUA_DIR") .. "/fingerprint-vectors.json")
+  local cases = X.json_member(text, 1, "cases")
+  local n, bad = 0, {}
+  while true do
+    local es = X.json_element(text, cases, n)
+    if not es then break end
+    local function str(key)
+      local vs, ve = X.json_member(text, es, key)
+      return X.json_unescape(text:sub(vs + 1, ve - 2))
+    end
+    local driven, ds = {}, X.json_member(text, es, "driven")
+    while true do
+      local vs, ve = X.json_element(text, ds, #driven)
+      if not vs then break end
+      driven[#driven + 1] = math.tointeger(tonumber(text:sub(vs, ve - 1)))
+    end
+    local patch = str("patch")
+    local got = X.fingerprint(patch, driven)
+    if X.host_normalised(patch, driven) ~= str("normalised") or got ~= str("fingerprint") then
+      bad[#bad + 1] = str("what") .. " gave " .. got
+    end
+    n = n + 1
+  end
+  check("fingerprint-vectors", n == 6 and #bad == 0, n .. " cases, the same as the CLI's; " .. table.concat(bad, "; "))
+end
+
+-- The library's pure parts, against the CLI's numbers (crates/enth-cli/src/rpp.rs).
+local function pure_checks()
+  check("fnv-vectors", X.fnv1a64("") == "fnv1a64:cbf29ce484222325" and X.fnv1a64("a") == "fnv1a64:af63dc4c8601ec8c"
+    and X.fnv1a64("foobar") == "fnv1a64:85944171f73967e8", X.fnv1a64("foobar"))
+  vector_checks()
+  check("scheme-names", X.fingerprint_scheme("fp2:85944171f73967e8") == 2 and X.fingerprint_scheme("fnv1a64:85944171f73967e8") == 1
+    and X.fingerprint_scheme("fp2:85944171") == nil and X.fingerprint_scheme(nil) == nil, "fp2: is 2, fnv1a64: is 1")
+  local ok = true
+  for len = 0, 40 do
+    local s = {}
+    for i = 1, len do s[i] = string.char((i * 37 + 11) % 256) end
+    s = table.concat(s)
+    ok = ok and X.b64_decode(X.b64_encode(s)) == s
+  end
+  check("base64-round-trip", ok, "lengths 0 to 40")
+  local text = 'a "quoted" \\ line\nwith\ttabs, \1 a control and caf\195\169'
+  check("json-escape-round-trip", X.json_unescape(X.json_escape(text)) == text and X.json_unescape("\\u00e9\\ud83d\\ude00") == "\195\169\240\159\152\128",
+    X.json_escape(text))
+end
+
+-- One of the shipped entry scripts, run as REAPER runs an action: its folder from `get_action_context`, its messages
+-- (console in REAPER) kept in `said`, which the apply script's deferred poll keeps filling.
+local function run_entry(name)
+  local scripts = os.getenv("ENTH_LUA_DIR") .. "/../../scripts/reaper"
+  local said = {}
+  local real_ctx = reaper.get_action_context
+  reaper.get_action_context = function() return false, scripts .. "/" .. name, 0, 0, 0, 0, 0 end
+  reaper.ShowConsoleMsg = function(m) said[#said + 1] = m end
+  local chunk, err = loadfile(scripts .. "/" .. name)
+  check("compiles-" .. name, chunk ~= nil, err or name)
+  if chunk then
+    local ok, e = pcall(chunk)
+    if not ok then said[#said + 1] = "error: " .. tostring(e) end
+  end
+  reaper.get_action_context = real_ctx
+  return said
+end
+
+-- Lane EXC: the edit cursor over automated parameters. REAPER puts each active envelope's value at the edit cursor
+-- into the instance and the plugin saves it into the patch, so the patch text moves with the cursor (what scheme 1's
+-- fingerprint counted, lane CAP's finding); the fingerprint must not. Saves exchange-<tag>-cursor0.rpp and -cursor3.rpp
+-- for the CLI's half (xtask/src/reaper/exchange.rs).
+local SLOT_2 = 9 -- the host parameter of slot 2 (osc1's pulse width in A and B, which a sine ignores)
+-- Macro 1's value and osc1's pulse width as the patch text holds them.
+local function host_values(patch)
+  return patch:match('"macros":%[{"value":([^,}]*)'), patch:match('"pw":([^,}]*)')
+end
+-- The instance holds the envelopes' values at `t` (0 or 3 s): macro 1 0 then 1 (0 until 2 s, 1 from 2.5 s), slot 2
+-- 0.25 then 0.75 (osc1.pw 27.5 then 72.5 %). The plugin folds a host value into the text it saves a little after
+-- REAPER sets it, so the phase waits for these, not for the first change.
+local function holds(track, fx, t)
+  local m1, pw = host_values(X.read(track, fx).patch)
+  if t == 0 then return m1 == "0.0" and pw == "27.5" end
+  return m1 == "1.0" and pw == "72.5"
+end
+local function cursor_phase(track, fx, dir, a_text, done_fn)
+  reaper.SetEditCurPos(0, false, false)
+  wait_until(function() local s = X.read(track, fx); return s and s.patch == a_text end, 4, 0.1, function(at_a)
+    local st_a = X.read(track, fx)
+    check("cursor-0-holds-a", at_a and table.concat(st_a.driven, ",") == "0",
+      "driven " .. table.concat(st_a.driven, ",") .. ", " .. st_a.fingerprint)
+    -- A new envelope (slot 2: 0.25 at 0 s, 0.75 at 3 s) makes a parameter host-driven: that is an edit.
+    local env = reaper.GetFXEnvelope(track, fx, SLOT_2, true)
+    reaper.InsertEnvelopePoint(env, 0, 0.25, 0, 0, false, true)
+    reaper.InsertEnvelopePoint(env, 3, 0.75, 0, 0, false, true)
+    reaper.Envelope_SortPoints(env)
+    wait_until(function() return X.read(track, fx).fingerprint ~= st_a.fingerprint and holds(track, fx, 0) end, 4, 0.1,
+      function(edited)
+      local st0 = X.read(track, fx)
+      check("new-envelope-is-an-edit", edited and table.concat(st0.driven, ",") == "0,9",
+        st_a.fingerprint .. " -> " .. st0.fingerprint .. ", driven " .. table.concat(st0.driven, ",")
+          .. string.format(", at 0 s macro 1 %s and osc1.pw %s", host_values(st0.patch)))
+      data("cursor0-fingerprint", st0.fingerprint)
+      data("cursor0-scheme1", X.fnv1a64(st0.patch))
+      reaper.Main_SaveProjectEx(0, OUT .. "/exchange-" .. tag .. "-cursor0.rpp", 0)
+      local t0 = reaper.time_precise()
+      reaper.SetEditCurPos(3.0, false, false)
+      wait_until(function() return holds(track, fx, 3) end, 4, 0.1, function(moved)
+        local st3 = X.read(track, fx)
+        data("cursor-push-s", string.format("%.2f", reaper.time_precise() - t0))
+        local m1, pw = host_values(st3.patch)
+        check("cursor-moves-the-patch-text", moved and X.fnv1a64(st3.patch) ~= X.fnv1a64(st0.patch),
+          string.format("at 3 s macro 1 is %s and osc1.pw %s; scheme 1 %s -> %s", tostring(m1), tostring(pw),
+            X.fnv1a64(st0.patch), X.fnv1a64(st3.patch)))
+        check("cursor-keeps-the-fingerprint", st3.fingerprint == st0.fingerprint, st0.fingerprint .. " / " .. st3.fingerprint)
+        data("cursor3-scheme1", X.fnv1a64(st3.patch))
+        reaper.Main_SaveProjectEx(0, OUT .. "/exchange-" .. tag .. "-cursor3.rpp", 0)
+        -- Moving an automated macro by hand is not counted (documented: the envelope sets it again when it plays).
+        reaper.TrackFX_SetParamNormalized(track, fx, MACRO_1, 0.3)
+        wait(0.5, function()
+          local st_m = X.read(track, fx)
+          check("automated-move-not-counted", st_m.fingerprint == st0.fingerprint,
+            "macro 1 set to 0.3 by hand: " .. st_m.fingerprint)
+          -- An export by an older enth (scheme 1) is refused as another scheme, and nothing is written.
+          local rec = dir .. "/" .. X.id(track, fx) .. ".exchange.json"
+          assert(io.open(rec, "wb")):write('{"schema":"enth.exchange/1","fingerprint":"' .. X.fnv1a64(st_m.patch) .. '"}\n'):close()
+          local undo_before = reaper.Undo_CanUndo2(0)
+          local applied, why = X.apply_from(dir, track, fx, false)
+          check("old-scheme-refused", applied == nil and why and why:find("scheme 1", 1, true) ~= nil
+            and reaper.Undo_CanUndo2(0) == undo_before, tostring(why))
+          done_fn()
+        end)
+      end)
+    end)
+  end)
+end
+
+local function build()
+  pure_checks()
+  local track, fx = new_project_with_fx()
+  if fx < 0 then return finish() end
+  inject_state(track, fx)
+  local a_text = slurp(os.getenv("ENTH_EXCHANGE_A"))
+  local b_text = slurp(os.getenv("ENTH_EXCHANGE_B"))
+  local env = reaper.GetFXEnvelope(track, fx, MACRO_1, true)
+  for _, p in ipairs({ { 0, 0 }, { 2, 0 }, { 2.5, 1 } }) do reaper.InsertEnvelopePoint(env, p[1], p[2], 0, 0, false, true) end
+  reaper.Envelope_SortPoints(env)
+  local item = reaper.CreateNewMIDIItemInProj(track, 0, 4.1, false)
+  local take = reaper.GetActiveTake(item)
+  local function ppq(s) return reaper.MIDI_GetPPQPosFromProjTime(take, s) end
+  for i = 0, NOTES - 1 do
+    reaper.MIDI_InsertNote(take, false, false, ppq(i * 0.125), ppq(i * 0.125 + 0.11), 0, 57, 100, true)
+  end
+  reaper.MIDI_Sort(take)
+  check("identified", X.format_of(track, fx) == (tag == "clap" and "CLAP" or "VST3"), tostring(X.format_of(track, fx)))
+  reaper.SetOnlyTrackSelected(track)
+  local st, sf = X.selected()
+  check("selected", st == track and sf == fx, "the selected track's enth instance")
+
+  local dir = OUT .. "/exchange-" .. tag
+  reaper.RecursiveCreateDirectory(dir, 0)
+  wait_until(function() local s = X.read(track, fx); return s and s.patch == a_text end, 4, 0.1, function(loaded)
+    check("a-loaded", loaded, "the plugin holds A")
+    render_to("render-exchange-" .. tag .. "-a")
+    reaper.Main_SaveProjectEx(0, OUT .. "/exchange-" .. tag .. "-a.rpp", 0)
+    local done, why = X.export_to(dir, track, fx)
+    local exported = done and slurp(done.patch_file) or ""
+    check("export-equals-injected", exported == a_text, done and done.patch_file or why)
+    -- Scheme 2: macro 1's envelope makes it host-driven, so its value is left out.
+    check("export-fingerprint", done and done.fingerprint == X.fingerprint(a_text, { MACRO_1 }), done and done.fingerprint or why)
+    data("live-fingerprint-a", done and done.fingerprint or "")
+    -- The owner moves macro 2 in REAPER: the saved patch changes, so the export is stale.
+    reaper.TrackFX_SetParamNormalized(track, fx, MACRO_2, 0.7)
+    wait_until(function() local s = X.read(track, fx); return s and s.fingerprint ~= done.fingerprint end, 4, 0.1, function(moved)
+      check("host-move-changes-fingerprint", moved, X.read(track, fx).fingerprint)
+      -- The agent's candidate replaces the exported file.
+      assert(io.open(done.patch_file, "wb")):write(b_text):close()
+      local before = X.read(track, fx).fingerprint
+      local undo_before = reaper.Undo_CanUndo2(0)
+      local applied, refusal = X.apply_from(dir, track, fx, false)
+      check("stale-refused", applied == nil and refusal and refusal:find("stale fingerprint", 1, true) ~= nil
+        and X.read(track, fx).fingerprint == before and reaper.Undo_CanUndo2(0) == undo_before, tostring(refusal))
+      reaper.TrackFX_SetParamNormalized(track, fx, MACRO_2, 0.0)
+      wait_until(function() return X.read(track, fx).fingerprint == done.fingerprint end, 4, 0.1, function(back)
+        check("fingerprint-is-the-content", back, "macro 2 back at 0 gives A's fingerprint again")
+        local result, why2 = X.apply_from(dir, track, fx, false)
+        check("apply-accepted", result ~= nil, tostring(why2))
+        if not result then return finish() end
+        check("one-undo-point", reaper.Undo_CanUndo2(0) == X.UNDO_NAME, tostring(reaper.Undo_CanUndo2(0)))
+        wait_until(function() return X.finish_apply(track, fx, result) end, 4, 0.1, function(took)
+          local now = X.read(track, fx)
+          check("apply-takes-patch", took and now.patch == b_text, now.fingerprint)
+          local rec = slurp(result.base .. ".exchange.json")
+          -- Lane EXC: the record says what was applied (enth.exchange/2), so `enth rpp check --exchange` can use it.
+          check("record-updated", rec:find('"fingerprint":"' .. now.fingerprint .. '"', 1, true) ~= nil
+            and rec:find('"schema":"enth.exchange/2"', 1, true) ~= nil and rec:find('"event":"apply"', 1, true) ~= nil
+            and rec:find('"applied":{"wrote":"' .. result.wrote .. '","before":"' .. result.before .. '","exact":true,"forced":false}', 1, true) ~= nil
+            and rec:find('"host_params":[0]', 1, true) ~= nil, rec)
+          data("live-fingerprint-b", now.fingerprint)
+          check("envelope-kept-live", envelope_points(track, fx) == 3, envelope_points(track, fx) .. " points")
+          render_to("render-exchange-" .. tag .. "-live")
+          reaper.Main_SaveProjectEx(0, OUT .. "/exchange-" .. tag .. "-live.rpp", 0)
+          reaper.Undo_DoUndo2(0)
+          wait_until(function() return X.read(track, fx).patch == a_text end, 4, 0.1, function(undone)
+            local now2 = X.read(track, fx)
+            check("undo-restores", undone, now2.fingerprint .. " " .. (now2.patch:match('"name"%s*:%s*"([^"]*)"') or "?"))
+            check("undo-checkpoint-below", reaper.Undo_CanUndo2(0) == X.UNDO_CHECKPOINT and reaper.Undo_CanRedo2(0) == X.UNDO_NAME,
+              tostring(reaper.Undo_CanUndo2(0)) .. " / redo " .. tostring(reaper.Undo_CanRedo2(0)))
+            reaper.Undo_DoRedo2(0)
+            wait_until(function() return X.read(track, fx).patch == b_text end, 4, 0.1, function(redone)
+              check("redo-applies", redone, X.read(track, fx).fingerprint)
+              -- The two actions the owner runs: export (B, the instance's patch now), then apply A from the edited file.
+              reaper.SetExtState("enth", "exchange_dir", dir, false)
+              local said = run_entry("enth_export_patch.lua")
+              local file = dir .. "/" .. X.id(track, fx) .. ".patch.json"
+              local text = (table.concat(said):gsub("\n", " "))
+              check("action-export", slurp(file) == b_text and text:find("enth: exported", 1, true) ~= nil, text)
+              assert(io.open(file, "wb")):write(a_text):close()
+              local said2 = run_entry("enth_apply_patch.lua")
+              wait_until(function()
+                return X.read(track, fx).patch == a_text and table.concat(said2):find("enth: applied", 1, true) ~= nil
+              end, 4, 0.1, function(applied)
+                check("action-apply", applied and reaper.Undo_CanUndo2(0) == X.UNDO_NAME,
+                  (table.concat(said2):gsub("\n", " ")) .. " / undo " .. tostring(reaper.Undo_CanUndo2(0)))
+                cursor_phase(track, fx, dir, a_text, finish)
+              end)
+            end)
+          end)
+        end)
+      end)
+    end)
+  end)
+end
+
+local function reopen()
+  local b_text = slurp(os.getenv("ENTH_EXCHANGE_B"))
+  for _, which in ipairs({ "live", "cli" }) do
+    local path = OUT .. "/exchange-" .. tag .. "-" .. which .. ".rpp"
+    if not reaper.file_exists(path) then
+      check(which .. "-project", false, path .. " is missing")
+    else
+      reaper.Main_openProject("noprompt:" .. path)
+      local track = reaper.GetTrack(0, 0)
+      local st = track and X.read(track, 0)
+      check(which .. "-reopen-holds-b", st ~= nil and st.patch == b_text, st and st.fingerprint or "no instance")
+      check(which .. "-reopen-envelope", track ~= nil and envelope_points(track, 0) == 3,
+        (track and envelope_points(track, 0) or 0) .. " points on macro 1")
+      local item = track and reaper.GetMediaItem(0, 0)
+      local _, notes = 0, 0
+      if item then _, notes = reaper.MIDI_CountEvts(reaper.GetActiveTake(item)) end
+      check(which .. "-reopen-midi", notes == NOTES, notes .. " notes")
+    end
+  end
+  finish()
+end
+
+safe(function()
+  if phase == "build" then build() else reopen() end
+end)()

@@ -13,7 +13,11 @@ things:
    samples against PyTorch's outputs.
 
 It writes ``smoke.json`` (each check, its numbers, the seconds per phase) to ``--out`` and exits 0 when every check
-passes, 1 otherwise. Defaults: 256 samples, 300 steps in batches of 256 on a GPU; on a CPU 64 samples, 100 steps in
+passes, 1 otherwise.
+
+**On layout 2** (lane MLW step 2): give ``--dev`` a ``ds2`` dev run (``s2/dev``), alone or with a ``ds1`` one (padded);
+the model is as wide as the data. The export check writes and reads back a layout-2 file; ``--model-check`` cannot pass
+there until the Rust reader takes layout 2 (``pack.rs``'s ``LATEST_LAYOUT``, lane CRE). Defaults: 256 samples, 300 steps in batches of 256 on a GPU; on a CPU 64 samples, 100 steps in
 batches of 64, which fits the 5-minute budget on the laptop (measured: ml/README.md).
 """
 
@@ -95,8 +99,8 @@ def smoke(config: str, dev_dirs: list[str], out: str | pathlib.Path, device: str
     }
     log(f"budgets: {params:,} parameters (cap {MAX_PARAMETERS:,}), {flops:,} FLOPs (cap {MAX_FLOPS:,}){'; ' + '; '.join(ops) if ops else ''}")
 
-    # 2. Overfit a few real dev samples.
-    dev = DevSet(ds.shards, samples)
+    # 2. Overfit a few real dev samples (a ds1 run beside a ds2 one is padded to layout 2).
+    dev = DevSet(ds.shards, samples, pad=ds.pad)
     n = dev.n
     covering, total = [], 0
     for s in ds.shards:
@@ -223,7 +227,7 @@ def smoke(config: str, dev_dirs: list[str], out: str | pathlib.Path, device: str
         "phases": phases,
         "checks": checks,
         "environment": {k: env.get(k) for k in ("python", "torch", "numpy", "cuda", "cpus", "gpu", "commit", "dirty", "uv_lock_sha256")},
-    }
+    } | ({} if layout.id == 1 else {"layout": layout.summary()})
     (out / "smoke.json").write_text(json.dumps(result, indent=1))
     log(f"smoke: {'PASS' if ok else 'FAIL'} in {total_s:.0f} s (budget {BUDGET_S:.0f} s{'' if total_s <= BUDGET_S else ', OVER'}) -> {out / 'smoke.json'}")
     return result

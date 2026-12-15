@@ -137,14 +137,14 @@ pub enum Cmd {
         /// Sample format: f32 (default), 16 or 24.
         #[arg(long, value_enum, default_value = "f32")]
         bits: Bits,
-        /// The render seed (default: the fixed default seed).
+        /// The render seed (default: the performance's `seed`, else the fixed default seed).
         #[arg(long, value_name = "SEED")]
         seed: Option<u64>,
         /// The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or
-        /// delay with sync on) follows; a beat is a quarter note. A patch with no synced module renders the same at
-        /// every tempo.
-        #[arg(long, value_name = "BPM", default_value = "140")]
-        bpm: String,
+        /// delay with sync on) follows; a beat is a quarter note. Default: the performance's `bpm`, else 140. A patch
+        /// with no synced module renders the same at every tempo.
+        #[arg(long, value_name = "BPM")]
+        bpm: Option<String>,
     },
     /// Perceptual descriptors of a patch (rendered first) or a WAV.
     Describe {
@@ -152,13 +152,14 @@ pub enum Cmd {
         input: PathBuf,
         #[command(flatten)]
         perf: PerfArgs,
-        /// The render seed, for a patch.
+        /// The render seed, for a patch (default: the performance's `seed`, else the fixed default seed).
         #[arg(long, value_name = "SEED")]
         seed: Option<u64>,
         /// The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or
-        /// delay with sync on) follows when the patch is rendered; a beat is a quarter note. A WAV ignores it.
-        #[arg(long, value_name = "BPM", default_value = "140")]
-        bpm: String,
+        /// delay with sync on) follows when the patch is rendered; a beat is a quarter note. Default: the
+        /// performance's `bpm`, else 140. A WAV ignores it.
+        #[arg(long, value_name = "BPM")]
+        bpm: Option<String>,
     },
     /// Judge a patch or WAV against expectations: pass/fail, margin, noise. Exit 1 if any item fails.
     Check {
@@ -171,13 +172,14 @@ pub enum Cmd {
         perf: PerfArgs,
         #[command(flatten)]
         fix: FixArgs,
-        /// The judged render seed, for a patch.
+        /// The judged render seed, for a patch (default: the performance's `seed`, else the fixed default seed).
         #[arg(long, value_name = "SEED")]
         seed: Option<u64>,
         /// The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or
-        /// delay with sync on) follows when the patch is rendered; a beat is a quarter note. A WAV ignores it.
-        #[arg(long, value_name = "BPM", default_value = "140")]
-        bpm: String,
+        /// delay with sync on) follows when the patch is rendered; a beat is a quarter note. Default: the
+        /// performance's `bpm`, else 140. A WAV ignores it.
+        #[arg(long, value_name = "BPM")]
+        bpm: Option<String>,
     },
     /// Apply, render, describe and check in one call.
     Step {
@@ -196,18 +198,22 @@ pub enum Cmd {
         /// The WAV to write (default: the output patch path with .wav).
         #[arg(long, value_name = "WAV")]
         wav: Option<PathBuf>,
+        /// Write no WAV: save the patch and report the same readings, without the listening render.
+        #[arg(long)]
+        no_wav: bool,
         /// Echo every descriptor, not only the headline and the expected ones.
         #[arg(long)]
         full: bool,
         #[command(flatten)]
         fix: FixArgs,
-        /// The judged render seed.
+        /// The judged render seed (default: the performance's `seed`, else the fixed default seed).
         #[arg(long, value_name = "SEED")]
         seed: Option<u64>,
         /// The tempo in beats per minute, 20 to 999: what a tempo-synced module (an lfo, mseg, chorus, phaser or
-        /// delay with sync on) follows in the render and the judged reading; a beat is a quarter note.
-        #[arg(long, value_name = "BPM", default_value = "140")]
-        bpm: String,
+        /// delay with sync on) follows in the render and the judged reading; a beat is a quarter note. Default: the
+        /// performance's `bpm`, else 140.
+        #[arg(long, value_name = "BPM")]
+        bpm: Option<String>,
     },
     /// Engine speed (wall-clock, information only).
     Bench {
@@ -228,6 +234,9 @@ pub enum Cmd {
     Suggest(crate::cmd::suggest::Args),
     /// Fit a patch to a sound, a patch or a challenge's target.
     Match(crate::cmd::matching::Args),
+    /// Turn a few moments of a target sound into editable automation: fit the controls at each, simplify the
+    /// curves to a few points, offer performance moves or an MSEG.
+    Gesture(crate::cmd::gesture::Args),
     /// What a parameter, module or module kind does.
     Explain(crate::cmd::explain::Args),
     /// Challenges and their codes: `new`, `show` (lanes SKR, then CL).
@@ -244,4 +253,25 @@ pub enum Cmd {
     /// Duels: `start` gives a round's start patch, `result` makes a played patch's scorecard and answer code, `verify`
     /// checks a friend's on this computer, `open` scores a friend's answer beside yours.
     Duel(crate::cmd::duel::Args),
+    // Lane AUD (2026-12-14), in its own file under `cmd/`; the clips come from `listen/`.
+    /// Listening clips for an audio-capable model or a person: patches and sound files as labelled, level-matched
+    /// mono 16-bit WAVs of one length (`--out DIR`, `--embed`).
+    Audition(crate::cmd::audition::Args),
+    // Lane PRF (2026-12-14), in its own file under `cmd/`.
+    /// Performances from a DAW: `from-midi` reads a MIDI file's notes, bends, mod wheel and tempo into `enth.perf/1`;
+    /// `from-reaper` reads what an enth instance played over a REAPER time selection (the capture the "enth: export
+    /// patch" action writes).
+    Perf(crate::cmd::perf::Args),
+    /// Patches in a REAPER project: `list` its enth instances, `export` one's patch with a fingerprint, `apply` a
+    /// patch to it in a copy of the project (a stale fingerprint is refused), `audition` a passage REAPER renders
+    /// from copies with the patch and candidates, as synth, track or mix clips.
+    Rpp(crate::cmd::rpp::Args),
+    // Lane SNP (2026-12-14), in its own file under `cmd/`; the measurement is `enth_analysis::snapshot`.
+    /// A harmonic snapshot of a sound: harmonics 1 to 24 of its pitch in a short window (`FILE@START`), whether each
+    /// tracks the pitch, the noise beside them, and the list and op that set them into a `spectrum` module's A or B.
+    Spectrum(crate::cmd::spectrum::Args),
+    // Lane PHR (2026-12-15), in its own file under `cmd/`; the judge is `judge/`.
+    /// A patch judged over windows of a played phrase against a target that may be a full mix, listening only where
+    /// the instrument lives: `judge` one patch, `rank` several, `refine` one with the judge as the objective.
+    Phrase(crate::cmd::phrase::Args),
 }

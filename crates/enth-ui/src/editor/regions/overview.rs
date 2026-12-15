@@ -63,8 +63,8 @@ impl<'a> Overview<'a> {
             let rows = (count / per_row).ceil();
             rows * tile.y + (rows - 1.0) * t.space.tight + pad + caption
         };
-        let (tiles_rect, matrix_rect) = if rect.width() >= rect.height() {
-            // The tiles take one row if the matrix still gets its width beside them, else at most half.
+        // Side by side: the tiles take one row if the matrix still gets its width beside them, else at most half.
+        let side = {
             let matrix_width = matrix_size.x.min(rect.width() * 0.5);
             let width = tiles_row
                 .min(rect.width() - matrix_width - t.space.gap)
@@ -74,12 +74,43 @@ impl<'a> Overview<'a> {
                 Rect::from_min_max(rect.min, pos2(split, rect.bottom())),
                 Rect::from_min_max(pos2(split + t.space.gap, rect.top()), rect.max),
             )
-        } else {
+        };
+        // Stacked: the tiles over the matrix.
+        let stacked = {
             let split = rect.top() + tiles_height(rect.width()).min(rect.height() * 0.5);
             (
                 Rect::from_min_max(rect.min, pos2(rect.right(), split)),
                 Rect::from_min_max(pos2(rect.left(), split + t.space.gap), rect.max),
             )
+        };
+        // A wide region puts them side by side, a tall one stacks them. A wide region too narrow to show every tile
+        // beside the routes (the overview beside a column, lane UIL: about 400 × 250, where the tiles' half held two
+        // to a row and the last one scrolled out of sight) stacks them too when the tiles are then whole: they are the
+        // drag sources, so they come before the route list, which keeps its caption and two rows at least and scrolls.
+        // The same when the tiles would leave the routes less than one column of the list beside them.
+        let tiles_fit = |tiles: &Rect| {
+            tile.x + pad <= tiles.width() + 0.5
+                && tiles_height(tiles.width()) <= tiles.height() + 0.5
+        };
+        // The narrowest the routes' side reads at: one column of the route list (and the "No routes yet" line).
+        let routes_least = t.size.modulation.route_min_width + pad;
+        let tiles_first = {
+            let least = caption + pad + 2.0 * m.row_height;
+            let split =
+                rect.top() + tiles_height(rect.width()).min(rect.height() - least - t.space.gap);
+            (
+                Rect::from_min_max(rect.min, pos2(rect.right(), split)),
+                Rect::from_min_max(pos2(rect.left(), split + t.space.gap), rect.max),
+            )
+        };
+        let (tiles_rect, matrix_rect) = if rect.width() < rect.height() {
+            stacked
+        } else if (!tiles_fit(&side.0) || side.1.width() < routes_least)
+            && tiles_fit(&tiles_first.0)
+        {
+            tiles_first
+        } else {
+            side
         };
         let handles = SourceTiles::new(t, self.sources).show(ui, tiles_rect, out);
         let tiles_needed = vec2(tile.x + pad, tiles_height(tiles_rect.width()));

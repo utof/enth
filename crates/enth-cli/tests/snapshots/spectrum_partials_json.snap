@@ -1,0 +1,75 @@
+---
+source: crates/enth-cli/tests/partials.rs
+expression: "v[\"partials\"]"
+---
+{
+  "decay_at_s": 0.55,
+  "decays": "6s 3.5s 2s 1.2s 800ms",
+  "dropped": 0,
+  "f0_hz": 440,
+  "into": "bell",
+  "levels": "0 -4.4 -10 -16 -23.3",
+  "method": "the window's spectral peaks (20 dB over the local floor, within 80 dB of the strongest; Blackman-Harris, refined on the window's DTFT), the 16 strongest; each one read again at its frequency in a second window as long, its fall over the gap giving T60; the onset level divides the window's weighting of that fall back out",
+  "ops": [
+    {
+      "set": "bell.ratios",
+      "to": "1 2.32 4.25 6.63 9.38"
+    },
+    {
+      "set": "bell.levels",
+      "to": "0 -4.4 -10 -16 -23.3"
+    },
+    {
+      "set": "bell.decays",
+      "to": "6s 3.5s 2s 1.2s 800ms"
+    }
+  ],
+  "partials": [
+    {
+      "decay": "t60",
+      "hz": 440,
+      "onset_db": 0,
+      "ratio": 1,
+      "t60_s": 6,
+      "window_db": 0
+    },
+    {
+      "decay": "t60",
+      "hz": 1021,
+      "onset_db": -4.357,
+      "ratio": 2.32,
+      "t60_s": 3.5,
+      "window_db": -5.063
+    },
+    {
+      "decay": "t60",
+      "hz": 1870,
+      "onset_db": -10,
+      "ratio": 4.25,
+      "t60_s": 2,
+      "window_db": -11.97
+    },
+    {
+      "decay": "t60",
+      "hz": 2917,
+      "onset_db": -16,
+      "ratio": 6.63,
+      "t60_s": 1.2,
+      "window_db": -19.89
+    },
+    {
+      "decay": "t60",
+      "hz": 4127,
+      "onset_db": -23.25,
+      "ratio": 9.38,
+      "t60_s": 0.8,
+      "window_db": -29.51
+    }
+  ],
+  "ratios": "1 2.32 4.25 6.63 9.38",
+  "set": [
+    "bell.ratios=1 2.32 4.25 6.63 9.38",
+    "bell.levels=0 -4.4 -10 -16 -23.3",
+    "bell.decays=6s 3.5s 2s 1.2s 800ms"
+  ]
+}

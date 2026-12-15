@@ -6,13 +6,15 @@ use std::fmt::Write as _;
 use enth_analysis::Feature;
 
 /// The topics `--topic` takes.
-pub const TOPICS: &[&str] = &["main", "expect", "ops", "descriptors", "duel"];
+pub const TOPICS: &[&str] = &["main", "expect", "ops", "descriptors", "duel", "listen"];
 
 const MAIN: &str = include_str!("guide/main.md");
 const EXPECT: &str = include_str!("guide/expect.md");
 const OPS: &str = include_str!("guide/ops.md");
 /// Duels on the command line (lane EV4): the flow the agent duel track asks for.
 const DUEL: &str = include_str!("guide/duel.md");
+/// Listening, for agents whose client takes audio (2026-12-14, after GPT-6.3-Astra heard clips in Codex).
+const LISTEN: &str = include_str!("guide/listen.md");
 
 /// The page for a topic, or `None` for an unknown topic.
 pub fn page(topic: &str) -> Option<String> {
@@ -22,6 +24,7 @@ pub fn page(topic: &str) -> Option<String> {
         "ops" => Some(OPS.to_owned()),
         "descriptors" => Some(descriptors()),
         "duel" => Some(DUEL.to_owned()),
+        "listen" => Some(LISTEN.to_owned()),
         _ => None,
     }
 }
@@ -89,6 +92,23 @@ mod tests {
             "`mseg`",
         ] {
             assert!(OPS.contains(text), "{text}");
+        }
+    }
+
+    /// The main page points agents that can hear to the listen page, which names the clip format that worked and
+    /// commands this CLI has.
+    #[test]
+    fn the_listen_page_is_reachable_and_names_the_clip_format() {
+        assert!(MAIN.contains("`--topic listen`"));
+        for text in [
+            "24 kHz",
+            "16-bit",
+            "--perf",
+            "played",
+            "pick.disagrees",
+            "enth ear check",
+        ] {
+            assert!(LISTEN.contains(text), "{text}");
         }
     }
 

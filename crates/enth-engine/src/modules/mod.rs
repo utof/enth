@@ -33,6 +33,19 @@
 //! | `delay` | `delay.rs` | global processor | built (S2a) | DLY |
 //! | `ladder` | `ladder.rs` | voice processor (per-voice effect) | built (S2a) | FLT |
 //!
+//! Kinds after S2a, behind `ModuleSpec::hidden` (accepted by key, listed nowhere until a listing lane lists them):
+//!
+//! | Kind | File | Role | Status | Lane |
+//! | --- | --- | --- | --- | --- |
+//! | `vocal` | `vocal.rs` | voice processor (per-voice effect) | built (2026-12-14), hidden | VOX |
+//! | `width` | `width.rs` | global processor | built (2026-12-14), hidden | WID |
+//! | `reverb_send` | `reverb_send.rs` | global processor | built (2026-12-14), hidden | WID |
+//! | `delay_send` | `delay_send.rs` | global processor | built (2026-12-14), hidden | WID |
+//! | `spectrum` | `spectrum.rs` | voice processor (generator) | built (2026-12-14), hidden | SPC |
+//! | `safety` | `safety.rs` | global processor, run after `master.level` | built (2026-12-14), hidden | SAF |
+//! | `glottis` | `glottis.rs` | voice processor (generator) | built (2026-12-15), hidden | GLO |
+//! | `partials` | `partials.rs` | voice processor (generator) | built (2026-12-15), hidden | SNP |
+//!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
 //! the engine changes when a module lands.
@@ -45,16 +58,26 @@ pub mod delay;
 pub mod dist;
 pub mod eq;
 pub mod formant;
+// Lane GLO (2026-12-15).
+pub mod glottis;
 pub mod ladder;
 pub mod lfo;
 pub mod mseg;
 pub mod noise;
 pub mod osc;
 pub mod ott;
+pub mod partials;
 pub mod phaser;
 pub mod reverb;
+pub mod safety;
+pub mod spectrum;
 pub mod svf;
+pub mod vocal;
 pub mod wt;
+// Lane WID (2026-12-14).
+pub mod delay_send;
+pub mod reverb_send;
+pub mod width;
 
 #[cfg(test)]
 pub(crate) mod pair_test;
@@ -69,15 +92,24 @@ pub use delay::Delay;
 pub use dist::Dist;
 pub use eq::Eq;
 pub use formant::Formant;
+pub use glottis::Glottis;
 pub use ladder::Ladder;
 pub use lfo::Lfo;
 pub use mseg::Mseg;
 pub use noise::Noise;
 pub use osc::Osc;
 pub use ott::Ott;
+pub use partials::Partials;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
+pub use safety::Safety;
+pub use spectrum::Spectrum;
 pub use svf::Svf;
+pub use vocal::Vocal;
+// Lane WID (2026-12-14).
+pub use delay_send::DelaySend;
+pub use reverb_send::ReverbSend;
+pub use width::Width;
 pub use wt::Wt;
 
 use crate::module::{
@@ -124,6 +156,14 @@ pub enum VoiceProcessorImpl {
     Formant(Formant),
     /// `ladder` (S2a, reserved).
     Ladder(Ladder),
+    /// `vocal` (lane VOX, hidden).
+    Vocal(Vocal),
+    /// `spectrum` (lane SPC, hidden).
+    Spectrum(Spectrum),
+    /// `glottis` (lane GLO, hidden).
+    Glottis(Glottis),
+    /// `partials` (lane SNP, hidden).
+    Partials(Partials),
 }
 
 /// The voice modulators.
@@ -172,6 +212,14 @@ pub enum GlobalProcessorImpl {
     Eq(Eq),
     /// `delay` (S2a, reserved).
     Delay(Delay),
+    /// `width` (lane WID, hidden).
+    Width(Width),
+    /// `reverb_send` (lane WID, hidden).
+    ReverbSend(ReverbSend),
+    /// `delay_send` (lane WID, hidden).
+    DelaySend(DelaySend),
+    /// `safety` (lane SAF, hidden): the plan runs it after `master.level`.
+    Safety(Safety),
 }
 
 impl ModuleImpl {
@@ -224,6 +272,18 @@ impl ModuleImpl {
             ModuleKind::Ladder => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Ladder(Ladder::new(values, cfg)))
             }
+            ModuleKind::Vocal => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Vocal(Vocal::new(values, cfg)))
+            }
+            ModuleKind::Spectrum => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Spectrum(Spectrum::new(values, cfg)))
+            }
+            ModuleKind::Glottis => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Glottis(Glottis::new(values, cfg)))
+            }
+            ModuleKind::Partials => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Partials(Partials::new(values, cfg)))
+            }
             ModuleKind::Mseg => match kind.rate(values) {
                 Rate::Voice => {
                     ModuleImpl::VoiceModulator(VoiceModulatorImpl::Mseg(Mseg::new(values, cfg)))
@@ -246,6 +306,18 @@ impl ModuleImpl {
             }
             ModuleKind::Delay => {
                 ModuleImpl::GlobalProcessor(GlobalProcessorImpl::Delay(Delay::new(values, cfg)))
+            }
+            ModuleKind::Width => {
+                ModuleImpl::GlobalProcessor(GlobalProcessorImpl::Width(Width::new(values, cfg)))
+            }
+            ModuleKind::ReverbSend => ModuleImpl::GlobalProcessor(GlobalProcessorImpl::ReverbSend(
+                ReverbSend::new(values, cfg),
+            )),
+            ModuleKind::DelaySend => ModuleImpl::GlobalProcessor(GlobalProcessorImpl::DelaySend(
+                DelaySend::new(values, cfg),
+            )),
+            ModuleKind::Safety => {
+                ModuleImpl::GlobalProcessor(GlobalProcessorImpl::Safety(Safety::new(values, cfg)))
             }
         }
     }
@@ -336,6 +408,10 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(_) => ModuleKind::Comb,
             VoiceProcessorImpl::Formant(_) => ModuleKind::Formant,
             VoiceProcessorImpl::Ladder(_) => ModuleKind::Ladder,
+            VoiceProcessorImpl::Vocal(_) => ModuleKind::Vocal,
+            VoiceProcessorImpl::Spectrum(_) => ModuleKind::Spectrum,
+            VoiceProcessorImpl::Glottis(_) => ModuleKind::Glottis,
+            VoiceProcessorImpl::Partials(_) => ModuleKind::Partials,
         }
     }
 
@@ -352,6 +428,16 @@ impl VoiceProcessorImpl {
                 a.copy_state_from(b);
             }
             (VoiceProcessorImpl::Ladder(a), VoiceProcessorImpl::Ladder(b)) => a.copy_state_from(b),
+            (VoiceProcessorImpl::Vocal(a), VoiceProcessorImpl::Vocal(b)) => a.copy_state_from(b),
+            (VoiceProcessorImpl::Spectrum(a), VoiceProcessorImpl::Spectrum(b)) => {
+                a.copy_state_from(b);
+            }
+            (VoiceProcessorImpl::Glottis(a), VoiceProcessorImpl::Glottis(b)) => {
+                a.copy_state_from(b);
+            }
+            (VoiceProcessorImpl::Partials(a), VoiceProcessorImpl::Partials(b)) => {
+                a.copy_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -368,6 +454,10 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(m) => m.start_voice(start),
             VoiceProcessorImpl::Formant(m) => m.start_voice(start),
             VoiceProcessorImpl::Ladder(m) => m.start_voice(start),
+            VoiceProcessorImpl::Vocal(m) => m.start_voice(start),
+            VoiceProcessorImpl::Spectrum(m) => m.start_voice(start),
+            VoiceProcessorImpl::Glottis(m) => m.start_voice(start),
+            VoiceProcessorImpl::Partials(m) => m.start_voice(start),
         }
     }
 
@@ -382,6 +472,10 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(m) => m.process(cx),
             VoiceProcessorImpl::Formant(m) => m.process(cx),
             VoiceProcessorImpl::Ladder(m) => m.process(cx),
+            VoiceProcessorImpl::Vocal(m) => m.process(cx),
+            VoiceProcessorImpl::Spectrum(m) => m.process(cx),
+            VoiceProcessorImpl::Glottis(m) => m.process(cx),
+            VoiceProcessorImpl::Partials(m) => m.process(cx),
         }
     }
 
@@ -422,6 +516,10 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Comb(m) => m.subnormals(),
             VoiceProcessorImpl::Formant(m) => m.subnormals(),
             VoiceProcessorImpl::Ladder(m) => m.subnormals(),
+            VoiceProcessorImpl::Vocal(m) => m.subnormals(),
+            VoiceProcessorImpl::Spectrum(m) => m.subnormals(),
+            VoiceProcessorImpl::Glottis(m) => m.subnormals(),
+            VoiceProcessorImpl::Partials(m) => m.subnormals(),
         }
     }
 }
@@ -552,6 +650,15 @@ impl GlobalModulatorImpl {
 }
 
 impl GlobalProcessorImpl {
+    /// The safety stage, if this is one (its reading and ceiling, for [`crate::Engine::safety`]).
+    #[must_use]
+    pub fn as_safety(&self) -> Option<&Safety> {
+        match self {
+            GlobalProcessorImpl::Safety(m) => Some(m),
+            _ => None,
+        }
+    }
+
     /// The catalogue kind.
     #[must_use]
     pub fn kind(&self) -> ModuleKind {
@@ -563,6 +670,10 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(_) => ModuleKind::Phaser,
             GlobalProcessorImpl::Eq(_) => ModuleKind::Eq,
             GlobalProcessorImpl::Delay(_) => ModuleKind::Delay,
+            GlobalProcessorImpl::Width(_) => ModuleKind::Width,
+            GlobalProcessorImpl::ReverbSend(_) => ModuleKind::ReverbSend,
+            GlobalProcessorImpl::DelaySend(_) => ModuleKind::DelaySend,
+            GlobalProcessorImpl::Safety(_) => ModuleKind::Safety,
         }
     }
 
@@ -582,6 +693,16 @@ impl GlobalProcessorImpl {
             }
             (GlobalProcessorImpl::Eq(a), GlobalProcessorImpl::Eq(b)) => a.copy_state_from(b),
             (GlobalProcessorImpl::Delay(a), GlobalProcessorImpl::Delay(b)) => a.copy_state_from(b),
+            (GlobalProcessorImpl::Width(a), GlobalProcessorImpl::Width(b)) => a.copy_state_from(b),
+            (GlobalProcessorImpl::ReverbSend(a), GlobalProcessorImpl::ReverbSend(b)) => {
+                a.copy_state_from(b);
+            }
+            (GlobalProcessorImpl::DelaySend(a), GlobalProcessorImpl::DelaySend(b)) => {
+                a.copy_state_from(b);
+            }
+            (GlobalProcessorImpl::Safety(a), GlobalProcessorImpl::Safety(b)) => {
+                a.copy_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -604,6 +725,16 @@ impl GlobalProcessorImpl {
             }
             (GlobalProcessorImpl::Eq(a), GlobalProcessorImpl::Eq(b)) => a.take_state_from(b),
             (GlobalProcessorImpl::Delay(a), GlobalProcessorImpl::Delay(b)) => a.take_state_from(b),
+            (GlobalProcessorImpl::Width(a), GlobalProcessorImpl::Width(b)) => a.take_state_from(b),
+            (GlobalProcessorImpl::ReverbSend(a), GlobalProcessorImpl::ReverbSend(b)) => {
+                a.take_state_from(b);
+            }
+            (GlobalProcessorImpl::DelaySend(a), GlobalProcessorImpl::DelaySend(b)) => {
+                a.take_state_from(b);
+            }
+            (GlobalProcessorImpl::Safety(a), GlobalProcessorImpl::Safety(b)) => {
+                a.take_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -619,6 +750,10 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.reset(start),
             GlobalProcessorImpl::Eq(m) => m.reset(start),
             GlobalProcessorImpl::Delay(m) => m.reset(start),
+            GlobalProcessorImpl::Width(m) => m.reset(start),
+            GlobalProcessorImpl::ReverbSend(m) => m.reset(start),
+            GlobalProcessorImpl::DelaySend(m) => m.reset(start),
+            GlobalProcessorImpl::Safety(m) => m.reset(start),
         }
     }
 
@@ -632,6 +767,10 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.process(cx),
             GlobalProcessorImpl::Eq(m) => m.process(cx),
             GlobalProcessorImpl::Delay(m) => m.process(cx),
+            GlobalProcessorImpl::Width(m) => m.process(cx),
+            GlobalProcessorImpl::ReverbSend(m) => m.process(cx),
+            GlobalProcessorImpl::DelaySend(m) => m.process(cx),
+            GlobalProcessorImpl::Safety(m) => m.process(cx),
         }
     }
 
@@ -646,6 +785,10 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.is_silent(),
             GlobalProcessorImpl::Eq(m) => m.is_silent(),
             GlobalProcessorImpl::Delay(m) => m.is_silent(),
+            GlobalProcessorImpl::Width(m) => m.is_silent(),
+            GlobalProcessorImpl::ReverbSend(m) => m.is_silent(),
+            GlobalProcessorImpl::DelaySend(m) => m.is_silent(),
+            GlobalProcessorImpl::Safety(m) => m.is_silent(),
         }
     }
 
@@ -660,6 +803,10 @@ impl GlobalProcessorImpl {
             GlobalProcessorImpl::Phaser(m) => m.subnormals(),
             GlobalProcessorImpl::Eq(m) => m.subnormals(),
             GlobalProcessorImpl::Delay(m) => m.subnormals(),
+            GlobalProcessorImpl::Width(m) => m.subnormals(),
+            GlobalProcessorImpl::ReverbSend(m) => m.subnormals(),
+            GlobalProcessorImpl::DelaySend(m) => m.subnormals(),
+            GlobalProcessorImpl::Safety(m) => m.subnormals(),
         }
     }
 }
@@ -711,7 +858,7 @@ mod tests {
             }
         }
         // Each (role, kind) pair below is one variant of a role enum: 3 + 2 + 1 + 2, plus S2a's reserved kinds
-        // (5 + 2 + 5).
+        // (5 + 2 + 5), lane VOX's hidden `vocal` and lane WID's three hidden global processors.
         let expected: std::collections::BTreeSet<_> = [
             (Role::VoiceProcessor, ModuleKind::Osc),
             (Role::VoiceProcessor, ModuleKind::Noise),
@@ -726,6 +873,7 @@ mod tests {
             (Role::VoiceProcessor, ModuleKind::Comb),
             (Role::VoiceProcessor, ModuleKind::Formant),
             (Role::VoiceProcessor, ModuleKind::Ladder),
+            (Role::VoiceProcessor, ModuleKind::Vocal),
             (Role::VoiceModulator, ModuleKind::Mseg),
             (Role::GlobalModulator, ModuleKind::Mseg),
             (Role::GlobalProcessor, ModuleKind::Ott),
@@ -733,6 +881,17 @@ mod tests {
             (Role::GlobalProcessor, ModuleKind::Phaser),
             (Role::GlobalProcessor, ModuleKind::Eq),
             (Role::GlobalProcessor, ModuleKind::Delay),
+            (Role::GlobalProcessor, ModuleKind::Width),
+            (Role::GlobalProcessor, ModuleKind::ReverbSend),
+            (Role::GlobalProcessor, ModuleKind::DelaySend),
+            // Lane SPC's hidden kind.
+            (Role::VoiceProcessor, ModuleKind::Spectrum),
+            // Lane SAF (hidden).
+            (Role::GlobalProcessor, ModuleKind::Safety),
+            // Lane GLO's.
+            (Role::VoiceProcessor, ModuleKind::Glottis),
+            // Lane SNP's hidden kind.
+            (Role::VoiceProcessor, ModuleKind::Partials),
         ]
         .into_iter()
         .collect();
