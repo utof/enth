@@ -129,6 +129,52 @@ pub struct CardView {
     /// A lesson step locks this module as a whole (lane LUI): the lock glyph on its title row; every parameter is
     /// locked too. False outside a lesson.
     pub locked: bool,
+    /// One line the card says where its display would be (lane UIB): an asset kind (`attack`, `grain`) with no sound
+    /// stored for it, or whose stored sound's data is missing, plays silence, and its card says so.
+    pub note: Option<Note>,
+}
+
+/// What a card's one-line note says (lane UIB, [`CardView::note`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// An asset kind with no sound stored for it.
+    NoSound,
+    /// An asset kind whose stored sound is a reference whose data is not in the patch (docs/assets.md).
+    SoundMissing,
+}
+
+impl Note {
+    /// The note of `module` in `patch`: `None` for a kind that plays no asset, and for one whose sound is there.
+    pub fn of(patch: &Patch, module: &ModuleInstance) -> Option<Note> {
+        if !module.kind.takes_asset() {
+            return None;
+        }
+        match patch.assets.of(&module.id) {
+            None => Some(Note::NoSound),
+            Some(asset) if !asset.is_present() => Some(Note::SoundMissing),
+            Some(_) => None,
+        }
+    }
+
+    /// The line on the card.
+    pub fn text(self) -> &'static str {
+        match self {
+            Note::NoSound => "No sound stored",
+            Note::SoundMissing => "Sound data missing",
+        }
+    }
+
+    /// What the status line adds over it: how to store one.
+    pub fn help(self, module: &ModuleId) -> String {
+        match self {
+            Note::NoSound => format!(
+                "It plays silence until a sound is stored: enth asset add PATCH SOUND --to {module}"
+            ),
+            Note::SoundMissing => format!(
+                "The patch names a sound whose data it does not hold: it plays silence until the sound is added again (enth asset add PATCH SOUND --to {module})"
+            ),
+        }
+    }
 }
 
 impl CardView {
@@ -164,6 +210,7 @@ impl CardView {
             hinted: false,
             highlighted: false,
             locked: false,
+            note: Note::of(patch, module),
         }
     }
 
@@ -208,6 +255,7 @@ impl CardView {
             hinted: false,
             highlighted: false,
             locked: false,
+            note: None,
         }
     }
 
@@ -224,7 +272,11 @@ impl CardView {
     }
 
     /// Whether `p` shows before "More": its tier is visible, or it is an audio input and [`audio_shown`](Self::audio_shown).
+    /// A kind with a purpose-made body (lane UIB, [`bodies`](super::bodies)) says it for itself.
     fn is_shown(&self, p: &ParamView) -> bool {
+        if let Some(body) = super::bodies::of(self.kind) {
+            return (body.shown)(self, p);
+        }
         p.spec.learn.tier <= self.visible || (self.audio_shown && p.spec.flags.audio)
     }
 

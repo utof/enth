@@ -5,7 +5,10 @@
 
 use std::f32::consts::{PI, TAU};
 
-use enth_patch::catalogue::{FilterMode, LfoShape, NoiseColor, Warp, Wave, Wavetable, WtTable};
+use enth_patch::catalogue::{
+    FilterMode, LfoShape, NoiseColor, SPECTRUM_HARMONICS, SPECTRUM_OFF_DB, Warp, Wave, Wavetable,
+    WtTable,
+};
 
 /// Samples in a drawn cycle.
 pub const WAVE_SAMPLES: usize = 128;
@@ -287,6 +290,185 @@ pub fn reverb(room: f32, decay: f32, wet: f32, early: f32, x: f32) -> f32 {
     ((level - TOP_DB + RANGE_DB) / RANGE_DB).clamp(0.0, 1.0)
 }
 
+/// The macros of a `spectrum` or `pad` profile, in the catalogue's units (lane UIB, the harmonic bars' result).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpectrumMacros {
+    /// `tilt`: dB per octave above the fundamental.
+    pub tilt_db: f32,
+    /// `odd_even`: −100 … 100 %.
+    pub odd_even: f32,
+    /// `formant`: the harmonic number the bump is centred on (1 … 24).
+    pub formant: f32,
+    /// `formant_gain`: the bump's gain at its centre, dB.
+    pub formant_gain_db: f32,
+}
+
+/// The fraction of a harmonic bar's height (0 at the bottom, 1 at the top) that shows `db`: the level's range, off
+/// (`SPECTRUM_OFF_DB`, −60 dB) at the bottom and 0 dB at the top.
+pub fn level_fraction(db: f32) -> f32 {
+    ((db - SPECTRUM_OFF_DB) / -SPECTRUM_OFF_DB).clamp(0.0, 1.0)
+}
+
+/// The level a paint stroke sets at `fraction` of a bar's height (0 at the bottom): the inverse of
+/// [`level_fraction`] on a tenth of a dB (so a painted list reads `-23.4`, not `-23.4567`), and off at or below
+/// `off`, the fraction of the bar's bottom band that means off.
+pub fn painted_level(fraction: f32, off: f32) -> f32 {
+    /// The step a painted level lands on, dB.
+    const STEP_DB: f32 = 0.1;
+    if fraction <= off {
+        return SPECTRUM_OFF_DB;
+    }
+    let db = SPECTRUM_OFF_DB * (1.0 - fraction.clamp(0.0, 1.0));
+    ((db / STEP_DB).round() * STEP_DB).clamp(SPECTRUM_OFF_DB, 0.0)
+}
+
+/// The morphed result of two harmonic profiles at `morph` (0 is A, 1 is B), each harmonic in dB below the loudest
+/// (off at `SPECTRUM_OFF_DB`): after the macros, each profile scaled to equal power, then the equal-power mix
+/// `√((1 − m)·A² + m·B²)` per harmonic, as docs/dsp/spectrum.md describes the frames (`pad` builds its tables from
+/// the same two profiles and morphs at the same loudness). A picture from the parameters, not a measurement.
+pub fn morph_result(
+    a: &[f32; SPECTRUM_HARMONICS],
+    b: &[f32; SPECTRUM_HARMONICS],
+    macros: SpectrumMacros,
+    morph: f32,
+) -> [f32; SPECTRUM_HARMONICS] {
+    let m = morph.clamp(0.0, 1.0);
+    let (a, b) = (shaped(a, macros), shaped(b, macros));
+    let mix: [f32; SPECTRUM_HARMONICS] =
+        std::array::from_fn(|k| ((1.0 - m) * a[k] * a[k] + m * b[k] * b[k]).sqrt());
+    let loudest = mix.iter().fold(0.0_f32, |x, &y| x.max(y));
+    mix.map(|amp| {
+        if amp <= 0.0 || loudest <= 0.0 {
+            SPECTRUM_OFF_DB
+        } else {
+            (20.0 * (amp / loudest).log10()).max(SPECTRUM_OFF_DB)
+        }
+    })
+}
+
+/// One profile's amplitudes after the macros, scaled so that `Σ amp²` is 1 (`enth_dsp::spectral::morph`): `level +
+/// tilt·log2 k + gain·exp(−½·(log2(k / formant) / ½)²)` dB, then the even harmonics (`odd_even` < 0) or the odd ones
+/// above the fundamental (> 0) times `1 − |odd_even|`. An off level stays off.
+fn shaped(levels: &[f32; SPECTRUM_HARMONICS], m: SpectrumMacros) -> [f32; SPECTRUM_HARMONICS] {
+    /// The formant bump's width, octaves.
+    const FORMANT_WIDTH_OCT: f32 = 0.5;
+    let odd_even = (m.odd_even / 100.0).clamp(-1.0, 1.0);
+    let thin = 1.0 - odd_even.abs();
+    let centre = m.formant.max(1.0);
+    let mut amp: [f32; SPECTRUM_HARMONICS] = std::array::from_fn(|i| {
+        let level = levels[i];
+        if level <= SPECTRUM_OFF_DB || level.is_nan() {
+            return 0.0;
+        }
+        let k = (i + 1) as f32;
+        let x = (k / centre).log2() / FORMANT_WIDTH_OCT;
+        let db = level + m.tilt_db * k.log2() + m.formant_gain_db * (-0.5 * x * x).exp();
+        let even = (i + 1) % 2 == 0;
+        let g = 10.0_f32.powf(db / 20.0);
+        if (odd_even < 0.0 && even) || (odd_even > 0.0 && !even && i > 0) {
+            g * thin
+        } else {
+            g
+        }
+    });
+    let power: f32 = amp.iter().map(|a| a * a).sum();
+    if power > 0.0 {
+        let scale = 1.0 / power.sqrt();
+        for a in &mut amp {
+            *a *= scale;
+        }
+    }
+    amp
+}
+
+/// The lowest and highest ratio the partial plot spans (the ratio parameters' range): seven octaves.
+pub const PLOT_RATIOS: (f32, f32) = (0.25, 32.0);
+
+/// Where a ratio sits across the partial plot (0 at its left edge, 1 at its right), on a log axis over
+/// [`PLOT_RATIOS`]; `None` outside it.
+pub fn ratio_x(ratio: f32) -> Option<f32> {
+    let (lo, hi) = PLOT_RATIOS;
+    let x = (ratio / lo).log2() / (hi / lo).log2();
+    (0.0..=1.0).contains(&x).then_some(x)
+}
+
+/// The octave lines of the partial plot: the ratios ½, 1, 2, 4, 8 and 16.
+pub const PLOT_OCTAVES: [f32; 6] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
+
+/// A `partials` bank's lines (the partial's index from 0, x across the plot, height 0..1) from its ratios and levels:
+/// each partial at its ratio after `stretch` (cents per octave: `r · 2^(stretch · log2 r / 1200)`,
+/// docs/dsp/partials.md), as tall as its level over the level's range. An off partial, and one outside the plot, draws
+/// no line.
+pub fn partial_lines(ratios: &[f32], levels: &[f32], stretch: f32) -> Vec<(usize, f32, f32)> {
+    ratios
+        .iter()
+        .zip(levels)
+        .enumerate()
+        .filter(|(_, (_, l))| **l > SPECTRUM_OFF_DB)
+        .filter_map(|(k, (&r, &l))| {
+            let moved = r * (stretch * r.log2() / 1200.0).exp2();
+            ratio_x(moved).map(|x| (k, x, level_fraction(l)))
+        })
+        .collect()
+}
+
+/// A `modal` bank's lines (the mode's index from 0, x across the plot, height 0..1): each mode at its ratio times
+/// Rings' stretch for `structure` (−100 … 100 %), as tall as its level plus its strike weight for `position`
+/// (0 … 50 %), after docs/dsp/modal.md ("Structure → stiffness", "Stretch", "Position → strike weights"). Brightness
+/// and damping change the decays, not the plot. An off mode, a silent one and one outside the plot draw no line.
+pub fn modal_lines(
+    ratios: &[f32],
+    levels: &[f32],
+    structure: f32,
+    position: f32,
+) -> Vec<(usize, f32, f32)> {
+    let stiffness = modal_stiffness(structure);
+    let x = (position.clamp(0.0, 50.0)) / 100.0;
+    let mut stretch = 1.0_f32;
+    let mut step = stiffness;
+    let mut lines = Vec::new();
+    for (k, (&r, &l)) in ratios.iter().zip(levels).enumerate() {
+        let factor = stretch;
+        stretch += step;
+        step *= if step < 0.0 { 0.93 } else { 0.98 };
+        if l <= SPECTRUM_OFF_DB {
+            continue;
+        }
+        let weight = f32::midpoint(1.0, (TAU * x * k as f32).cos());
+        let db = l + 20.0 * weight.max(0.0).log10();
+        if db <= SPECTRUM_OFF_DB {
+            continue;
+        }
+        if let Some(at) = ratio_x(r * factor) {
+            lines.push((k, at, level_fraction(db)));
+        }
+    }
+    lines
+}
+
+/// Rings' stiffness for `structure` (−100 … 100 %): `enth_dsp::modal::stiffness`'s formula (docs/dsp/modal.md).
+fn modal_stiffness(structure: f32) -> f32 {
+    if structure == 0.0 {
+        return 0.0;
+    }
+    let s = (structure / 100.0).clamp(-1.0, 1.0);
+    let g = if s < 0.0 {
+        0.25 * (1.0 + s)
+    } else {
+        0.3 + 0.7 * s
+    };
+    if g < 0.25 {
+        -(0.25 - g) * 0.25
+    } else if g < 0.3 {
+        0.0
+    } else if g < 0.9 {
+        0.01 * 10.0_f32.powf((g - 0.3) / 0.6 * 2.005) - 0.01
+    } else {
+        let t = (g - 0.9) / 0.1;
+        1.5 - (t * t * PI).cos() / 2.0
+    }
+}
+
 fn cycle(f: impl Fn(f32) -> f32) -> Vec<f32> {
     (0..WAVE_SAMPLES)
         .map(|i| f(i as f32 / WAVE_SAMPLES as f32))
@@ -376,6 +558,110 @@ fn wavetable(x: f32, table: Option<Wavetable>, position: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FLAT: SpectrumMacros = SpectrumMacros {
+        tilt_db: 0.0,
+        odd_even: 0.0,
+        formant: 6.0,
+        formant_gain_db: 0.0,
+    };
+
+    fn ratio_at(x: f32) -> f32 {
+        let (lo, hi) = PLOT_RATIOS;
+        lo * (hi / lo).powf(x)
+    }
+
+    #[test]
+    fn a_painted_level_reads_back_on_its_bar_and_the_bottom_band_is_off() {
+        for db in [0.0, -0.1, -12.0, -23.4, -59.9] {
+            let back = painted_level(level_fraction(db), 0.0);
+            assert!((back - db).abs() < 1e-4, "{db} -> {back}");
+        }
+        assert_eq!(
+            painted_level(0.0, 0.05).to_bits(),
+            SPECTRUM_OFF_DB.to_bits()
+        );
+        assert_eq!(
+            painted_level(0.04, 0.05).to_bits(),
+            SPECTRUM_OFF_DB.to_bits()
+        );
+        assert_eq!(painted_level(1.5, 0.05), 0.0);
+        // A tenth of a dB, whatever the pointer's position.
+        let v = painted_level(0.6123, 0.05);
+        assert!(((v * 10.0).round() - v * 10.0).abs() < 1e-3, "{v}");
+    }
+
+    #[test]
+    fn the_morph_result_is_a_at_0_b_at_1_and_keeps_off_harmonics_off() {
+        let mut a = [SPECTRUM_OFF_DB; SPECTRUM_HARMONICS];
+        let mut b = [SPECTRUM_OFF_DB; SPECTRUM_HARMONICS];
+        a[0] = 0.0;
+        a[2] = -6.0;
+        b[1] = -3.0;
+        b[3] = 0.0;
+        let at_a = morph_result(&a, &b, FLAT, 0.0);
+        assert!((at_a[0] - 0.0).abs() < 1e-4 && (at_a[2] + 6.0).abs() < 1e-3);
+        assert_eq!(at_a[1].to_bits(), SPECTRUM_OFF_DB.to_bits());
+        let at_b = morph_result(&a, &b, FLAT, 1.0);
+        assert!((at_b[3] - 0.0).abs() < 1e-4 && (at_b[1] + 3.0).abs() < 1e-3);
+        assert_eq!(at_b[0].to_bits(), SPECTRUM_OFF_DB.to_bits());
+        // Half-way, every harmonic of either profile sounds; one off in both stays off.
+        let half = morph_result(&a, &b, FLAT, 0.5);
+        assert!(half[..4].iter().all(|&db| db > SPECTRUM_OFF_DB));
+        assert_eq!(half[10].to_bits(), SPECTRUM_OFF_DB.to_bits());
+        // A tilt of −6 dB per octave lowers harmonic 2 against harmonic 1 by 6 dB.
+        let flat = [0.0; SPECTRUM_HARMONICS];
+        let tilted = SpectrumMacros {
+            tilt_db: -6.0,
+            ..FLAT
+        };
+        let r = morph_result(&flat, &flat, tilted, 0.0);
+        assert!((r[1] + 6.0).abs() < 1e-3, "{}", r[1]);
+        // `odd_even` at −100 % silences the even harmonics.
+        let odd = SpectrumMacros {
+            odd_even: -100.0,
+            ..FLAT
+        };
+        let r = morph_result(&flat, &flat, odd, 0.0);
+        assert_eq!(r[1].to_bits(), SPECTRUM_OFF_DB.to_bits());
+        assert!(r[2] > SPECTRUM_OFF_DB);
+    }
+
+    #[test]
+    fn partial_lines_sit_at_their_stretched_ratios() {
+        let lines = partial_lines(&[1.0, 2.0, 4.0], &[0.0, -30.0, SPECTRUM_OFF_DB], 0.0);
+        assert_eq!(lines.len(), 2, "the off partial draws no line");
+        assert!((ratio_at(lines[0].1) - 1.0).abs() < 1e-4);
+        assert_eq!(lines[1].0, 1);
+        assert!((lines[1].2 - 0.5).abs() < 1e-6);
+        // 100 cents per octave moves ratio 2 up a semitone.
+        let lines = partial_lines(&[2.0], &[0.0], 100.0);
+        assert!((ratio_at(lines[0].1) - 2.0 * 2.0_f32.powf(1.0 / 12.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn modal_lines_follow_the_modules_own_stretch_and_strike_weights() {
+        // docs/dsp/modal.md's measured cases: the mallet bank at structure 30 % and −60 %.
+        let bank = [1.0, 2.756, 5.404, 8.933];
+        let levels = [0.0; 4];
+        for (structure, want) in [
+            (30.0, [1.0, 2.867, 5.835, 9.992]),
+            (-60.0, [1.0, 2.653, 5.013, 7.997]),
+        ] {
+            let lines = modal_lines(&bank, &levels, structure, 0.0);
+            for (line, want) in lines.iter().zip(want) {
+                let got = ratio_at(line.1);
+                assert!(
+                    (got / want - 1.0).abs() < 1e-3,
+                    "{structure}: {got} vs {want}"
+                );
+            }
+        }
+        // Struck in the middle, the even-numbered modes are silent: no line.
+        let lines = modal_lines(&[1.0, 2.0, 3.0, 4.0], &levels, 0.0, 50.0);
+        let modes: Vec<usize> = lines.iter().map(|l| l.0).collect();
+        assert_eq!(modes, [0, 2]);
+    }
 
     #[test]
     fn envelope_corners_sit_on_the_curve() {
