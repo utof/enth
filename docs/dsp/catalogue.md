@@ -192,6 +192,16 @@ Appended after lane PAD's `pad` (27) and **hidden** the same way, until a listen
 
 An extended Karplus-Strong string per voice (Jaffe and Smith; a delay with a Thiran allpass solved exactly at the note, four stiffness allpasses, a one-pole loss filter and a gain from the fundamental's T60) that the voice's own sound plucks through `modal`'s strike window, with a pick-position comb and a one-pole `excite` filter on the input. Nothing is structural; the eight controls except `keytrack` and `strike` are modulatable, and bends, glide and modulation move the loop without a click. **Rule 3 exception**, as `modal`'s: the input enters the loop unscaled, so the level is bounded by `gain`, the `strike` window and `modal`'s soft ceiling on the wet signal.
 
+## Lane TEX's hidden kinds (2026-12-15)
+
+Appended after lane STR's `string` (28) and **hidden** the same way, until a listener has judged the comparison kit (`content/tex/`) and a listing lane gives them an answer-code row, a lesson and a guide page. They are the kinds that play an **audio asset** of the patch (`ModuleKind::takes_asset`, `ASSET_KINDS`; [ADR-0008](../adr/0008-patch-assets.md), [assets.md](../assets.md)): the sound is the module's binding (`"asset"` in its file entry, `UseAsset`, `enth asset add PATCH SOUND --to <module>`), not a parameter.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `attack` | 29 | generators | 9: `level`, `start`, `track`, `root`, `semi`, `fine`, `length`, `fade`, `velocity` | Its asset played once per note from its start, at its own speed on every key (`track` off), to its end; velocity sets half the level. Silent without an asset | [attack.md](attack.md) (lane TEX, 2026-12-15) |
+
+A short sound kept inside the patch, played once at each note's start (a click, a pick, a breath over a synthesised sustain), at its own speed or, with `track`, at the note's pitch from `root`, following bends. The sound is prepared at plan compile (2× upsampled by a half-band filter, mip levels, a pre-emphasis) and read by Niemitalo's 6-point "optimal 2×" polynomial; transposed up three octaves it shows no aliasing above PCM16's own floor. Nothing is structural (the asset is a binding; changing it recompiles the plan and the swap crossfades); `level`, `semi` and `fine` are modulatable.
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.

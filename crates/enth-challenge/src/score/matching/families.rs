@@ -199,8 +199,18 @@ pub const LINKS: &[Link] = &[
     },
 ];
 
-/// The generators, in the order their passes run (the first two are generator v1's).
-pub const GENERATORS: &[ModuleKind] = &[Osc, Noise, Wt, Spectrum, Glottis, Partials, Pad];
+/// The generators, in the order their passes run (the first two are generator v1's; lane TEX's hidden `attack` last,
+/// linked to nothing).
+pub const GENERATORS: &[ModuleKind] = &[
+    Osc,
+    Noise,
+    Wt,
+    Spectrum,
+    Glottis,
+    Partials,
+    Pad,
+    ModuleKind::Attack,
+];
 
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's;
 /// lane RES's hidden `modal` and lane STR's hidden `string`, linked to nothing; lane SAF's hidden `safety` last, linked

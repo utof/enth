@@ -2,7 +2,7 @@
 //! before; entries round-trip through the file, the ops, their inverses, the wire form and the diff; a missing or
 //! damaged entry loads as a reference and is recovered by content; the caps keep the plugin's state field small.
 //!
-//! The bindings (which module plays an entry) need a kind that plays one; their cases are in `tests/attack.rs`.
+//! The bindings (which module plays an entry) are tested on the kind that plays one, `attack`, in `tests/attack.rs`.
 
 mod common;
 

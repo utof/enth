@@ -36,9 +36,10 @@ fn modules_lists_every_kind_and_no_hidden_one() {
             "partials",
             "modal",
             "pad",
-            "string"
+            "string",
+            "attack"
         ],
-        "S2a's kinds are listed since INT-S2a; lanes VOX's, WID's, SPC's, SAF's, GLO's, SNP's, RES's, PAD's and STR's are hidden"
+        "S2a's kinds are listed since INT-S2a; lanes VOX's, WID's, SPC's, SAF's, GLO's, SNP's, RES's, PAD's, STR's and TEX's are hidden"
     );
     let out: ModulesOut = round_trip(&run(&["modules"]));
     let listed: Vec<&str> = out.modules.iter().map(|m| m.kind.as_str()).collect();

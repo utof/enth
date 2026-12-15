@@ -8048,5 +8048,233 @@ expression: reserved
     "section": "voice_fx",
     "tier": "advanced",
     "time_based": false
+  },
+  {
+    "desc": "A short recorded sound kept inside the patch, played once at each note's start: a click, a pick or a breath layered over a synthesised sustain, at its own speed or the note's pitch.",
+    "id_prefix": "attack",
+    "index": 29,
+    "key": "attack",
+    "name": "Attack",
+    "params": [
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Output level of the attack layer into the voice, as a linear percentage.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ms",
+        "desc": "Where in the sound each note starts, in ms: 0 plays it from its beginning; later skips its first part (with a 1 ms fade-in).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "start",
+        "kind": {
+          "k": 2.0,
+          "max": 2000.0,
+          "min": 0.0,
+          "scale": "power",
+          "type": "float"
+        },
+        "name": "Start",
+        "perceptual": "envelope.attack_ms",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 0.0,
+        "default_text": "off",
+        "desc": "Off plays the sound at its own speed on every note (a fixed click or breath); on plays it at the note's pitch, at its own speed on the root key, following bends.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "track",
+        "kind": {
+          "type": "toggle"
+        },
+        "name": "Key track",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 60.0,
+        "default_text": "60",
+        "desc": "With key tracking on, the MIDI key on which the sound plays at its own speed (60 is middle C).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "root",
+        "kind": {
+          "max": 127,
+          "min": 0,
+          "type": "int"
+        },
+        "name": "Root key",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "Transposition in semitones, with key tracking on or off: +12 plays the sound twice as fast, an octave up.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "semi",
+        "kind": {
+          "k": null,
+          "max": 48.0,
+          "min": -48.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Semitones",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "semitones"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Fine transposition in cents.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fine",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Fine",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "cents"
+      },
+      {
+        "default": 20000.0,
+        "default_text": "20s",
+        "desc": "How long the sound plays before it fades out, in ms of what you hear; the top plays the whole sound.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "length",
+        "kind": {
+          "k": null,
+          "max": 20000.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Length",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 10.0,
+        "default_text": "10ms",
+        "desc": "How long the fade-out after the length takes, in ms (a raised cosine).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fade",
+        "kind": {
+          "k": null,
+          "max": 5000.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Fade",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "ms"
+      },
+      {
+        "default": 50.0,
+        "default_text": "50%",
+        "desc": "How much the note's velocity sets the layer's level: 0 % plays every note at full level, 100 % scales it by the velocity.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "velocity",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Velocity",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "percent"
+      }
+    ],
+    "section": "generators",
+    "tier": "advanced",
+    "time_based": false
   }
 ]

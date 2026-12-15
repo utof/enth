@@ -275,7 +275,8 @@ impl Aspect {
     /// note's pitch (or its own), its modes set the brightness and their decays the decay. Lane PAD's hidden `pad` is a
     /// pitched source too, whose `width` spreads every harmonic into a beating band (noise when wide).
     /// Lane STR's hidden `string` rings at the note's pitch (or its own) as `modal` does; its damping and stiffness set
-    /// the brightness and its decay the decay.
+    /// the brightness and its decay the decay. Lane TEX's hidden `attack` plays a short recorded sound at each note's
+    /// start: it shapes the attack, and its click or breath adds brightness and noise.
     fn involves(self, kind: ModuleKind) -> bool {
         use ModuleKind::{
             Adsr, Chorus, Comb, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Modal,
@@ -312,13 +313,18 @@ impl Aspect {
                     | Modal
                     | Pad
                     | ModuleKind::String
+                    | ModuleKind::Attack
             ),
             Aspect::Decay => matches!(kind, Adsr | Mseg | Partials | Modal | ModuleKind::String),
-            Aspect::Attack | Aspect::Sustain => matches!(kind, Adsr | Mseg),
+            Aspect::Attack => matches!(kind, Adsr | Mseg | ModuleKind::Attack),
+            Aspect::Sustain => matches!(kind, Adsr | Mseg),
             Aspect::Release => {
                 matches!(kind, Adsr | Mseg | Reverb | Delay | ReverbSend | DelaySend)
             }
-            Aspect::Noisiness => matches!(kind, Noise | Osc | Wt | Dist | Vocal | Glottis | Pad),
+            Aspect::Noisiness => matches!(
+                kind,
+                Noise | Osc | Wt | Dist | Vocal | Glottis | Pad | ModuleKind::Attack
+            ),
             Aspect::Tremolo => matches!(kind, Lfo | Mseg),
             Aspect::Sweep => matches!(
                 kind,
@@ -924,7 +930,14 @@ fn route_involves(
                 && matches!(
                     dst_kind,
                     None | Some(
-                        Osc | Wt | Spectrum | Glottis | Partials | Modal | Pad | ModuleKind::String
+                        Osc | Wt
+                            | Spectrum
+                            | Glottis
+                            | Partials
+                            | Modal
+                            | Pad
+                            | ModuleKind::String
+                            | ModuleKind::Attack
                     )
                 )
         }
@@ -1493,6 +1506,8 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::Pad => "ensemble pad",
         // Lane STR's hidden kind.
         ModuleKind::String => "plucked string",
+        // Lane TEX's hidden kind.
+        ModuleKind::Attack => "attack layer",
     }
 }
 

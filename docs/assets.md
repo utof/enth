@@ -65,19 +65,33 @@
   (module id, asset id). `canonicalise` drops unused entries and the bindings of disabled modules, relabels bindings
   with the module ids, and folds a module's asset id into its colour. Provenance only enters `identical`.
 
-## Playing an asset (enth-dsp `sample`)
+## Playing an asset (enth-dsp `sample`; as built in part 3)
 
-- **At plan compile, never on the audio thread:** the samples (`i16 / 32768`, exact) are upsampled 2× with a
-  linear-phase Kaiser FIR (pass to 0.45 of the asset's rate, 90 dB), then each **mip level** is the previous one
-  low-passed at half its band and decimated by 2, so level `k` holds the content below `0.45·rate/2^k` at
-  `2·rate/2^k` samples per second: every level is 2× oversampled. `f64` and the pinned `libm`, a fixed order, rounded
-  to `f32` once: the same bits on every target. Cached per thread by (asset id, nothing else) and shared by every
-  module and plan that plays it, like `pad`'s tables.
-- **The read:** a 32.32 fixed-point position in the asset's own frames, an increment per output sample of
-  `ratio · asset_rate / sample_rate`, ramped per sample over a segment; the level is the finest whose step is at most
-  2 of its frames (a coarser level a step past it, back a semitone below: no flicker), a level change cross-fades
-  over one 32-sample segment; Niemitalo's 6-point 5th-order "optimal 2×" polynomial (2001), about 50 operations
-  per sample, the same whatever the pitch.
+- **At plan compile, never on the audio thread:** the samples (`i16 / 32768`, exact) get a 1 ms raised-cosine fade to
+  0 at their end, are upsampled 2× with a linear-phase half-band Kaiser FIR (pass to 0.45 of the asset's rate, 90 dB
+  designed, −88 dB measured from 0.55), then each **mip level** is the previous one low-passed at half its band and
+  decimated by 2, so level `k` holds the content below `0.45·rate/2^k` at `2·rate/2^k` samples per second: every
+  level is 2× oversampled; every filter's tails are kept. Each level then gets a 65-tap **pre-emphasis** FIR, the
+  inverse of the read polynomial's droop (−5.8 dB at the top of the band without it; flat within 0.05 dB with it).
+  `f64` and the pinned `libm`, a fixed order, rounded to `f32` once: the same bits on every target. Cached per thread
+  by the asset id and shared by every module, plan and engine snapshot that plays it (behind an `Arc`), like `pad`'s
+  tables: 8 times the PCM16 data in memory (2.1 MB at the cap) and about 50 ms per second of sound to build.
+- **The read:** a 32.32 fixed-point position in the asset's own frames and a step per output sample of
+  `ratio · asset_rate / sample_rate`, computed once per 32-sample segment from the segment's mean pitch; the level is
+  the finest whose step is at most 2 of its frames (a coarser level at once, back only a semitone below: no flicker),
+  and a level change cross-fades the two levels' reads over the segment; Niemitalo's 6-point 5th-order "optimal 2×"
+  polynomial (2001; THIRD_PARTY_NOTICES.md), about 50 operations per sample, the same whatever the pitch. A band-limited
+  saw transposed from two octaves down to three up measures no aliasing above PCM16's own floor (−88 dB):
+  [dsp/attack.md](dsp/attack.md).
+
+## The `attack` kind (part 3)
+
+Kind 29, a hidden generator: its asset played once per note from `start`, at its own speed on every key or (with
+`track`) at the note's pitch from `root`, following bends, to its end or to `length` and a `fade`; `velocity` sets how
+much the note's velocity scales it. A note started inside the sound fades in over 1 ms and a mono retrigger fades the
+old read out over 2.5 ms, so neither clicks. Without its asset, or with a missing one, it is silent and the patch still
+plays. Its page is [dsp/attack.md](dsp/attack.md); its CLI is `enth asset add PATCH SOUND --to attack1` and the
+`use_asset` op ([agent-cli.md](agent-cli.md#audio-assets-in-a-patch-enth-asset)).
 
 ## Imported cycles (part 2): no asset
 

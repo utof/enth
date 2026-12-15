@@ -71,6 +71,9 @@ pub enum How {
     SyncToFirst,
     /// Moves the pitch around its centre (a slow wobble, a per-cycle jitter), as a vibrato route does: no one size.
     Wobble,
+    /// Lane TEX's `attack`, which plays an asset at the asset's own pitch: `track` on plays it at the note's distance
+    /// from `root` (off: every note at the asset's own speed). A change of either moves the pitch, by no one size.
+    FromRoot,
 }
 
 /// A parameter that moves a fundamental.
@@ -406,6 +409,19 @@ pub static ROWS: &[Facts] = &[
         partials: Partials::StiffString,
         words: "rings at the note by keytrack (from middle C) plus semi; stiffness sharpens the upper partials by the stiff-string law, damping slightly at low notes",
     },
+    // Lane TEX: the asset's own pitch, if it has one (a click or a breath has none); read as a layer on the note.
+    generator(
+        ModuleKind::Attack,
+        &[
+            key("semi", How::Offset),
+            key("fine", How::Offset),
+            key("track", How::FromRoot),
+            key("root", How::FromRoot),
+        ],
+        &["start"],
+        Partials::Harmonic,
+        "plays its asset once per note at the asset's own pitch plus semi and fine, from the note's distance to root with track on (off: one pitch on every note); a click or breath has none, and the judge counts it as a layer on the note",
+    ),
 ];
 
 /// The row of `kind`, when the table has one.
@@ -534,7 +550,7 @@ mod tests {
                     How::Keytrack => s.unit == Unit::Percent,
                     How::Frequency => s.unit == Unit::Hz,
                     How::OctaveUnderBelowZero => s.min() < 0.0,
-                    How::SyncToFirst => s.unit == Unit::None,
+                    How::SyncToFirst | How::FromRoot => s.unit == Unit::None,
                     How::Wobble => true,
                 };
                 assert!(

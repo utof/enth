@@ -226,9 +226,7 @@ fn unreachable_for_now(code: &str) -> bool {
     // `audio_into_sync_master` needs an audio route into the hard-sync master, an `osc`, and no `osc` parameter is an
     // `audio` input. Its logic is tested in `validate.rs` (with a kind that has one) and in `enth-engine`'s
     // `routing.rs` (against the run order).
-    // `asset_in_use` needs a module that plays an asset, and no kind plays one until lane TEX's Part 3 adds one.
     code == "audio_into_sync_master"
-        || (code == "asset_in_use" && enth_patch::catalogue::ASSET_KINDS.is_empty())
 }
 
 #[test]
@@ -1683,6 +1681,25 @@ fn asset_cases(c: &mut Checks, p: &Patch) {
         &json!([{"asset": id.to_hex(), "to": {"rate": 48000, "frames": 4, "loop": true}}])
             .to_string(),
         &[("ops[0].to", "bad_asset")],
+    );
+    // An entry a module plays (lane TEX's `attack`) cannot be removed, by op or by wire.
+    let mut playing = with.clone();
+    playing
+        .generators
+        .push(ModuleInstance::new(m("attack1"), ModuleKind::Attack));
+    apply(
+        &mut playing,
+        Op::UseAsset {
+            module: m("attack1"),
+            asset: Some(id),
+        },
+    )
+    .unwrap();
+    c.op(
+        "set_asset: removing an entry a module plays",
+        &playing,
+        &Op::SetAsset { id, asset: None },
+        "asset_in_use",
     );
     c.wire(
         "wire: an asset (by prefix) to an oscillator",

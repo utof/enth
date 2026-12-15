@@ -287,6 +287,7 @@ fn has_picture(kind: ModuleKind) -> bool {
             | ModuleKind::Modal
             | ModuleKind::Pad
             | ModuleKind::String
+            | ModuleKind::Attack
     )
 }
 
@@ -380,7 +381,8 @@ fn display(ui: &mut Ui, t: &Theme, view: &CardView, rect: Rect, out: &mut Intent
         | ModuleKind::Partials
         | ModuleKind::Modal
         | ModuleKind::Pad
-        | ModuleKind::String => {}
+        | ModuleKind::String
+        | ModuleKind::Attack => {}
     }
 }
 

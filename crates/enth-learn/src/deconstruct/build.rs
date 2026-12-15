@@ -929,6 +929,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Pad => numbered(patch, m, "ensemble pad", n),
         // Lane STR's hidden kind.
         ModuleKind::String => numbered(patch, m, "plucked string", n),
+        // Lane TEX's hidden kind.
+        ModuleKind::Attack => numbered(patch, m, "attack layer", n),
     }
 }
 

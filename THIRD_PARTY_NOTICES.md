@@ -320,6 +320,18 @@ is preserved.
 ====================================================
 ```
 
+### Olli Niemitalo, "Polynomial Interpolators for High-Quality Resampling of Oversampled Audio" (the asset reader's interpolator)
+
+- Upstream: the paper's revised version (October 2001), <http://yehar.com/blog/wp-content/uploads/2009/08/deip.pdf>, section 6.13: the 6-point, 5th-order "optimal" interpolator for 2× oversampled input, its coefficients as listed there. Numbers and a formula from a paper, not code; listed because they are copied digit for digit.
+- Licence: the paper's own grant on its title page (LicenseRef-deip-paper), verbatim below
+- Copyright: "by Olli Niemitalo in October 2001."
+- Derived enth files: `crates/enth-dsp/src/sample.rs` (`OPTIMAL_2X_6P5O`, `optimal_2x_6p5o`, and `read_response`, its frequency response, from which the pre-emphasis filter is designed); used by the hidden `attack` kind (`crates/enth-engine/src/modules/attack.rs`, lane TEX)
+- Changes from upstream: Rust; evaluated in `f32` with the coefficients rounded once from the paper's digits (`f64`); the position is 32.32 fixed point and the fraction its top 24 bits; the input is the asset upsampled 2× by a 90 dB half-band Kaiser filter (and its mip levels), each level then filtered by a 65-tap pre-emphasis FIR designed here from the polynomial's own response (the paper's section 8 presumes one; without it the read droops 5.8 dB at 0.225 of the level's rate). Provenance and measurements: `docs/dsp/attack.md`.
+
+```text
+Distribute, host and use this paper freely.
+```
+
 ### CyberAgentAILab `cmaes` (CatCMA with Margin: integer centring, the categorical gradient's Fisher scaling, constants)
 
 - Upstream: https://github.com/CyberAgentAILab/cmaes at commit `7094e5e533d9d554eb8ba06d794eb3e91900c52d` (`cmaes/_catcmawm.py`)

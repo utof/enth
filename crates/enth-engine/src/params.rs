@@ -122,6 +122,11 @@ use enth_patch::catalogue::StringParam;
 
 param_index!(StringParam);
 
+// Lane TEX (the hidden `attack` kind).
+use enth_patch::catalogue::AttackParam;
+
+param_index!(AttackParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {
