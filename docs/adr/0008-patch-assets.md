@@ -21,7 +21,7 @@
 - Core crates (L0–L5) do no I/O and take no new dependency without need; the CLI already decodes WAV, FLAC, Ogg and
   MP3 (`hound`, `claxon`, `lewton`, `nanomp3`, L8 only). The audio thread never allocates or decodes; large tables are
   built when a plan compiles, cached and shared (`docs/dsp/pad.md`, `docs/dsp/glottis.md`).
-- The December 14 research (`_local/research/2026-12-14-18-samples-grains-and-resonators.md` §5, §8) surveyed Vital
+- The December 14 research (`_local/research/2026-12-14-18-samples-grains-and-resonators.md` §5, §8; not published) surveyed Vital
   (always embeds, base64 in JSON), Serum 2 (embeds on request, never factory content), Ableton (references, a relink
   search that does not verify), and recommended a patch-level asset list keyed by SHA-256.
 
