@@ -350,8 +350,9 @@ A card is the generic one (display, then a knob cell per parameter) unless its k
 | --- | --- | --- |
 | `spectrum`, `pad` | harmonic bars | `bodies/harmonics.rs` |
 | `partials`, `modal` | partial table | `bodies/table.rs` |
+| `attack`, `grain` | waveform (lane UIC) | `bodies/waveform.rs` |
 
-All four kinds are hidden (`ModuleSpec::hidden`): no Recreate round, lesson or generated patch holds one, and the Add menus offer one only in their "Experimental" section while the instance's "Experimental modules" switch is on, never in Recreate mode or a lesson ([lane UIA](#starters-and-experimental-modules-lane-uia); `tests/bodies.rs` checks the generators, the lessons, and the Add menu with the switch off and on); a loaded starter or preset draws them.
+All six kinds are hidden (`ModuleSpec::hidden`): no Recreate round, lesson or generated patch holds one, and the Add menus offer one only in their "Experimental" section while the instance's "Experimental modules" switch is on, never in Recreate mode or a lesson ([lane UIA](#starters-and-experimental-modules-lane-uia); `tests/bodies.rs` checks the generators, the lessons, and the Add menu with the switch off and on); a loaded starter or preset draws them.
 
 **What every body keeps.** Each value it draws is its parameter's own control under `ids::param` (a bar, a table cell, a knob), so the reach test, the status line, hover and egui's per-widget memory find it and its id survives a re-layout. Every edit is an `Intent` the editor sends through the session: a drag or a paint stroke is one gesture (one undo step; one host gesture per automated address in it), a typed value or a reset one edit. The overlay applies to each control: hidden is not drawn, dimmed is drawn in the dimmed ink and stays editable, locked carries the lock glyph and takes no edit (the session would refuse it), and highlights, hints and Recreate scores outline it. A refused drop target (a ⊕ dragged over a control that cannot be modulated) is drawn dimmed. Values are written with `format::value_text`, and with the list syntax's two words: a level at −60 dB is "off", a `partials` decay at 60 s "hold". Knobs are the generic card's own `control` (rings, depth handles, menus, drop targets).
 
@@ -382,9 +383,47 @@ The same test a run later, with other builds on the machine: `pad` held 13.8 ms 
 
 The rows are plain parameters (value events, no plan), automatable: a cell's drag on an automated address is a host gesture, as a knob's.
 
-### `attack` and `grain` without a sound
+### The waveform (`attack`, `grain`; lane UIC)
 
-The generic card of an asset kind with no sound stored for it says "No sound stored" where its display would be ("Sound data missing" for a stored reference whose data is not in the patch), and the status line over it says how to store one (`enth asset add PATCH SOUND --to <id>`). `CardView::note`, `view::Note`.
+1. **The line** above the sound: on the left the sound's name (the file it came from), or **Reading piano.wav…** while a dropped file is read, or the last error in the error colour (the CLI's message; its hint on the status line; a click clears it); on the right its length and rate ("1.20 s, 44100 Hz"), or the marker under the pointer ("Start: 60 ms").
+2. **The sound** (`size.bodies.wave_height`, `dense_wave_height`): a column per pixel from the lowest to the highest sample of its stretch of the sound (`shapes::peaks`). The peaks are computed once per sound and width and kept in egui's temporary memory under the asset's id, not each frame (`bodies::peaks_computed` counts them; `tests/waveform.rs` checks frames after the first compute none). The part a note plays is drawn in the value ink, an `attack`'s fade-out lighter, the rest dimmed.
+3. **Markers**, each its parameter's own control (status line, right-click "Type value…", double-click to type, a ⊕ dropped on it routes to it, the overlays), each in a lane of its own (a third of the sound's height: a flag on its line), so two markers at one place stay apart. A drag moves a marker along the sound with the grabbed point under the pointer; it is one gesture (one undo step; a host gesture, as every marker's parameter is automatable). Markers stand where the set values put them at the root key, or on every key with track off, where a heard millisecond covers $\rho = 2^{(\text{semi} + \text{fine}/100)/12}$ ms of the sound (`shapes::SoundMarks`, after docs/dsp/attack.md and grain.md):
+   - `attack`: **start** (top lane), the end of **length** (middle; `start + length·ρ`, and dragged to the sound's end it becomes the whole sound, the range's top), the end of **fade** (bottom; `fade·ρ` after the length).
+   - `grain`: **spread** (top: the band grains start in, from position − spread to position + spread, washed; the edge on the side with more room is dragged, the other drawn), **position** (middle), and **size**, the `length` (bottom: the end of a grain that starts at the position, outlined; a longer grain also starts earlier, as the position is a share of the sound less a grain, so the drag solves for the length that puts the end under the pointer; at position 100 % every grain ends at the sound's end and the marker is the grain's start).
+   A marker whose value reaches past the sound's end sits at the end and stays there while dragged at the end.
+4. **Knobs**: `attack`: track, semitones, fine, velocity, level ("More": root). `grain`: density, shape, pitch spread, stereo spread, track, semitones, fine, level ("More": root, seed).
+5. **No sound** (none stored, or a stored reference whose data is not in the patch): the card's note where the sound would be, **No sound stored** or **Sound data missing** (`CardView::note`, `view::Note`), the status line over it names the two ways to store one (drop a sound file there, or `enth asset add PATCH SOUND --to <id>`), and the marker parameters are knobs before the others.
+
+### Sound files (lane UIC)
+
+**A sound file dragged from the desktop onto a card is read by the CLI's own code** (`enth-import`, [architecture.md](architecture.md)) and lands as one undo step:
+
+| Dropped on | Does what | As the CLI |
+| --- | --- | --- |
+| an `attack`'s or `grain`'s sound | stores the file as the module's sound; a second drop replaces it (the old entry leaves the patch when no other module plays it); the card menu's **Remove sound** takes it away | `enth asset add PATCH FILE --to <id>` (the same patch bytes: enth-cli `tests/asset.rs`) |
+| profile **A**'s or **B**'s bars of a `spectrum` or `pad` | sets the profile's 24 levels | `enth spectrum FILE --into <id>.a` (or `.b`) |
+| the table of a `partials` or `modal` | sets the ratios, levels and decays | `enth spectrum FILE --partials <id>` |
+
+What a human does: drag a WAV, AIFF, FLAC, Ogg Vorbis or MP3 file over the plugin's window. Every card area that takes a file gets a thin outline; the one under the pointer is washed and the status line says what a drop there does ("Drop to store this sound", "Drop to measure profile A from this sound"). Drop it: the card says **Reading tone.wav…**, then the sound or the values are there, and for a measurement the status line names the file, the moment and the fundamental ("Measured tone.wav at 0.00 s (250 ms): 220.0 Hz, A3"). The measurement uses the CLI's defaults: the window at the file's start (250 ms), the pitch detected, the decays from a second window 0.5 s later. Undo takes the whole drop back. A drop anywhere else does nothing (where the Create view is open it takes the file, as before).
+
+- **Errors** are the CLI's lines (`unknown_format`, `bad_file`, `asset_too_long`, `silent_window`, `no_pitch`…, the same message), one line on the card the drop was aimed at, the hint on the status line; a click clears it, the next drop replaces it. Nothing in the patch changes.
+- **Refused drops**, with a line on the card: wherever the editor is restricted (Recreate mode, a round, a duel, a live lesson: the flag [lane UIA](#starters-and-experimental-modules-lane-uia)'s menus use), and on a module or a list the overlay locks or hides.
+- **Threads.** `enth-ui` reads no file and starts no thread (its clippy configuration bans both): a drop starts a job on the shell's `SoundReader` (`editor::sounds`), and the editor applies the result at the top of a later frame (held while a drag's gesture is open). The plugin's reader is `SoundWorker` (`enth-plugin/src/sounds.rs`): one `enth-sounds` thread, started at the first drop and joined when the editor closes, which runs each job under `catch_unwind` and asks the window for a repaint per result. The audio thread never sees a file: a stored sound reaches it as any patch edit does. The editor asks for a repaint every `motion.sound_poll_hz` (4 Hz) while a job runs, and none after.
+- **Frame times** while a file is read: the plugin's editor (`Glue::frame` and the tessellation, headless, the whole editor at 1200 × 800 with an `attack`, a `spectrum` and a `partials`), frames run back to back while the `enth-sounds` thread reads; release build, one laptop (i7-9750H), `cargo test --release -p enth-plugin --lib sounds::tests::frame_times -- --ignored --nocapture`:
+
+  | The file, dropped as | Read in | Frames meanwhile: median / p95 / max | The frame that applies it |
+  | --- | --- | --- | --- |
+  | (idle, no file) | | 1.07 / 1.25 / 1.37 ms | |
+  | 10 s, 24-bit stereo, 48 kHz, as a sound (decoded whole, then refused: `asset_too_long`) | 20 ms | 1.06 / 1.43 / 1.43 ms (19) | 1.98 ms (the error line) |
+  | the same, as profile A | 153 ms | 1.01 / 1.13 / 1.35 ms (149) | 1.53 ms |
+  | the same, as a partial bank (two windows) | 182 ms | 1.03 / 1.15 / 1.42 ms (173) | 1.51 ms |
+  | 2.5 s, as a sound (stored) | 7 ms | 1.16 / 1.45 / 1.45 ms (6) | 1.79 ms (the store and the waveform's peaks) |
+
+  The UI thread never waits for a read; wall-clock times on one machine, they vary with its load.
+- **Where the drop lands.** egui-baseview's patch 11 forwards dropped files but not the drag's position, so a host may hand over a drop with no pointer position (the drop areas then cannot light while the file hovers). Such a drop waits up to `sounds::WAIT_S` (0.5 s) for the pointer to come back over the window and lands where it is; with none, the status line says "The host did not say where the file was dropped: drop it again on a card". Forwarding the drag's position is a fork patch (lane FK).
+- **Not here.** No "Load sound…" item: a file chooser needs a native dialog (`rfd` opens a GTK or portal window on Linux: a new window and a new system dependency), and the Create view's folder browser is that feature's own. No start strip for a measurement: the drop measures at the file's start, as the CLI does without `FILE@START`; `Sounds::start` passes the start to the job, so a strip is one control away. Nobody has used these by hand yet; every check is a headless test with simulated drops and synthesised sounds.
+
+### Adding a body
 
 ### Adding a body
 
@@ -428,7 +467,7 @@ What a human does, in the plugin's window (REAPER or any host):
 2. **The macro bar** then names the starter's macros and follows their values (checked by `tests/starters.rs`, which drags each one); the unnamed ones keep "Macro 5"…"Macro 8".
 3. **Experimental modules.** **+ Add** → **Experimental modules** (a checkbox at the bottom of the header's Add menu) turns the switch on for this instance. The header's menu, a region's right-click menu and the "+ Add" slot's menu then end with **Experimental ▸**, a submenu of the hidden kinds of their sections, each under its section's heading and each with a one-line tooltip saying what it does (never how it sounds). A kind keeps its role: `glottis`, `spectrum`, `partials`, `pad`, `attack` and `grain` are sources; `vocal`, `modal` and `string` voice effects; `width`, `reverb_send`, `delay_send` and `safety` effects. A card's **Add after ▸** lists the regular kinds only.
 4. **A full section** disables its items, experimental ones included, with "A patch holds at most 8 effects: remove one to add another effect" (the number is `Section::max_len`, here `MAX_FX`). The starters use four or five of the eight effect slots (width, both sends, safety; `morph-lead` a chorus too), so effects can be added to them.
-5. **An `attack` or `grain` added from the menu has no sound** and plays silence. Its menu item's tooltip says so before it is added; its card is lane UIB's ([above](#attack-and-grain-without-a-sound)): **No sound stored** where its display would be, and hovering it puts the command on the status line (`enth asset add PATCH SOUND --to attack1`, [assets.md](assets.md)): save the patch as a preset, run it on the preset file, then load the preset again. A drop zone on the card is not here.
+5. **An `attack` or `grain` added from the menu has no sound** and plays silence. Its menu item's tooltip says so before it is added and names the two ways to store one; its card ([above](#the-waveform-attack-grain-lane-uic)) says **No sound stored** where the sound would be. First way: drop a sound file on it ([lane UIC](#sound-files-lane-uic)). Second: the command on the status line over it (`enth asset add PATCH SOUND --to attack1`, [assets.md](assets.md)): save the patch as a preset, run it on the preset file, then load the preset again.
 6. Adding, removing, moving, duplicating, undoing and redoing a hidden kind work as for the listed kinds (one op, one undo step). **A loaded patch with hidden kinds shows every module whatever the switch says**: the switch only decides what the menus offer.
 
 **Where the switch lives, and why.** In the instance's editor preferences, `UiState::experimental` in `enth.plugin-state/1`'s `ui` object, beside `layout`, `scale_percent` and `advanced` ([session.md](session.md)): that is where editor preferences live today, and the MIDI menu (lane PLG) set the precedent of an instance setting changed from the header. So it is saved with the host project, per instance; a new instance starts with it off. It is omitted from the saved state while off, so every state that never turned it on keeps its bytes (the v1 fixtures are unchanged), and an older build ignores it. Toggling it is `Intent::Experimental(bool)` → `SessionEdit::set_ui`, which pushes `ShellRequest::InstanceEdited` when the preferences changed (the shell marks the project dirty); it is not an undo step. `Room::experimental` carries it to the menus: `None` where it does not apply.
@@ -862,6 +901,9 @@ The instance's MIDI settings, which lanes PB and MPE saved in the `enth` field's
 | `size.bodies.column_width`, `dense_column_width` | 62, 58 | a value column ("−15.6 dB" with a tight gap each side) |
 | `size.bodies.plot_height`, `dense_plot_height` | 56, 40 | the partial plot |
 | `size.bodies.plot_width` | 160 | the plot beside the table in a strip |
+| `size.bodies.wave_height`, `dense_wave_height` | 72, 56 | (lane UIC) the sound of an `attack` or `grain`, three marker lanes |
+| `size.bodies.marker_grab` | 10 | the width a marker is grabbed by, centred on its line |
+| `size.bodies.marker_flag` | 4 | a marker's flag in its lane |
 
 The depth arcs and the wire use the existing strokes and the modulation accent (`accent.modulation`, `accent.modulation_wash`); the editor asks for live frames at `motion.scope_hz` (lane AM). The "+ Add" slot is a `stroke.thin` outline in `line.grid` (`text.label` while hovered), no fill; its glyphs are `glyph::ADD` and `glyph::MENU`.
 

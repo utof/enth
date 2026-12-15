@@ -16,6 +16,7 @@
 | `src/init.rs` | [the Init patch](#the-init-patch) a fresh instance plays | AM (R1/S1) |
 | `src/state.rs` | the persistent fields `patch` and `enth` | SK |
 | `src/editor.rs` | the `NiceEguiApp` (`EditorApp`) and `Glue`, the plugin's handle on `enth_ui::editor::Editor` ([editor.md](editor.md)) | SK, ED1 |
+| `src/sounds.rs` | `SoundWorker`, the editor's sound-file reader (lane UIC): one `enth-sounds` thread, started at the first file dropped on a card and joined when the editor closes, runs `enth_import::run` (the CLI's code) under `catch_unwind` and asks the window for a repaint per result; never the audio thread ([editor.md](editor.md#sound-files-lane-uic)) | UIC |
 | `src/tests_host.rs` | [in-process host tests](#tests-and-gates): the real plugin through fake nice-plug contexts, compared bit for bit with `enth_render`; since SKS also a `wt` fed by an audio route ([below](#a-wt-and-an-audio-route-lane-sks-f2m)) | PL, SKS |
 | `src/game.rs` | [a Recreate round](#the-recreate-round-lane-skr): the job worker, the target loop's lock-free hand-off, the A/B player in `process()`, the round log, the `ab-toggle` measurement harness | SKR (R1/S1) |
 | `src/tests_game.rs` | a full round through the real plugin with the real worker and jobs | SKR |
