@@ -92,22 +92,22 @@ An R1–R3 build has no duel card, so a friend who has not updated can only past
 
 ## The gates lane INT5 ran
 
-All judged by exit status. The isaac runs checked `7b398a1` (the switch and `release.yml`) with this lane's docs uncommitted beside it (`+dirty`: only files under `docs/`); the laptop runs checked the same code. The commits after it change only `docs/`.
+All judged by exit status. The remote-machine runs checked `7b398a1` (the switch and `release.yml`) with this lane's docs uncommitted beside it (`+dirty`: only files under `docs/`); the laptop runs checked the same code. The commits after it change only `docs/`.
 
 | # | Gate | Status | Where |
 | --- | --- | --- | --- |
-| 1 | `scripts/gate.sh full .`: fmt, layers, workspace clippy, wasm-check, cargo-deny, golden, `cargo test --workspace`, host-render, validate | **exit 0**: GATE PASSED in 904 s; **3,772 tests passed, 0 failed**; host-render 11 cases and `cli-equal` 76 of 76; clap-validator 36 passed, 0 failed, 8 skipped | isaac |
-| 2 | CI's clippy line, `cargo clippy --workspace --all-targets --locked -- -D warnings` | **exit 0** (in the gate, and once more on its own) | isaac |
-| 3 | CI's editor-features clippy line (`enth-ui` and `enth-plugin` with every editor feature) | **exit 0** | isaac |
-| 4 | `cargo test -p enth-ui --features learn,create,recreate,presets,add-module,ear,duel`, under `xvfb-run` | **exit 0**: 233 tests | isaac |
-| 5 | `cargo test -p enth-plugin --features create,ear` (the default features, now with `duel`, plus `create` and `ear`), under `xvfb-run` | **exit 0**: 183 tests, 3 ignored | isaac |
-| 6 | `cargo test -p enth-plugin` (the default features alone), under `xvfb-run` | **exit 0**: 147 tests, the duel tests among them | isaac |
-| 7 | `cargo xtask leak-test` (the default bundle, which now holds the duel card) | **exit 0**, 5 checks: 13.53 KB per editor cycle (limit 26), threads constant, 200 of 200 opens drawn in both runs, churn 0.55 KB per instance life (limit 1.0) | isaac |
+| 1 | `scripts/gate.sh full .`: fmt, layers, workspace clippy, wasm-check, cargo-deny, golden, `cargo test --workspace`, host-render, validate | **exit 0**: GATE PASSED in 904 s; **3,772 tests passed, 0 failed**; host-render 11 cases and `cli-equal` 76 of 76; clap-validator 36 passed, 0 failed, 8 skipped | remote build machine |
+| 2 | CI's clippy line, `cargo clippy --workspace --all-targets --locked -- -D warnings` | **exit 0** (in the gate, and once more on its own) | remote build machine |
+| 3 | CI's editor-features clippy line (`enth-ui` and `enth-plugin` with every editor feature) | **exit 0** | remote build machine |
+| 4 | `cargo test -p enth-ui --features learn,create,recreate,presets,add-module,ear,duel`, under `xvfb-run` | **exit 0**: 233 tests | remote build machine |
+| 5 | `cargo test -p enth-plugin --features create,ear` (the default features, now with `duel`, plus `create` and `ear`), under `xvfb-run` | **exit 0**: 183 tests, 3 ignored | remote build machine |
+| 6 | `cargo test -p enth-plugin` (the default features alone), under `xvfb-run` | **exit 0**: 147 tests, the duel tests among them | remote build machine |
+| 7 | `cargo xtask leak-test` (the default bundle, which now holds the duel card) | **exit 0**, 5 checks: 13.53 KB per editor cycle (limit 26), threads constant, 200 of 200 opens drawn in both runs, churn 0.55 KB per instance life (limit 1.0) | remote build machine |
 | 8 | `cargo xtask reaper-test --package enth-plugin`, under `flock -s` and `xvfb-run` | **exit 0**: 400 checks, sixteen scenarios on CLAP and VST3, `duel` 18 of 18 on each | the laptop |
 | 9 | `cargo xtask golden --wasm` | **exit 0**: 197 cases under wasmtime 51.0.0 | the laptop |
 | 10 | `cargo xtask agent-eval audit --cross --require-discoverable` | **exit 0**: 41 goals, every required kind listed | the laptop |
 | 11 | `actionlint .github/workflows/release.yml` | **exit 0** | the laptop |
-| 12 | `cargo test --workspace --locked --no-fail-fast` straight after the switch, to find every test that assumed `duel` was off | **exit 0**: none did | isaac |
+| 12 | `cargo test --workspace --locked --no-fail-fast` straight after the switch, to find every test that assumed `duel` was off | **exit 0**: none did | remote build machine |
 | 13 | Links and anchors of the three new pages and the pages this lane edited | **0 broken** in this lane's lines (three older broken anchors in `plugin.md` and `editor.md` are not this lane's) | the laptop |
 
 ## Open

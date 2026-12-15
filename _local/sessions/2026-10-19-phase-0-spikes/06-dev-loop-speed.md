@@ -111,7 +111,7 @@ Profiles were passed with `--config 'profile.dev....'`, so the scratch `Cargo.to
 
 **The repo's file system** (an addition: it came up while checking the machine).
 
-- *Measured.* `findmnt` and `lsblk -f`: `/media/vboxuser/G-samsung` is `/dev/sdb2`, **NTFS mounted with ntfs-3g (fuseblk)**, on a "Samsung SSD 870 QVO 1TB" attached over USB. `/home` is ext4 on the internal WD SN720 NVMe, with 358 GB free.
+- *Measured.* `findmnt` and `lsblk -f`: the external drive is `/dev/sdb2`, **NTFS mounted with ntfs-3g (fuseblk)**, on a "Samsung SSD 870 QVO 1TB" attached over USB. `/home` is ext4 on the internal WD SN720 NVMe, with 358 GB free.
 - *Measured.* A Python `os.stat()` loop ran three times at 500 iterations each:
 
   | Location | Time per stat |
@@ -209,7 +209,7 @@ Done; all numbers are above. Not done:
 ## Recommendation for Phase 0
 
 1. **Task 1 installs and setup.**
-   - **Move the working copy to `/home/vboxuser/…` (ext4 NVMe)** before Task 2's `git init`. Keep the USB NTFS copy as a backup only. If moving is impossible, at least set `CARGO_TARGET_DIR` to an ext4 path in the owner's shell.
+   - **Move the working copy to `$HOME/…` (ext4 NVMe)** before Task 2's `git init`. Keep the USB NTFS copy as a backup only. If moving is impossible, at least set `CARGO_TARGET_DIR` to an ext4 path in the owner's shell.
    - **Install a native Linux REAPER** (x86_64 tarball, portable install) alongside the Wine one. The Linux `.clap` can only be tested there.
    - **Install no system lld**; rust-lld is already the default.
    - **Optionally install wild, or mold 3.0.** Adopt one only if a measured incremental build of `spike-shell` (plugin crate plus egui editor) improves by at least 20% over rust-lld with the lean profile. Keep it out of CI unless it's mold. For wild, configure it under `[target.x86_64-unknown-linux-gnu]` only, so wasm32 builds are unaffected, using the setup in wild's README (not verified today).
@@ -265,7 +265,7 @@ Re-run after the reboot, on a quiet machine. Keep `CARGO_BUILD_JOBS=4`. The scra
    `cargo build --workspace --timings` after a leaf edit, then read the `app` unit's time in `target/cargo-timings/`. Or use `RUSTFLAGS="-Clink-arg=-Wl,--time-trace"` and inspect the trace.
 3. **wild and mold** (after the owner installs them in Task 1): add `[target.x86_64-unknown-linux-gnu] linker = "clang"`, `rustflags = ["-C", "link-arg=--ld-path=/path/to/wild"]` (or `.../mold`) to the scratch `.cargo/config.toml`. Then run the interleaved incremental loop from round J against C1.
 4. **Cranelift** (needs the owner's OK to add a rustup component): `rustup component add rustc-codegen-cranelift-preview --toolchain nightly-2026-04-15`, then `CARGO_PROFILE_DEV_CODEGEN_BACKEND=cranelift cargo +nightly-2026-04-15 build -Zcodegen-backend --workspace` (clean and incremental). Also check that a DSP crate using `std::arch` compiles.
-5. **The repo on NTFS-FUSE vs ext4.** Copy the scratch workspace to a folder on the G-samsung drive outside `enth/` (owner's OK needed) and time `cargo check` / `cargo build` incremental with the target dir both on ext4 and on the drive. Re-run the stat loop while ntfs-3g is idle.
+5. **The repo on NTFS-FUSE vs ext4.** Copy the scratch workspace to a folder on the external drive outside `enth/` (owner's OK needed) and time `cargo check` / `cargo build` incremental with the target dir both on ext4 and on the drive. Re-run the stat loop while ntfs-3g is idle.
 6. **sccache with two worktrees:** time a clean build in a second checkout with and without `RUSTC_WRAPPER=sccache`.
 7. **Real enth crates:** once `spike-shell` exists, re-measure incremental times with the profile above, including the per-edit cost of `opt-level = 3` on real DSP crates and whether a debug bundle runs 8 voices in realtime in REAPER.
 8. **REAPER:**
