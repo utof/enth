@@ -1518,7 +1518,7 @@ fn playable(
 ///
 /// - the oscillators: `osc`, `noise`, `wt` (a wavetable oscillator is an oscillator);
 /// - the filter: `svf`, and the S2a filters `ladder`, `comb` and `formant` (the controls a player first learns on
-///   the filter: cutoff, resonance, a resonant colour);
+///   the filter: cutoff, resonance, a resonant colour); lane RES's hidden `modal` resonator beside `comb`;
 /// - the envelopes: `adsr`;
 /// - the modulation: `lfo` and `mseg` (an MSEG is an LFO or an envelope by its mode, but is met as the shape a
 ///   player draws, with the LFOs);
@@ -1539,7 +1539,8 @@ pub fn category_of_kind(kind: Option<ModuleKind>) -> Category {
             | ModuleKind::Ladder
             | ModuleKind::Comb
             | ModuleKind::Formant
-            | ModuleKind::Vocal,
+            | ModuleKind::Vocal
+            | ModuleKind::Modal,
         ) => Category::Filter,
         Some(ModuleKind::Adsr) => Category::Envelopes,
         Some(ModuleKind::Lfo | ModuleKind::Mseg) => Category::Modulation,
@@ -3217,6 +3218,7 @@ mod tests {
             (ModuleKind::Comb, Category::Filter),
             (ModuleKind::Formant, Category::Filter),
             (ModuleKind::Vocal, Category::Filter),
+            (ModuleKind::Modal, Category::Filter),
             (ModuleKind::Adsr, Category::Envelopes),
             (ModuleKind::Lfo, Category::Modulation),
             (ModuleKind::Mseg, Category::Modulation),
@@ -3237,7 +3239,7 @@ mod tests {
         }
         assert_eq!(
             ModuleKind::ALL.len(),
-            26,
+            27,
             "a new kind needs a category above"
         );
         assert_eq!(

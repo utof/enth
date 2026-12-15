@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "bell: modal (after)",
+    "description": "AFTER: an 8 ms white-noise burst into the hidden modal resonator holding a small tuned bell: hum, prime, tierce, quint and nominal at 0.5, 1, 1.2, 1.5 and 2 times the prime (Rings' shapers at rest). Lane RES kit."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "noise1",
+      "kind": "noise",
+      "params": {
+        "color": "white",
+        "level": 0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "modal1",
+      "kind": "modal",
+      "params": {
+        "strike": 10,
+        "gain": -20,
+        "r1": 0.5,
+        "l1": -6,
+        "d1": 4000,
+        "r2": 1,
+        "l2": -3,
+        "d2": 2500,
+        "r3": 1.2,
+        "l3": 0,
+        "d3": 2000,
+        "r4": 1.5,
+        "l4": -10,
+        "d4": 1200,
+        "r5": 2,
+        "l5": -2,
+        "d5": 1000,
+        "r6": 6,
+        "l6": -60,
+        "d6": 60000,
+        "r7": 7,
+        "l7": -60,
+        "d7": 60000,
+        "r8": 8,
+        "l8": -60,
+        "d8": 60000,
+        "r9": 9,
+        "l9": -60,
+        "d9": 60000,
+        "r10": 10,
+        "l10": -60,
+        "d10": 60000,
+        "r11": 11,
+        "l11": -60,
+        "d11": 60000,
+        "r12": 12,
+        "l12": -60,
+        "d12": 60000,
+        "r13": 13,
+        "l13": -60,
+        "d13": 60000,
+        "r14": 14,
+        "l14": -60,
+        "d14": 60000,
+        "r15": 15,
+        "l15": -60,
+        "d15": 60000,
+        "r16": 16,
+        "l16": -60,
+        "d16": 60000
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 0,
+        "sustain": 100,
+        "release": 3000
+      }
+    },
+    {
+      "id": "env2",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 8,
+        "sustain": 0,
+        "release": 0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "env2",
+      "dst": "noise1.level",
+      "depth": 100
+    }
+  ]
+}

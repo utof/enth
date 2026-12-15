@@ -20,6 +20,8 @@ pub mod formant;
 pub mod glottis;
 pub mod ladder;
 pub mod lfo;
+// Lane RES (2026-12-15): the `modal` voice effect's bank of ringing modes.
+pub mod modal;
 pub mod mseg;
 pub mod noise;
 pub mod osc;

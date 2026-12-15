@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "membrane: modal (after)",
+    "description": "AFTER: an 8 ms white-noise burst into the hidden modal resonator holding an ideal struck circular membrane: modes (0,1) (1,1) (2,1) (0,2) (1,2) (2,2) (0,3) at 1, 1.593, 2.136, 2.295, 2.918, 3.5, 3.598 (Rings' shapers at rest). Lane RES kit."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "noise1",
+      "kind": "noise",
+      "params": {
+        "color": "white",
+        "level": 0
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "modal1",
+      "kind": "modal",
+      "params": {
+        "strike": 10,
+        "gain": -20,
+        "r1": 1,
+        "l1": 0,
+        "d1": 1200,
+        "r2": 1.593,
+        "l2": -3,
+        "d2": 1000,
+        "r3": 2.136,
+        "l3": -6,
+        "d3": 900,
+        "r4": 2.295,
+        "l4": -9,
+        "d4": 800,
+        "r5": 2.918,
+        "l5": -12,
+        "d5": 700,
+        "r6": 3.5,
+        "l6": -15,
+        "d6": 600,
+        "r7": 3.598,
+        "l7": -18,
+        "d7": 500,
+        "r8": 8,
+        "l8": -60,
+        "d8": 60000,
+        "r9": 9,
+        "l9": -60,
+        "d9": 60000,
+        "r10": 10,
+        "l10": -60,
+        "d10": 60000,
+        "r11": 11,
+        "l11": -60,
+        "d11": 60000,
+        "r12": 12,
+        "l12": -60,
+        "d12": 60000,
+        "r13": 13,
+        "l13": -60,
+        "d13": 60000,
+        "r14": 14,
+        "l14": -60,
+        "d14": 60000,
+        "r15": 15,
+        "l15": -60,
+        "d15": 60000,
+        "r16": 16,
+        "l16": -60,
+        "d16": 60000
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 0,
+        "sustain": 100,
+        "release": 3000
+      }
+    },
+    {
+      "id": "env2",
+      "kind": "adsr",
+      "params": {
+        "attack": 0,
+        "decay": 8,
+        "sustain": 0,
+        "release": 0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "env2",
+      "dst": "noise1.level",
+      "depth": 100
+    }
+  ]
+}

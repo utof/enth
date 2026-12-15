@@ -17,6 +17,10 @@
 //! [`Op::SetParam`]s, so undo, the inverse ops and the patch file are those of 16 single `set`s. A list of more than
 //! 16 entries, or of none, is `bad_op`; an entry that is not a value is the parameter's own error with the entry's
 //! path (`to[3]`).
+//!
+//! Lane RES's hidden `modal` resonator (2026-12-15) has the same 48 parameters at the same indices, with the same
+//! units and ranges, so every function here reads and writes its bank too: `modal1.ratios` is `modal1.r1` …
+//! `modal1.r16`. For a `modal` bank a decay of `hold` (60 s, the top of the range) is its longest ring, 60 s.
 
 use serde_json::Value;
 
@@ -30,8 +34,8 @@ use crate::file::{RawValue, resolve_value};
 use crate::model::Patch;
 use crate::ops::Op;
 
-/// `<id>.ratios`, `<id>.levels` or `<id>.decays` naming a `partials` module of `patch`: the module's id and which
-/// values. `None` for any other text, so callers fall back to a plain address.
+/// `<id>.ratios`, `<id>.levels` or `<id>.decays` naming a `partials` (or `modal`) module of `patch`: the module's id
+/// and which values. `None` for any other text, so callers fall back to a plain address.
 #[must_use]
 pub fn group(patch: &Patch, text: &str) -> Option<(ModuleId, PartialField)> {
     let (id, key) = text.trim().rsplit_once('.')?;
@@ -40,7 +44,7 @@ pub fn group(patch: &Patch, text: &str) -> Option<(ModuleId, PartialField)> {
         .find(|f| f.list_key() == key)?;
     let id = ModuleId::new(id).ok()?;
     let (_, m) = patch.find(&id)?;
-    (m.kind == ModuleKind::Partials).then_some((id, field))
+    matches!(m.kind, ModuleKind::Partials | ModuleKind::Modal).then_some((id, field))
 }
 
 fn param(field: PartialField, k: usize) -> PartialsParam {
@@ -223,6 +227,56 @@ mod tests {
         assert_eq!(group(&p, "partials2.ratios"), None);
         assert_eq!(group(&p, "osc1.levels"), None);
         assert_eq!(group(&p, "partials1.r1"), None);
+    }
+
+    /// Lane RES: a `modal` resonator's bank takes the same lists, into the same keys, and reads back the same.
+    #[test]
+    fn a_modal_bank_takes_the_same_lists() {
+        let mut p = patch();
+        let kind = ModuleKind::Modal;
+        let index = p.section(kind.section()).len();
+        let modal = ModuleId::new("modal1").unwrap();
+        apply(
+            &mut p,
+            &Op::AddModule {
+                at: Position {
+                    section: kind.section(),
+                    index,
+                },
+                module: ModuleInstance::new(modal.clone(), kind),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            group(&p, "modal1.decays"),
+            Some((modal.clone(), PartialField::Decay))
+        );
+        let defaults = kind.defaults();
+        assert_eq!(text(&defaults, PartialField::Ratio), "1");
+        assert_eq!(
+            text(&defaults, PartialField::Decay),
+            "2s 1s 667ms 500ms 400ms 333ms 286ms 250ms 222ms 200ms 182ms 167ms 154ms 143ms 133ms 125ms"
+        );
+        for (field, list) in [
+            (PartialField::Ratio, "1 2.756 5.404 8.933"),
+            (PartialField::Level, "0 -6 -12 off"),
+            (PartialField::Decay, "3s 1.5s 600ms 250ms"),
+        ] {
+            let values = parse(field, &Value::from(list)).unwrap();
+            for op in set_ops(&modal, field, &values) {
+                apply(&mut p, &op).unwrap();
+            }
+            let m = p.find(&modal).unwrap().1;
+            // The modes after a list take their rest (a decay's is `hold`, which a `modal` bank reads as its longest
+            // ring), and trailing rests are left out of the text, a level's `off` included.
+            let want = match field {
+                PartialField::Level => "0 -6 -12",
+                PartialField::Ratio | PartialField::Decay => list,
+            };
+            assert_eq!(text(&m.values, field), want);
+            let k = kind.param_index("r2").unwrap();
+            assert_eq!(k, crate::catalogue::PartialsParam::R2.index());
+        }
     }
 
     #[test]

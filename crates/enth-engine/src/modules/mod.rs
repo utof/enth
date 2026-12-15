@@ -45,6 +45,7 @@
 //! | `safety` | `safety.rs` | global processor, run after `master.level` | built (2026-12-14), hidden | SAF |
 //! | `glottis` | `glottis.rs` | voice processor (generator) | built (2026-12-15), hidden | GLO |
 //! | `partials` | `partials.rs` | voice processor (generator) | built (2026-12-15), hidden | SNP |
+//! | `modal` | `modal.rs` | voice processor (per-voice effect) | built (2026-12-15), hidden | RES |
 //!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
@@ -62,6 +63,7 @@ pub mod formant;
 pub mod glottis;
 pub mod ladder;
 pub mod lfo;
+pub mod modal;
 pub mod mseg;
 pub mod noise;
 pub mod osc;
@@ -95,6 +97,7 @@ pub use formant::Formant;
 pub use glottis::Glottis;
 pub use ladder::Ladder;
 pub use lfo::Lfo;
+pub use modal::Modal;
 pub use mseg::Mseg;
 pub use noise::Noise;
 pub use osc::Osc;
@@ -164,6 +167,8 @@ pub enum VoiceProcessorImpl {
     Glottis(Glottis),
     /// `partials` (lane SNP, hidden).
     Partials(Partials),
+    /// `modal` (lane RES, hidden).
+    Modal(Modal),
 }
 
 /// The voice modulators.
@@ -283,6 +288,9 @@ impl ModuleImpl {
             }
             ModuleKind::Partials => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Partials(Partials::new(values, cfg)))
+            }
+            ModuleKind::Modal => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Modal(Modal::new(values, cfg)))
             }
             ModuleKind::Mseg => match kind.rate(values) {
                 Rate::Voice => {
@@ -412,6 +420,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Spectrum(_) => ModuleKind::Spectrum,
             VoiceProcessorImpl::Glottis(_) => ModuleKind::Glottis,
             VoiceProcessorImpl::Partials(_) => ModuleKind::Partials,
+            VoiceProcessorImpl::Modal(_) => ModuleKind::Modal,
         }
     }
 
@@ -438,6 +447,7 @@ impl VoiceProcessorImpl {
             (VoiceProcessorImpl::Partials(a), VoiceProcessorImpl::Partials(b)) => {
                 a.copy_state_from(b);
             }
+            (VoiceProcessorImpl::Modal(a), VoiceProcessorImpl::Modal(b)) => a.copy_state_from(b),
             _ => return false,
         }
         true
@@ -458,6 +468,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Spectrum(m) => m.start_voice(start),
             VoiceProcessorImpl::Glottis(m) => m.start_voice(start),
             VoiceProcessorImpl::Partials(m) => m.start_voice(start),
+            VoiceProcessorImpl::Modal(m) => m.start_voice(start),
         }
     }
 
@@ -476,6 +487,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Spectrum(m) => m.process(cx),
             VoiceProcessorImpl::Glottis(m) => m.process(cx),
             VoiceProcessorImpl::Partials(m) => m.process(cx),
+            VoiceProcessorImpl::Modal(m) => m.process(cx),
         }
     }
 
@@ -520,6 +532,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Spectrum(m) => m.subnormals(),
             VoiceProcessorImpl::Glottis(m) => m.subnormals(),
             VoiceProcessorImpl::Partials(m) => m.subnormals(),
+            VoiceProcessorImpl::Modal(m) => m.subnormals(),
         }
     }
 }
@@ -892,6 +905,8 @@ mod tests {
             (Role::VoiceProcessor, ModuleKind::Glottis),
             // Lane SNP's hidden kind.
             (Role::VoiceProcessor, ModuleKind::Partials),
+            // Lane RES's hidden kind.
+            (Role::VoiceProcessor, ModuleKind::Modal),
         ]
         .into_iter()
         .collect();
