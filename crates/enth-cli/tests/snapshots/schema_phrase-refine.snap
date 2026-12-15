@@ -4,6 +4,42 @@ expression: v
 ---
 {
   "$defs": {
+    "BrokenBoundOut": {
+      "additionalProperties": false,
+      "description": "A rejecting guard the best patch breaks (lane GFT).",
+      "properties": {
+        "bound": {
+          "description": "Which bound: `silent`, `protect_distance`, `protect_level`, `notes_cents`, `notes_octave` or `drowns`.",
+          "type": "string"
+        },
+        "limit": {
+          "description": "The most it may read (`drowns`: below 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "unit": {
+          "description": "`dB`, `cents` or `flag`.",
+          "type": "string"
+        },
+        "value": {
+          "description": "What the patch reads.",
+          "format": "double",
+          "type": "number"
+        },
+        "window": {
+          "description": "The window.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "window",
+        "bound",
+        "value",
+        "limit",
+        "unit"
+      ],
+      "type": "object"
+    },
     "ChangeOut": {
       "additionalProperties": false,
       "description": "One applied change, in words and real units.",
@@ -265,11 +301,22 @@ expression: v
       "additionalProperties": false,
       "description": "A refine's settings.",
       "properties": {
+        "bounds": {
+          "description": "How the judge's rejecting guards shaped the search (`--bounds`, lane GFT): `penalty` (added to the score, the\nobjective below) or `constraints` (kept as bounds: every candidate that keeps them ranks before every one\nthat breaks one, and among those that keep them the reward distance alone ranks).",
+          "type": "string"
+        },
         "budget": {
           "description": "The most renders (each renders the phrase once).",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "macros": {
+          "description": "The macros whose position the search could move (`--macro`, lane GFT): `macro1 (Edge)`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "max_seconds": {
           "description": "The wall-clock cap, when given.",
@@ -296,7 +343,9 @@ expression: v
       },
       "required": [
         "budget",
-        "seed"
+        "seed",
+        "bounds",
+        "macros"
       ],
       "type": "object"
     },
@@ -450,6 +499,44 @@ expression: v
       ],
       "type": "object"
     },
+    "RefineMacroOut": {
+      "additionalProperties": false,
+      "description": "A macro the search could move (`--macro`, lane GFT): its position before and after. Its routes never move.",
+      "properties": {
+        "from": {
+          "description": "Its position in the start patch, 0 to 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "macro": {
+          "description": "`macro1`.",
+          "type": "string"
+        },
+        "moved": {
+          "description": "Whether it moved.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Its name, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "In the best patch.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "macro",
+        "from",
+        "to",
+        "moved"
+      ],
+      "type": "object"
+    },
     "RefineWindowOut": {
       "additionalProperties": false,
       "description": "A window before and after a refine.",
@@ -556,17 +643,28 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.phrase-refine/2",
+  "$id": "enth.phrase-refine/3",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.phrase-refine/2`: a patch refined with the phrase judge as the objective.",
+  "description": "`enth.phrase-refine/3`: a patch refined with the phrase judge as the objective.",
   "properties": {
+    "broken": {
+      "description": "The rejecting guards the best patch breaks, each with its value and limit (lane GFT).",
+      "items": {
+        "$ref": "#/$defs/BrokenBoundOut"
+      },
+      "type": "array"
+    },
     "changes": {
       "description": "What the best patch changes, in real units.",
       "items": {
         "$ref": "#/$defs/ChangeOut"
       },
       "type": "array"
+    },
+    "feasible": {
+      "description": "Whether the best patch keeps every rejecting guard (its verdict is not `rejected`; lane GFT).",
+      "type": "boolean"
     },
     "free": {
       "$ref": "#/$defs/PhraseFreeOut",
@@ -576,6 +674,13 @@ expression: v
       "description": "The next step.",
       "type": "string"
     },
+    "macros": {
+      "description": "The macros the search could move (`--macro`), before and after (lane GFT).",
+      "items": {
+        "$ref": "#/$defs/RefineMacroOut"
+      },
+      "type": "array"
+    },
     "notes": {
       "description": "What to know.",
       "items": {
@@ -584,7 +689,7 @@ expression: v
       "type": "array"
     },
     "objective": {
-      "description": "The objective: `score` plus the guards' penalty (notes moved, drowning, silence); what the search minimised.",
+      "description": "The objective: `score` plus the guards' penalty (notes moved, drowning, silence); what the search minimised\nwith `--bounds penalty`. With `--bounds constraints` the search ranked by the reward distance\n(`score.reward`) with the bounds kept; this is still the penalised value, to compare the two.",
       "format": "double",
       "type": "number"
     },
@@ -614,8 +719,8 @@ expression: v
       "type": "integer"
     },
     "schema": {
-      "const": "enth.phrase-refine/2",
-      "description": "`enth.phrase-refine/2`.",
+      "const": "enth.phrase-refine/3",
+      "description": "`enth.phrase-refine/3` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,\n`macros`).",
       "type": "string"
     },
     "score": {
@@ -679,6 +784,9 @@ expression: v
     "runs",
     "objective",
     "start_objective",
+    "feasible",
+    "broken",
+    "macros",
     "start_score",
     "score",
     "windows",

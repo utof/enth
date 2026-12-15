@@ -320,7 +320,7 @@ exit: 0
     },
     {
       "describes": "the output of enth phrase refine (a patch searched with the phrase judge as the objective, the performance and pinned parameters fixed)",
-      "id": "enth.phrase-refine/2",
+      "id": "enth.phrase-refine/3",
       "name": "phrase-refine"
     }
   ]

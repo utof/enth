@@ -1,6 +1,6 @@
 //! **Owner: lane PHR** (2026-12-15). The spec `enth phrase` reads (`enth.phrase-spec/1`) and the objects its three
 //! subcommands print: `enth.phrase-judge/2` (one patch over the windows), `enth.phrase-rank/2` (several, in order,
-//! with why each loses) and `enth.phrase-refine/2` (a search with the judge as its objective). The judge itself is
+//! with why each loses) and `enth.phrase-refine/3` (a search with the judge as its objective). The judge itself is
 //! `crate::judge` (its docs give the readings and their thresholds). Numbers are rounded to 4 significant digits as
 //! everywhere except `ops`, which replays exactly.
 //!
@@ -648,6 +648,45 @@ pub struct PhraseRefineSettingsOut {
     pub stop_at: Option<f64>,
     /// The wall-clock cap, when given.
     pub max_seconds: Option<f64>,
+    /// How the judge's rejecting guards shaped the search (`--bounds`, lane GFT): `penalty` (added to the score, the
+    /// objective below) or `constraints` (kept as bounds: every candidate that keeps them ranks before every one
+    /// that breaks one, and among those that keep them the reward distance alone ranks).
+    pub bounds: String,
+    /// The macros whose position the search could move (`--macro`, lane GFT): `macro1 (Edge)`.
+    pub macros: Vec<String>,
+}
+
+/// A rejecting guard the best patch breaks (lane GFT).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BrokenBoundOut {
+    /// The window.
+    pub window: String,
+    /// Which bound: `silent`, `protect_distance`, `protect_level`, `notes_cents`, `notes_octave` or `drowns`.
+    pub bound: String,
+    /// What the patch reads.
+    pub value: f64,
+    /// The most it may read (`drowns`: below 0).
+    pub limit: f64,
+    /// `dB`, `cents` or `flag`.
+    pub unit: String,
+}
+
+/// A macro the search could move (`--macro`, lane GFT): its position before and after. Its routes never move.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RefineMacroOut {
+    /// `macro1`.
+    #[serde(rename = "macro")]
+    pub macro_: String,
+    /// Its name, if it has one.
+    pub name: Option<String>,
+    /// Its position in the start patch, 0 to 1.
+    pub from: f64,
+    /// In the best patch.
+    pub to: f64,
+    /// Whether it moved.
+    pub moved: bool,
 }
 
 /// A window before and after a refine.
@@ -669,11 +708,12 @@ pub struct RefineWindowOut {
     pub flags: Vec<String>,
 }
 
-/// `enth.phrase-refine/2`: a patch refined with the phrase judge as the objective.
+/// `enth.phrase-refine/3`: a patch refined with the phrase judge as the objective.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PhraseRefineOut {
-    /// `enth.phrase-refine/2`.
+    /// `enth.phrase-refine/3` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,
+    /// `macros`).
     pub schema: String,
     /// The start patch.
     pub start: String,
@@ -693,10 +733,18 @@ pub struct PhraseRefineOut {
     pub renders: usize,
     /// CMA-ES runs begun.
     pub runs: usize,
-    /// The objective: `score` plus the guards' penalty (notes moved, drowning, silence); what the search minimised.
+    /// The objective: `score` plus the guards' penalty (notes moved, drowning, silence); what the search minimised
+    /// with `--bounds penalty`. With `--bounds constraints` the search ranked by the reward distance
+    /// (`score.reward`) with the bounds kept; this is still the penalised value, to compare the two.
     pub objective: f64,
     /// The start's objective.
     pub start_objective: f64,
+    /// Whether the best patch keeps every rejecting guard (its verdict is not `rejected`; lane GFT).
+    pub feasible: bool,
+    /// The rejecting guards the best patch breaks, each with its value and limit (lane GFT).
+    pub broken: Vec<BrokenBoundOut>,
+    /// The macros the search could move (`--macro`), before and after (lane GFT).
+    pub macros: Vec<RefineMacroOut>,
     /// The start patch's judgement.
     pub start_score: PhraseScoreOut,
     /// The best patch's judgement.

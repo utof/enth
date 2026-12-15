@@ -646,7 +646,137 @@ fn refine_is_the_same_for_any_worker_count() {
     assert_eq!(one.code, 0, "{}", one.stdout);
     let r: PhraseRefineOut = round_trip(&one);
     assert_eq!(r.renders, 16);
+    assert_eq!((r.settings.bounds.as_str(), r.feasible), ("penalty", true));
     assert_eq!(at("3").stdout, one.stdout);
+    // The constrained search too (lane GFT).
+    let constrained = |w: &str| {
+        run(&[
+            "phrase",
+            "refine",
+            &k.start,
+            "--spec",
+            &spec,
+            "--free",
+            "filter1.cutoff,filter1.resonance",
+            "--budget",
+            "16",
+            "--bounds",
+            "constraints",
+            "--workers",
+            w,
+        ])
+    };
+    let c1 = constrained("1");
+    assert_eq!(c1.code, 0, "{}", c1.stdout);
+    let c: PhraseRefineOut = round_trip(&c1);
+    assert_eq!(c.schema, "enth.phrase-refine/3");
+    assert_eq!((c.settings.bounds.as_str(), c.renders), ("constraints", 16));
+    assert!(c.feasible && c.broken.is_empty(), "{:?}", c.broken);
+    assert_eq!(constrained("3").stdout, c1.stdout);
+}
+
+/// `--macro` (lane GFT) on the round trip's bass patch (`xtask/reaper/enth-song-bass.patch.json`), whose audible
+/// "edge" is macro 1 (`Edge`, into the cutoff): the target is the same patch with Edge at 0.75, the start at its
+/// 0.2. The search moves the knob towards the target's, its route stays, the ops say so; and a macro the performance
+/// moves is refused.
+#[test]
+fn refine_moves_a_macros_position_and_never_its_routes() {
+    let s = Scratch::new("phrase_refine_macro");
+    let walk = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../xtask/reaper/enth-song-bass.patch.json"
+    ))
+    .unwrap();
+    let start = s.write("bass.patch.json", &walk);
+    let mut v: serde_json::Value = serde_json::from_str(&walk).unwrap();
+    assert_eq!(v["macros"][0]["name"], "Edge");
+    let edge_start = v["macros"][0]["value"].as_f64().unwrap();
+    v["macros"][0]["value"] = serde_json::Value::from(0.75);
+    let target_patch = s.write("target.patch.json", &v.to_string());
+    let (l, r) = render(&std::fs::read_to_string(&target_patch).unwrap(), SUB_PERF);
+    let target = s.path("target.wav");
+    write_wav(&target, &l, &r);
+    let perf = s.write("sub.perf.json", SUB_PERF);
+    let spec = s.write(
+        "macro.phrase.json",
+        &format!(
+            r#"{{"target":"{target}","perf":"{perf}",
+ "windows":[{{"name":"held-bend","start_s":1.0,"end_s":2.5}},{{"name":"g2-a2","start_s":2.7,"end_s":4.7}}]}}"#
+        ),
+    );
+    let out = s.path("refined.patch.json");
+    let o = run(&[
+        "phrase",
+        "refine",
+        &start,
+        "--spec",
+        &spec,
+        "--free",
+        "osc1.level",
+        "--macro",
+        "Edge",
+        "--budget",
+        "40",
+        "--out",
+        &out,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: PhraseRefineOut = round_trip(&o);
+    assert_eq!(r.settings.macros, vec!["macro1 (Edge)".to_owned()]);
+    let m = &r.macros[0];
+    assert_eq!(
+        (m.macro_.as_str(), m.name.as_deref()),
+        ("macro1", Some("Edge"))
+    );
+    assert!((m.from - edge_start).abs() < 1e-6 && m.moved, "{m:?}");
+    assert!(
+        (m.to - 0.75).abs() < (m.from - 0.75).abs() / 2.0,
+        "Edge {} -> {}",
+        m.from,
+        m.to
+    );
+    assert!(r.score.score < r.start_score.score);
+    assert!(
+        r.changes
+            .iter()
+            .any(|c| c.op == "macro" && c.target == "macro1")
+    );
+    assert!(r.ops.iter().any(|op| op.to_string().contains("macro")));
+    // The routes are the start's.
+    let a: serde_json::Value = serde_json::from_str(&walk).unwrap();
+    let b: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(a["routes"], b["routes"]);
+    // A macro the performance moves before the last window ends: refused.
+    let moving = s.write(
+        "moving.perf.json",
+        &SUB_PERF.replace(
+            r#""bend":"#,
+            r#""controls":[{"control":"macro1","time_s":1.5,"value":0.6}],"bend":"#,
+        ),
+    );
+    let o = run(&[
+        "phrase",
+        "refine",
+        &start,
+        "--spec",
+        &spec,
+        "--perf",
+        &moving,
+        "--free",
+        "osc1.level",
+        "--macro",
+        "1",
+        "--budget",
+        "4",
+    ]);
+    assert_eq!(o.code, 2, "{}", o.stdout);
+    assert_eq!(json(&o)["error"], "macro_has_moves");
+    let o = run(&[
+        "phrase", "refine", &start, "--spec", &spec, "--macro", "Nope", "--budget", "4",
+    ]);
+    assert_eq!(o.code, 2, "{}", o.stdout);
+    assert_eq!(json(&o)["error"], "bad_macro");
 }
 
 #[test]
@@ -1602,4 +1732,215 @@ fn a_bell_and_a_stiff_string_are_heard_on_their_own_partials() {
         "{:?}",
         j.windows
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Penalty against constraints (lane GFT; ignored, prints the A/B of rule 14)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// One refine run's result for the A/B.
+struct AbRun {
+    reward: f64,
+    objective: f64,
+    rejected: bool,
+    flags: Vec<String>,
+    /// `(renders, best)` per batch (`--full`): the penalised objective, or the constrained rank.
+    trace: Vec<(usize, f64)>,
+}
+
+fn ab_run(args: &[&str], bounds: &str, seed: u64, budget: usize) -> AbRun {
+    let (seed, budget) = (seed.to_string(), budget.to_string());
+    let mut all = vec!["phrase", "refine"];
+    all.extend_from_slice(args);
+    all.extend_from_slice(&[
+        "--bounds",
+        bounds,
+        "--seed",
+        &seed,
+        "--budget",
+        &budget,
+        "--full",
+        "--workers",
+        "4",
+    ]);
+    let o = run(&all);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: PhraseRefineOut = serde_json::from_str(&o.stdout).unwrap();
+    AbRun {
+        reward: r.score.reward.unwrap_or(0.0),
+        objective: r.objective,
+        rejected: r.score.verdict == "rejected",
+        flags: r.score.flags.clone(),
+        trace: r.trace.steps.iter().map(|s| (s.renders, s.best)).collect(),
+    }
+}
+
+/// The renders a run's trace needed to get at or under `goal` (None: never).
+fn renders_to(trace: &[(usize, f64)], goal: f64) -> Option<usize> {
+    trace
+        .iter()
+        .find(|(_, b)| *b <= goal + 1e-9 * goal.abs().max(1.0))
+        .map(|(r, _)| *r)
+}
+
+/// Rule 14's A/B for `--bounds` (lane GFT): paired runs (same start, spec, seed and budget) with the guards as a
+/// penalty and as constraints, on PHR's kit (the scoop and its protect window, from the start and from a patch that
+/// drowns; the three partial windows against the start as reference, from the patch that drowns with its noise free
+/// and from the +45 cent patch with its tuning free), JDG's sub-bass kit with the round trip's spec (held-bend,
+/// g2-a2, the low-end protect window, the dry bass as reference, from the walk's `edge` candidate; once with the
+/// saws' tuning free too), seeds 1 to 5, budgets 60, 120 and 200. `GFT_AB` appends the per-run lines to a file,
+/// `GFT_AB_CASES` (comma-separated prefixes) picks cases.
+#[test]
+#[ignore = "lane GFT's A/B: several minutes; run with --ignored --nocapture"]
+fn refine_bounds_ab() {
+    let s = Scratch::new("phrase_refine_ab");
+    let k = kit(&s);
+    let phr_spec = refine_spec(&s, &k);
+    let sk = sub_kit(&s);
+    let walk_spec = s.write(
+        "walk.phrase.json",
+        &format!(
+            r#"{{"target":"{}","target_signal":"mix","perf":"{}","reference":"{}",
+ "windows":[{{"name":"held-bend","start_s":1.0,"end_s":2.5}},{{"name":"g2-a2","start_s":2.7,"end_s":4.7}},
+            {{"name":"low-end","start_s":1.0,"end_s":4.7,"role":"protect","focus":{{"kind":"band","band":[30,120]}}}}]}}"#,
+            sk.mix, sk.perf, sk.dry
+        ),
+    );
+    let partial_spec = s.write("bass.phrase.json", &bass_spec(&k));
+    let cases: Vec<(&str, Vec<&str>)> = vec![
+        (
+            "PHR scoop, from the start",
+            vec![
+                &k.start,
+                "--spec",
+                &phr_spec,
+                "--free",
+                "filter1,env2",
+                "--protect",
+                "env2.release",
+            ],
+        ),
+        (
+            "PHR scoop, from a patch that drowns",
+            vec![
+                &k.drowns,
+                "--spec",
+                &phr_spec,
+                "--free",
+                "filter1,env2,noise1.level",
+            ],
+        ),
+        (
+            "PHR partials, from a patch that drowns",
+            vec![
+                &k.drowns,
+                "--spec",
+                &partial_spec,
+                "--free",
+                "filter1,noise1.level",
+            ],
+        ),
+        (
+            "PHR partials, from a +45 cent patch, tuning free",
+            vec![
+                &k.notes,
+                "--spec",
+                &partial_spec,
+                "--free",
+                "filter1,osc1.fine",
+            ],
+        ),
+        (
+            "walk spec, from edge",
+            vec![
+                &sk.edge,
+                "--spec",
+                &walk_spec,
+                "--free",
+                "filter1,osc1.level,osc2.level",
+            ],
+        ),
+        (
+            "walk spec, from edge, tuning free",
+            vec![
+                &sk.edge,
+                "--spec",
+                &walk_spec,
+                "--free",
+                "filter1,osc1.level,osc2.level,osc1.fine,osc2.fine",
+            ],
+        ),
+    ];
+    let file = std::env::var("GFT_AB").ok();
+    let log = |line: &str| {
+        println!("{line}");
+        if let Some(path) = &file {
+            use std::io::Write as _;
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .unwrap();
+            writeln!(f, "{line}").unwrap();
+        }
+    };
+    log(
+        "| case | budget | reward, penalty: median (each seed) | reward, constraints | rejected, penalty | rejected, constraints | constraints' renders to reach penalty's result | penalty's renders to reach constraints' |",
+    );
+    log("|---|---|---|---|---|---|---|---|");
+    let pick = std::env::var("GFT_AB_CASES").unwrap_or_default();
+    for (name, args) in &cases {
+        if !pick.is_empty() && !pick.split(',').any(|p| name.starts_with(p)) {
+            continue;
+        }
+        for budget in [60usize, 120, 200] {
+            let (mut rp, mut rc) = (Vec::new(), Vec::new());
+            let (mut jp, mut jc) = (0, 0);
+            let (mut reach_c, mut reach_p) = (Vec::new(), Vec::new());
+            for seed in 1..=5u64 {
+                let p = ab_run(args, "penalty", seed, budget);
+                let c = ab_run(args, "constraints", seed, budget);
+                log(&format!(
+                    "RUN {name} budget {budget} seed {seed}: penalty reward {:.4} objective {:.4} {:?} | constraints reward {:.4} objective {:.4} {:?}",
+                    p.reward, p.objective, p.flags, c.reward, c.objective, c.flags
+                ));
+                rp.push(p.reward);
+                rc.push(c.reward);
+                jp += usize::from(p.rejected);
+                jc += usize::from(c.rejected);
+                // Each mode's trace is in its own ranking: a feasible constrained rank is the reward, which within
+                // every bound is the penalised objective too.
+                reach_c.push(if p.rejected {
+                    "n/a".to_owned()
+                } else {
+                    renders_to(&c.trace, p.objective).map_or("never".to_owned(), |r| r.to_string())
+                });
+                reach_p.push(if c.rejected {
+                    "n/a".to_owned()
+                } else {
+                    renders_to(&p.trace, c.objective).map_or("never".to_owned(), |r| r.to_string())
+                });
+            }
+            let med = |v: &[f64]| {
+                let mut w = v.to_vec();
+                w.sort_by(f64::total_cmp);
+                w[w.len() / 2]
+            };
+            let each = |v: &[f64]| {
+                v.iter()
+                    .map(|x| format!("{x:.3}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            log(&format!(
+                "| {name} | {budget} | {:.4} ({}) | {:.4} ({}) | {jp}/5 | {jc}/5 | {} | {} |",
+                med(&rp),
+                each(&rp),
+                med(&rc),
+                each(&rc),
+                reach_c.join(" "),
+                reach_p.join(" ")
+            ));
+        }
+    }
 }
