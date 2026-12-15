@@ -4,7 +4,8 @@
 //! exhaustive match still compiles after the kind was appended (no v1 patch holds one), and lane WID's `Width`,
 //! `ReverbSend` and `DelaySend`, lane SPC's `Spectrum` and lane SAF's `Safety` in the same arm for the same reason
 //! (2026-12-14), lane GLO's `Glottis` (2026-12-15), lane SNP's `Partials` (2026-12-15), lane RES's `Modal`
-//! (2026-12-15), lane PAD's `Pad` (2026-12-15), lane STR's `String` (2026-12-15), lane TEX's `Attack` and `Grain` (2026-12-15), and
+//! (2026-12-15), lane PAD's `Pad` (2026-12-15), lane STR's `String` (2026-12-15), lane TEX's `Attack` and `Grain` (2026-12-15),
+//! lane LAG's `Lag` (2026-12-15), and
 //! lane MPE's `ModSource::Pressure` and `Timbre` in the `NoControls` arm (2026-12-15; no v1 patch routes them).
 //! `tests/msk_v1_masks.rs` uses it as the oracle: for every patch
 //! without an S2a kind (every generator-v1 target, and those targets edited), today's mask must name every parameter,
@@ -435,7 +436,8 @@ fn module_visibility(
         | ModuleKind::Pad
         | ModuleKind::String
         | ModuleKind::Attack
-        | ModuleKind::Grain => Visibility::Observable,
+        | ModuleKind::Grain
+        | ModuleKind::Lag => Visibility::Observable,
     }
 }
 

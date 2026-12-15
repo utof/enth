@@ -1,0 +1,28 @@
+description = "Lane LAG (ADR-0010): one macro carrying a timed gesture through a voice `lag`. macro1 jumps 0 -> 1 at 0.3 s and back to 0 at 0.45 s; it routes into lag1.input at 100 %, and lag1 (linear, rise 25 ms, fall 80 ms) moves osc1.level (-90 %) and filter1.cutoff (-40 %) together: a dip of the level and a closing filter that take 25 ms to go down and 80 ms to come back. One held saw note."
+sample_rate = 48000
+seconds = 0.9
+
+[source]
+kind = "patch"
+notes = [{ key = 52, velocity = 0.9, on_s = 0.0, off_s = 0.8 }]
+controls = [
+    { time_s = 0.3, source = "macro1", value = 1.0 },
+    { time_s = 0.45, source = "macro1", value = 0.0 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "filter1", kind = "svf", params = { mode = "lp", cutoff = "2400Hz", resonance = 20 } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 20 } },
+    { id = "lag1", kind = "lag", params = { rise = 25, fall = 80 } },
+]
+routes = [
+    { src = "macro1", dst = "lag1.input", depth = 100.0 },
+    { src = "lag1", dst = "osc1.level", depth = -90.0 },
+    { src = "lag1", dst = "filter1.cutoff", depth = -40.0 },
+]

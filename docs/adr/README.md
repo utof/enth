@@ -13,6 +13,7 @@ One file per decision. When a decision changes, add a new ADR that supersedes th
 | [0007](0007-metric-v1.md) | Scoring metric v1 (provisional): multi-resolution log-mel L1 on loudness-normalised audio, components reported separately | Proposed — until the owner's listening sessions; recalibrate again in R1 |
 | [0008](0008-patch-assets.md) | Audio assets travel inside the patch: content-addressed mono PCM16, optional, capped at 131,072 frames, missing ones silent and recoverable by id | Proposed (lane TEX, 2026-12-15) |
 | [0009](0009-route-via-bend-range-fx-slots.md) | A route's depth scaled by a second source (`via`, optional, absent when unused); a bend range the patch proposes and a deliberate load adopts; eight global effects | Proposed (lane VIA, 2026-12-15) |
+| [0010](0010-lag-modulator.md) | A hidden `lag` (slew) modulator, kind 31: its output follows its `input` parameter at separate rise and fall times, linear or exponential, per voice or global, so one control can carry a timed gesture | Proposed (lane LAG, 2026-12-15) |
 
 Upcoming (written during Phase 0–1): determinism contract, lesson format.
 

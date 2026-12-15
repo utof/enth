@@ -71,6 +71,7 @@
 //! | 28 | `string` (hidden) | `voice_fx` | `string` | voice | STR | `semi`, `keytrack`, `strike`, `decay`, `damping`, `stiffness`, `position`, `mix`, `gain`, `excite` |
 //! | 29 | `attack` (hidden, plays an asset) | `generators` | `attack` | voice | TEX | `level`, `start`, `track`, `root`, `semi`, `fine`, `length`, `fade`, `velocity` |
 //! | 30 | `grain` (hidden, plays an asset) | `generators` | `grain` | voice | TEX | `level`, `position`, `position_spread`, `length`, `density`, `track`, `root`, `semi`, `fine`, `pitch_spread`, `shape`, `stereo_spread`, `seed` |
+//! | 31 | `lag` (hidden) | `modulators` | `lag` | voice or global (`scope`) | LAG | `input`, `rise`, `fall`, `shape`, `start`, `polarity`, `scope` |
 //!
 //! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
 //! sends start with their effect's own parameter table, spec for spec.
@@ -204,6 +205,8 @@ mod string;
 // Lane TEX (2026-12-15): the hidden attack layer, the first kind that plays an asset, and the grain cloud.
 mod attack;
 mod grain;
+// Lane LAG (2026-12-15): the hidden slew modulator.
+mod lag;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
 pub use builtin::{
@@ -264,6 +267,11 @@ pub use string::{
 // Lane TEX (2026-12-15).
 pub use attack::{ATTACK_PARAMS, ATTACK_WHOLE_MS, AttackParam};
 pub use grain::{GRAIN_PARAMS, GrainParam, MAX_GRAINS};
+// Lane LAG (2026-12-15).
+pub use lag::{
+    LAG_LN_1000, LAG_PARAMS, LAG_SCOPES, LAG_SHAPES, LAG_STARTS, LagParam, LagScope, LagShape,
+    LagStart,
+};
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
 pub(crate) const SMOOTH: Smoothing = Smoothing::Linear { ms: 10.0 };
@@ -471,6 +479,9 @@ pub enum ModuleKind {
     /// A cloud of short grains read from a sound of the patch's assets, with seeded position, pitch and pan spreads
     /// (lane TEX, 2026-12-15; hidden; plays an asset; stereo).
     Grain = 30,
+    /// A slew (lag) modulator that follows its own `input` parameter with separate rise and fall times, per voice or
+    /// global (lane LAG, 2026-12-15; hidden; ADR-0010).
+    Lag = 31,
 }
 
 /// The kinds that play an audio asset ([`ModuleKind::takes_asset`]; lane TEX).
@@ -502,7 +513,8 @@ pub struct ModuleSpec {
     /// accept it by key. S2a's eleven kinds were built behind it (lane S0d) and lane INT-S2a cleared it for all of
     /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use it,
     /// lane WID's `width`, `reverb_send` and `delay_send` (2026-12-14) use it until a listener has heard them, and so
-    /// does lane SPC's `spectrum` (the same day) and lane GLO's `glottis` (2026-12-15).
+    /// does lane SPC's `spectrum` (the same day) and lane GLO's `glottis` (2026-12-15), and every kind after them
+    /// (lane LAG's `lag`, 31, is the first hidden modulator).
     pub hidden: bool,
 }
 
@@ -951,6 +963,22 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         // Lane TEX (2026-12-15): hidden as `attack` is (docs/dsp/grain.md).
         hidden: true,
     },
+    ModuleSpec {
+        kind: ModuleKind::Lag,
+        key: "lag",
+        name: "Lag",
+        id_prefix: "lag",
+        section: Section::Modulators,
+        time_based: false,
+        params: &LAG_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Intermediate,
+            desc: "Turns a jump into a movement: its output follows whatever is routed into its input, rising and falling at their own times, so a macro or a stepped automation point moves its destinations with a timed gesture.",
+        },
+        // Lane LAG (2026-12-15): hidden until a listener has judged its comparison kit (content/lag/) and a listing
+        // lane gives it a lesson, an answer-code row and the Add menu's tests (docs/dsp/lag.md, ADR-0010).
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -987,6 +1015,7 @@ impl ModuleKind {
         ModuleKind::String,
         ModuleKind::Attack,
         ModuleKind::Grain,
+        ModuleKind::Lag,
     ];
 
     /// Lane WID's hidden kinds (2026-12-14), in discriminant order (19–21).
@@ -1125,6 +1154,15 @@ impl ModuleKind {
                 .and_then(MsegScope::from_value)
             {
                 Some(MsegScope::Global) => Rate::Global,
+                _ => Rate::Voice,
+            },
+            // Lane LAG: the same rule again.
+            ModuleKind::Lag => match values
+                .get(LagParam::Scope.index())
+                .copied()
+                .and_then(LagScope::from_value)
+            {
+                Some(LagScope::Global) => Rate::Global,
                 _ => Rate::Voice,
             },
         }
@@ -1366,9 +1404,9 @@ mod tests {
         }
         // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22), lane SAF
         // `safety` (23), lane GLO `glottis` (24), lane SNP `partials` (25), lane RES `modal` (26), lane PAD `pad` (27)
-        // and lane STR `string` (28), lane TEX `attack` (29) and `grain` (30), each hidden until a listing lane
-        // lists it.
-        assert_eq!(ModuleKind::ALL.len(), 31);
+        // and lane STR `string` (28), lane TEX `attack` (29) and `grain` (30), and lane LAG `lag` (31), each hidden
+        // until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 32);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
@@ -1417,6 +1455,12 @@ mod tests {
         assert_eq!(ModuleKind::Grain.section(), Section::Generators);
         assert!(ModuleKind::Grain.is_hidden());
         assert!(ModuleKind::Grain.takes_asset());
+        assert_eq!(ModuleKind::from_key("lag"), Some(ModuleKind::Lag));
+        assert_eq!(ModuleKind::Lag as u8, 31);
+        assert_eq!(ModuleKind::ALL[31], ModuleKind::Lag);
+        assert_eq!(ModuleKind::Lag.section(), Section::Modulators);
+        assert!(ModuleKind::Lag.is_hidden());
+        assert!(!ModuleKind::Lag.takes_asset());
     }
 
     /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
@@ -1466,6 +1510,7 @@ mod tests {
         assert_eq!("string".parse::<ModuleKind>(), Ok(ModuleKind::String));
         assert_eq!("attack".parse::<ModuleKind>(), Ok(ModuleKind::Attack));
         assert_eq!("grain".parse::<ModuleKind>(), Ok(ModuleKind::Grain));
+        assert_eq!("lag".parse::<ModuleKind>(), Ok(ModuleKind::Lag));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(
@@ -1554,6 +1599,18 @@ mod tests {
         let k = ModuleKind::Grain;
         assert_eq!(k.rate(&k.defaults()), Rate::Voice);
         assert_eq!(k.params().len(), 13);
+    }
+
+    /// Lane LAG: a lag's role follows its `scope` like the LFO's and the MSEG's.
+    #[test]
+    fn lag_rate_follows_scope() {
+        let k = ModuleKind::Lag;
+        let mut v = k.defaults();
+        assert_eq!(k.rate(&v), Rate::Voice);
+        assert_eq!(k.params().len(), 7);
+        v[LagParam::Scope.index()] = LagScope::Global.index() as f32;
+        assert_eq!(k.rate(&v), Rate::Global);
+        assert_eq!(k.rate(&[]), Rate::Voice);
     }
 
     #[test]

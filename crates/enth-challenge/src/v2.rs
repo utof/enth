@@ -1522,7 +1522,7 @@ fn playable(
 ///   `string` beside `comb`;
 /// - the envelopes: `adsr`;
 /// - the modulation: `lfo` and `mseg` (an MSEG is an LFO or an envelope by its mode, but is met as the shape a
-///   player draws, with the LFOs);
+///   player draws, with the LFOs); lane LAG's hidden `lag` with them;
 /// - the effects: `reverb`, `comp`, and `dist`, `ott`, `chorus`, `phaser`, `eq`, `delay`. A distortion is a per-voice
 ///   effect but not a filter, so it unlocks with the effects. Lane SAF's hidden `safety` stage sits with them.
 pub fn category_of_kind(kind: Option<ModuleKind>) -> Category {
@@ -1548,7 +1548,7 @@ pub fn category_of_kind(kind: Option<ModuleKind>) -> Category {
             | ModuleKind::String,
         ) => Category::Filter,
         Some(ModuleKind::Adsr) => Category::Envelopes,
-        Some(ModuleKind::Lfo | ModuleKind::Mseg) => Category::Modulation,
+        Some(ModuleKind::Lfo | ModuleKind::Mseg | ModuleKind::Lag) => Category::Modulation,
         Some(
             ModuleKind::Reverb
             | ModuleKind::Comp
@@ -1579,9 +1579,9 @@ pub(crate) fn category_of(patch: &Patch, drawn: &Drawn) -> Category {
         Drawn::Route(r) => match &r.src {
             ModSource::Module(id) => match kind(id) {
                 // A modulator's route is its kind's; a generator's (an audio route, S2a) is structure.
-                Some(k @ (ModuleKind::Adsr | ModuleKind::Lfo | ModuleKind::Mseg)) => {
-                    category_of_kind(Some(k))
-                }
+                Some(
+                    k @ (ModuleKind::Adsr | ModuleKind::Lfo | ModuleKind::Mseg | ModuleKind::Lag),
+                ) => category_of_kind(Some(k)),
                 _ => Category::Structure,
             },
             _ => Category::Structure,
@@ -3231,6 +3231,7 @@ mod tests {
             (ModuleKind::Adsr, Category::Envelopes),
             (ModuleKind::Lfo, Category::Modulation),
             (ModuleKind::Mseg, Category::Modulation),
+            (ModuleKind::Lag, Category::Modulation),
             (ModuleKind::Reverb, Category::Effects),
             (ModuleKind::Comp, Category::Effects),
             (ModuleKind::Dist, Category::Effects),
@@ -3248,7 +3249,7 @@ mod tests {
         }
         assert_eq!(
             ModuleKind::ALL.len(),
-            31,
+            32,
             "a new kind needs a category above"
         );
         assert_eq!(
