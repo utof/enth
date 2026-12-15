@@ -52,6 +52,8 @@ const READ_BY: &[(&str, &str)] = &[
     // `xtask`'s test of the CLI = plugin profile reads every golden case and the profile.
     ("tests/golden/cases/", "xtask"),
     ("crates/enth-plugin/tests/cli-equal.profile.toml", "xtask"),
+    // `enth-ui`'s `tests/drop_equals_command.rs` compares a drop with what `enth asset add` wrote there.
+    ("crates/enth-cli/tests/data/editor-drop/", "enth-ui"),
 ];
 
 /// Paths (files or directory prefixes) that cannot change what a Rust crate builds or tests.
@@ -416,13 +418,15 @@ mod tests {
     /// embeds and tests them, and `xtask`, whose harness loads them; the CLI-Lua fingerprint vectors select `enth-cli`,
     /// whose unit test reads them, as well as `xtask`, whose directory holds them. Both selected nothing, or only
     /// `xtask`, before (a Lua-only fix branch passed the lane gate with zero tests). A golden case or the CLI = plugin
-    /// profile selects `xtask`, whose test checks the profile against the cases, besides the golden crate.
+    /// profile selects `xtask`, whose test checks the profile against the cases, besides the golden crate; the files
+    /// `enth asset add` wrote for the editor's drop test select `enth-ui`.
     #[test]
     fn the_reaper_scripts_and_the_shared_vectors_select_the_tests_that_read_them() {
         let mut members = workspace();
         members.push(member("enth-cli", "crates/enth-cli", &[]));
         members.push(member("enth-golden", "tests/golden", &[]));
         members.push(member("enth-plugin", "crates/enth-plugin", &[]));
+        members.push(member("enth-ui", "crates/enth-ui", &[]));
         let got = |paths: &[&str]| {
             compute(
                 &paths.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>(),
@@ -446,6 +450,10 @@ mod tests {
         assert_eq!(
             got(&["crates/enth-plugin/tests/cli-equal.profile.toml"]),
             ["enth-plugin", "xtask"]
+        );
+        assert_eq!(
+            got(&["crates/enth-cli/tests/data/editor-drop/grain1.patch.json"]),
+            ["enth-cli", "enth-ui"]
         );
     }
 
