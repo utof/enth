@@ -406,6 +406,87 @@ fn a_mono_retrigger_restarts_it_without_a_click() {
     assert!(err < 1e-6, "{err}");
 }
 
+/// RV5 A1 (the December 15 review): a voice kept one fading read, so a second mono retrigger inside the 2.5 ms fade
+/// cut the first one's tail to 0, a step. Three note-ons in three segments in a row on a held tone: the largest second
+/// difference around them is held to the single retrigger's bound (measured before the fix: 0.14095, 204 times the
+/// tone's 0.00069; after: 0.00072).
+#[test]
+fn quick_mono_retriggers_cut_no_tail() {
+    let a = asset(48_000, faded_in(tone(48_000, 330.0, 48_000, 0.5), 240));
+    let mut p = rig(Some(&a), |_| {});
+    p.voice.values[VoiceParam::Mode.index()] = VoiceMode::Mono.index() as f32;
+    // A held tone, then note-ons in three segments in a row (each restarts the sound from its 5 ms onset): the first
+    // read's tail is still fading when the next two land.
+    let at = 313 * 32;
+    let notes = [
+        note(60, 0, 30_000),
+        note(62, at, 30_000),
+        note(64, at + 32, 30_000),
+        note(65, at + 64, 30_000),
+    ];
+    let (l, _, _) = render(&p, &notes, 30_000, 512, SEED);
+    let at = at as usize;
+    let (old, new) = (
+        largest_bend(&l[4_000..9_000]),
+        largest_bend(&l[at + 2_000..at + 8_000]),
+    );
+    let around = largest_bend(&l[at - 100..at + 400]);
+    let (step, tone_step) = (
+        largest_step(&l[at - 100..at + 400]),
+        largest_step(&l[4_000..9_000]),
+    );
+    eprintln!(
+        "three mono retriggers 32 samples apart: largest second difference {around:.5} around them (the tones' own {old:.5} and {new:.5}); largest step {step:.5} (the tone's {tone_step:.5})"
+    );
+    // A tail still fading when a new one starts keeps fading: three reads overlap there, so the sharpest bend is no
+    // more than the single retrigger's bound.
+    assert!(around <= (old + new) * 1.5, "{around} vs {old} + {new}");
+}
+
+/// RV5 A1's second case: a retrigger 32 samples into a note that starts 101 ms into the sound, while it still fades in
+/// (1 ms is 48 samples). Its tail fades out from the level the fade-in had reached, so the bounds of the fade-in alone
+/// (`length_and_fade_end_it_and_start_skips_in`) hold (measured before the fix, when the tail started at full level:
+/// a step of 0.03128, twice the tone's, and a second difference 28.6 times the tone's; after: the tone's step, 4.8
+/// times).
+#[test]
+fn a_retrigger_during_the_fade_in_fades_out_from_where_it_was() {
+    let a = asset(48_000, faded_in(tone(48_000, 330.0, 48_000, 0.5), 240));
+    let p = {
+        let mut p = rig(Some(&a), |m| set(m, AttackParam::Start, 101.0));
+        p.voice.values[VoiceParam::Mode.index()] = VoiceMode::Mono.index() as f32;
+        p
+    };
+    let (l, _, _) = render(
+        &p,
+        &[note(60, 0, 20_000), note(62, 32, 20_000)],
+        20_000,
+        512,
+        SEED,
+    );
+    let (whole, _, _) = render(
+        &rig(Some(&a), |_| {}),
+        &[note(60, 0, 20_000)],
+        20_000,
+        512,
+        SEED,
+    );
+    let (step, tone_step) = (
+        largest_step(&l[..2_000]),
+        largest_step(&whole[1_000..2_000]),
+    );
+    let (bend, tone_bend) = (
+        largest_bend(&l[..2_000]),
+        largest_bend(&whole[1_000..2_000]),
+    );
+    eprintln!(
+        "a retrigger during the fade-in: largest step {step:.5} (the tone's {tone_step:.5}), largest bend {bend:.6} (the tone's {tone_bend:.6})"
+    );
+    assert!(
+        step <= tone_step * 1.5 && bend <= tone_bend * 6.0,
+        "{step} {bend}"
+    );
+}
+
 #[test]
 fn the_same_bits_for_any_host_block() {
     let a = asset(48_000, saw(48_000, 110.0, 30_000, 20_000.0, 0.5));
@@ -570,7 +651,7 @@ fn state_memory_and_preparation_time() {
     use std::time::Instant;
 
     eprintln!(
-        "attack module: {} bytes by value (32 voice slots; the bank is shared behind an Arc)",
+        "attack module: {} bytes by value (its 32 voices' state is on the heap; the bank is shared behind an Arc)",
         core::mem::size_of::<enth_engine::modules::Attack>()
     );
     // A bank per asset: its floats (every level with its guards) and the time to build it (the best of five), for a

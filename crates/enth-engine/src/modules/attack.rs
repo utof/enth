@@ -13,7 +13,10 @@
 //!   level.
 //! - **Declicks, per sample:** a note that starts inside the sound (`start` above 0) fades in with a raised cosine
 //!   over [`FADE_IN_MS`]; a retrigger (a mono note-on on a voice that sounds) restarts the sound while the old read
-//!   fades out with a raised cosine over [`RETRIGGER_MS`].
+//!   fades out with a raised cosine over [`RETRIGGER_MS`], from the level it had reached (the fade-in's too, when it
+//!   was still fading in). Every read still fading keeps fading through later retriggers: a voice holds up to
+//!   [`TAILS`] of them, as many as the fade spans segments at the highest supported rate, so none is ever cut short
+//!   (RV5 A1, 2026-12-15: one slot cut the older read to 0 when two retriggers came less than 2.5 ms apart).
 //! - **Done:** a voice whose envelope reached 0 or whose read passed the sound's end writes zeros and reads nothing.
 //! - **Audio routes out:** what travels is the output before the `level` ramp (with the envelope and velocity).
 
@@ -24,13 +27,23 @@ use enth_dsp::util::math::{cos, exp2};
 use enth_patch::Asset;
 use enth_patch::catalogue::{ATTACK_WHOLE_MS, AttackParam};
 
-use crate::module::{MAX_VOICES, PrepareCfg, RAMP, SEG, VoiceCx, VoiceProcessor, VoiceStart};
+use crate::module::{
+    MAX_SAMPLE_RATE, MAX_VOICES, PrepareCfg, RAMP, SEG, VoiceCx, VoiceProcessor, VoiceStart,
+};
 
 /// The fade-in of a note that starts inside the sound, ms.
 pub const FADE_IN_MS: f32 = 1.0;
 
 /// The fade-out of the old read when a mono note-on restarts the sound, ms.
 pub const RETRIGGER_MS: f32 = 2.5;
+
+/// The most reads one voice has fading out at once. A retrigger lands at most once per segment and its tail lives
+/// for [`RETRIGGER_MS`] rounded up to whole segments: 30 at the highest supported rate (960 samples at 384 kHz), so a
+/// new tail never finds the slots full (checked below).
+pub const TAILS: usize = 30;
+
+const _: () =
+    assert!(TAILS * SEG >= (RETRIGGER_MS as f64 * 0.001 * MAX_SAMPLE_RATE as f64 + 0.5) as usize);
 
 /// A raised cosine rising from 0 to 1 over `n` samples, at sample `i` (0-based; 1 from `n − 1` on).
 fn rise(i: u32, n: u32) -> f32 {
@@ -48,6 +61,38 @@ struct Tail {
     at: u32,
 }
 
+impl Tail {
+    const NONE: Tail = Tail {
+        read: Reader::new(0),
+        gain: 0.0,
+        at: 0,
+    };
+}
+
+/// The reads fading out on one voice, oldest first (the order they are summed in).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Tails {
+    slot: [Tail; TAILS],
+    len: usize,
+}
+
+impl Tails {
+    const NONE: Tails = Tails {
+        slot: [Tail::NONE; TAILS],
+        len: 0,
+    };
+
+    /// Add the newest. With every slot taken (never, by [`TAILS`]'s choice) the oldest, the nearest its end, goes.
+    fn push(&mut self, tail: Tail) {
+        if self.len == TAILS {
+            self.slot.copy_within(1.., 0);
+            self.len -= 1;
+        }
+        self.slot[self.len] = tail;
+        self.len += 1;
+    }
+}
+
 /// One voice's read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct VoiceState {
@@ -62,8 +107,8 @@ struct VoiceState {
     done: bool,
     /// Samples of the fade-in done, while a note that started inside the sound fades in.
     fading_in: Option<u32>,
-    /// A read fading out (a retrigger).
-    tail: Option<Tail>,
+    /// Reads fading out (retriggers).
+    tails: Tails,
 }
 
 impl VoiceState {
@@ -75,7 +120,7 @@ impl VoiceState {
             env: 0.0,
             done: true,
             fading_in: None,
-            tail: None,
+            tails: Tails::NONE,
         }
     }
 
@@ -89,7 +134,7 @@ impl VoiceState {
             env: 1.0,
             done: false,
             fading_in: (start_ms > 0.0).then_some(0),
-            tail: None,
+            tails: Tails::NONE,
         }
     }
 }
@@ -104,7 +149,9 @@ pub struct Attack {
     bank: Option<Arc<Bank>>,
     /// The asset's id, its first 8 bytes (0 without one): [`Attack::texture`].
     key: u64,
-    voice: [VoiceState; MAX_VOICES],
+    /// One state per voice slot ([`MAX_VOICES`]), on the heap: with [`TAILS`] fading reads each it is about 32 KB,
+    /// allocated when the plan is prepared, never on the audio thread.
+    voice: Vec<VoiceState>,
 }
 
 impl core::fmt::Debug for Attack {
@@ -149,7 +196,7 @@ impl Attack {
             retrigger: samples(RETRIGGER_MS, cfg.sample_rate),
             bank: None,
             key: 0,
-            voice: [VoiceState::silent(); MAX_VOICES],
+            voice: vec![VoiceState::silent(); MAX_VOICES],
         }
     }
 
@@ -210,7 +257,8 @@ impl VoiceProcessor for Attack {
         let speed = f64::from(bank.rate()) / f64::from(self.sample_rate);
         for &v in cx.voices {
             let st = &mut self.voice[v];
-            // A mono retrigger: the sounding read fades out while the sound starts again.
+            // A mono retrigger: the sounding read fades out while the sound starts again, and the reads already
+            // fading keep fading.
             if cx.notes.trigger[v] && !cx.notes.fresh[v] {
                 let old = *st;
                 *st = VoiceState::start(
@@ -218,11 +266,19 @@ impl VoiceProcessor for Attack {
                     start_ms,
                     1.0 - sensitivity + sensitivity * cx.notes.velocity[v],
                 );
-                st.tail = (!old.done).then_some(Tail {
-                    read: old.read,
-                    gain: old.gain * old.env,
-                    at: 0,
-                });
+                st.tails = old.tails;
+                if !old.done {
+                    // From the level its last sample had: the envelope's, and the fade-in's while it was fading in.
+                    let gain = old.gain * old.env;
+                    let gain = old.fading_in.map_or(gain, |at| {
+                        gain * at.checked_sub(1).map_or(0.0, |i| rise(i, self.fade_in))
+                    });
+                    st.tails.push(Tail {
+                        read: old.read,
+                        gain,
+                        at: 0,
+                    });
+                }
             }
             let semitones = |pitch: f32, semi: f32, fine: f32| {
                 let key = if track { pitch - root } else { 0.0 };
@@ -241,17 +297,30 @@ impl VoiceProcessor for Attack {
                 ),
             );
             let inc = step(speed * exp2(f64::from(mean) / 12.0));
+            // The tails, oldest first: the first is read straight into the sum (one tail gives the bits it always
+            // gave), each later one into its own block and added.
             let mut tail_out = [0.0f32; SEG];
-            if let Some(mut tail) = st.tail.take() {
-                tail.read.read(bank, inc, &mut tail_out);
-                for (i, t) in (tail.at..).zip(tail_out.iter_mut()) {
+            let mut kept = 0;
+            for n in 0..st.tails.len {
+                let mut tail = st.tails.slot[n];
+                let mut own = [0.0f32; SEG];
+                let block = if n == 0 { &mut tail_out } else { &mut own };
+                tail.read.read(bank, inc, block);
+                for (i, t) in (tail.at..).zip(block.iter_mut()) {
                     *t *= tail.gain * (1.0 - rise(i, self.retrigger));
+                }
+                if n > 0 {
+                    for (t, o) in tail_out.iter_mut().zip(&own) {
+                        *t += o;
+                    }
                 }
                 tail.at += SEG as u32;
                 if tail.at < self.retrigger {
-                    st.tail = Some(tail);
+                    st.tails.slot[kept] = tail;
+                    kept += 1;
                 }
             }
+            st.tails.len = kept;
             let out = &mut cx.io[v];
             if st.done {
                 *out = tail_out;
@@ -294,7 +363,7 @@ impl VoiceProcessor for Attack {
     }
 
     fn copy_state_from(&mut self, other: &Self) {
-        self.voice = other.voice;
+        self.voice.copy_from_slice(&other.voice);
     }
 
     fn subnormals(&self) -> usize {
