@@ -6,12 +6,15 @@
 //! `origin/main`): committed work, uncommitted edits and untracked files all count. A file inside a crate's
 //! directory touches that crate. A change to the workspace's build configuration (the root manifest, the lock
 //! file, the toolchain, the lint and tool configs) or to a file outside every crate that is not known to be
-//! documentation or tooling (for example `content/`) touches every crate: unknown means everything. A page some tests
-//! read selects the crates whose tests read it ([`READ_BY`]): every page under `docs/` and `AGENTS.md` select
+//! documentation or tooling (for example `content/presets/`) touches every crate: unknown means everything. A page some
+//! tests read selects the crates whose tests read it ([`READ_BY`]): every page under `docs/` and `AGENTS.md` select
 //! `enth-cli` (`doc_schema_ids`, the command table, the judge's table), the GR1 pages also `xtask` (lane FIX,
 //! 2026-12-15: a docs-only lane gate ran none of them). A file inside a crate that another crate's tests read selects
 //! both (lane TST: the REAPER scripts, which `enth-cli` embeds, and the fingerprint vectors under `xtask/`, which
-//! `enth-cli`'s unit test reads, selected no test or only `xtask`).
+//! `enth-cli`'s unit test reads, selected no test or only `xtask`). A file outside every crate that a crate's build
+//! compiles in counts as that crate's own, so its dependants are selected too ([`BUILT_INTO`]: the starters, lane
+//! GTW). Markdown under `content/` selects `enth-cli`, whose `doc_schema_ids` reads every page there, except where it
+//! is data ([`CONTENT_MARKDOWN_DATA`]), and the starters' Python tools select nothing ([`content_inert`]).
 //!
 //! `cargo xtask affected --not-run lane|full` prints instead the checks the project promises for this change that
 //! the gate of that mode does not run, one per line as `<check>\t<why>` ([`not_run`]); `scripts/gate.sh` names them in
@@ -58,7 +61,54 @@ const READ_BY: &[(&str, &str)] = &[
     // `audition_source` tests read them; neither crate depends on `enth-plugin`.
     ("crates/enth-plugin/tests/fixtures/create/", "enth-import"),
     ("crates/enth-plugin/tests/fixtures/create/", "enth-cli"),
+    // Lane GTW (row 12 of the 2026-12-20 workflow report): the starters (`content/starters/`, lane PST) selected every
+    // crate. Their readers at test time: `enth-cli`'s `resume_starters`, `enth-golden`'s `starter_checks` (the starters
+    // and `checks/`), `enth-session`'s presets test (the starters on disk), `enth-ui`'s `starters`, `browser` and
+    // `bodies`, and `xtask`'s host-render starter checks and REAPER harness. What the builds compile in is in
+    // [`BUILT_INTO`].
+    ("content/starters/", "enth-cli"),
+    ("content/starters/", "enth-golden"),
+    ("content/starters/", "enth-session"),
+    ("content/starters/", "enth-ui"),
+    ("content/starters/", "xtask"),
 ];
+
+/// Files outside every crate that a crate's build compiles in (`include_str!`, a build script): a change to one is a
+/// change to that crate, so it selects the crate and every crate that depends on it, as the crate's own files do.
+/// Patterns as in [`matches`]; a name no workspace member has is skipped. Checked with [`READ_BY`], before [`INERT`].
+const BUILT_INTO: &[(&str, &str)] = &[
+    // `enth-session`'s build script embeds every starter at the folder's top level (`STARTER_FILES`, lane UIA), so
+    // the editor, the plugin (whose `tests_host` also compiles two starters in) and the lesson tool see them.
+    ("content/starters/*.patch.json", "enth-session"),
+    // `enth-ui`'s browser shows the README's "For" column (`editor/browser/starters.rs`, `include_str!`).
+    ("content/starters/README.md", "enth-ui"),
+];
+
+/// Markdown under `content/` is a page for `enth-cli`'s `doc_schema_ids`, which checks every page under `docs/`,
+/// `content/` and the guide, and nothing reads most of it beyond that (the kits' READMEs, the starters' README apart
+/// from what [`BUILT_INTO`] and [`READ_BY`] say). Under these folders markdown is also data, so it stays "unknown,
+/// everything": the lessons' text (the lesson crates, the plugin's bundled packs, the Learn view), the agent-eval
+/// prompts (`xtask agent-eval`'s tests fill them) and the preset candidates' README and picks sheet (`xtask
+/// preset-add`'s tests read both).
+const CONTENT_MARKDOWN_DATA: &[&str] = &[
+    "content/lessons/",
+    "content/agent-evals/",
+    "content/presets-candidates/",
+];
+
+/// A file under `content/` that no build and no test reads, checked before everything else: the starters' Python
+/// tools (`content/starters/tools/`, any depth; they write the starters' checks and demos, and nothing in a build or a
+/// test runs or reads them).
+fn content_inert(path: &str) -> bool {
+    path.starts_with("content/starters/tools/") && path.ends_with(".py")
+}
+
+/// Markdown under `content/` that only `enth-cli`'s page check reads (see [`CONTENT_MARKDOWN_DATA`]).
+fn content_page(path: &str) -> bool {
+    path.starts_with("content/")
+        && path.ends_with(".md")
+        && !CONTENT_MARKDOWN_DATA.iter().any(|p| under(path, p))
+}
 
 /// Paths (files or directory prefixes) that cannot change what a Rust crate builds or tests.
 const INERT: &[&str] = &[
@@ -194,6 +244,18 @@ fn under(path: &str, prefix: &str) -> bool {
     path == prefix || (prefix.ends_with('/') && path.starts_with(prefix))
 }
 
+/// Whether `pattern` names `path`: the same path, a path under a directory pattern (ending in `/`), or, for
+/// `<dir>/*<suffix>`, a file directly in `<dir>` (not below it) whose name ends with `<suffix>`.
+fn matches(path: &str, pattern: &str) -> bool {
+    match pattern.split_once("/*") {
+        Some((dir, suffix)) => path
+            .strip_prefix(dir)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|name| !name.contains('/') && name.ends_with(suffix)),
+        None => under(path, pattern),
+    }
+}
+
 /// The two gates of `scripts/gate.sh`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gate {
@@ -261,9 +323,20 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
     let mut touched: BTreeSet<&str> = BTreeSet::new();
     let mut read: BTreeSet<&str> = BTreeSet::new();
     for path in changed {
-        let readers: Vec<&str> = READ_BY
+        if content_inert(path) {
+            continue;
+        }
+        let mut readers: Vec<&str> = READ_BY
             .iter()
-            .filter(|(p, _)| under(path, p))
+            .filter(|(p, _)| matches(path, p))
+            .map(|(_, name)| *name)
+            .collect();
+        if content_page(path) {
+            readers.push("enth-cli");
+        }
+        let built_into: Vec<&str> = BUILT_INTO
+            .iter()
+            .filter(|(p, _)| matches(path, p))
             .map(|(_, name)| *name)
             .collect();
         // The crate with the longest directory prefix owns the file.
@@ -271,13 +344,15 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
             .iter()
             .filter(|m| !m.dir.is_empty() && path.starts_with(&format!("{}/", m.dir)))
             .max_by_key(|m| m.dir.len());
-        if !readers.is_empty() {
-            read.extend(
-                members
-                    .iter()
-                    .map(|m| m.name.as_str())
-                    .filter(|n| readers.contains(n)),
-            );
+        if !readers.is_empty() || !built_into.is_empty() {
+            for m in members {
+                if readers.contains(&m.name.as_str()) {
+                    read.insert(m.name.as_str());
+                }
+                if built_into.contains(&m.name.as_str()) {
+                    touched.insert(m.name.as_str());
+                }
+            }
             // A file inside a crate is still that crate's (and its dependants'), whoever else reads it.
             if let Some(m) = owner {
                 touched.insert(m.name.as_str());
@@ -515,6 +590,123 @@ mod tests {
             Gate::Lane,
         )[0];
         assert!(why.contains("no gate and no CI job"), "{why}");
+    }
+
+    /// Lane GTW (row 12 of the 2026-12-20 workflow report): `content/starters/README.md` selected all 25 crates (lane
+    /// SFU). A starter patch is compiled into `enth-session` (its build script) and so reaches everything built on it;
+    /// the README is compiled into `enth-ui` (the browser's text); every file there is read by the starters' tests in
+    /// `enth-cli`, `enth-golden`, `enth-session`, `enth-ui` and `xtask`; the Python tools are read by nothing.
+    #[test]
+    fn the_starters_select_their_builds_and_readers() {
+        let members = vec![
+            member("enth-engine", "crates/enth-engine", &[]),
+            member("enth-session", "crates/enth-session", &["enth-engine"]),
+            member("enth-ui", "crates/enth-ui", &["enth-session"]),
+            member("enth-plugin", "crates/enth-plugin", &["enth-session", "enth-ui"]),
+            member("enth-lesson-tool", "tools/lesson", &["enth-session"]),
+            member("enth-cli", "crates/enth-cli", &["enth-engine"]),
+            member("enth-golden", "tests/golden", &["enth-engine"]),
+            member("xtask", "xtask", &[]),
+        ];
+        let got = |paths: &[&str]| {
+            compute(
+                &paths.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>(),
+                &members,
+            )
+        };
+        let readers = ["enth-cli", "enth-golden", "enth-session", "enth-ui", "xtask"];
+        assert_eq!(
+            got(&["content/starters/bent-bass.patch.json"]),
+            [
+                "enth-cli",
+                "enth-golden",
+                "enth-lesson-tool",
+                "enth-plugin",
+                "enth-session",
+                "enth-ui",
+                "xtask"
+            ]
+        );
+        assert_eq!(
+            got(&["content/starters/README.md"]),
+            [
+                "enth-cli",
+                "enth-golden",
+                "enth-plugin",
+                "enth-session",
+                "enth-ui",
+                "xtask"
+            ]
+        );
+        assert_eq!(got(&["content/starters/bent-bass.perf.json"]), readers);
+        // Below the top level nothing is compiled in: the checks are only read.
+        assert_eq!(
+            got(&["content/starters/checks/cases/bent-bass.toml"]),
+            readers
+        );
+        assert_eq!(
+            got(&["content/starters/checks/expected/x.patch.json"]),
+            readers
+        );
+        assert_eq!(
+            got(&[
+                "content/starters/tools/make_checks.py",
+                "content/starters/tools/measure/lib.py"
+            ]),
+            Vec::<String>::new()
+        );
+        // A file in the tools folder that is not Python is not known to be unread.
+        assert_eq!(got(&["content/starters/tools/table.json"]), readers);
+    }
+
+    /// Lane GTW (row 12): markdown under `content/` is a page `enth-cli`'s `doc_schema_ids` checks, and the kits'
+    /// READMEs are read by nothing else; where markdown is data (lesson text, agent-eval prompts, the candidates'
+    /// sheets) it still selects everything.
+    #[test]
+    fn content_markdown_selects_the_page_check_unless_it_is_data() {
+        let mut members = workspace();
+        members.push(member("enth-cli", "crates/enth-cli", &[]));
+        let got = |paths: &[&str]| {
+            compute(
+                &paths.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>(),
+                &members,
+            )
+        };
+        assert_eq!(
+            got(&["content/tex/README.md", "content/kits/wid/README.md"]),
+            ["enth-cli"]
+        );
+        for path in [
+            "content/lessons/basics/lessons/cutoff/intro.md",
+            "content/agent-evals/prompts/system.md",
+            "content/presets-candidates/PICKS.md",
+            "content/tex/make_kit.py",
+        ] {
+            assert_eq!(got(&[path]).len(), members.len(), "{path}");
+        }
+    }
+
+    #[test]
+    fn patterns_name_files_folders_and_one_level_globs() {
+        assert!(matches("docs/a.md", "docs/"));
+        assert!(matches("AGENTS.md", "AGENTS.md"));
+        assert!(!matches("AGENTS.md.bak", "AGENTS.md"));
+        assert!(matches(
+            "content/starters/mallet.patch.json",
+            "content/starters/*.patch.json"
+        ));
+        assert!(!matches(
+            "content/starters/checks/mallet.patch.json",
+            "content/starters/*.patch.json"
+        ));
+        assert!(!matches(
+            "content/starters/mallet.perf.json",
+            "content/starters/*.patch.json"
+        ));
+        assert!(!matches(
+            "content/startersX/mallet.patch.json",
+            "content/starters/*.patch.json"
+        ));
     }
 
     #[test]
