@@ -605,3 +605,42 @@ fn the_performance_keeps_the_captured_range_when_the_patch_proposes_another() {
         t.notes
     );
 }
+
+/// C1 of the fourth review (lane HRN): REAPER 7.82 sends no note ids (`reaper-test`'s `overlap` scenario), so a
+/// note-off reaching the instance ends every held note of its channel and key, from any item. Two items on two tracks
+/// sent to the instance play A3 over each other: the second item's note-off at 2.0 s ends the first item's A3 too, and
+/// the first item's own note-off at 2.5 s finds nothing left to end.
+#[test]
+fn a_note_off_ends_every_held_note_of_its_key_from_any_item() {
+    let s = Scratch::new("from_reaper_overlap");
+    let keys = &[note(1.0, true, 0, 57, 127), note(2.5, false, 0, 57, 0)];
+    let pad = &[note(1.5, true, 0, 57, 40), note(2.0, false, 0, 57, 0)];
+    let cap = base(
+        &[
+            track(
+                1,
+                "synth",
+                &[fx(0, "CLAPi: enth (enth)")],
+                &[item(1, 0.0, 4.0, keys)],
+            ),
+            track(2, "pad", &[], &[item(1, 0.0, 4.0, pad)]),
+        ],
+        &[send(2, 1, 0)],
+        &[],
+    );
+    let (t, _) = capture(&s, "c.json", &cap, &[]);
+    let perf = t.perf.clone().unwrap();
+    let got: Vec<(f64, f64, u8)> = perf
+        .notes
+        .iter()
+        .map(|n| (n.on_s, n.off_s, n.vel))
+        .collect();
+    assert_eq!(got, [(0.0, 1.0, 127), (0.5, 1.0, 40)], "{:#?}", perf.notes);
+    let said = t.notes.join(" | ");
+    assert!(
+        said.contains(
+            "1 note-off(s) ended more than one held note of their key and channel at once"
+        ),
+        "{said}"
+    );
+}

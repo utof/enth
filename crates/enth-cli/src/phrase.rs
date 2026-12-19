@@ -3,7 +3,12 @@
 //! (`enth-plugin`'s `notes.rs`). Both readers use it: `enth perf from-midi` (a Standard MIDI File, timed by its tempo
 //! map) and `enth perf from-reaper` (a capture REAPER's own API timed), so the CLI cannot read MIDI two ways.
 //!
-//! - **Notes.** A note-off ends the oldest open note of its source (a file's track, a REAPER item), channel and key.
+//! - **Notes.** A note-off ends every open note of its channel and key, from every source (a file's track, a REAPER
+//!   item), as the plugin plays it (C1 of the fourth review, lane HRN): REAPER 7.82 sends its notes with no note id
+//!   (CLAP and VST3; `reaper-test`'s `overlap` scenario), so the plugin's engine takes a note-off as a wildcard of its
+//!   channel and key, and every source reaches the instance as one stream; REAPER's own `MIDI_GetNote` pairs a take's
+//!   notes the same way. Of two notes of one key held at once, both end at the first note-off, and the second finds
+//!   nothing to end. A note-off at the same time as another source's note-on does not end that note (not measured).
 //!   A note that started before the window and still sounds at its start is held at the start: left out, or started
 //!   at 0 ([`Window::start_held`]); a note-off past the window's end is kept (the clip ends with the note held); a
 //!   note never released is held to the end.
@@ -26,7 +31,7 @@
 //!   start included; shapes as for the bend (a straight line is a `ramp` move).
 //! - Everything else in the window is counted by kind (`dropped`).
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use enth_dsp::util::math;
 use enth_render::midi::{MidiState, Out, pressure_value, timbre_value, unit_raw};
@@ -175,17 +180,33 @@ pub struct Phrase {
     pub wheel: Vec<(Change, Order)>,
     /// The controller events of every source, for [`Phrase::finish`]: `(event, order)`.
     controls: Vec<(Event, Order)>,
+    /// Every note-off of every source, for [`Phrase::finish`]: `(channel, key, time, order)`.
+    note_offs: Vec<(u8, u8, f64, Order)>,
     /// What the performance cannot carry: `(time, what)`.
     pub other: Vec<(f64, String)>,
     /// The last event's time (s).
     pub last_s: f64,
 }
 
+/// What a listener should know when `n` note-offs ended two or more held notes of one key at once
+/// ([`Phrase::shared_note_offs`]): `enth perf from-midi` and `enth perf from-reaper` say it the same way.
+pub fn shared_note_offs_note(n: usize) -> String {
+    format!(
+        "{n} note-off(s) ended more than one held note of their key and channel at once: a note-off ends every held note of its key and channel, from any track or item, as REAPER and the plugin play it (REAPER sends no note ids), and a later note-off of that key finds nothing left to end"
+    )
+}
+
+/// Whether `s` still sounds just before the event at `(t, order)`: never ended, or ended by a later event.
+fn sounding_at(s: &Span, t: f64, order: Order) -> bool {
+    s.off
+        .is_none_or(|off| (off, s.off_order.unwrap_or((usize::MAX, 0))) > (t, order))
+}
+
 impl Phrase {
-    /// Reads one source's events, in the source's order (`source` numbers it). Call [`Phrase::finish`] after the
-    /// last source.
+    /// Reads one source's events, in the source's order (`source` numbers it): a note-off ends every open note of its
+    /// channel and key in the source. Call [`Phrase::finish`] after the last source: it ends the other sources' too.
     pub fn read(&mut self, source: usize, events: impl IntoIterator<Item = Event>) {
-        let mut open: BTreeMap<(u8, u8), VecDeque<usize>> = BTreeMap::new();
+        let mut open: BTreeMap<(u8, u8), Vec<usize>> = BTreeMap::new();
         for (ei, e) in events.into_iter().enumerate() {
             self.last_s = self.last_s.max(e.t);
             let order = (source, ei);
@@ -193,7 +214,7 @@ impl Phrase {
                 Kind::NoteOn { channel, key, vel } => {
                     open.entry((channel, key))
                         .or_default()
-                        .push_back(self.spans.len());
+                        .push(self.spans.len());
                     self.spans.push(Span {
                         source,
                         channel,
@@ -206,10 +227,11 @@ impl Phrase {
                     });
                 }
                 Kind::NoteOff { channel, key } => {
-                    if let Some(i) = open.get_mut(&(channel, key)).and_then(VecDeque::pop_front) {
+                    for i in open.remove(&(channel, key)).unwrap_or_default() {
                         self.spans[i].off = Some(e.t);
                         self.spans[i].off_order = Some(order);
                     }
+                    self.note_offs.push((channel, key, e.t, order));
                 }
                 Kind::Bend { .. }
                 | Kind::Cc { .. }
@@ -229,6 +251,17 @@ impl Phrase {
     /// [`Phrase::timbre`], [`Phrase::key_pressure`], [`Phrase::wheel`]) and the zones, ends the notes a notes-off
     /// reaches (MPE's layout changes and its all-notes-off), and counts the controllers it does not read as dropped.
     pub fn finish(&mut self, bend_range: f64, saved: Zones) {
+        // Every source's note-offs end the other sources' held notes of their channel and key too: one stream reaches
+        // the instance, and its note-offs carry no note id.
+        for &(channel, key, t, order) in &self.note_offs {
+            for s in &mut self.spans {
+                let before = s.on < t || (s.on == t && s.source == order.0 && s.order < order);
+                if s.channel == channel && s.key == key && before && sounding_at(s, t, order) {
+                    s.off = Some(t);
+                    s.off_order = Some(order);
+                }
+            }
+        }
         let mut controls = std::mem::take(&mut self.controls);
         controls.sort_by(|(x, ox), (y, oy)| x.t.total_cmp(&y.t).then(ox.cmp(oy)));
         let range = bend_range as f32;
@@ -347,10 +380,7 @@ impl Phrase {
                     return;
                 };
                 for s in &mut self.spans {
-                    let sounding = s.off.is_none_or(|off| {
-                        (off, s.off_order.unwrap_or((usize::MAX, 0))) > (t, order)
-                    });
-                    if s.channel == ch && (s.on, s.order) < (t, order) && sounding {
+                    if s.channel == ch && (s.on, s.order) < (t, order) && sounding_at(s, t, order) {
                         s.off = Some(t);
                         s.off_order = Some(order);
                     }
@@ -358,6 +388,23 @@ impl Phrase {
             }
             Out::Zones(z) => self.zones.push((t, order, z)),
         }
+    }
+
+    /// The note-offs between `from` and `to` seconds that ended more than one note at once (two or more notes of
+    /// their channel and key held), after [`Phrase::finish`].
+    pub fn shared_note_offs(&self, from: f64, to: f64) -> usize {
+        self.note_offs
+            .iter()
+            .filter(|(_, _, t, order)| {
+                (from..=to).contains(t)
+                    && self
+                        .spans
+                        .iter()
+                        .filter(|s| s.off_order == Some(*order))
+                        .count()
+                        > 1
+            })
+            .count()
     }
 
     /// The MPE layout in force at `(t, order)`.
