@@ -214,6 +214,13 @@ opt-level = 3
 [profile.dev.package.fundsp]
 opt-level = 3
 
+# EBU R128 loudness and true peak (enth-analysis: every describe, every loudness-normalised feature) run per sample in
+# this crate's own code, which a dev build left unoptimised: one `enth-datagen bank check` spent about 63 of its 72
+# CPU-seconds there, and `cargo test -p enth-datagen` took 3,398 CPU-s against 1,782 with this line (lane CIS,
+# 2026-12-19). Its results do not depend on the opt level (Rust has no fast-math); a small crate, seconds to build.
+[profile.dev.package.ebur128]
+opt-level = 3
+
 # Profiling and heaptrack runs keep symbols without debug-build slowness: cargo build --profile profiling
 [profile.profiling]
 inherits = "release"

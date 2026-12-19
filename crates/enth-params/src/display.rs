@@ -7,7 +7,8 @@
 //!   kHz and ms from 1 s up in seconds, by moving the decimal point in the text, never by float arithmetic;
 //! - **rounded** ([`ParamSpec::display_rounded`]): `digits` significant digits (1–7), for humans and the CLI's
 //!   four-digit convention (`1.235kHz`). Re-parsing and re-displaying gives the same text (up to 7 digits an
-//!   `f32` always holds the rounded decimal).
+//!   `f32` holds the rounded decimal; at the very top of the range, where rounding up would pass `f32::MAX`, the
+//!   last digit rounds toward zero instead: `-3.4025e38` to four digits shows `-3.402e38`).
 //!
 //! Positive intervals (cents, semitones, octaves) carry a `+`. Enums display their item key, toggles `on`/`off`.
 
@@ -137,9 +138,45 @@ impl fmt::Display for UnitValue {
 }
 
 /// `v` rounded to `digits` significant digits, as plain decimal text (`1234.5678`, 4 → `"1235"`).
+///
+/// Rounding away from zero can step past the largest `f32`: 3.4025e38 to four digits is 3.403e38, which no `f32`
+/// holds, so the text would parse to infinity and be refused. There the last digit goes toward zero instead
+/// (3.402e38), the nearest decimal of that many digits an `f32` holds. Only four digits and magnitudes from
+/// 3.4025e38 up are affected; every other value shows as before.
 fn round_sig(v: f32, digits: u8) -> String {
     let sci = format!("{:.*e}", usize::from(digits - 1), f64::from(v));
-    sci_to_decimal(&sci)
+    if sci.parse::<f32>().is_ok_and(f32::is_finite) {
+        sci_to_decimal(&sci)
+    } else {
+        sci_to_decimal(&last_digit_toward_zero(&sci))
+    }
+}
+
+/// `"-3.403e38"` → `"-3.402e38"`: scientific text from `{:e}` with its mantissa one unit in the last place smaller
+/// in magnitude. A borrow keeps the width (`"1.000e5"` → `"0.999e5"`), which [`sci_to_decimal`] normalises.
+fn last_digit_toward_zero(sci: &str) -> String {
+    let (mantissa, exp) = sci.split_once('e').unwrap_or((sci, "0"));
+    let (sign, mantissa) = match mantissa.strip_prefix('-') {
+        Some(m) => ("-", m),
+        None => ("", mantissa),
+    };
+    let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let mut digits: Vec<u8> = [int, frac].concat().into_bytes();
+    for d in digits.iter_mut().rev() {
+        if *d == b'0' {
+            *d = b'9';
+        } else {
+            *d -= 1;
+            break;
+        }
+    }
+    let digits = String::from_utf8(digits).unwrap_or_default();
+    let (int, frac) = digits.split_at(int.len());
+    if frac.is_empty() {
+        format!("{sign}{int}e{exp}")
+    } else {
+        format!("{sign}{int}.{frac}e{exp}")
+    }
 }
 
 /// `"-1.235e3"` → `"-1235"`, `"1.000e-1"` → `"0.1"`: scientific text from `{:e}` to plain decimal text, without
@@ -215,6 +252,11 @@ mod tests {
         assert_eq!(sci_to_decimal("-6.000e0"), "-6");
         assert_eq!(sci_to_decimal("0.000e0"), "0");
         assert_eq!(sci_to_decimal("-0.000e0"), "0");
+        assert_eq!(last_digit_toward_zero("-3.403e38"), "-3.402e38");
+        assert_eq!(last_digit_toward_zero("3.4e38"), "3.3e38");
+        assert_eq!(last_digit_toward_zero("4e38"), "3e38");
+        assert_eq!(last_digit_toward_zero("1.000e5"), "0.999e5");
+        assert_eq!(sci_to_decimal("0.999e5"), "99900");
     }
 
     #[test]
@@ -258,5 +300,48 @@ mod tests {
             "-0.00001dB"
         );
         assert_eq!(Unit::Cents.display_rounded(0.0, 4).to_string(), "0ct");
+    }
+
+    /// The nightly proptest's find (run 50462537247, seed 13833879019890310643): -3.4025002e38 rounded to four
+    /// digits is -3.403e38, past `f32::MAX`, so the text parsed to infinity and was refused as too large.
+    #[test]
+    fn rounded_display_at_the_f32_edge_parses_back() {
+        let units = [
+            Unit::Hz,
+            Unit::Ms,
+            Unit::Db,
+            Unit::Cents,
+            Unit::Semitones,
+            Unit::Octaves,
+            Unit::Percent,
+            Unit::Ratio,
+            Unit::Degrees,
+            Unit::None,
+        ];
+        // Every 61st f32 from 3.402e38 up to MAX (4,061 values; all of them took 10 s in a debug build), the
+        // shrunk case and MAX itself, both signs.
+        let top = (3.402e38f32.to_bits()..=f32::MAX.to_bits())
+            .step_by(61)
+            .map(f32::from_bits)
+            .chain([3.402_500_2e38, f32::MAX]);
+        for unit in units {
+            for digits in 1..=7 {
+                for x in top.clone().flat_map(|x| [x, -x]) {
+                    let text = unit.display_rounded(x, digits).to_string();
+                    let back = unit
+                        .parse(&text)
+                        .unwrap_or_else(|e| panic!("{unit:?} {x} to {digits} digits: {e}"));
+                    assert_eq!(
+                        unit.display_rounded(back, digits).to_string(),
+                        text,
+                        "{unit:?} {x} to {digits} digits"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            Unit::Hz.display_rounded(-3.402_500_2e38, 4).to_string(),
+            "-340200000000000000000000000000000000kHz"
+        );
     }
 }
