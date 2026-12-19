@@ -127,7 +127,8 @@ a fifth. `MAX_VOICE_FX` stays 4 (per-voice cost; not asked).
   between. A patch with a via is refused by older builds (`unknown field via`); one without is byte-identical.
 - The per-segment cost of a via is one source read and one multiply per voice; a patch without vias pays one flag
   test per routed destination per segment.
-- Duels cannot carry a via or a bend range; R3's models never propose one.
+- Duels cannot carry a via; an answer code drops a proposed bend range as it drops `meta` (lane SFU, 2026-12-20: no
+  render reads it). R3's models never propose either.
 - A starter can carry an octave-scoop range, and one can add a chorus or an EQ after the standard ending's sends.
 
 ## Alternatives considered
