@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # enth merge gates. Judge them by the exit status and nothing else: 0 means every check passed.
 #
-#   scripts/gate.sh lane <worktree>   Fast, for a lane before it reports: fmt, workspace clippy (-D warnings) with
-#                                     the default features and again with `--all-features`, layers, CI's
+#   scripts/gate.sh lane <worktree>   Fast, for a lane before it reports. In order: fmt; layers; workspace clippy
+#                                     (-D warnings) with the default features and again with `--all-features`; CI's
 #                                     cross-target clippy of enth-plugin and xtask for x86_64-pc-windows-gnu and
-#                                     aarch64-apple-darwin (only when either is affected), wasm-check (only when a core
-#                                     crate, L0-L5, is affected, or the check or the layer file changed; both decided by
-#                                     `cargo xtask affected --steps`, lane GTW), and `cargo test` of the crates the
-#                                     change touches plus every crate that
+#                                     aarch64-apple-darwin, only when either is affected; wasm-check, only when a
+#                                     core crate (L0-L5) is affected or the check or the layer file changed (both
+#                                     decided by `cargo xtask affected --steps`, lane GTW); the tests, under
+#                                     cargo-nextest (profile `gate`: a process per test, ten minutes at most per
+#                                     test, no retries), of the crates the change touches plus every crate that
 #                                     depends on them (`cargo xtask affected`, against the merge base with main;
-#                                     ENTH_GATE_BASE=<rev> names another base). When `enth-ui` or `enth-plugin` is
-#                                     among them, their tests run a second time with `--all-features` (step
+#                                     ENTH_GATE_BASE=<rev> names another base), then `cargo test --doc` on those with
+#                                     a library; when `enth-ui` or `enth-plugin` is among them, their test targets
+#                                     whose code names a feature once more with `--all-features` (step
 #                                     `test-features`, below). When the change
 #                                     touches content/lessons/, also `cargo xtask lesson-check` (every pack) and
 #                                     `lesson-check --cross --solve` on the packs it touches. When it touches the
@@ -19,9 +21,9 @@
 #                                     When `enth-plugin` is affected, also `cargo xtask validate` (the pinned
 #                                     clap-validator on the debug bundle; lane VAL).
 #   scripts/gate.sh full <worktree>   Everything, for the coordinator before a merge: the lane checks with the
-#                                     whole workspace's tests (and cross-target, wasm-check and `test-features`
-#                                     always), plus cargo-deny (bans,
-#                                     licenses, sources), golden,
+#                                     whole workspace's tests and doctests (and cross-target, wasm-check and every
+#                                     enth-ui and enth-plugin test target in `test-features`, always), plus
+#                                     cargo-deny (bans, licenses, sources), golden,
 #                                     host-render and validate on the default plugin (`cargo xtask host-render`,
 #                                     `cargo xtask validate`; see xtask/src/plugin.rs for the default).
 #   scripts/gate.sh preflight <worktree>
@@ -35,13 +37,18 @@
 #                                     the 8 failed gate runs from 12-15 to 12-20, each costing a place in the remote
 #                                     queue. Minutes on the laptop at 2 build jobs; ends with "PREFLIGHT PASSED".
 #
-# Not part of either: `cargo xtask reaper-test` (headless REAPER under Xvfb, a local gate), `cargo xtask bench`
+# Every mode needs cargo-nextest (it stops at once without it) and, when enth-cli's tests run, a Lua 5.4 interpreter
+# (ENTH_LUA names one, else lua5.4 on the PATH): ENTH_REQUIRE_LUA=1 makes the REAPER scripts' Lua tests fail rather
+# than skip without one, as in CI. The cross-target step needs both standard libraries (`rustup target add`).
+#
+# Not part of any mode: `cargo xtask reaper-test` (headless REAPER under Xvfb, a local gate), `cargo xtask bench`
 # (valgrind), `golden --wasm`, and the advisories check (it needs the network; CI runs it as an allowed failure).
 # What a gate did not run is said out loud (lane TST, 2026-12-15): the last line names the checks the project promises
 # for this change that this mode does not run (`cargo xtask affected --not-run lane|full`: `host-render` when the plugin,
 # the test host, a golden case or a starter changed, in the lane gate; `reaper-test`, the only run of the shipped Lua
 # scripts, when they, the REAPER harness or the plugin changed), as "GATE PASSED ... NOT RUN: ...". A Lua-only change
-# selects `enth-cli` and `xtask` (they embed, test and load the scripts) but executes no Lua.
+# selects `enth-cli` and `xtask` (they embed, test and load the scripts); their Lua runs only in enth-cli's
+# tests/lua_scripts.rs (the scripts' own Lua tests) and in `reaper-test`.
 #
 # Features that are off by default (lane GFX, 2026-12-05). `ear` and `create` are off in the default build, and so are
 # the measurement features (`rt-stats`, `editor-counts`, `ab-toggle`, `create-harness`) and enth-ui's `dev-window`; a
@@ -49,11 +56,11 @@
 # up to date when a feature is added:
 #   - `clippy-features`: the whole workspace, after the default-features `clippy` (which stays: it is the build that
 #     ships, and only it sees the code and the unused items of a feature being off);
-#   - `test-features`: the tests of `enth-ui` and `enth-plugin`, the only crates whose features gate tests
-#     (`tests/ear.rs`, `tests/create*.rs`, the plugin's `tests_ear`, `tests_create`), after the default-features `test`.
+#   - `test-features`: in the lane gate, the test targets of `enth-ui` and `enth-plugin` (the only crates whose
+#     features gate tests) whose own code names a feature, found by grep (`feature_targets`, lane GTW): the libraries
+#     and today 17 of enth-ui's 41 test files; the full gate runs all of both crates' targets.
 #     `dev-window` only builds the example (eframe); nothing opens a window, and no display variable is set here.
-# Both reuse the default steps' target directory (the dependencies are already built), so they add about 25 s and
-# about 2 minutes on a 10-job machine.
+# Both reuse the default steps' target directory (the dependencies are already built).
 #
 # Rules this script keeps (P1a's gate lesson):
 #   - `set -euo pipefail`, and no pipe whose first stage's status matters: every step's output goes to a log file
@@ -61,7 +68,7 @@
 #   - a failing step prints its last 60 lines and the script exits with that step's status, so the first failure
 #     is the last thing on screen;
 #   - "GATE PASSED" is printed last, and only when every step passed;
-#   - both modes print the commit they checked, with "+dirty" when the working tree differs from it.
+#   - every mode prints the commit it checked, with "+dirty" when the working tree differs from it.
 #
 # Builds run under a shared lock (`flock -s /tmp/enth-quiet.lock`): a timing measurement holds it exclusively and
 # nothing builds while it runs. At most 3 build jobs (CARGO_BUILD_JOBS), warnings are errors (CARGO_BUILD_WARNINGS),
@@ -100,8 +107,8 @@ export CARGO_TERM_COLOR=never
 export NEXTEST_TEST_THREADS=${NEXTEST_TEST_THREADS:-${RUST_TEST_THREADS:-$CARGO_BUILD_JOBS}}
 unset NEXTEST_RETRIES
 # The REAPER scripts' Lua tests (enth-cli's tests/lua_scripts.rs) skip themselves without a Lua 5.4 interpreter unless
-# ENTH_REQUIRE_LUA=1, as CI sets it. The remote build machine had none, so a broken script passed the lane gate there and
-# failed only in CI (the eighth review, 2026-12-20): the gate requires one too, and checks for it before building.
+# ENTH_REQUIRE_LUA=1, as CI sets it. The remote build machine had none, so a broken script passed the lane gate there
+# and failed only in CI (the eighth review, 2026-12-20): the gate requires one too, and checks for it before building.
 export ENTH_REQUIRE_LUA=1
 unset DISPLAY WAYLAND_DISPLAY
 
