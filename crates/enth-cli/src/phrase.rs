@@ -253,15 +253,7 @@ impl Phrase {
     pub fn finish(&mut self, bend_range: f64, saved: Zones) {
         // Every source's note-offs end the other sources' held notes of their channel and key too: one stream reaches
         // the instance, and its note-offs carry no note id.
-        for &(channel, key, t, order) in &self.note_offs {
-            for s in &mut self.spans {
-                let before = s.on < t || (s.on == t && s.source == order.0 && s.order < order);
-                if s.channel == channel && s.key == key && before && sounding_at(s, t, order) {
-                    s.off = Some(t);
-                    s.off_order = Some(order);
-                }
-            }
-        }
+        self.end_by_note_offs();
         let mut controls = std::mem::take(&mut self.controls);
         controls.sort_by(|(x, ox), (y, oy)| x.t.total_cmp(&y.t).then(ox.cmp(oy)));
         let range = bend_range as f32;
@@ -391,20 +383,70 @@ impl Phrase {
     }
 
     /// The note-offs between `from` and `to` seconds that ended more than one note at once (two or more notes of
-    /// their channel and key held), after [`Phrase::finish`].
+    /// their channel and key held), after [`Phrase::finish`]. One pass over the notes (review 8, F6: each note-off
+    /// counted the notes it ended over every note).
     pub fn shared_note_offs(&self, from: f64, to: f64) -> usize {
+        let mut ended: BTreeMap<Order, usize> = BTreeMap::new();
+        for s in &self.spans {
+            if let Some(order) = s.off_order {
+                *ended.entry(order).or_default() += 1;
+            }
+        }
         self.note_offs
             .iter()
             .filter(|(_, _, t, order)| {
-                (from..=to).contains(t)
-                    && self
-                        .spans
-                        .iter()
-                        .filter(|s| s.off_order == Some(*order))
-                        .count()
-                        > 1
+                (from..=to).contains(t) && ended.get(order).is_some_and(|&n| n > 1)
             })
             .count()
+    }
+
+    /// [`Phrase::finish`]'s first step: every source's note-offs end the held notes of their channel and key in every
+    /// source. A note ends at the earliest note-off of its channel and key that comes after its note-on (later in
+    /// time, or at the same time later in its own source; another source's note-off at the very time of the note-on
+    /// does not end it), unless it ended earlier already (its own source's note-off, its item's end).
+    ///
+    /// The note-offs of each channel and key, sorted by time and source order, are searched once per note, so the
+    /// pass takes O(n log n) (review 8, F6: it scanned every note for every note-off, 1.4 s for 20,000 notes at
+    /// opt-level 3; C1 of the fourth review, lane HRN, gave it its meaning, which this keeps).
+    fn end_by_note_offs(&mut self) {
+        let mut offs: BTreeMap<(u8, u8), Vec<(f64, Order)>> = BTreeMap::new();
+        for &(channel, key, t, order) in &self.note_offs {
+            // A time that is not a number ends nothing (it compares false with every note-on).
+            if !t.is_nan() {
+                offs.entry((channel, key)).or_default().push((t, order));
+            }
+        }
+        for list in offs.values_mut() {
+            // By time as `<` and `==` compare it (-0 and 0 are one time), then by order: the searches below use those.
+            list.sort_by(|(ta, oa), (tb, ob)| {
+                ta.partial_cmp(tb)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(oa.cmp(ob))
+            });
+        }
+        for s in &mut self.spans {
+            let Some(list) = offs.get(&(s.channel, s.key)) else {
+                continue;
+            };
+            if s.on.is_nan() {
+                continue;
+            }
+            // The first note-off after the note-on in (time, order): at the note-on's time only its own source's later
+            // ones count, and those come first there (orders sort by source); else the first one later in time.
+            let at = list.partition_point(|&(t, o)| t < s.on || (t == s.on && o <= s.order));
+            let first = match list.get(at) {
+                Some(&(t, o)) if t == s.on && o.0 != s.source => {
+                    list.get(list.partition_point(|&(t, _)| t <= s.on)).copied()
+                }
+                other => other.copied(),
+            };
+            if let Some((t, order)) = first
+                && sounding_at(s, t, order)
+            {
+                s.off = Some(t);
+                s.off_order = Some(order);
+            }
+        }
     }
 
     /// The MPE layout in force at `(t, order)`.
@@ -1268,6 +1310,144 @@ mod tests {
             range: 2.0,
             order: (0, 0),
         }
+    }
+
+    /// Lane HRN's cross-source note-off pass as it was before review 8 (every note-off over every note), kept as the
+    /// reference the indexed pass must match.
+    fn ended_by_every_note_off(p: &Phrase) -> Vec<Span> {
+        let mut spans = p.spans.clone();
+        for &(channel, key, t, order) in &p.note_offs {
+            for s in &mut spans {
+                let before = s.on < t || (s.on == t && s.source == order.0 && s.order < order);
+                if s.channel == channel && s.key == key && before && sounding_at(s, t, order) {
+                    s.off = Some(t);
+                    s.off_order = Some(order);
+                }
+            }
+        }
+        spans
+    }
+
+    /// Notes on two keys and two channels from `sources` sources, at times on a coarse grid so that note-ons and
+    /// note-offs of different sources (and of one) fall at the same time; deterministic from `seed`.
+    fn tied_events(seed: u64, sources: usize, per_source: usize) -> Vec<Vec<Event>> {
+        let mut x = seed;
+        let mut next = move || {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            x >> 33
+        };
+        (0..sources)
+            .map(|_| {
+                let mut t = 0.0;
+                let mut out = Vec::new();
+                for _ in 0..per_source {
+                    t += 0.25 * (next() % 3) as f64;
+                    let channel = (next() % 2) as u8;
+                    let key = 60 + (next() % 2) as u8;
+                    let kind = if next() % 2 == 0 {
+                        Kind::NoteOn {
+                            channel,
+                            key,
+                            vel: 100,
+                        }
+                    } else {
+                        Kind::NoteOff { channel, key }
+                    };
+                    out.push(Event {
+                        t,
+                        kind,
+                        shape: Shape::Step,
+                    });
+                }
+                out
+            })
+            .collect()
+    }
+
+    /// Review 8, F6: the indexed pass ends every note where the pass over every note-off did (C1 of the fourth
+    /// review's meaning: ties, same-time note-offs of another source, item ends), and counts the same shared
+    /// note-offs.
+    #[test]
+    fn the_indexed_note_off_pass_ends_every_note_as_before() {
+        for seed in 0..200 {
+            let mut p = Phrase::default();
+            for (source, events) in tied_events(seed, 1 + (seed % 4) as usize, 40)
+                .into_iter()
+                .enumerate()
+            {
+                p.read(source, events);
+            }
+            // Some notes ended by their item's end first (as the capture does), with no note-off order.
+            for (i, s) in p.spans.iter_mut().enumerate() {
+                if i % 7 == 3 && s.off.is_none_or(|off| off > s.on + 1.0) {
+                    s.off = Some(s.on + 1.0);
+                    s.off_order = None;
+                }
+            }
+            let want = ended_by_every_note_off(&p);
+            let mut got = p.clone();
+            got.end_by_note_offs();
+            assert_eq!(got.spans, want, "seed {seed}");
+            // The shared note-offs, counted the old way over the same notes.
+            let old = p
+                .note_offs
+                .iter()
+                .filter(|(_, _, _, order)| {
+                    want.iter().filter(|s| s.off_order == Some(*order)).count() > 1
+                })
+                .count();
+            assert_eq!(
+                got.shared_note_offs(f64::NEG_INFINITY, f64::INFINITY),
+                old,
+                "seed {seed}"
+            );
+        }
+    }
+
+    /// Review 8, F6: 20,000 notes of one key from two sources (every note-off of either ends the other's note) finish
+    /// in well under a second; the pass over every note-off took 1.4 s at opt-level 3 and minutes in a debug build.
+    #[test]
+    fn twenty_thousand_notes_of_one_key_finish_fast() {
+        let mut p = Phrase::default();
+        for source in 0..2 {
+            let events = (0..10_000).flat_map(|i| {
+                let t = f64::from(i) * 0.1 + source as f64 * 0.01;
+                [
+                    Event {
+                        t,
+                        kind: Kind::NoteOn {
+                            channel: 0,
+                            key: 36,
+                            vel: 100,
+                        },
+                        shape: Shape::Step,
+                    },
+                    Event {
+                        t: t + 0.05,
+                        kind: Kind::NoteOff {
+                            channel: 0,
+                            key: 36,
+                        },
+                        shape: Shape::Step,
+                    },
+                ]
+            });
+            p.read(source, events.collect::<Vec<_>>());
+        }
+        let started = std::time::Instant::now();
+        p.finish(2.0, Zones::OFF);
+        let shared = p.shared_note_offs(0.0, 1e9);
+        let took = started.elapsed();
+        // Each source's note-off at t + 0.05 ends both notes held then (source 1's started 0.01 s later).
+        assert_eq!(shared, 10_000);
+        assert!(
+            p.spans
+                .iter()
+                .all(|s| s.off.is_some_and(|off| off - s.on <= 0.05 + 1e-9))
+        );
+        assert!(took.as_secs_f64() < 5.0, "{took:?}");
     }
 
     #[test]

@@ -285,8 +285,10 @@ fn item_events(item: &CaptureItem, route: &Route) -> (Vec<phrase::Event>, usize)
 
 /// One item's events read as source `source`, its notes still held at its end released there.
 fn read_item(phrase: &mut Phrase, source: usize, events: Vec<phrase::Event>, end_s: f64) {
+    // The item's notes are the ones this read adds (review 8, F6: every item's read looked through every note).
+    let first = phrase.spans.len();
     phrase.read(source, events);
-    for s in phrase.spans.iter_mut().filter(|s| s.source == source) {
+    for s in &mut phrase.spans[first..] {
         if s.off.is_none_or(|off| off > end_s) {
             s.off = Some(end_s);
         }
