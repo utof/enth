@@ -63,7 +63,9 @@
 //!   sections writes (a higher `MAX_FX`), so a decoder says `answer_too_new` ("update enth"), not `answer_mismatch`
 //!   ("damaged"). A place within the cap but past the section's length is no build's, and is `answer_mismatch`.
 //! - **Stripped before encoding:** `SetMeta` (`PatchMeta::author` can hold a real name), labels, macro names and
-//!   automation slots, so no name, label, `meta` or slot survives; none of them changes the sound.
+//!   automation slots, so no name, label, `meta` or slot survives; none of them changes the sound. The bend range a
+//!   patch proposes (`SetBendRange`, ADR-0009 B) goes too: no render reads it (lane BND's follow-up 3, 2026-12-20;
+//!   before, a patch that proposed one was refused as unencodable).
 //! - **The salt** (the F1e review's M6, a privacy rule no test here can catch): 64 bits of **OS randomness** (std's
 //!   `RandomState` keys, or `getrandom`), drawn **once per duel** by the shell and kept with the result in the duel
 //!   history, and **never derived from a clock or a seed**. The code carries the salt in the clear: a salt made from
@@ -737,10 +739,10 @@ impl Eq for AnswerCode {}
 
 impl AnswerCode {
     /// The answer code of `answer`, a patch played on `challenge`'s round, with `salt`. The patch is diffed from the
-    /// challenge's start, stripped of `meta`, labels, macro names and slots, and rebuilt from the bits written, which
-    /// must give the stripped patch back, module ids aside (should-fix S10). Refused (`unencodable`) when the patch is
-    /// not reachable from the start by ops, or does not rebuild (a value outside its field); the challenge's own
-    /// refusals (`code_too_new`, `target_mismatch`) pass through.
+    /// challenge's start, stripped of `meta`, labels, macro names, slots and a proposed bend range, and rebuilt from
+    /// the bits written, which must give the stripped patch back, module ids aside (should-fix S10). Refused
+    /// (`unencodable`) when the patch is not reachable from the start by ops, or does not rebuild (a value outside its
+    /// field); the challenge's own refusals (`code_too_new`, `target_mismatch`) pass through.
     ///
     /// **The salt** (the F1e review's M6): 64 bits of OS randomness (std's `RandomState` keys, or `getrandom`), drawn
     /// once per duel and kept with the result, so the same answer code can be made again to match the scorecard's
@@ -910,11 +912,16 @@ fn regenerate(
     Ok((start, generated.fingerprint, generated.phrase))
 }
 
-/// Whether an op is stripped before encoding: it never changes the sound, and it can carry a name.
+/// Whether an op is stripped before encoding: it never changes the sound, and it can carry a name (the bend range a
+/// patch proposes carries none; no render reads it, so it is dropped as `meta` is: lane BND's follow-up 3).
 fn stripped(op: &Op) -> bool {
     matches!(
         op,
-        Op::SetMeta { .. } | Op::SetLabel { .. } | Op::SetMacroName { .. } | Op::SetSlot { .. }
+        Op::SetMeta { .. }
+            | Op::SetLabel { .. }
+            | Op::SetMacroName { .. }
+            | Op::SetSlot { .. }
+            | Op::SetBendRange { .. }
     )
 }
 
@@ -1199,10 +1206,10 @@ fn id_number(p: &Patch, module: &ModuleInstance) -> u64 {
     }
 }
 
-/// Whether `rebuilt` is `answer` without the stripped fields (`meta`, labels, macro names, slots; the engine stamp),
-/// module ids aside (should-fix S10): the same modules (kind, enabled flag, values) in the same places, the same routes
-/// between the same places with the same depths, the amplitude envelope in the same place, and the same voice, master
-/// and macro values. A field that overflowed its bits would rebuild another patch, and is refused rather than shared.
+/// Whether `rebuilt` is `answer` without the stripped fields (`meta`, labels, macro names, slots, the bend range; the
+/// engine stamp), module ids aside (should-fix S10): the same modules (kind, enabled flag, values) in the same places,
+/// the same routes between the same places with the same depths, the amplitude envelope in the same place, and the
+/// same voice, master and macro values. A field that overflowed its bits would rebuild another patch, and is refused rather than shared.
 fn same_ids_aside(rebuilt: &Patch, answer: &Patch) -> bool {
     let a: Vec<(Position, &ModuleInstance)> = answer.modules().collect();
     let b: Vec<(Position, &ModuleInstance)> = rebuilt.modules().collect();

@@ -894,6 +894,37 @@ fn no_name_meta_label_macro_name_slot_or_custom_id_survives() {
     }
 }
 
+/// Lane BND's follow-up 3 (2026-12-19): a proposed bend range never changes the sound (no render reads it, no hash
+/// covers it), so an answer drops it as it drops `meta`: the patch that proposes one gives the same symbols and the
+/// same commitment as the patch that does not, and the rebuilt answer proposes none. Before, the code was refused
+/// (`SetBendRange is not encoded`).
+#[test]
+fn a_proposed_bend_range_is_stripped_like_meta() {
+    let challenge = code(5, 1234);
+    let mut plain = target_of(&challenge);
+    for (kind, a, u) in [(0u8, 7u32, 0.3f32), (4, 2, 0.0), (1, 40, 0.8)] {
+        mutate(&mut plain, kind, a, u);
+    }
+    let mut proposing = plain.clone();
+    apply(
+        &mut proposing,
+        &Op::SetBendRange {
+            semitones: Some(12),
+        },
+    )
+    .unwrap();
+    assert_eq!(proposing.bend_range, Some(12));
+    let a = AnswerCode::new(challenge, 42, &proposing).unwrap();
+    let b = AnswerCode::new(challenge, 42, &plain).unwrap();
+    assert_eq!(a.encode(), b.encode(), "the proposal changes no symbol");
+    assert_eq!(a.commitment(), b.commitment());
+    assert_eq!(a.ops(), b.ops());
+    let back = AnswerCode::decode(&a.encode()).unwrap();
+    assert_eq!(back.answer().bend_range, None);
+    assert_eq!(back.answer().bend_range, start().bend_range);
+    assert_eq!(exact_hash(back.answer()), exact_hash(&plain));
+}
+
 /// Should-fix S1: an added module keeps an id the app gave (its number in 6 bits), so the canonical answer renders
 /// what the player heard (the engine seeds a module from its id); the lowest free id and an id the player typed both
 /// write 0 and decode to the lowest free id, so no typed name survives.

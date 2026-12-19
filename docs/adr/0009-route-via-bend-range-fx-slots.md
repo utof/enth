@@ -127,7 +127,8 @@ a fifth. `MAX_VOICE_FX` stays 4 (per-voice cost; not asked).
   between. A patch with a via is refused by older builds (`unknown field via`); one without is byte-identical.
 - The per-segment cost of a via is one source read and one multiply per voice; a patch without vias pays one flag
   test per routed destination per segment.
-- Duels cannot carry a via or a bend range; R3's models never propose one.
+- Duels cannot carry a via; an answer code drops a proposed bend range as it drops `meta` (lane SFU, 2026-12-20: no
+  render reads it). R3's models never propose either.
 - A starter can carry an octave-scoop range, and one can add a chorus or an EQ after the standard ending's sends.
 
 ## Alternatives considered
@@ -228,8 +229,9 @@ Built as decided above; what the code does, where:
   `with_bend_range`, which read the instance's MIDI settings with FXE's `Midi::of_state` and write `midi` as the
   plugin saves it (`Midi::state_json`: left out at 2 and MPE off, the MPE zones kept), and `cmd/rpp.rs` `apply`,
   whose verification expects the new range and whose note says what changed or why it could not (no `enth` field, or
-  an `enth` field of another schema). `write_patch` (used by `rpp audition`) is that with no range. The fingerprint
-  covers the patch only, so it does not move. Tested in `tests/rpp.rs` on the CLAP and VST3 fixtures.
+  an `enth` field of another schema). `write_patch` is that with no range (`rpp audition` used it until lane SFU;
+  see the follow-up below). The fingerprint covers the patch only, so it does not move. Tested in `tests/rpp.rs` on
+  the CLAP and VST3 fixtures.
 - **The CLI:** `get` lists `bend_range` with no address and prints it on request; `explain voice --patch` (and a
   `voice.*` parameter) says it in words and as `bend_range`; the change row of the verb says nothing audible changes;
   `render` adds `warnings` (and a stderr note) when a performance with a `bend` curve plays at another range than the
@@ -245,8 +247,11 @@ Built as decided above; what the code does, where:
   now reads its bends at 12, so the README's `enth render` gives no warning: the -200 cent scoops land at -199.95
   cents on the ±12 grid, a residual 86 dB under the signal (the largest half second, 68 dB under).
 - **Not built:** a REAPER-hosted check that a preset loaded in a real editor window shows the range in the MIDI menu
-  (the session and the plugin tests cover the path; the menu reads the instance). `enth rpp audition` does not adopt
-  the candidate's range (it writes the patch only), so a candidate that proposes one is heard at the instance's range.
+  (the session and the plugin tests cover the path; the menu reads the instance).
+- **Follow-up (lane SFU, 2026-12-20):** `enth rpp audition` now writes a candidate's copies with
+  `write_patch_with_range`, as `apply` writes the project, so a candidate that proposes a range is heard at it (the
+  baseline's copies keep the instance's; a note names the range, or why the instance's state could not take it).
+  Tested in `tests/rpp_audition.rs` (`a_candidate_is_heard_at_the_bend_range_it_proposes`).
 
 ### C. Eight global effects (lane VIA, 2026-12-15)
 
