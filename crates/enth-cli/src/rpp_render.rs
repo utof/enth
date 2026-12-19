@@ -796,6 +796,48 @@ mod tests {
         assert_eq!(t.text.matches("BYPASS 1").count(), 0);
     }
 
+    /// B2 (fourth review, 2026-12-15): with an FX container before the instance, the FX after it are still bypassed
+    /// in the `synth` copy (the container is one plugin of the track's chain, in `rpp::instances` since lane FXB and
+    /// here).
+    #[test]
+    fn a_container_before_the_instance_leaves_the_fx_after_it_bypassed() {
+        let at = "      BYPASS 0 0 0\r\n      <CLAP \"CLAPi: enth (enth)\" dev.enth.synth \"\"\r\n";
+        let first = STARTER.find(at).unwrap();
+        // Track 1: [CONTAINER {JS volume}, enth, JS lowpass].
+        let container = "      BYPASS 0 0 0\r\n      <CONTAINER Container \"\"\r\n        CONTAINER_CFG 2 2 2 0\r\n        SHOW 0\r\n        LASTSEL 0\r\n        DOCKED 0\r\n        BYPASS 0 0 0\r\n        <JS utility/volume \"\"\r\n          -6 0 - - - - - - - - - - - - - - - -\r\n        >\r\n        FLOATPOS 0 0 0 0\r\n        FXID {44444444-4444-4444-4444-444444444444}\r\n        WAK 0 0\r\n      >\r\n      FLOATPOS 0 0 0 0\r\n      FXID {55555555-5555-5555-5555-555555555555}\r\n      WAK 0 0\r\n";
+        let mut project = format!("{}{container}{}", &STARTER[..first], &STARTER[first..]);
+        let wak = "      FXID {BE34D9F4-CB62-E3D0-CD2C-8F9D05D0162F}\r\n      WAK 0 0\r\n";
+        assert_eq!(project.matches(wak).count(), 1);
+        project = project.replace(
+            wak,
+            &format!("{wak}      BYPASS 0 0 0\r\n      <JS \"filters/resonantlowpass\" \"\"\r\n        1000 0.8 - - - - - - - - - - - - - - - -\r\n      >\r\n      FLOATPOS 0 0 0 0\r\n      FXID {{66666666-6666-6666-6666-666666666666}}\r\n      WAK 0 0\r\n"),
+        );
+        let insts = rpp::instances(&project).unwrap();
+        assert_eq!(
+            (insts[0].fx_index, insts[0].container.len()),
+            (1, 0),
+            "enth is FX 1, outside the container"
+        );
+        let p = prepare(&project, &insts[0], &plan(Source::Synth)).unwrap();
+        assert_eq!(p.bypassed, ["filters/resonantlowpass"]);
+        let bypass: Vec<&str> = p
+            .text
+            .lines()
+            .filter(|l| l.trim().starts_with("BYPASS"))
+            .map(str::trim)
+            .collect();
+        // The container, the JS inside it and enth stay on; the JS after enth is bypassed.
+        assert_eq!(
+            bypass[..4],
+            [
+                "BYPASS 0 0 0",
+                "BYPASS 0 0 0",
+                "BYPASS 0 0 0",
+                "BYPASS 1 0 0"
+            ]
+        );
+    }
+
     #[test]
     fn a_wine_reaper_gets_windows_paths() {
         let p = Path::new;
