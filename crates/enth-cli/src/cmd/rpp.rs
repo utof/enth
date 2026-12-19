@@ -41,7 +41,9 @@ use super::{Reply, Res};
 use crate::error::{self, CliError};
 use crate::patchio;
 use crate::rpp::{self, Instance};
-use crate::schema::{RppApplyOut, RppExportOut, RppInstanceOut, RppLinesOut, RppListOut, ids};
+use crate::schema::{
+    RppApplyOut, RppExportOut, RppInstanceOut, RppLinesOut, RppListOut, RppMidiOut, RppMpeOut, ids,
+};
 
 /// `enth rpp`'s arguments.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
@@ -109,7 +111,7 @@ pub enum Sub {
     /// candidates, as the synth alone, its track or the mix, handed to `enth audition` as aligned, labelled clips.
     Audition(super::rpp_audition::Args),
     /// Whether an audition's clips still stand for the project, clip by clip: fresh, or stale because the patch, the
-    /// performance or the span changed since.
+    /// instance's bypass or MIDI settings, the performance or the span changed since.
     Check(super::rpp_check::Args),
     /// A performance's macro moves (an `enth gesture` curve) written as the instance's automation envelopes, in a copy
     /// of the project (or, with `--live`, as a plan for the running REAPER's "enth: write automation" action): the
@@ -205,11 +207,23 @@ pub(super) fn instance_out(index: usize, i: &Instance) -> RppInstanceOut {
         fx_guid: i.fx_guid.clone(),
         bypassed: i.bypassed,
         offline: i.offline,
+        midi: midi_out(i.midi),
         envelopes: i.envelopes.clone(),
         host_driven: rpp::describe_driven(&i.patch, &i.driven),
         patch_name,
         fingerprint: i.fingerprint(),
     }
+}
+
+/// An instance's MIDI settings as the outputs give them: `None` at the defaults (lane FXE, A3 of the fourth review).
+pub(super) fn midi_out(m: rpp::Midi) -> Option<RppMidiOut> {
+    (!m.is_default()).then_some(RppMidiOut {
+        bend_range: m.bend_range,
+        mpe: m.mpe().then_some(RppMpeOut {
+            lower: m.mpe_lower,
+            upper: m.mpe_upper,
+        }),
+    })
 }
 
 /// `N` (from 1) or a GUID (braces optional, any case).

@@ -20,7 +20,8 @@
 //!   commands that write refuse such an instance.
 //! - nice-plug's JSON is `{"version":…,"params":{…},"fields":{"enth":"…","patch":"…"}}`; `patch` is exactly
 //!   `Patch::to_json()`, and the patch wins when the plugin loads (docs/session.md), so the host values in `params`
-//!   can stay as they are.
+//!   can stay as they are. `enth` is the plugin's own state (`enth.plugin-state/1`, `enth-session`'s `state.rs`):
+//!   [`Instance::midi`] is read from its `midi` object as the plugin reads it (A3 of the fourth review, lane FXE).
 //!
 //! **The fingerprint** of an instance (scheme 2, lane EXC, 2026-12-15) is `fp2:` and 16 lower-case hex digits: FNV-1a 64
 //! (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`) of the UTF-8 bytes of its `patch` field with the value of
@@ -100,10 +101,85 @@ pub struct Instance {
     pub driven: Vec<usize>,
     /// The `patch` field: the plugin's `Patch::to_json()`.
     pub patch: String,
+    /// Its MIDI input settings (the `enth` field's `midi`): what a bend means and its MPE layout.
+    pub midi: Midi,
     /// Where its state is in the file.
     span: Span,
     /// Where its block, `FXID` line and envelopes are in the file (lane ENV).
     tail: Tail,
+}
+
+/// An instance's MIDI input settings, from the `enth` field of its state (lane PB's `midi.bend_range`, lane MPE's
+/// `midi.mpe`), read as the plugin reads them (`enth-session`'s `MidiState`): leniently (a `midi` object this cannot
+/// read is the defaults), the range at most 96, the MPE layout normalised as MPE's configuration messages leave it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Midi {
+    /// What a full MIDI bend means, in semitones (0 to 96; 2 when never set).
+    pub bend_range: u8,
+    /// MPE: the lower zone's member channels (0 to 15; 0 and `mpe_upper` 0: off).
+    pub mpe_lower: u8,
+    /// MPE: the upper zone's member channels (0 to 15).
+    pub mpe_upper: u8,
+}
+
+impl Midi {
+    /// The settings of an instance that never set any: ±2 semitones, MPE off.
+    pub const DEFAULT: Midi = Midi {
+        bend_range: 2,
+        mpe_lower: 0,
+        mpe_upper: 0,
+    };
+
+    /// The defaults (the plugin saves no `midi` object then).
+    pub fn is_default(self) -> bool {
+        self == Midi::DEFAULT
+    }
+
+    /// MPE is on (a zone has member channels).
+    pub fn mpe(self) -> bool {
+        self.mpe_lower > 0 || self.mpe_upper > 0
+    }
+
+    /// The settings the `enth` field's text holds.
+    pub fn of_state(enth: &str) -> Midi {
+        #[derive(serde::Deserialize)]
+        #[serde(default)]
+        struct Stored {
+            bend_range: u8,
+            mpe: Option<Zones>,
+        }
+        impl Default for Stored {
+            fn default() -> Self {
+                Stored {
+                    bend_range: Midi::DEFAULT.bend_range,
+                    mpe: None,
+                }
+            }
+        }
+        #[derive(Default, serde::Deserialize)]
+        #[serde(default)]
+        struct Zones {
+            lower: u8,
+            upper: u8,
+        }
+        let stored = serde_json::from_str::<serde_json::Value>(enth)
+            .ok()
+            .and_then(|v| v.get("midi").cloned())
+            .filter(|m| !m.is_null())
+            .and_then(|m| serde_json::from_value::<Stored>(m).ok())
+            .unwrap_or_default();
+        let zones = stored.mpe.unwrap_or_default();
+        let upper = zones.upper.min(15);
+        let mut lower = zones.lower.min(15);
+        if lower + upper > 14 && upper > 0 {
+            lower = 14u8.saturating_sub(upper);
+        }
+        Midi {
+            bend_range: stored.bend_range.min(96),
+            mpe_lower: lower,
+            mpe_upper: upper,
+        }
+    }
 }
 
 /// The lines (from 0) of an instance's block close, its `FXID` and its `<PARMENV` blocks (lane ENV, 2026-12-15:
@@ -807,6 +883,12 @@ fn read_instance(
     let (s, e) = patch_span(json).map_err(|m| err(first, format!("{what}: {m}")))?;
     let patch: String = serde_json::from_slice(&json[s..e])
         .map_err(|e| err(first, format!("{what}: its patch field does not read: {e}")))?;
+    // The plugin's own state (A3): absent or unreadable, it is the defaults, as the plugin takes it.
+    let enth = enth_span(json)
+        .ok()
+        .flatten()
+        .and_then(|(s, e)| serde_json::from_slice::<String>(&json[s..e]).ok())
+        .unwrap_or_default();
     Ok(Instance {
         format: p.format,
         chain: p.chain,
@@ -821,6 +903,7 @@ fn read_instance(
         envelopes: Vec::new(),
         driven: Vec::new(),
         patch,
+        midi: Midi::of_state(&enth),
         span,
         tail: Tail {
             open: p.open,
@@ -866,6 +949,16 @@ fn locate_json(format: Format, stream: &[u8]) -> Result<(&[u8], usize), String> 
         return Err("its state is not nice-plug's JSON".to_owned());
     }
     Ok((json, prefix))
+}
+
+/// The byte range of the `fields.enth` string (quotes included) in nice-plug's JSON, or `None` when it has none.
+fn enth_span(json: &[u8]) -> Result<Option<(usize, usize)>, String> {
+    let mut s = Scan { b: json, i: 0 };
+    let (fs, _) = s.member(&["fields"])?.ok_or("its state has no `fields`")?;
+    let mut inner = Scan { b: json, i: fs };
+    Ok(inner
+        .member(&["enth"])?
+        .filter(|(es, _)| json.get(*es) == Some(&b'"')))
 }
 
 /// The byte range of the `fields.patch` string (quotes included) in nice-plug's JSON.
@@ -1358,5 +1451,29 @@ mod tests {
         assert_eq!(p, r#"{"a":1}"#);
         assert!(patch_span(br#"{"fields":{"enth":"x"}}"#).is_err());
         assert!(patch_span(br#"{"patch":"top level is not it"}"#).is_err());
+    }
+
+    /// A3 (fourth review): the MIDI settings are read as the plugin reads them (`enth-session`'s `MidiState`).
+    #[test]
+    fn midi_settings_read_as_the_plugin_reads_them() {
+        let m = |enth: &str| {
+            let m = Midi::of_state(enth);
+            (m.bend_range, m.mpe_lower, m.mpe_upper)
+        };
+        // No `midi` object, no state, or one this cannot read: the defaults.
+        assert_eq!(m(r#"{"schema":"enth.plugin-state/1"}"#), (2, 0, 0));
+        assert_eq!(m(""), (2, 0, 0));
+        assert_eq!(m(r#"{"midi":{"bend_range":"twelve"}}"#), (2, 0, 0));
+        assert_eq!(m(r#"{"midi":{"bend_range":300}}"#), (2, 0, 0));
+        assert!(Midi::of_state(r#"{"midi":null}"#).is_default());
+        // A range, at most 96; a missing range is 2.
+        assert_eq!(m(r#"{"midi":{"bend_range":12}}"#), (12, 0, 0));
+        assert_eq!(m(r#"{"midi":{"bend_range":200}}"#), (96, 0, 0));
+        assert_eq!(m(r#"{"midi":{"mpe":{"lower":15}}}"#), (2, 15, 0));
+        // Zones that overlap: the lower one shrinks, as MPE's configuration messages leave it.
+        assert_eq!(m(r#"{"midi":{"mpe":{"lower":15,"upper":2}}}"#), (2, 12, 2));
+        assert_eq!(m(r#"{"midi":{"mpe":{"lower":20,"upper":20}}}"#), (2, 0, 15));
+        let on = Midi::of_state(r#"{"midi":{"mpe":{"lower":15,"upper":0}}}"#);
+        assert!(on.mpe() && !on.is_default());
     }
 }

@@ -468,6 +468,17 @@ expression: v
           "minimum": 0,
           "type": "integer"
         },
+        "midi": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RppMidiOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its MIDI input settings, from its saved state (the editor's MIDI menu), when they are not the defaults (a bend\nof ±2 semitones, MPE off); left out at the defaults (lane FXE, 2026-12-19, A3 of the fourth review: additive\nwithin version 2, so no existing output changed)."
+        },
         "offline": {
           "description": "Offline in REAPER.",
           "type": "boolean"
@@ -504,12 +515,65 @@ expression: v
         "fingerprint"
       ],
       "type": "object"
+    },
+    "RppMidiOut": {
+      "additionalProperties": false,
+      "description": "An instance's MIDI input settings (lane FXE, A3 of the fourth review).",
+      "properties": {
+        "bend_range": {
+          "description": "What a full MIDI pitch bend means, in semitones (0 to 96; 2 when never set; 0 ignores bends).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mpe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RppMpeOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its MPE layout when MPE is on, else left out."
+        }
+      },
+      "required": [
+        "bend_range"
+      ],
+      "type": "object"
+    },
+    "RppMpeOut": {
+      "additionalProperties": false,
+      "description": "An MPE layout: the member channels of each zone (MPE 1.0 section 2), 0 for no such zone.",
+      "properties": {
+        "lower": {
+          "description": "The lower zone's (master channel 1, members from channel 2 up).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upper": {
+          "description": "The upper zone's (master channel 16, members from channel 15 down).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "type": "object"
     }
   },
-  "$id": "enth.rpp-audition/3",
+  "$id": "enth.rpp-audition/4",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.rpp-audition/3`: the project's patch and candidates, rendered by REAPER over one window, as clips. Version 3\n(lane ENV, 2026-12-15) adds `time0_s` and `played`; `enth rpp check` still reads version 2 records (without them).",
+  "description": "`enth.rpp-audition/4`: the project's patch and candidates, rendered by REAPER over one window, as clips. Version 3\n(lane ENV, 2026-12-15) adds `time0_s` and `played`; version 4 (lane FXE, 2026-12-19, A3 of the fourth review)\nrecords the instance's MIDI settings (`instance.midi`, left out at the defaults, so a version 3 record, which never\nhas it, cannot be told from one at the defaults). `enth rpp check` still reads version 2 and 3 records.",
   "properties": {
     "clips": {
       "description": "One clip per patch and source, in the order heard (each source's patches side by side).",
@@ -524,7 +588,7 @@ expression: v
     },
     "instance": {
       "$ref": "#/$defs/RppInstanceOut",
-      "description": "The instance whose patch is swapped."
+      "description": "The instance whose patch is swapped, with its bypass and MIDI settings at the audition."
     },
     "manifest": {
       "description": "`enth audition`'s manifest (`audition.json`) in `out`: the clips' full description.",
@@ -588,8 +652,8 @@ expression: v
       "description": "How REAPER was run."
     },
     "schema": {
-      "const": "enth.rpp-audition/3",
-      "description": "`enth.rpp-audition/3`.",
+      "const": "enth.rpp-audition/4",
+      "description": "`enth.rpp-audition/4`.",
       "type": "string"
     },
     "sources": {

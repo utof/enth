@@ -368,7 +368,7 @@ fn an_entry_is_filled_from_an_rpp_audition_manifest() {
         a.journal
     );
     let e = &a.entry;
-    assert_eq!(e.source.as_ref().unwrap().schema, "enth.rpp-audition/3");
+    assert_eq!(e.source.as_ref().unwrap().schema, "enth.rpp-audition/4");
     // Lane ENV: a record from before (`enth.rpp-audition/2`: no `played`, no `time0_s`) still fills an entry.
     let mut old: serde_json::Value = serde_json::from_slice(
         &std::fs::read(std::path::Path::new(&out).join("rpp-audition.json")).unwrap(),

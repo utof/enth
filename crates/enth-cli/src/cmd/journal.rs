@@ -32,7 +32,7 @@
 //!
 //! **Fingerprints** are taken here, never typed: a patch's is `rpp::fingerprint` (`fp2:`) over its text; a performance's
 //! is `capture::perf_fingerprint` of its `enth.perf/1` (the receipt's own `fingerprints.perf` for a receipt); a clip's
-//! is FNV-1a 64 of its bytes. An `enth.audition/2` or `enth.rpp-audition/2` (or /3) manifest fills the takes, clips,
+//! is FNV-1a 64 of its bytes. An `enth.audition/2` or `enth.rpp-audition/2` (to /4) manifest fills the takes, clips,
 //! performance and excerpt.
 //!
 //! **One fingerprint per patch** (lane FIX, 2026-12-15). `enth rpp`'s fingerprint leaves out the values of the host
@@ -688,7 +688,7 @@ fn read_manifest(path: &Path, dir: &Path, notes: &mut Vec<String>) -> Result<Man
                 source,
             })
         }
-        ids::RPP_AUDITION | ids::RPP_AUDITION_2 => {
+        ids::RPP_AUDITION | ids::RPP_AUDITION_3 | ids::RPP_AUDITION_2 => {
             let a: RppAuditionOut = serde_json::from_value(v).map_err(|e| bad(e.to_string()))?;
             // The record's fingerprints are the instance's: they leave out what its automation drives.
             let host_params = rpp::driven_from_names(&a.instance.host_driven);
@@ -733,7 +733,7 @@ fn read_manifest(path: &Path, dir: &Path, notes: &mut Vec<String>) -> Result<Man
         }
         "" => Err(bad("no schema".to_owned())),
         other => Err(bad(format!(
-            "its schema is {other}: not enth.audition/2 or enth.rpp-audition/2 or /3"
+            "its schema is {other}: not enth.audition/2 or enth.rpp-audition/2 to /4"
         ))),
     }
 }
@@ -1067,7 +1067,7 @@ fn peek_project(manifest: &Path) -> Option<PathBuf> {
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
     matches!(
         v.get("schema")?.as_str()?,
-        ids::RPP_AUDITION | ids::RPP_AUDITION_2
+        ids::RPP_AUDITION | ids::RPP_AUDITION_3 | ids::RPP_AUDITION_2
     )
     .then(|| v.get("project")?.as_str().map(PathBuf::from))
     .flatten()
@@ -1166,7 +1166,10 @@ fn contexts(p: &JournalPatch, legacy: &[Vec<usize>]) -> Vec<Vec<usize>> {
 fn legacy_contexts(e: &JournalEntry, dir: &Path) -> Vec<Vec<usize>> {
     let Some(src) = e.source.as_ref().filter(|s| {
         e.schema == ids::JOURNAL_ENTRY_1
-            && matches!(s.schema.as_str(), ids::RPP_AUDITION | ids::RPP_AUDITION_2)
+            && matches!(
+                s.schema.as_str(),
+                ids::RPP_AUDITION | ids::RPP_AUDITION_3 | ids::RPP_AUDITION_2
+            )
     }) else {
         return Vec::new();
     };

@@ -11,6 +11,9 @@
 //! - `patch_changed`: for the baseline, the instance's patch fingerprint now (the saved project, or the exchange record
 //!   the live actions keep) is not the one rendered; for a candidate, its file's (missing, or another fingerprint,
 //!   counted with the parameters automation drives now).
+//! - `instance_changed` (lane FXE, A3 of the fourth review): in the saved project the instance is bypassed or offline
+//!   now and was not at the audition, or the reverse (its clips were, or would be, silent), or its MIDI settings
+//!   changed (the bend range or the MPE layout in its state's `enth` field: the same bend plays another pitch).
 //! - `performance_changed`: the performance given now (`--performance`) has another fingerprint than the one recorded,
 //!   or the saved project plays the instance something else over the window than at the audition (lane ENV: the
 //!   record's `played`, computed again by `crate::rpp_played`: its envelopes there and their automation items, the
@@ -19,8 +22,10 @@
 //! - `instance_missing`: the project no longer holds the instance.
 //!
 //! What cannot be checked is said per clip (`unchecked`): the performance, when the audition recorded none or none is
-//! given now; the span, for a performance file (it has none); `played`, for a version 2 record or with `--exchange`. Everything else about the project (other tracks, their
-//! effects, the master) is not compared: a `mix` clip can be out of date for reasons this does not see.
+//! given now; the span, for a performance file (it has none); `played`, for a version 2 record or with `--exchange`;
+//! `instance` (bypass and MIDI settings) with `--exchange`; `midi`, for a record before `enth.rpp-audition/4` (it did
+//! not record them). Everything else about the project (other tracks, their effects, the master) is not compared: a
+//! `mix` clip can be out of date for reasons this does not see.
 //!
 //! **Errors:** exit 2 `other_instance`, `fingerprint_scheme` (an exchange record by an older script), `usage`; exit 3
 //! `bad_audition`, `bad_record`, `bad_performance`, `bad_rpp`; exit 5 `file_not_found`.
@@ -34,7 +39,10 @@ use crate::error::{self, CliError};
 use crate::patchio;
 use crate::rpp;
 use crate::rpp_played;
-use crate::schema::{CheckClipOut, CheckPatchNowOut, PlayedOut, RppAuditionOut, RppCheckOut, ids};
+use crate::schema::{
+    CheckClipOut, CheckInstanceOut, CheckPatchNowOut, PlayedOut, RppAuditionOut, RppCheckOut,
+    RppMidiOut, ids,
+};
 
 /// `enth rpp check`'s arguments.
 #[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
@@ -84,7 +92,7 @@ fn read_audition(path: &Path) -> Result<(PathBuf, RppAuditionOut), CliError> {
     let v: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| bad(format!("not JSON: {e}")))?;
     match v.get("schema").and_then(serde_json::Value::as_str) {
-        Some(ids::RPP_AUDITION | ids::RPP_AUDITION_2) => {}
+        Some(ids::RPP_AUDITION | ids::RPP_AUDITION_3 | ids::RPP_AUDITION_2) => {}
         Some(other) => {
             return Err(bad(format!(
                 "its schema is {other}, not {}: an audition before 2026-12-15 recorded no fingerprints this can check; render it again",
@@ -116,6 +124,11 @@ fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
             event: None,
             at: None,
             applied: None,
+            instance: found.map(|i| CheckInstanceOut {
+                bypassed: i.bypassed,
+                offline: i.offline,
+                midi: super::rpp::midi_out(i.midi),
+            }),
         },
         driven: found.map(|i| i.driven.clone()).unwrap_or_default(),
         played: a.played.as_ref().zip(found).map(|(was, i)| {
@@ -220,11 +233,58 @@ fn from_exchange(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
             event: text("event").map(str::to_owned),
             at: text("at").map(str::to_owned),
             applied,
+            instance: None,
         },
         driven,
         played: None,
         not_loaded: v.get("not_loaded").filter(|n| n.is_object()).cloned(),
     })
+}
+
+/// MIDI settings in words.
+fn midi_text(m: Option<&RppMidiOut>) -> String {
+    let (range, mpe) = m.map_or((2, None), |m| (m.bend_range, m.mpe));
+    let mpe = match mpe {
+        None => "MPE off".to_owned(),
+        Some(z) => format!(
+            "MPE with {} lower and {} upper member channels",
+            z.lower, z.upper
+        ),
+    };
+    format!("a bend of ±{range} semitones, {mpe}")
+}
+
+/// What changed about the instance outside its patch since the audition (A3 of the fourth review), in words; empty
+/// when nothing did. `midi`: the record holds the MIDI settings (version 4).
+fn instance_changes(was: &RppAuditionOut, now: &CheckInstanceOut, midi: bool) -> Vec<String> {
+    let state = |bypassed: bool, offline: bool| match (bypassed, offline) {
+        (_, true) => "offline",
+        (true, false) => "bypassed",
+        (false, false) => "on",
+    };
+    let (before, after) = (
+        state(was.instance.bypassed, was.instance.offline),
+        state(now.bypassed, now.offline),
+    );
+    let mut out = Vec::new();
+    if before != after {
+        out.push(format!(
+            "it was {before} at the audition and is {after} now{}",
+            if before == "on" {
+                " (the clips have it playing; REAPER now plays it silent)"
+            } else {
+                " (the clips are silent)"
+            }
+        ));
+    }
+    if midi && was.instance.midi != now.midi {
+        out.push(format!(
+            "its MIDI settings were {} and are {} now",
+            midi_text(was.instance.midi.as_ref()),
+            midi_text(now.midi.as_ref())
+        ));
+    }
+    out
 }
 
 /// What the check knew about the playing.
@@ -337,6 +397,25 @@ pub fn run(args: &Args) -> Res {
             n.get("kinds").map_or_else(|| "?".to_owned(), ToString::to_string)
         ));
     }
+    // The instance's settings outside its patch (A3): from a saved project; a record before version 4 has no MIDI.
+    let midi_recorded = a.schema == ids::RPP_AUDITION;
+    let changes = now
+        .out
+        .instance
+        .as_ref()
+        .map(|i| instance_changes(&a, i, midi_recorded));
+    match &changes {
+        Some(c) if !c.is_empty() => notes.push(format!(
+            "the instance changed outside its patch since the audition: {}; no clip is what it plays now",
+            c.join("; ")
+        )),
+        Some(_) if !midi_recorded => notes.push(format!(
+            "the audition record ({}) did not record the instance's MIDI settings: a changed bend range or MPE layout is not seen (each clip's unchecked: midi); its bypass is compared",
+            a.schema
+        )),
+        None if now.out.fingerprint.is_some() => notes.push("with --exchange the instance's bypass and MIDI settings are not compared (the record has none; each clip's unchecked: instance)".to_owned()),
+        Some(_) | None => {}
+    }
     notes.push("other tracks, their effects and the master are not compared: a track or mix clip can be out of date for reasons this does not see".to_owned());
 
     // Each patch's fingerprint now: the instance's for the baseline, the file's for a candidate.
@@ -411,6 +490,9 @@ pub fn run(args: &Args) -> Res {
         {
             why.push("patch_changed".to_owned());
         }
+        if changes.as_ref().is_some_and(|c| !c.is_empty()) {
+            why.push("instance_changed".to_owned());
+        }
         match perf_changed {
             Some(true) => why.push("performance_changed".to_owned()),
             Some(false) => {}
@@ -427,6 +509,13 @@ pub fn run(args: &Args) -> Res {
             Some(true) => why.push("span_changed".to_owned()),
             None if performance_now.is_some() => unchecked.push("span".to_owned()),
             Some(false) | None => {}
+        }
+        if now.out.fingerprint.is_some() {
+            match &changes {
+                None => unchecked.push("instance".to_owned()),
+                Some(_) if !midi_recorded => unchecked.push("midi".to_owned()),
+                Some(_) => {}
+            }
         }
         clips.push(CheckClipOut {
             label: c.label.clone(),
