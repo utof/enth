@@ -434,7 +434,9 @@ fn create_listen_writes_the_target_and_the_candidates_aligned_and_matched() {
     let o2 = run(&b);
     assert_eq!(o2.code, 0, "{}", o2.stdout);
     let out2 = create_out(&o2);
-    for (x, y) in heard.clips.iter().zip(&out2.listen.as_ref().unwrap().clips) {
+    let again_clips = &out2.listen.as_ref().unwrap().clips;
+    assert_eq!(again_clips.len(), heard.clips.len(), "the same clips");
+    for (x, y) in heard.clips.iter().zip(again_clips) {
         assert_eq!(
             std::fs::read(x.file.as_ref().unwrap()).unwrap(),
             std::fs::read(y.file.as_ref().unwrap()).unwrap(),
