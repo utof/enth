@@ -2,12 +2,9 @@
 //! a full command ring neither blocks nor drops, epochs hold end to end, and the fold compares against the value the
 //! plan holds.
 //!
-//! **These tests need lane SK**: `Session::activate`, `pump` and `edit` are SK's, and on the S2s base they are
-//! stubs. Every test here is `#[ignore = "needs lane SK"]`; the in-crate suite (`src/tests`) covers the same
-//! ground with a hand-built port. They were run against a scratch implementation of the three stubs while S2s was
-//! written, and they pass there. **When SK lands: delete [`lane_sk_has_not_landed_yet`], remove the `ignore`
-//! attributes, and run them.** A failure then is a bug in SK's glue or a wrong assumption in these tests; read
-//! `docs/session.md` (section "Undo, redo and the engine") before changing either.
+//! They run against lane SK's `Session::activate`, `pump` and `edit` (none is ignored any more); the in-crate suite
+//! (`src/tests`) covers the same ground with a hand-built port. A failure is a bug in that glue or a wrong assumption
+//! in these tests; read `docs/session.md` (section "Undo, redo and the engine") before changing either.
 
 mod common;
 
