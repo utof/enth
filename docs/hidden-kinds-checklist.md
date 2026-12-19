@@ -31,7 +31,8 @@ test means copying the patches under neutral names first. Clips are mono, 16-bit
 | 6 | `lag` | `content/lag/README.md` lines 16-23 | Jumps against movements? Does the 25 ms closure read as a closure and the 80 ms opening as voicing coming back? |
 
 **`delay_send`, until it has a kit:** a `delay` and a `delay_send` at their defaults on the WID kit's phrase. They
-differ only by the send's 9 dB duck (its pre-delay is 0). The patches go to a temporary folder:
+differ only by the send's 9 dB duck: its pre-delay is 0, and at a 0 dB duck it is the delay bit for bit
+([dsp/send.md](dsp/send.md) line 24). The patches go to a temporary folder:
 
 ```sh
 K=content/kits/wid; OUT=$(mktemp -d)

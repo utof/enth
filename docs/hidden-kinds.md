@@ -1,7 +1,8 @@
 # Hidden module kinds 18–31: what each is, what a listener must judge, and how to list it
 
-- **Lane HID, 2026-12-20, written at main `f314d264`. A plan: this page changes no code.** Every claim about the code
-  cites `file:line` at that commit; if a line moves, the function or constant named beside it is the anchor.
+- **Lane HID, 2026-12-20, written at main `f314d264` and checked again at `58c82ffe`. A plan: this page changes no
+  code.** Every claim about the code cites `file:line` at `58c82ffe`; if a line moves, the function or constant named
+  beside it is the anchor.
 - **No kind here has a verdict.** The owner has not listened to any of them. One audio-capable agent's review of
   December 15 recorded impressions of parts of some kits ([agent-feedback-backlog.md](agent-feedback-backlog.md) lines
   29–33; it says it "did not audition every kit permutation or isolate every effect", line 7). It judges no kind on its
@@ -39,8 +40,9 @@
 ## 1. Every place the flag is read
 
 Found with a search for `.hidden`, `is_hidden(`, `listed()`, `all_kinds_visible`, `enabled_s2a_templates` and
-`frozen::hidden_kinds` over `crates/`, `xtask/` and `tools/` at `f314d264` (99 lines; the other matches of the word,
-such as `.hidden.patch.json` or the solver's `joint::hidden`, are unrelated). The two accessors are
+`hidden_kinds` over `crates/`, `xtask/` and `tools/` (107 lines at `58c82ffe`, test names and comments included; the
+other matches of the word, such as `.hidden.patch.json`, the solver's hidden variables in `propose/joint.rs` or a
+card's hidden parameters in `cards/view.rs`, are unrelated). The two accessors are
 `ModuleKind::is_hidden` (`catalogue/mod.rs:1068-1072`) and `ModuleKind::listed` (`mod.rs:1081-1085`, every kind
 without the flag, in discriminant order).
 
@@ -57,11 +59,11 @@ without the flag, in discriminant order).
 | `crates/enth-learn/src/coverage.rs:55-66` (`Group::all`) | lesson coverage counts the listed kinds' tables | it is a coverage hole until a lesson teaches the table and each Basic-tier parameter with a non-patch check (`coverage.rs:20-23`). CI runs coverage as a report only (`.github/workflows/lessons.yml:16-17`, `96-98`), and AGENTS.md line 27 asks for a lesson anyway |
 | `crates/enth-learn/src/predicate.rs:180-188` (`has <kind>`) | accepts every kind by key; only its error lists the listed ones | the error names it |
 | `crates/enth-session/src/frozen.rs:1-28`, `33-54`, `100-111` | while a Recreate round, a duel or a lesson is live, refuses a preset holding a hidden kind and an `AddModule` of one | **it may enter rounds, duels and lessons** |
-| `crates/enth-ui/src/editor/browser.rs:498-502` | the restricted browser refuses a preset holding a hidden kind | such a preset loads (starters stay out of restricted modes by their own rule, [editor.md](editor.md) line 490) |
+| `crates/enth-ui/src/editor/browser.rs:498-502` | the restricted browser refuses a preset holding a hidden kind | such a preset loads (starters stay out of restricted modes by their own rule, [editor.md](editor.md) line 491) |
 | `crates/enth-ui/src/editor/add_module.rs:144-148` (`kinds`) | the regular Add menus are the listed kinds | it is in every Add menu, Recreate's and a lesson's included |
 | `crates/enth-ui/src/editor/experimental.rs:40-47` (`kinds`), `add_module.rs:101-110` | the "Experimental" submenu offers the hidden kinds while the switch is on | it leaves the submenu |
 | `crates/enth-ui/src/editor/experimental.rs:49-106` (`line`) | an exhaustive match: a plain line for each hidden kind, `None` for a listed one | its arm moves to the `None` arm (its test, `experimental.rs:127-149`, requires it) |
-| `crates/enth-solver/src/create/s2a.rs:86-102` (`all_kinds_visible`, `enabled_s2a_templates`; called from `crates/enth-cli/src/cmd/create.rs:782`, `crates/enth-plugin/src/create.rs:203`, `tools/datagen/src/gr3.rs:171`) | create proposes an S2a template only when none of its kinds is hidden | nothing today: no template holds a hidden kind (`s2a.rs:23-44`; growl, reese, wobble, fm_bass). It is the gate a future template with one would use |
+| `crates/enth-solver/src/create/s2a.rs:86-102` (`all_kinds_visible`, `enabled_s2a_templates`; called from `crates/enth-cli/src/cmd/create.rs:782`, `crates/enth-plugin/src/create.rs:203`, `tools/datagen/src/gr3.rs:171`) | create proposes an S2a template only when none of its kinds is hidden | nothing today: no template holds a hidden kind (`s2a.rs:23-44`; growl, reese, wobble, fm_bass), and its test (`s2a.rs:293-309`) holds either way. It is the gate a future template with one would use |
 | `xtask/src/agent_eval/audit.rs:172-203` | the discovery report marks a goal's required kind that `enth modules` lacks | a goal may require it without the "hidden" warning |
 | `xtask/src/cost.rs:276` | writes "(hidden)" after the kind in `docs/dsp/cost.md`'s table (lines 68-81) | the marker goes at the next `cargo xtask cost --write` (or by hand) |
 
@@ -75,6 +77,7 @@ Each of these fails, or quietly weakens, when a kind is listed, and changes in t
 | `mod.rs:1467-1494` (`the_wid_kinds_are_appended_hidden_and_global`) | `width`, `reverb_send`, `delay_send` hidden | drop the assert for a listed one |
 | `mod.rs:1496-1521` (`every_kind_is_listed_since_s2a`) | `listed() == ALL[..18]`, `ALL[18..]` hidden, the unknown-kind message | the slice bounds and the message |
 | `crates/enth-patch/tests/catalogue.rs:122-169` | insta snapshots of the listed kinds (`catalogue`) and the hidden ones (`reserved_kinds`) | the kind moves from one snapshot to the other |
+| `crates/enth-patch/tests/catalogue.rs:344-369`, `371-379` (`print_markdown`, `print_reserved_markdown`; ignored, run by hand) | the first prints the listed kinds' tables for [dsp/catalogue.md](dsp/catalogue.md), the second S2a's and the hidden kinds' for each `docs/dsp/<kind>.md` | the kind's table moves from the second printer to the first |
 | `crates/enth-challenge/src/answer/tests.rs:60-69` | the SHA-256 of `result-params-v1` | the new hash (an append moves it on purpose; `f1e_entries_are_unchanged`, `72-102`, still holds) |
 | `answer/tests.rs:108-161` (`result_params_v1_covers_the_catalogue`) | a listed kind needs a row that matches the catalogue (line 153) | passes once the row is right; it checks keys, order, defaults and codings |
 | `answer/tests.rs:174-206` (`the_widths_cover_the_patch_model_and_the_catalogue`) | every kind after S2a is hidden and has no row | the slice bound and `kind_row(..) == Some(row)` |
@@ -86,7 +89,7 @@ Each of these fails, or quietly weakens, when a kind is listed, and changes in t
 | `crates/enth-learn/tests/predicate.rs:24-45`, `260-288` | every parameter of a listed kind parses in a predicate | newly exercise the kind (no edit expected) |
 | `crates/enth-ui/src/editor/add_module.rs:691-719` | the regular menus' counts per section, `[3, 5, 7, 3]` | the count of the kind's section |
 | `crates/enth-ui/src/editor/experimental.rs:127-149` | the submenu's counts per section, `[6, 3, 4, 1]`; `line(listed) == None` | the count; the `line` arm |
-| `crates/enth-ui/tests/add_module.rs:166-185` | every listed kind added and removed from the header with one undo step each | newly exercises the kind (no edit expected) |
+| `crates/enth-ui/tests/add_module.rs:166-185` | every listed kind added and removed from the header with one undo step each | newly exercises the kind (no edit expected: the card title each kind gets is already in the test's table, `add_module.rs:115-163`) |
 | `crates/enth-ui/tests/experimental.rs:353-357`, `401`, `448-486`, `487-501` | adds `modal` from the submenu; hovers `width` in a full section; adds `attack` and `grain` from it; the two menu snapshots (hovering `glottis`) | re-point each to a kind still hidden; re-render `experimental_menu_off.png` and `experimental_menu_on.png` |
 | `crates/enth-ui/src/editor/cards/bodies.rs:142-167`, `crates/enth-ui/tests/bodies.rs:831-976` | every kind with a card body (`spectrum`, `pad`, `partials`, `modal`, `attack`, `grain`) is hidden, in no lesson and no generated patch | rewrite for a listed body kind (section 5) |
 | F8 guard tests: `crates/enth-ui/tests/guards.rs:80-200`, `crates/enth-session/tests/game.rs:2373-2590`, `crates/enth-session/tests/learn.rs:1201-1300`, `crates/enth-session/src/frozen.rs:184-200`, `crates/enth-plugin/src/tests_game.rs:538` | use `pad` (and `glottis`) as the hidden kind a round or a lesson refuses | re-point to a kind still hidden when `pad` or `glottis` is listed; when the last kind is listed the guard has nothing to refuse and these tests need a test-only answer (section 7) |
@@ -221,7 +224,7 @@ from [section 5](#5-the-kinds). One commit, gated as a whole.
    after `"ladder"` in the listed one (50-53), and turn line 118 around (`vocl` now suggests `vocal`); rename the test
    at 94. Accept the six snapshot diffs listed in section 1 after reading them.
 5. **The editor.** `crates/enth-ui/src/editor/experimental.rs`: delete the `K::Vocal` arm (52-54) and add `| K::Vocal`
-   to the `None` arm (87-105); in its test, `[6, 3, 4, 1]` → `[6, 2, 4, 1]` (148) and the comment above it.
+   to the `None` arm (88-105); in its test, `[6, 3, 4, 1]` → `[6, 2, 4, 1]` (148) and the comment above it.
    `crates/enth-ui/src/editor/add_module.rs:713-718`: `[3, 5, 7, 3]` → `[3, 6, 7, 3]`, and the doc at 700-701.
    Re-render `experimental_menu_off.png` and `experimental_menu_on.png` (`crates/enth-ui/tests/experimental.rs:488-501`)
    under lavapipe and look at both. The comment at `crates/enth-ui/tests/add_module.rs:137`.
@@ -237,7 +240,7 @@ from [section 5](#5-the-kinds). One commit, gated as a whole.
    ([agent-evals.md](agent-evals.md) lines 3-7); `cargo xtask agent-eval audit`.
 9. **Docs.** [dsp/vocal.md](dsp/vocal.md) (status line 3, "Behaviour other lanes must know" 129-136, "Listing it"
    152-154); [dsp/catalogue.md](dsp/catalogue.md) (move its table to the listed part with `print_markdown`,
-   `crates/enth-patch/tests/catalogue.rs:344-369`); [editor.md](editor.md) line 481 (the Experimental list);
+   `crates/enth-patch/tests/catalogue.rs:344-369`); [editor.md](editor.md) line 482 (the Experimental list);
    [README.md](README.md) line 5 and its `dsp/` per-kind row; [dsp/cost.md](dsp/cost.md) line 68 (the marker); the status table in
    `crates/enth-engine/src/modules/mod.rs:40`; this page's [verdicts](#verdicts).
 10. **Not needed for `vocal`:** a mask rule (it has one), a family link (it has one), a card-body test change, a guard
@@ -279,7 +282,7 @@ have the commands and the measurements.
 - **Kit:** `content/kits/wid/` (`width-before`, `width-after`; README lines 20-32: the mid, the side, the side below
   150 Hz unmatched).
 - **So far:** impressions of the width pair and the sends "as a chain" (backlog line 33). In all seven starters
-  (each starter's `fx`: `width1`, `reverb_send1`, `delay_send1`, `safety1`; [editor.md](editor.md) line 482).
+  (each starter's `fx`: `width1`, `reverb_send1`, `delay_send1`, `safety1`; [editor.md](editor.md) line 483).
 - **Judge:** whether the mid of the two is the same, whether the side's low end is gone and the highs as wide; whether
   `stereoize` at high settings smears transients (`dsp/width.md` line 97 asks for that judgment).
 - **Risks:** no `mix` (rule 4's exception: WID's decision 1, a blend would notch at the crossover); its parameters are
@@ -522,6 +525,8 @@ have the commands and the measurements.
 - `delay_send` has no comparison kit (section 5).
 - `safety` has no golden case of its own (`tests/golden/tests/resume.rs:14`).
 - `crates/enth-challenge/tests/reserved_kinds.rs:11-13` weakens as kinds are listed (section 1).
+- [editor.md](editor.md) line 482 names the submenu's sources, voice effects and effects but not its one modulator,
+  `lag` (the submenu's counts are `[6, 3, 4, 1]`, `experimental.rs:148`).
 
 ## Verdicts
 
@@ -533,7 +538,9 @@ Filled by the coordinator from the listeners' reports (the checklist's form). Em
 
 ## How this page was checked
 
-Every `file:line` was read at `f314d264` in this worktree; the search in section 1 was rerun before the commit. The
+Every `file:line` was read at `f314d264` in this worktree; the search in section 1 was rerun before the commit. After
+merging main at `58c82ffe`, every cited file that main had changed (`docs/editor.md`, `docs/design.md`,
+`crates/enth-patch/src/file/mod.rs`) was read again and the moved lines re-pointed. The
 row sizes and codings in section 3 were read from `crates/enth-patch/tests/snapshots/catalogue__reserved_kinds.snap`
 and checked against the conventions of `OSC_V1` and `LFO_V1`; the `VOCAL_V1` block was compared with
 `catalogue/vocal.rs` by hand. Nothing was built or run for this page except the checklist's `delay_send` ops, applied
