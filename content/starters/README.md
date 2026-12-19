@@ -52,8 +52,8 @@ content/starters/sung-lead.patch.json` (the notes the take sings, for example fr
 
 **Pitch bend range.** The plugin reads MIDI pitch bend with its instance's range (2 semitones unless the instance's
 state, its MIDI menu or an RPN 0 message sets another). A patch may propose one (`"bend_range"`, lane BND,
-ADR-0009 B), which the instance takes when the patch is loaded from the preset browser or by `enth rpp apply`, and
-never when a project opens. **`bent-bass` proposes 12** (an octave each way: the wheel's full throw is an octave
+ADR-0009 B), which the instance takes when the patch is loaded from the preset browser or by `enth rpp apply` (and
+`enth rpp audition` renders a candidate at it), and never when a project opens. **`bent-bass` proposes 12** (an octave each way: the wheel's full throw is an octave
 drop or rise; the demo's 2-semitone scoops use a sixth of it), because it is the patch made for bends; the others
 propose none and play at the instance's range, 2 by default (their bends are vibrato and small scoops, which need the
 wheel's finer steps at a narrow range). The demos read their bends at 2, except the bass's at 12 (`bend_range` in the performance): a

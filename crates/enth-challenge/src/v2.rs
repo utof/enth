@@ -128,7 +128,7 @@ impl fmt::Display for Touch {
 /// | `Move`, `SetLabel` | the module |
 /// | `SetAmpEnv` | the new amplitude envelope and the old one |
 /// | `SetSlot` | the slot's new target and its old one (a slot lets the host move a parameter) |
-/// | `SetMeta` | nothing |
+/// | `SetMeta`, `SetBendRange` | nothing (neither changes the sound: no render reads a proposed bend range) |
 ///
 /// One table for every lock check (F1l review M1): [`Challenge::validate`] refuses a lock on anything the target's
 /// edits touch, lane SL's session refuses an edit that touches a lock, and lane LM's player picks Show's op and the
@@ -181,7 +181,7 @@ pub fn touches(before: &Patch, op: &Op) -> Option<Vec<Touch>> {
             out.extend(addr.iter().cloned().map(Touch::Param));
             out.extend(before.slots[slot.get()].iter().cloned().map(Touch::Param));
         }
-        Op::SetMeta { .. } => {}
+        Op::SetMeta { .. } | Op::SetBendRange { .. } => {}
         _ => return None,
     }
     Some(out)
@@ -2008,6 +2008,30 @@ mod tests {
             ScorerId::COMBINED_V1,
             ScorerId::TIME_V1,
         )
+    }
+
+    /// Lane BND's follow-up 3 (2026-12-19): a proposed bend range never changes the sound (no render reads it), so it
+    /// touches nothing, as `meta` does, and a locked step lets it through. Before, `touches` did not know it (`None`:
+    /// refused while anything is locked).
+    #[test]
+    fn a_proposed_bend_range_touches_nothing_like_meta() {
+        let p = starter();
+        for semitones in [Some(12), Some(0), None] {
+            assert_eq!(
+                touches(&p, &Op::SetBendRange { semitones }),
+                Some(Vec::new()),
+                "{semitones:?}"
+            );
+        }
+        assert_eq!(
+            touches(
+                &p,
+                &Op::SetMeta {
+                    meta: enth_patch::PatchMeta::default()
+                }
+            ),
+            Some(Vec::new())
+        );
     }
 
     // -------------------------------------------------------------------------------------------------------------
