@@ -909,6 +909,13 @@ pub fn run(a: &Args) -> Res {
                     if prepared.unsoloed == 1 { " is" } else { "s are" }
                 ));
             }
+            if prepared.undefeated > 0 {
+                notes.push(format!(
+                    "{} other track{} solo defeat on in the project (a return, click or guide track plays through any solo): the synth and track renders clear it, so only the instance's track is heard there; the mix plays it as the project does",
+                    prepared.undefeated,
+                    if prepared.undefeated == 1 { " has" } else { "s have" }
+                ));
+            }
         }
         sources_out.push(describe(s, &prepared, inst));
         kept_sources.push(s);
