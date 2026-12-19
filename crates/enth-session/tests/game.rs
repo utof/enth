@@ -2620,3 +2620,57 @@ fn f9_the_patch_generation_moves_on_with_every_whole_patch_replacement() {
     s.game_end(EndChoice::Restore).unwrap();
     moved_on(&s, &mut seen, "the restore");
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review 8, F2: a refused host load ends with the round, whatever the end
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A host load refused mid-round, then the round ended with Keep: the patch kept is the round's, so the saves write
+/// it with no `patch_unloaded` flag, and a reopen loads it (before, every save until an edit wrote the agent's refused
+/// text and a stale flag, and a reopen with no round live loaded that text in place of the kept patch).
+#[test]
+fn f2_keep_after_a_refused_load_saves_the_kept_patch() {
+    let mut s = mid_round();
+    drain(&mut s);
+    let round = s.patch().to_json();
+    let mut host = s.save(None);
+    host.patch = with_pad(custom_patch()).to_json();
+    assert_eq!(s.load(&host).errors[0].code(), REFUSED);
+    s.game_end(EndChoice::Keep).unwrap();
+    assert_eq!(s.round(), None);
+    assert_eq!(s.patch().to_json(), round, "Keep keeps the round's patch");
+    assert!(!s.status().patch_unloaded, "the editor's line goes");
+    let saved = s.save(None);
+    assert_eq!(saved.patch, round, "the kept patch, not the refused text");
+    assert!(!saved.instance.contains("patch_unloaded"), "{}", saved.instance);
+    let mut t = Session::default();
+    assert_eq!(t.load(&saved).errors, []);
+    assert_eq!(t.patch().to_json(), round, "a reopen loads the kept patch");
+    assert!(!holds_hidden(t.patch()));
+}
+
+/// After Keep (above), the next round stashes the kept patch, so its Restore gives that back, not the refused text.
+#[test]
+fn f2_the_next_round_after_keep_restores_the_kept_patch() {
+    let mut s = mid_round();
+    drain(&mut s);
+    let round = s.patch().to_json();
+    let mut host = s.save(None);
+    host.patch = with_pad(custom_patch()).to_json();
+    assert_eq!(s.load(&host).errors[0].code(), REFUSED);
+    s.game_end(EndChoice::Keep).unwrap();
+    play(&mut s, 50_000);
+    drain(&mut s);
+    assert_eq!(
+        s.game_record().unwrap().stash.as_deref(),
+        Some(round.as_str()),
+        "the kept patch is stashed"
+    );
+    s.game_end(EndChoice::Restore).unwrap();
+    assert_eq!(
+        s.patch().to_json(),
+        round,
+        "Restore brings back the patch that played before the round"
+    );
+    assert!(!holds_hidden(s.patch()));
+}

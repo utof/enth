@@ -1316,6 +1316,30 @@ fn f8_a_lesson_restoring_an_unread_stash_after_a_refused_load_is_a_stand_in_agai
     assert_eq!(s.save_patch(None), unread);
 }
 
+/// Review 8, F2: a host load refused in a lesson ends with the lesson, whatever the choice. After Keep the step's patch
+/// is saved with no `patch_unloaded` flag (before, every save until an edit wrote the refused text and a stale flag).
+#[test]
+fn f2_keep_after_a_refused_load_in_a_lesson_saves_the_kept_patch() {
+    let (mut s, _log) = started(three_steps());
+    let step = s.patch().to_json();
+    let pad = Op::AddModule {
+        at: at(Section::Generators, s.patch().generators.len()),
+        module: ModuleInstance::new(id("pad1"), ModuleKind::Pad),
+    };
+    let mut host = s.save(None);
+    let mut with_pad = s.patch().clone();
+    apply_all(&mut with_pad, &[pad]).unwrap();
+    host.patch = with_pad.to_json();
+    assert_eq!(s.load(&host).errors[0].code(), "experimental_refused");
+    s.learn_end(EndChoice::Keep).unwrap();
+    assert!(s.lesson().is_none());
+    assert_eq!(s.patch().to_json(), step, "Keep keeps the step's patch");
+    assert!(!s.status().patch_unloaded);
+    let saved = s.save(None);
+    assert_eq!(saved.patch, step, "the kept patch, not the refused text");
+    assert!(!saved.instance.contains("patch_unloaded"), "{}", saved.instance);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The saved state
 // ---------------------------------------------------------------------------------------------------------------

@@ -2006,6 +2006,9 @@ impl LearnEdit for Session {
         }
         self.learn.reset();
         self.learn.dirty();
+        // A host load the lesson refused ends with it, whatever the choice (review 8, F2): Keep keeps the step's patch,
+        // so the next save writes it with no `patch_unloaded` flag.
+        self.drop_refused_load();
         if choice == EndChoice::Restore
             && let Some(text) = stash
         {

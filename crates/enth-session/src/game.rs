@@ -2325,9 +2325,13 @@ impl Session {
     /// End the live round, if any, for `why`: log it if it was played, cancel its jobs, switch A/B off and forget
     /// its transient state. Takes only the round from the `game` object (its other fields stay). Returns the record
     /// (with the stash) and the player's stashed history.
+    ///
+    /// A host load the round refused ([`crate::frozen`]) ends with it, whatever the end (review 8, F2): Keep keeps the
+    /// round's patch, so the next save writes that patch with no `patch_unloaded` flag, and a later round stashes it.
     pub(crate) fn game_close(&mut self, why: EndedBy) -> Option<(RoundRecord, Option<History>)> {
         let record = self.instance.game.as_mut()?.round.take()?;
         self.put_round(None);
+        self.drop_refused_load();
         if record.played() {
             let entry = self.log_entry(&record, LogEvent::End, Some(why));
             self.game.requests.push(GameRequest::Log(Box::new(entry)));
