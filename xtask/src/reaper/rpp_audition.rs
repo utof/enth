@@ -313,7 +313,7 @@ pub(super) fn run(
     report.add(
         &scope,
         "audition-ran",
-        code == 0 && v["schema"] == "enth.rpp-audition/3",
+        code == 0 && v["schema"] == "enth.rpp-audition/4",
         format!("exit {code} {} {}", v["error"], v["message"]),
     );
     if code != 0 {

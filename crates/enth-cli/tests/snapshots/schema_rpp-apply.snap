@@ -1,6 +1,5 @@
 ---
 source: crates/enth-cli/tests/schemas.rs
-assertion_line: 36
 expression: v
 ---
 {
@@ -71,6 +70,17 @@ expression: v
           "minimum": 0,
           "type": "integer"
         },
+        "midi": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RppMidiOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its MIDI input settings, from its saved state (the editor's MIDI menu), when they are not the defaults (a bend\nof ±2 semitones, MPE off); left out at the defaults (lane FXE, 2026-12-19, A3 of the fourth review: additive\nwithin version 2, so no existing output changed)."
+        },
         "offline": {
           "description": "Offline in REAPER.",
           "type": "boolean"
@@ -81,6 +91,17 @@ expression: v
             "string",
             "null"
           ]
+        },
+        "patch_unloaded": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RppUnloadedOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The plugin's flag in its saved state that the stored patch did not load (lane FXA): when the project was saved,\nthe instance played its init patch, not this one; with the code `experimental_refused` (lane FXC), a Recreate\nround or a lesson open in it refused the patch (a hidden module kind) and the round's or lesson's patch played. Left out when absent, which is whenever the patch loaded\n(lane FXE, 2026-12-19, additive within version 2). A load decides afresh, so a newer plugin build may load it."
         },
         "track": {
           "description": "Its track's name (empty when the track has none).",
@@ -135,6 +156,97 @@ expression: v
         "first",
         "before",
         "after"
+      ],
+      "type": "object"
+    },
+    "RppMidiOut": {
+      "additionalProperties": false,
+      "description": "An instance's MIDI input settings (lane FXE, A3 of the fourth review).",
+      "properties": {
+        "bend_range": {
+          "description": "What a full MIDI pitch bend means, in semitones (0 to 96; 2 when never set; 0 ignores bends).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mpe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RppMpeOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its MPE layout when MPE is on, else left out."
+        }
+      },
+      "required": [
+        "bend_range"
+      ],
+      "type": "object"
+    },
+    "RppMpeOut": {
+      "additionalProperties": false,
+      "description": "An MPE layout: the member channels of each zone (MPE 1.0 section 2), 0 for no such zone.",
+      "properties": {
+        "lower": {
+          "description": "The lower zone's (master channel 1, members from channel 2 up).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upper": {
+          "description": "The upper zone's (master channel 16, members from channel 15 down).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "RppUnloadedOut": {
+      "additionalProperties": false,
+      "description": "The plugin's flag that the stored patch did not load (`enth.plugin-state/1`'s `patch_unloaded`), as saved.",
+      "properties": {
+        "code": {
+          "description": "The decode error's code (`unknown_kind`, `bad_json`, …), or `experimental_refused`.",
+          "type": "string"
+        },
+        "engine": {
+          "description": "The engine version of the plugin build that saved it.",
+          "type": "string"
+        },
+        "error": {
+          "description": "Why, in the plugin's words.",
+          "type": "string"
+        },
+        "hint": {
+          "description": "What to do about it, in the plugin's words.",
+          "type": "string"
+        },
+        "kinds": {
+          "description": "How many module kinds that build knows (kinds are only ever appended), or null when the flag does not say.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "error",
+        "hint",
+        "engine"
       ],
       "type": "object"
     }

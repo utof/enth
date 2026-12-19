@@ -280,3 +280,32 @@ fn refusals() {
         (4, "silent_window".to_owned())
     );
 }
+
+/// D1 (fourth review, 2026-12-15): without `--frame-length`, a file longer than any single cycle (a wavetable of four
+/// 2048-sample frames) is refused with the frame-length hint, never read as one period of 0.17 s; `--frame-length`
+/// the file's own length still reads it whole, on purpose.
+#[test]
+fn a_frame_set_without_a_frame_length_is_refused() {
+    let s = Scratch::new("cycle_long");
+    let mut table = Vec::new();
+    for k in 1..=4 {
+        table.extend(wave(2048, &[(k, 1.0, 0.0)]));
+    }
+    let f = s.path("table.wav");
+    write_wav(&f, 48_000, &[table]);
+    let o = run(&["spectrum", &f, "--cycle"]);
+    let e: ErrorOut = round_trip(&o);
+    assert_eq!((o.code, e.error.as_str()), (3, "bad_cycle"), "{}", o.stdout);
+    assert!(e.hint.contains("--frame-length 2048"), "{}", e.hint);
+    assert!(e.message.contains("8192"), "{}", e.message);
+    // Asked for: one period of the whole file.
+    let whole = cycle(&[&f, "--frame-length", "8192"]);
+    assert_eq!((whole.source.frames, whole.source.frame_length), (1, 8192));
+    // A frame of it, as the hint says.
+    let one = cycle(&[&f, "--frame-length", "2048", "--frame", "2"]);
+    assert_eq!(one.list, "off 0");
+    // A single cycle of 4096 samples (an 11.7 Hz period at 48 kHz) still reads as one.
+    let long = s.path("long.wav");
+    write_wav(&long, 48_000, &[saw(4096, 8)]);
+    assert_eq!(cycle(&[&long]).source.frames, 1);
+}

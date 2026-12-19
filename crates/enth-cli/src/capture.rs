@@ -18,13 +18,14 @@
 //! through other tracks, a send's channel filter and remap applied in order); muted items, muted events, muted sends
 //! and sends with MIDI off give nothing. An item plays its notes from its start to its end (a note still held at the
 //! end is released there); a CC or bend before its start (its take offset) is chased to its start when the item
-//! chases. Items read by two routes give their notes twice, as REAPER does, and are reported.
+//! chases. Items read by two routes give their notes twice, as REAPER does, and are reported. The controllers of an
+//! item that ended at or before the window's start do not carry into it (`not_chased`, C2 of the fourth review).
 //!
 //! **Automation.** Each macro envelope becomes `macroN` moves: straight segments as ramps and square ones as jumps
 //! (exact), curved segments through REAPER's own samples every 5 ms (`Envelope_Evaluate`), and the value at the
 //! window's start first. Slot and other parameter envelopes are reported, not carried (a performance has no slots).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use enth_patch::{MacroIndex, ModSource, Patch};
 use enth_render::{Controller, DEFAULT_SEED};
@@ -282,6 +283,102 @@ fn item_events(item: &CaptureItem, route: &Route) -> (Vec<phrase::Event>, usize)
     (out, before)
 }
 
+/// One item's events read as source `source`, its notes still held at its end released there.
+fn read_item(phrase: &mut Phrase, source: usize, events: Vec<phrase::Event>, end_s: f64) {
+    phrase.read(source, events);
+    for s in phrase.spans.iter_mut().filter(|s| s.source == source) {
+        if s.off.is_none_or(|off| off > end_s) {
+            s.off = Some(end_s);
+        }
+    }
+}
+
+/// A controller event: a CC, a bend, channel or key pressure (what a window's start chases).
+fn is_controller(e: &phrase::Event) -> bool {
+    matches!(
+        e.kind,
+        Kind::Cc { .. }
+            | Kind::Bend { .. }
+            | Kind::ChannelPressure { .. }
+            | Kind::KeyPressure { .. }
+    )
+}
+
+/// The lanes of `a` and `b` (each channel's, or each key's) whose values at `t` differ, a missing lane at `rest`, in
+/// words (`name`).
+fn differ<K: Ord + Copy>(
+    a: &BTreeMap<K, Vec<phrase::Change>>,
+    b: &BTreeMap<K, Vec<phrase::Change>>,
+    t: f64,
+    rest: (u16, f32),
+    name: impl Fn(K) -> String,
+    out: &mut Vec<String>,
+) {
+    let keys: BTreeSet<K> = a.keys().chain(b.keys()).copied().collect();
+    for k in keys {
+        let at = |m: &BTreeMap<K, Vec<phrase::Change>>| {
+            m.get(&k).map_or((rest.0, rest.1.to_bits()), |lane| {
+                let range = lane
+                    .iter()
+                    .rev()
+                    .find(|c| c.t <= t)
+                    .map_or(rest.1, |c| c.range);
+                (phrase::value_at(lane, t, rest.0), range.to_bits())
+            })
+        };
+        if at(a) != at(b) {
+            out.push(name(k));
+        }
+    }
+}
+
+/// The controller lanes whose values at `t` differ between two readings (`was`, `now`), in words: `the bend on
+/// channel 1` (its value or its range), `pressure on channel 2`, `CC 74 on channel 1`, `key 60's pressure on channel
+/// 1`, `the mod wheel`. `range` is the instance's bend range.
+fn left_behind(was: &Phrase, now: &Phrase, t: f64, range: f32) -> Vec<String> {
+    let mut out = Vec::new();
+    differ(
+        &was.bends,
+        &now.bends,
+        t,
+        (8192, range),
+        |c| format!("the bend on channel {}", c + 1),
+        &mut out,
+    );
+    differ(
+        &was.pressure,
+        &now.pressure,
+        t,
+        (0, 0.0),
+        |c| format!("pressure on channel {}", c + 1),
+        &mut out,
+    );
+    differ(
+        &was.timbre,
+        &now.timbre,
+        t,
+        (64, 0.0),
+        |c| format!("CC 74 on channel {}", c + 1),
+        &mut out,
+    );
+    differ(
+        &was.key_pressure,
+        &now.key_pressure,
+        t,
+        (0, 0.0),
+        |(c, k)| format!("key {k}'s pressure on channel {}", c + 1),
+        &mut out,
+    );
+    let wheel = |p: &Phrase| {
+        let lane: Vec<phrase::Change> = p.wheel.iter().map(|(c, _)| *c).collect();
+        phrase::value_at(&lane, t, 0)
+    };
+    if wheel(was) != wheel(now) {
+        out.push("the mod wheel".to_owned());
+    }
+    out
+}
+
 /// `kind` on the channel the route delivers it to, or `None` when a send filters it out (non-channel events pass).
 fn rechannel(kind: Kind, route: &Route) -> Option<Kind> {
     let ch = |c: u8| route.channel(c);
@@ -494,6 +591,8 @@ pub fn read(
     let all_routes = routes(&cap.sends, inst_track);
     let mut phrase = Phrase::default();
     let mut sources: Vec<(usize, usize)> = Vec::new(); // (route, item index in its track's list)
+    // Each source's events and its item's end, to read again without what the window does not chase (C2).
+    let mut read: Vec<(Vec<phrase::Event>, f64)> = Vec::new();
     let mut before_item = 0;
     let mut reads: BTreeMap<usize, usize> = BTreeMap::new();
     for (ri, route) in all_routes.iter().enumerate() {
@@ -509,13 +608,8 @@ pub fn read(
             before_item += before;
             let source = sources.len();
             sources.push((ri, ii));
-            phrase.read(source, events);
-            // A note still held at the item's end is released there.
-            for s in phrase.spans.iter_mut().filter(|s| s.source == source) {
-                if s.off.is_none_or(|off| off > item.end_s) {
-                    s.off = Some(item.end_s);
-                }
-            }
+            read_item(&mut phrase, source, events.clone(), item.end_s);
+            read.push((events, item.end_s));
             if item.ignores_tempo {
                 unrep.push(un(
                     "ignores_tempo",
@@ -560,8 +654,73 @@ pub fn read(
     // The window: from the earliest note-on still sounding at the span's start, to the span's end.
     let sounding =
         |s: &phrase::Span| s.on < span.start_s && s.off.is_none_or(|off| off > span.start_s);
+    let mut window_start = phrase
+        .spans
+        .iter()
+        .filter(|s| sounding(s))
+        .map(|s| s.on)
+        .fold(span.start_s, f64::min);
+    // C2 (fourth review): the controllers of an item that ended at or before the window's start are not chased into
+    // it. REAPER chases a controller at a playback or render start only from the items playing there (as each item's
+    // own chase, `item_events`; the review's reading of REAPER, not measured in the harness), a render loads the
+    // plugin fresh, and the plugin centres every channel's bend, pressure and CC 74 when the transport starts
+    // (`enth-plugin`'s `process.rs`), so the window starts those lanes at rest. Read again without them, and say
+    // what was left behind.
+    let ended: Vec<usize> = read
+        .iter()
+        .enumerate()
+        .filter(|(_, (events, end))| *end <= window_start && events.iter().any(is_controller))
+        .map(|(source, _)| source)
+        .collect();
+    if !ended.is_empty() {
+        let mut again = Phrase::default();
+        for (source, (events, end)) in read.iter().enumerate() {
+            let events: Vec<phrase::Event> = if ended.contains(&source) {
+                events
+                    .iter()
+                    .filter(|e| !is_controller(e))
+                    .copied()
+                    .collect()
+            } else {
+                events.clone()
+            };
+            read_item(&mut again, source, events, *end);
+        }
+        again.finish(bend_range.max(0.0), saved_mpe(&cap.state.enth));
+        let left = left_behind(&phrase, &again, window_start, bend_range as f32);
+        if !left.is_empty() {
+            let items: Vec<String> = ended
+                .iter()
+                .map(|&s| {
+                    let (ri, ii) = sources[s];
+                    let track = all_routes[ri].track;
+                    let item = track_of(track).map(|t| &t.items[ii]);
+                    format!(
+                        "track {track} item {} (ended at {} s)",
+                        item.map_or(0, |i| i.index),
+                        item.map_or(0.0, |i| i.end_s)
+                    )
+                })
+                .collect();
+            unrep.push(un(
+                "not_chased",
+                format!(
+                    "{} left {} away from where the window starts it ({window_start} s): REAPER chases controllers at a playback or render start only from the items playing there, so the performance starts {} at the instance's rest, as a render from the window's start does; played through from before, the plugin would keep the old value until the transport stops (a start centres the bend, pressure and CC 74)",
+                    items.join(", "),
+                    left.join(", "),
+                    if left.len() == 1 { "it" } else { "them" }
+                ),
+            ));
+        }
+        phrase = again;
+        window_start = phrase
+            .spans
+            .iter()
+            .filter(|s| sounding(s))
+            .map(|s| s.on)
+            .fold(span.start_s, f64::min);
+    }
     let held: Vec<&phrase::Span> = phrase.spans.iter().filter(|s| sounding(s)).collect();
-    let window_start = held.iter().map(|s| s.on).fold(span.start_s, f64::min);
     let lead_in_s = span.start_s - window_start;
     let dur_s = span.end_s - window_start;
     if dur_s > MAX_DUR_S {

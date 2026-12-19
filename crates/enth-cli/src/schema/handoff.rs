@@ -140,6 +140,17 @@ pub struct RppInstanceOut {
     pub bypassed: bool,
     /// Offline in REAPER.
     pub offline: bool,
+    /// Its MIDI input settings, from its saved state (the editor's MIDI menu), when they are not the defaults (a bend
+    /// of ±2 semitones, MPE off); left out at the defaults (lane FXE, 2026-12-19, A3 of the fourth review: additive
+    /// within version 2, so no existing output changed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi: Option<RppMidiOut>,
+    /// The plugin's flag in its saved state that the stored patch did not load (lane FXA): when the project was saved,
+    /// the instance played its init patch, not this one; with the code `experimental_refused` (lane FXC), a Recreate
+    /// round or a lesson open in it refused the patch (a hidden module kind) and the round's or lesson's patch played. Left out when absent, which is whenever the patch loaded
+    /// (lane FXE, 2026-12-19, additive within version 2). A load decides afresh, so a newer plugin build may load it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch_unloaded: Option<RppUnloadedOut>,
     /// The parameters its automation envelopes drive, as the project names them (`0:macro_1`, …): they keep
     /// playing over whatever patch is written.
     pub envelopes: Vec<String>,
@@ -153,6 +164,43 @@ pub struct RppInstanceOut {
     /// Its patch's fingerprint (`fp2:` and 16 hex digits: FNV-1a 64 of the saved patch with the `host_driven` values
     /// as `null`): give it to `enth rpp apply --fingerprint`.
     pub fingerprint: String,
+}
+
+/// An instance's MIDI input settings (lane FXE, A3 of the fourth review).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RppMidiOut {
+    /// What a full MIDI pitch bend means, in semitones (0 to 96; 2 when never set; 0 ignores bends).
+    pub bend_range: u8,
+    /// Its MPE layout when MPE is on, else left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mpe: Option<RppMpeOut>,
+}
+
+/// An MPE layout: the member channels of each zone (MPE 1.0 section 2), 0 for no such zone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RppMpeOut {
+    /// The lower zone's (master channel 1, members from channel 2 up).
+    pub lower: u8,
+    /// The upper zone's (master channel 16, members from channel 15 down).
+    pub upper: u8,
+}
+
+/// The plugin's flag that the stored patch did not load (`enth.plugin-state/1`'s `patch_unloaded`), as saved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RppUnloadedOut {
+    /// The decode error's code (`unknown_kind`, `bad_json`, …), or `experimental_refused`.
+    pub code: String,
+    /// Why, in the plugin's words.
+    pub error: String,
+    /// What to do about it, in the plugin's words.
+    pub hint: String,
+    /// The engine version of the plugin build that saved it.
+    pub engine: String,
+    /// How many module kinds that build knows (kinds are only ever appended), or null when the flag does not say.
+    pub kinds: Option<usize>,
 }
 
 /// `enth.rpp-list/2`: the enth instances in a REAPER project.
