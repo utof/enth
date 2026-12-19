@@ -6,10 +6,12 @@ mod common;
 
 use enth_challenge::ear::{EarSpec, params};
 use enth_challenge::{Challenge, SpecPreset};
+use enth_patch::model::{ModuleInstance, Section};
+use enth_patch::{ModuleKind, Op, Patch, Position, apply_all};
 use enth_session::Session;
 use enth_session::game::{EndChoice, GameEdit, GameError, JobKind, RoundOrigin, RoundSource};
 
-use common::init_patch;
+use common::{custom_patch, id, init_patch};
 
 fn dial(index: u8) -> Challenge {
     let spec = EarSpec {
@@ -74,4 +76,63 @@ fn a_match_it_round_never_takes_over_the_players_round() {
     s.game_end(EndChoice::Restore).unwrap();
     s.ear_match_start(dial(0)).unwrap();
     assert!(s.ear_match_live());
+}
+
+/// A `pad` (a hidden kind) as the last generator of `patch`.
+fn add_pad(patch: &Patch) -> Op {
+    Op::AddModule {
+        at: Position {
+            section: Section::Generators,
+            index: patch.generators.len(),
+        },
+        module: ModuleInstance::new(id("pad1"), ModuleKind::Pad),
+    }
+}
+
+fn holds_hidden(patch: &Patch) -> bool {
+    patch.modules().any(|(_, m)| m.kind.is_hidden())
+}
+
+/// Lane EAR (EUF's Dial it in meeting lane FXC, review 2 F8): a Match-it round is a Recreate round, so the session's
+/// guard holds in it as in any round. Its patches come from the frozen parameter generator, which knows only the listed
+/// kinds; while it is live no preset holding a hidden kind loads, no module of one is added, and a host state holding
+/// one is refused with its text kept; once it has ended, the preset loads.
+#[test]
+fn a_match_it_round_keeps_hidden_kinds_out_as_any_round_does() {
+    const REFUSED: &str = "experimental_refused";
+    assert!(!holds_hidden(&params::base()), "the generator's base");
+    let mut pad = custom_patch();
+    let op = add_pad(&pad);
+    apply_all(&mut pad, &[op]).unwrap();
+    let mut s = Session::new(init_patch());
+    s.ear_match_start(dial(0)).unwrap();
+    assert!(s.frozen(), "a Match-it round is live");
+    let err = s.load_preset(&pad, None).expect_err("refused in a round");
+    assert_eq!(err.code(), REFUSED);
+    assert!(err.hint().contains("pad"), "{}", err.hint());
+    let err = s
+        .edit(vec![add_pad(s.patch())], None)
+        .expect_err("refused in a round");
+    assert_eq!(err.code(), REFUSED);
+    assert!(!holds_hidden(s.patch()));
+    // Ended, the round brings the player's patch back, and the preset loads.
+    s.ear_match_end();
+    assert!(!s.frozen());
+    assert!(s.load_preset(&pad, None).unwrap().changed);
+    assert!(holds_hidden(s.patch()));
+    // A host state holding one, in the next Match-it round: refused, the host's text kept, the round goes on.
+    s.ear_match_start(dial(1)).unwrap();
+    let mut host = s.save(None);
+    host.patch = pad.to_json();
+    let report = s.load(&host);
+    assert_eq!(
+        report
+            .errors
+            .iter()
+            .map(enth_session::StateError::code)
+            .collect::<Vec<_>>(),
+        [REFUSED]
+    );
+    assert!(s.status().patch_unloaded, "the host's text is kept");
+    assert!(s.ear_match_live(), "the round goes on");
 }
