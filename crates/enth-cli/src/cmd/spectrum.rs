@@ -95,9 +95,10 @@ pub struct Args {
     /// a T60.
     #[arg(long, value_name = "TIME", requires = "partials")]
     pub decay_at: Option<String>,
-    /// Read the whole file as one period of a wave (a single-cycle file), or with `--frame-length` one frame of a frame
-    /// set (a wavetable file): harmonics 1 to 24 by an exact DFT of the period, no pitch to detect, no window (lane
-    /// TEX). The output is `enth.spectrum-cycle/1`, which also says what a list cannot hold.
+    /// Read the whole file as one period of a wave (a single-cycle file, at most 4096 samples), or with
+    /// `--frame-length` one frame of a frame set (a wavetable file): harmonics 1 to 24 by an exact DFT of the period, no
+    /// pitch to detect, no window (lane TEX). The output is `enth.spectrum-cycle/1`, which also says what a list cannot
+    /// hold. A longer file without `--frame-length` is refused (`bad_cycle`).
     #[arg(long, conflicts_with_all = ["window", "note", "hz", "tolerance", "decay_at"])]
     pub cycle: bool,
     /// With `--cycle`: the file is frames of this many samples each (2048 for most wavetable files).
