@@ -59,7 +59,7 @@ expression: v
           ]
         },
         "op": {
-          "description": "The verb (`set`, `add`, `remove`, `move`, `route`, `unroute`, `enable`, `amp_env`, `macro`, `slot`, `label`,\n`meta`).",
+          "description": "The verb (`set`, `add`, `remove`, `move`, `route`, `unroute`, `enable`, `amp_env`, `macro`, `slot`, `label`,\n`meta`, `asset`, `use_asset`, `via`, `bend_range`).",
           "type": "string"
         },
         "target": {

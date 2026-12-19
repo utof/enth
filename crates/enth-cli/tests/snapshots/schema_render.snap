@@ -196,6 +196,13 @@ expression: v
       "format": "double",
       "type": "number"
     },
+    "warnings": {
+      "description": "What this render plays differently from a plugin instance, in words; absent when nothing. Today one case (lane\nBND, ADR-0009 B): the patch proposes a pitch-bend range and the performance bends at another (the render plays\nthe performance's `bend_range`; a plugin that adopted the patch's plays the same MIDI bend over its own).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "wav": {
       "description": "The WAV written.",
       "type": "string"

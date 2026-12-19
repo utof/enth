@@ -913,10 +913,21 @@ fn explain_out(
         ),
     };
     let whole = param.is_none();
+    let mut bend_range = None;
     if let Some(patch) = patch {
         text.push_str(&spectra_paragraph(subject, patch));
         text.push_str(&audio_routes_paragraph(subject, patch));
         text.push_str(&vias_paragraph(subject, patch));
+        bend_range = voice_bend_range(subject, patch);
+        if let Some(r) = bend_range {
+            let _ = writeln!(
+                text,
+                "Pitch bend: this patch proposes that a full MIDI bend means +-{r} semitones (bend_range). The plugin \
+                 adopts it when the patch is loaded as a preset or written into a project by `enth rpp apply`, never \
+                 when a project opens; an RPN 0 in the MIDI, or MPE, still sets its own while it plays. A render reads \
+                 its performance's bend_range (2 unless given), never this."
+            );
+        }
     }
     if let Some(m) = &measured {
         text.push_str(&measured_paragraph(m, whole));
@@ -965,6 +976,18 @@ fn explain_out(
         params,
         text: text.trim_end().to_owned(),
         measured,
+        bend_range,
         hint,
     }
+}
+
+/// The pitch-bend range `patch` proposes (lane BND, ADR-0009 B), when what is explained is the voice or one of its
+/// parameters: the voice plays the notes a bend moves.
+fn voice_bend_range(subject: &Subject, patch: &Patch) -> Option<u8> {
+    let owner = match subject {
+        Subject::Param { owner, .. } | Subject::Whole { owner, .. } => owner,
+    };
+    matches!(owner, Owner::Builtin(Builtin::Voice))
+        .then_some(patch.bend_range)
+        .flatten()
 }

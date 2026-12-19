@@ -536,3 +536,72 @@ fn a_capture_that_makes_no_performance_is_refused() {
         (3, Some("bad_capture"))
     );
 }
+
+/// Lane BND (ADR-0009 B): a capture of an instance whose patch proposes another pitch-bend range than the instance
+/// plays at keeps the range the instance played (its saved state's, else 2), and a note says so; at the same range,
+/// no note.
+#[test]
+fn the_performance_keeps_the_captured_range_when_the_patch_proposes_another() {
+    let s = Scratch::new("from_reaper_bend_range");
+    let mut patch = enth_patch::file::load(PATCH).unwrap().patch;
+    enth_patch::apply(
+        &mut patch,
+        enth_patch::Op::SetBendRange {
+            semitones: Some(12),
+        },
+    )
+    .unwrap();
+    let text = patch.to_json();
+    let events = &[
+        note(1.1, true, 0, 48, 100),
+        json!({ "t": 1.5, "m": [0xE0, 0, 96] }),
+        note(2.5, false, 0, 48, 0),
+    ];
+    let with = |enth: &str| {
+        let mut cap = base(
+            &[track(
+                1,
+                "synth",
+                &[fx(0, "CLAPi: enth (enth)")],
+                &[item(1, 0.0, 3.0, events)],
+            )],
+            &[],
+            &[],
+        );
+        cap["state"]["patch"] = text.clone().into();
+        cap["state"]["fingerprint"] = fingerprint(&text, &[]).into();
+        cap["state"]["enth"] = enth.into();
+        cap
+    };
+    // No saved range: the default, 2; the bend (+1 semitone at 2: 14-bit 12288) reads as +100 cents.
+    let (t, _) = capture(&s, "default.json", &with(""), &[]);
+    assert_eq!((t.bend_range, t.bend_range_from.as_str()), (2.0, "default"));
+    let perf = t.perf.clone().unwrap();
+    assert_eq!(perf.bend_range, None, "the default range is not written");
+    assert!(
+        perf.bend.iter().any(|p| (p.cents - 100.0).abs() < 0.02),
+        "{:?}",
+        perf.bend
+    );
+    assert!(
+        t.notes
+            .iter()
+            .any(|n| n.contains("proposes a pitch-bend range of +-12") && n.contains("+-2")),
+        "{:?}",
+        t.notes
+    );
+    // Saved at 12 (a preset load or `rpp apply` adopted it): read at 12, no note.
+    let (t, _) = capture(
+        &s,
+        "twelve.json",
+        &with(r#"{"schema":"enth.plugin-state/1","midi":{"bend_range":12}}"#),
+        &[],
+    );
+    assert_eq!((t.bend_range, t.bend_range_from.as_str()), (12.0, "state"));
+    assert_eq!(t.perf.unwrap().bend_range, Some(12.0));
+    assert!(
+        !t.notes.iter().any(|n| n.contains("proposes")),
+        "{:?}",
+        t.notes
+    );
+}
