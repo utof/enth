@@ -139,6 +139,12 @@ pub enum Intent {
     Experimental(bool),
 }
 
+/// The sound `module` plays when no other module plays it: what removing the module would leave in the patch unplayed.
+pub(crate) fn orphaned_sound(patch: &Patch, module: &ModuleId) -> Option<enth_patch::AssetId> {
+    let id = patch.assets.uses.get(module)?;
+    (patch.assets.users(id).len() == 1).then_some(*id)
+}
+
 impl Intent {
     /// The patch ops this intent stands for, against `patch` as it is before the intent: empty for gesture edges,
     /// view state, undo and redo (the session's own calls). A depth on a route that does not exist yet inserts it
@@ -279,7 +285,19 @@ impl Intent {
                 },
                 module: ModuleInstance::new(patch.free_id(*kind), *kind),
             }],
-            Intent::RemoveModule(id) => vec![Op::RemoveModule { id: id.clone() }],
+            Intent::RemoveModule(id) => {
+                let mut ops = vec![Op::RemoveModule { id: id.clone() }];
+                // A sound only this module plays leaves the patch with it (review 6, below its bar, lane FXD): the
+                // op keeps the entry by design (the CLI may bind it again), but in the editor nothing could, and it
+                // would count against the patch's cap with no way to remove it. One edit, so one undo puts both back.
+                if let Some(sound) = orphaned_sound(patch, id) {
+                    ops.push(Op::SetAsset {
+                        id: sound,
+                        asset: None,
+                    });
+                }
+                ops
+            }
             Intent::MoveModule { id, index } => match patch.find(id) {
                 Some((from, _)) if from.index != *index => vec![Op::Move {
                     id: id.clone(),
