@@ -1,0 +1,27 @@
+description = "Lane AUT: the slot twin of `phaser-lfo-center`, which CLI = plugin cannot play (it automates an engine address). The same patch with `phaser1.stages` to slot 1 (`slots`), the same notes and the same automation; the plugin plays it as the host's moves of those slots (`[automation]` in `crates/enth-plugin/tests/cli-equal.profile.toml`, whose normalised values give these plain values exactly; xtask's host_render test checks both files against `phaser-lfo-center`). What the automation exercises is in `phaser-lfo-center`'s description."
+sample_rate = 48000
+seconds = 1.5
+
+[source]
+kind = "patch"
+notes = [{ key = 45, velocity = 1.0, on_s = 0.0, off_s = 1.3 }]
+
+automation = [
+    { time_s = 0.7, addr = "phaser1.stages", value = 8.0 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1", polyphony = 8 }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } },
+    { id = "lfo1", kind = "lfo", params = { shape = "sine", rate = 0.9, scope = "global" } },
+]
+fx = [{ id = "phaser1", kind = "phaser", params = { stages = 6, depth = 0, center = 900, feedback = 45 } }]
+routes = [
+    { src = "lfo1", dst = "phaser1.center", depth = 30.0 },
+]
+slots = { 1 = "phaser1.stages" }

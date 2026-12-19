@@ -1,0 +1,26 @@
+description = "Lane AUT: the slot twin of `comp-steps`, which CLI = plugin cannot play (it automates an engine address). The same patch with `comp1.attack` to slot 1, `comp1.release` to slot 2 (`slots`), the same notes and the same automation; the plugin plays it as the host's moves of those slots (`[automation]` in `crates/enth-plugin/tests/cli-equal.profile.toml`, whose normalised values give these plain values exactly; xtask's host_render test checks both files against `comp-steps`). No host value gives every original value exactly, so the twin automates to the nearest plain value a slot reaches: comp1.attack at 0.5003 s is 49.999996 (the original's 50.0); comp1.release at 1.0003 s is 59.999996 (the original's 60.0). What the automation exercises is in `comp-steps`'s description."
+sample_rate = 48000
+seconds = 1.6
+
+[source]
+kind = "patch"
+notes = [
+    { key = 69, velocity = 1.0, on_s = 0.05, off_s = 0.4 },
+    { key = 69, velocity = 1.0, on_s = 0.4, off_s = 1.0 },
+    { key = 73, velocity = 1.0, on_s = 0.4, off_s = 1.0 },
+    { key = 76, velocity = 1.0, on_s = 0.4, off_s = 1.0 },
+    { key = 81, velocity = 1.0, on_s = 0.4, off_s = 1.0 },
+]
+automation = [
+    { time_s = 0.5003, addr = "comp1.attack", value = 49.999996 },
+    { time_s = 1.0003, addr = "comp1.release", value = 59.999996 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1", polyphony = 8 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]
+fx = [{ id = "comp1", kind = "comp", params = { threshold = -24, ratio = 4, knee = 0, attack = 10, release = 200 } }]
+slots = { 1 = "comp1.attack", 2 = "comp1.release" }
