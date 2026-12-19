@@ -24,6 +24,16 @@
 #                                     licenses, sources), golden,
 #                                     host-render and validate on the default plugin (`cargo xtask host-render`,
 #                                     `cargo xtask validate`; see xtask/src/plugin.rs for the default).
+#   scripts/gate.sh preflight <worktree>
+#                                     Not a gate: a lane's own check on its machine before it queues for the lane
+#                                     gate (lane GTW, row 8 of the 2026-12-20 workflow report): fmt, the private-terms
+#                                     check (`scripts/check-private-terms.sh`, with the list ENTH_PRIVATE_TERMS names;
+#                                     without one, its generic rule only), clippy with the default and with all
+#                                     features on the affected crates only, and nextest plus the doctests of the crates
+#                                     the change touches and of those whose tests read a changed file, without their
+#                                     dependants (`cargo xtask affected --touched`). fmt or clippy failures were 4 of
+#                                     the 8 failed gate runs from 12-15 to 12-20, each costing a place in the remote
+#                                     queue. Minutes on the laptop at 2 build jobs; ends with "PREFLIGHT PASSED".
 #
 # Not part of either: `cargo xtask reaper-test` (headless REAPER under Xvfb, a local gate), `cargo xtask bench`
 # (valgrind), `golden --wasm`, and the advisories check (it needs the network; CI runs it as an allowed failure).
@@ -61,13 +71,13 @@ set -Eeuo pipefail
 
 self=$(readlink -f -- "${BASH_SOURCE[0]}")
 usage() {
-  echo "usage: $0 lane|full <worktree>" >&2
+  echo "usage: $0 lane|full|preflight <worktree>" >&2
   exit 2
 }
 mode=${1:-}
 tree=${2:-}
 case "$mode" in
-  lane | full) ;;
+  lane | full | preflight) ;;
   *) usage ;;
 esac
 [ -n "$tree" ] || usage
@@ -195,6 +205,38 @@ test_totals() {
 
 base_args=()
 if [ -n "${ENTH_GATE_BASE:-}" ]; then base_args=(--base "$ENTH_GATE_BASE"); fi
+
+# `gate.sh preflight` (lane GTW, row 8; see the header): lint the affected crates, test the touched ones, and stop.
+if [ "$mode" = preflight ]; then
+  step fmt cargo fmt --all --check
+  step private-terms env ENTH_CHECK_ROOT="$root" scripts/check-private-terms.sh
+  affected=$(cargo xtask affected "${base_args[@]}")
+  touched=$(cargo xtask affected "${base_args[@]}" --touched)
+  if [ -z "$affected" ]; then
+    echo "== no Rust crate is affected by this change: nothing to lint or test"
+  else
+    packages=()
+    for name in $affected; do packages+=(-p "$name"); done
+    echo "== crates to lint (the affected ones): $(paste -sd' ' <<<"$affected")"
+    step clippy cargo clippy --locked --all-targets "${packages[@]}" -- -D warnings
+    step clippy-features cargo clippy --locked --all-targets --all-features "${packages[@]}" -- -D warnings
+    packages=()
+    for name in $touched; do packages+=(-p "$name"); done
+    echo "== crates to test (touched, or reading a changed file; the gate tests their dependants): $(paste -sd' ' <<<"$touched")"
+    if grep -qx enth-cli <<<"$touched"; then need_lua; fi
+    test_step test "${packages[@]}"
+    doc_packages=()
+    for name in $(cargo xtask affected "${base_args[@]}" --touched --libs); do doc_packages+=(-p "$name"); done
+    if [ "${#doc_packages[@]}" -gt 0 ]; then
+      step doctests cargo test --doc --locked "${doc_packages[@]}"
+      test_totals doctests
+    fi
+  fi
+  echo "PREFLIGHT PASSED @ $sha$dirty in $SECONDS s (not a gate: \`scripts/gate.sh lane\` adds layers, the whole" \
+    "workspace's clippy, the cross-target and wasm checks when called for, the dependants' tests, test-features," \
+    "validate and the content checks)"
+  exit 0
+fi
 
 # Cheap checks first, so the first failure comes early.
 step metadata cargo metadata --format-version 1 --locked
