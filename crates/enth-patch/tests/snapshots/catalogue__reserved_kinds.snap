@@ -8598,5 +8598,217 @@ expression: reserved
     "section": "generators",
     "tier": "advanced",
     "time_based": false
+  },
+  {
+    "desc": "Turns a jump into a movement: its output follows whatever is routed into its input, rising and falling at their own times, so a macro or a stepped automation point moves its destinations with a timed gesture.",
+    "id_prefix": "lag",
+    "index": 31,
+    "key": "lag",
+    "name": "Lag",
+    "params": [
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "The value the lag follows: route a macro, the mod wheel or any source here (a depth of 100 % carries its whole range); the output moves toward it at the rise and fall times.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "input",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Input",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100ms",
+        "desc": "How long the output takes to move up: linear, the time of a full-range rise; exponential, the time any rise takes to come within 0.1 %.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "rise",
+        "kind": {
+          "k": null,
+          "max": 10000.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Rise",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "ms"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100ms",
+        "desc": "How long the output takes to move down, read as rise is.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fall",
+        "kind": {
+          "k": null,
+          "max": 10000.0,
+          "min": 1.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Fall",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "basic",
+        "unit": "ms"
+      },
+      {
+        "default": 0.0,
+        "default_text": "linear",
+        "desc": "Linear moves at a constant rate and arrives exactly; exponential starts fast and slows as it nears its target.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "shape",
+        "kind": {
+          "items": [
+            {
+              "desc": "Moves at a constant rate and arrives exactly: rise and fall are the times a full-range move takes, a smaller one takes less.",
+              "key": "linear",
+              "name": "Linear"
+            },
+            {
+              "desc": "Moves fast at first and slows as it nears its target, like an RC circuit: rise and fall are the times any move takes to come within 0.1 %.",
+              "key": "exponential",
+              "name": "Exponential"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Shape",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "input",
+        "desc": "Where each note's lag starts: at the input (nothing moves until the input does) or at 0, moving to the input like a glide in. A legato or mono retrigger keeps it moving.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "start",
+        "kind": {
+          "items": [
+            {
+              "desc": "Each note starts at the input's value, so nothing moves until the input does.",
+              "key": "input",
+              "name": "At input"
+            },
+            {
+              "desc": "Each note starts at an output of 0 and moves to the input by rise or fall, like a glide in.",
+              "key": "zero",
+              "name": "From zero"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Start",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 1.0,
+        "default_text": "unipolar",
+        "desc": "Unipolar outputs 0 to 1 as the input reads (0 to 100 %); bipolar outputs -1 to +1 with 50 % as 0, so a bipolar source stays bipolar.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "polarity",
+        "kind": {
+          "items": [
+            {
+              "desc": "Swings both above and below the destination's value.",
+              "key": "bipolar",
+              "name": "Bipolar"
+            },
+            {
+              "desc": "Moves the destination one way only, from its value up by the route depth.",
+              "key": "unipolar",
+              "name": "Unipolar"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Polarity",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "voice",
+        "desc": "One lag per voice or one global lag; only a global lag can modulate effects, and it follows global sources only. Changing it rebuilds the plan.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": true
+        },
+        "key": "scope",
+        "kind": {
+          "items": [
+            {
+              "desc": "Each note gets its own lag; it may follow per-note sources such as velocity, pressure or an envelope.",
+              "key": "voice",
+              "name": "Per voice"
+            },
+            {
+              "desc": "One lag shared by every note, running from the start; the only kind that may modulate effects, and it follows global sources only.",
+              "key": "global",
+              "name": "Global"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Scope",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "intermediate",
+        "unit": "none"
+      }
+    ],
+    "section": "modulators",
+    "tier": "intermediate",
+    "time_based": false
   }
 ]

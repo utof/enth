@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use baseview::dpi::{LogicalPosition, LogicalSize, Size};
+use baseview::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, Size};
 use baseview::{
     DropData, DropEffect, Event, EventStatus, HandlerError, ParentWindowHandle, Window,
     WindowContext, WindowHandler, WindowSettings, WindowSize,
@@ -685,7 +685,47 @@ impl<A: App> EguiWindow<A> {
 
         self.window.request_redraw();
     }
+
+    /// enth fork (patch 14): a position baseview reports (physical pixels from the window's top
+    /// left) in egui's points: the window's scale factor and egui's zoom, the same for a cursor
+    /// move and a drag.
+    fn logical_pos(&self, position: &PhysicalPosition<f64>) -> Pos2 {
+        let logical_pos: LogicalPosition<f32> = position.to_logical(
+            self.system_scale_factor.get() * self.inner.borrow().egui_ctx.zoom_factor() as f64,
+        );
+        pos2(logical_pos.x, logical_pos.y)
+    }
+
+    /// enth fork (patch 14): a file drag's position as egui's pointer, so that what egui draws
+    /// under the pointer lights up while the files hover and the drop lands where it was made.
+    /// During an OS drag the window gets no cursor moves (on X11 the source holds the pointer
+    /// grab, on Windows the OLE loop holds the capture), so these events are all egui learns.
+    /// Returns whether egui's pointer moved. Not on macOS ([`DRAG_POSITION`]).
+    fn drag_pointer(
+        &self,
+        position: &PhysicalPosition<f64>,
+        egui_input: &mut egui::RawInput,
+    ) -> bool {
+        if !DRAG_POSITION {
+            return false;
+        }
+        let pos = self.logical_pos(position);
+        if self.pointer_logical_pos.get() == Some(pos) {
+            return false;
+        }
+        self.pointer_logical_pos.set(Some(pos));
+        egui_input.events.push(egui::Event::PointerMoved(pos));
+        true
+    }
 }
+
+/// enth fork (patch 14): whether baseview's drag positions are in the space of its cursor moves
+/// (physical pixels from the window's top left). On X11 (`XdndPosition`, translated from the root
+/// to the window) and Windows (OLE's screen point through `ScreenToClient`) they are. On macOS
+/// baseview 0.4.1 reports `draggingLocation()`, which is in the window's coordinates with the
+/// origin at the bottom left, while its cursor moves are converted into the flipped view's; there a
+/// drag keeps patch 11's behaviour (files, no pointer).
+const DRAG_POSITION: bool = !cfg!(target_os = "macos");
 
 fn log_keyboard_error(error: &baseview::Error) {
     #[cfg(any(feature = "tracing", feature = "log"))]
@@ -976,11 +1016,7 @@ impl<A: App> WindowHandler for EguiWindow<A> {
                 } => {
                     update_modifiers(&self.modifiers, modifiers, &mut egui_input);
 
-                    let logical_pos: LogicalPosition<f32> = position.to_logical(
-                        self.system_scale_factor.get()
-                            * self.inner.borrow().egui_ctx.zoom_factor() as f64,
-                    );
-                    let pos = pos2(logical_pos.x, logical_pos.y);
+                    let pos = self.logical_pos(position);
 
                     self.pointer_logical_pos.set(Some(pos));
                     egui_input.events.push(egui::Event::PointerMoved(pos));
@@ -1052,12 +1088,14 @@ impl<A: App> WindowHandler for EguiWindow<A> {
                     egui_input.events.push(egui::Event::PointerGone);
                 }
                 // enth fork: file drops. While files hover, `hovered_files` lists them (egui keeps
-                // it from frame to frame); a drop moves them to `dropped_files` (one frame). The
-                // drag position is not forwarded, as in egui-winit.
-                baseview::MouseEvent::DragEntered { data, .. }
-                | baseview::MouseEvent::DragMoved { data, .. } => {
+                // it from frame to frame); a drop moves them to `dropped_files` (one frame).
+                // Patch 14: a file drag's position is egui's pointer (`drag_pointer`), the drop
+                // point in the drop's own frame, and leaving or cancelling the drag takes it away.
+                baseview::MouseEvent::DragEntered { position, data, .. }
+                | baseview::MouseEvent::DragMoved { position, data, .. } => {
                     let hovered = hovered_files(data);
-                    if egui_input.hovered_files == hovered {
+                    let moved = !hovered.is_empty() && self.drag_pointer(position, &mut egui_input);
+                    if egui_input.hovered_files == hovered && !moved {
                         do_repaint = false;
                     } else {
                         egui_input.hovered_files = hovered;
@@ -1065,10 +1103,17 @@ impl<A: App> WindowHandler for EguiWindow<A> {
                 }
                 baseview::MouseEvent::DragLeft => {
                     do_repaint = !egui_input.hovered_files.is_empty();
+                    if do_repaint && DRAG_POSITION {
+                        self.pointer_logical_pos.set(None);
+                        egui_input.events.push(egui::Event::PointerGone);
+                    }
                     egui_input.hovered_files.clear();
                 }
-                baseview::MouseEvent::DragDropped { data, .. } => {
+                baseview::MouseEvent::DragDropped { position, data, .. } => {
                     let dropped = dropped_files(data);
+                    if !dropped.is_empty() {
+                        self.drag_pointer(position, &mut egui_input);
+                    }
                     do_repaint = !dropped.is_empty() || !egui_input.hovered_files.is_empty();
                     egui_input.hovered_files.clear();
                     egui_input.dropped_files.extend(dropped);

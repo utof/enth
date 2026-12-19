@@ -157,6 +157,8 @@ fn first_title(kind: ModuleKind) -> &'static str {
         // Hidden (lane TEX), likewise.
         ModuleKind::Attack => "Attack 1",
         ModuleKind::Grain => "Grain 1",
+        // Hidden (lane LAG), likewise.
+        ModuleKind::Lag => "Lag 1",
     }
 }
 

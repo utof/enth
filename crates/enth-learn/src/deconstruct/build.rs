@@ -932,6 +932,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         // Lane TEX's hidden kind.
         ModuleKind::Attack => numbered(patch, m, "attack layer", n),
         ModuleKind::Grain => numbered(patch, m, "grain cloud", n),
+        // Lane LAG's hidden kind.
+        ModuleKind::Lag => numbered(patch, m, "lag", n),
     }
 }
 

@@ -52,11 +52,13 @@ pub(crate) fn header(ui: &mut Ui, theme: &Theme, rect: Rect, view: &HeaderView, 
         push(PresetIntent::Step(-1));
     }
 
-    // The name: a button that opens the browser.
-    let shown = if p.name.is_empty() {
-        "Untitled"
-    } else {
-        p.name.as_str()
+    // The name: a button that opens the browser. While the stored patch did not load (lane FXA), its place says so
+    // and why, in the decode error's words: the init patch that plays instead is not the musician's sound.
+    let unloaded = p.unloaded.as_ref().map(|why| format!("Not loaded: {why}"));
+    let shown = match &unloaded {
+        Some(line) => line.as_str(),
+        None if p.name.is_empty() => "Untitled",
+        None => p.name.as_str(),
     };
     let response = ui.interact(name, Id::unique("enth.presets.name"), Sense::click());
     let visuals = ui.style().interact(&response);
@@ -64,7 +66,9 @@ pub(crate) fn header(ui: &mut Ui, theme: &Theme, rect: Rect, view: &HeaderView, 
         ui.painter()
             .rect_filled(name, visuals.corner_radius, visuals.weak_bg_fill);
     }
-    let ink = if p.name.is_empty() {
+    let ink = if unloaded.is_some() {
+        c.score.bad
+    } else if p.name.is_empty() {
         c.text.label
     } else {
         c.text.primary
@@ -81,20 +85,27 @@ pub(crate) fn header(ui: &mut Ui, theme: &Theme, rect: Rect, view: &HeaderView, 
         .min;
     let end = at.x + galley.size().x;
     ui.painter().galley(at, galley, ink);
-    if p.edited {
+    if p.edited && unloaded.is_none() {
         let y = name.center().y - dot.size().y / 2.0;
         ui.painter()
             .galley(pos2(end + t.space.tight, y), dot, c.accent.value);
     }
-    let label = if p.edited {
+    let label = if unloaded.is_some() {
+        shown.to_owned()
+    } else if p.edited {
         format!("Preset {shown} (edited)")
     } else {
         format!("Preset {shown}")
     };
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-    let tip = match (p.from_preset, p.edited) {
-        (true, true) => "Edited since the preset was loaded or saved. Click to browse presets",
-        _ => "Browse presets",
+    let tip = match (&unloaded, p.from_preset, p.edited) {
+        (Some(line), ..) => format!(
+            "{line}. The saved patch is kept as it was, and the init patch plays instead; editing is off until you load a preset (click to browse, or Init to start over) or undo the change in the host. A patch from a newer enth needs a newer enth"
+        ),
+        (None, true, true) => {
+            "Edited since the preset was loaded or saved. Click to browse presets".to_owned()
+        }
+        _ => "Browse presets".to_owned(),
     };
     if response.on_hover_text(tip).clicked() {
         push(PresetIntent::Browse(!p.browsing));

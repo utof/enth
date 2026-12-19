@@ -77,6 +77,10 @@ pub struct HeaderPresets {
     pub browsing: bool,
     /// The Save dialog is open (Save shows as pressed).
     pub saving: bool,
+    /// The stored patch did not load (lane FXA, review F2): why, in the decode error's words
+    /// ([`SessionStatus::patch_unloaded_why`](enth_session::SessionStatus)). The name's place then says so instead of
+    /// showing the init patch that plays in its stead.
+    pub unloaded: Option<String>,
 }
 
 /// What the browser's controls ask for, applied at the end of the frame by [`Presets::apply`].
@@ -433,6 +437,7 @@ impl Presets {
             edited: last.is_some() && session.history().is_dirty(),
             browsing: self.sheet == Sheet::Browse,
             saving: self.sheet == Sheet::Save,
+            unloaded: session.status().patch_unloaded_why,
         }
     }
 

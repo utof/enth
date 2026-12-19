@@ -3,7 +3,7 @@
 - **Status: built, hidden, waiting for a listener (lane WID, 2026-12-14).** Kinds `reverb_send` (discriminant 20) and `delay_send` (21), section `fx`, id prefixes `reverb_send` and `delay_send` (reverb_send1, delay_send1…), rate global, time-based (the plugin's FX bypass mutes them like the reverb and the delay). **Hidden** (`ModuleSpec::hidden`): left out of the Add menu, `enth modules`, suggestions and the generators, accepted everywhere else (`enth params reverb_send`, `apply` with `{"add": "reverb_send"}`, `set reverb_send1.duck 12dB`, `route lfo1 -> reverb_send1.duck`, `render`, `audition`). **Nobody has listened to them yet.** [The comparison kit](#comparison-kit) is ready for a listener.
 - Code: the pre-delay and the ducker are `crates/enth-dsp/src/send.rs` (white-box tests in `send/tests.rs`); the effects' cores gained a send path that reuses their DSP: `Reverb::process_send` (`crates/enth-dsp/src/reverb/mod.rs`, `tick` split into `tick_wet` plus the mix) and `Delay::process_send` (`crates/enth-dsp/src/delay.rs`, one generic loop for both paths). The modules are `crates/enth-engine/src/modules/reverb_send.rs` and `delay_send.rs`; engine tests `crates/enth-engine/tests/send.rs`; the tables `crates/enth-patch/src/catalogue/reverb_send.rs` and `delay_send.rs`.
 - **Provenance: nothing is ported.** A delay line and a one-pole gain computer; the reverb is lane FX1's Signalsmith port and the delay lane DLY's core, unchanged in what they compute (the reverb's C++ hash tests and every golden case still pass bit for bit). No `THIRD_PARTY_NOTICES.md` entry.
-- Decisions behind it: `_local/research/2026-12-14-18-stereo-space-and-effects.md` §3 and §9 in the main checkout; [ADR-0006](../adr/0006-effects-strategy.md) (effects in series on the global bus).
+- Decisions behind it: `_local/research/2026-12-14-18-stereo-space-and-effects.md` §3 and §9 (not published); [ADR-0006](../adr/0006-effects-strategy.md) (effects in series on the global bus).
 
 The return of a reverb or a delay, the way a mixer's send is set up: **a pre-delay on what enters the effect, never on the dry path, and the wet path turned down while the dry sound plays**, so the dry attack stays clear and the tail blooms in the gaps.
 
@@ -146,4 +146,4 @@ Measured on these files' own renders (`enth render`; the wet path is the mid min
 ## Sources
 
 - Bitwig Studio user guide, Delay+ (its Ducking lowers the feedback and the wet gain together): the `duck_feedback` idea, as quoted in the research report; no code.
-- `_local/research/2026-12-14-18-stereo-space-and-effects.md` §3 (send design, typical pre-delays and ducking times).
+- `_local/research/2026-12-14-18-stereo-space-and-effects.md` §3 (not published; send design, typical pre-delays and ducking times).

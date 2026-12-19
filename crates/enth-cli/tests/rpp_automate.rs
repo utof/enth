@@ -660,8 +660,24 @@ fn a_macro_without_an_envelope_gets_one_and_the_guards_refuse_first() {
     let plan: Value =
         serde_json::from_slice(&std::fs::read(song.join(live["plan"].as_str().unwrap())).unwrap())
             .unwrap();
-    assert_eq!(plan["schema"], "enth.rpp-automation/1");
+    assert_eq!(plan["schema"], "enth.rpp-automation/2");
     assert_eq!(plan["fx_guid"], BASS);
+    // Lane FXA (review F6): the patch the plan was made for and when, for the action's checks and its report.
+    assert_eq!(plan["base"], live["fingerprint_before"]);
+    assert!(
+        plan["written_at"]
+            .as_str()
+            .is_some_and(|t| t.len() == 20 && t.ends_with('Z')),
+        "{plan}"
+    );
+    // The output says which folder the plan is in and how the action looks for it.
+    let notes = live["notes"].to_string();
+    assert!(
+        notes.contains("the plan is in enth-exchange")
+            && notes.contains("exchange_dir")
+            && notes.contains("beside the open project"),
+        "{notes}"
+    );
     assert_eq!(
         (plan["from_s"].as_f64(), plan["to_s"].as_f64()),
         (Some(0.5), Some(6.0))
@@ -695,5 +711,76 @@ fn a_macro_without_an_envelope_gets_one_and_the_guards_refuse_first() {
     assert_eq!(
         std::fs::read_to_string(song.join("song.rpp")).unwrap(),
         copy
+    );
+}
+
+/// F7 (review 2, 2026-12-15): `rpp automate` accepted an instance in a take's FX chain and wrote project-time points
+/// into its envelope, whose times REAPER counts from the item's start (so the curve landed offset by the item's
+/// position). Only a track's or the master's chain plays envelopes in project time: any other chain is refused with
+/// the code `rpp audition` uses for it (`not_on_a_track`), before anything is written.
+#[test]
+fn an_instance_outside_a_track_or_master_chain_is_refused() {
+    let sc = Scratch::new("automate_take_fx");
+    let dir = PathBuf::from(sc.path("song"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask/src/preset/roundtrip-clap.rpp"),
+    )
+    .unwrap();
+    // The track's chain moved into a MIDI item at 2 s as its take's FX.
+    let open = text.find("    <FXCHAIN\r\n").unwrap();
+    let close = "      WAK 0 0\r\n    >\r\n";
+    let end = open + text[open..].find(close).unwrap() + close.len();
+    let item = "    <ITEM\r\n      POSITION 2\r\n      LENGTH 4\r\n      <SOURCE MIDI\r\n        HASDATA 1 960 QN\r\n        E 0 90 3c 64\r\n        E 960 80 3c 00\r\n      >\r\n      <TAKEFX\r\n";
+    let take = format!(
+        "{}{item}{}    >\r\n{}",
+        &text[..open],
+        &text[open + "    <FXCHAIN\r\n".len()..end],
+        &text[end..]
+    );
+    // The same chain as the track's record-input FX.
+    let input = text.replacen("    <FXCHAIN\r\n", "    <FXCHAIN_REC\r\n", 1);
+    write_json(
+        &dir,
+        "m1.perf.json",
+        &json!({"schema": "enth.perf/1", "notes": [{"note": "A3", "on_s": 0, "off_s": 1}], "dur_s": 2,
+            "controls": [{"control": "macro1", "time_s": 0.5, "value": 0.9}]}),
+    );
+    for (name, doc, chain) in [("take.rpp", &take, "take"), ("input.rpp", &input, "input")] {
+        std::fs::write(dir.join(name), doc).unwrap();
+        let insts = rpp::instances(doc).unwrap();
+        assert_eq!((insts.len(), insts[0].chain), (1, chain));
+        let v = fails(
+            &dir,
+            &["rpp", "automate", name, "m1.perf.json", "--at", "0"],
+            2,
+            "not_on_a_track",
+        );
+        assert!(v["message"].as_str().unwrap().contains(chain), "{v}");
+        fails(
+            &dir,
+            &[
+                "rpp",
+                "automate",
+                name,
+                "m1.perf.json",
+                "--at",
+                "0",
+                "--live",
+            ],
+            2,
+            "not_on_a_track",
+        );
+        assert_eq!(&std::fs::read_to_string(dir.join(name)).unwrap(), doc);
+    }
+    let mut left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        ["input.rpp", "m1.perf.json", "take.rpp"],
+        "nothing written"
     );
 }

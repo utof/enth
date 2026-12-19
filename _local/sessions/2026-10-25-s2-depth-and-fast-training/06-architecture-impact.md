@@ -1,7 +1,7 @@
 # 06 — What S2 Depth does to enth's frozen contracts, and how to run it in waves
 
 - **Sub-researcher:** 06 (architecture impact), 2026-10-25. Based on the codebase; no web sources.
-- **Method:** the codebase-memory graph (`home-vboxuser-code-enth`, 70,053 nodes, ready), then direct reads of the files cited. Nothing was built or benchmarked.
+- **Method:** the codebase-memory graph (`home-<user>-code-enth`, 70,053 nodes, ready), then direct reads of the files cited. Nothing was built or benchmarked.
 - **Labels:** *measured* means a number recorded in the repo (a bench comment, a doc table) or a count I took. *Documented* means a doc or code comment says so. *Inferred* means my own reasoning. References are `path:line` at `1c99e80`.
 
 ## TL;DR

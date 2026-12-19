@@ -1,0 +1,38 @@
+{
+ "schema": "enth.perf/1",
+ "dur_s": 7.2,
+ "seed": 15,
+ "notes": [
+  {
+   "note": "C3",
+   "vel": 80,
+   "on_s": 0.0,
+   "off_s": 1.52
+  },
+  {
+   "note": "B2",
+   "vel": 80,
+   "on_s": 1.5,
+   "off_s": 6.2
+  },
+  {
+   "note": "G3",
+   "vel": 80,
+   "on_s": 0.0,
+   "off_s": 6.2
+  },
+  {
+   "note": "E4",
+   "vel": 80,
+   "on_s": 0.0,
+   "off_s": 6.2
+  }
+ ],
+ "controls": [
+  {
+   "control": "macro1",
+   "time_s": 0.0,
+   "value": 0.6
+  }
+ ]
+}

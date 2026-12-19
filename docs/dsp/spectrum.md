@@ -84,7 +84,7 @@ So a `spectrum` costs what a `wt` costs: about 96 instructions per sample and vo
 
 ## The comparison kit: a choir whose third harmonic falls as the fourth rises
 
-The case ([the backlog row](../agent-feedback-backlog.md), and the Sola lead's gesture in [sola-recreation-wishlist.md](../sola-recreation-wishlist.md), item 4): harmonics 1 and 2 held at 0 and −6 dB, harmonic 3 falling from 0 dB to off as harmonic 4 rises from off to 0 dB, from 0.25 s to 3.25 s of a note held 3.5 s, at C3 and at G4. The lanes are timed macro moves in `enth.perf/1` (`controls`), what a DAW's macro automation plays:
+The case ([the backlog row](../agent-feedback-backlog.md), and the song's lead's gesture in [recreation-wishlist.md](../recreation-wishlist.md), item 4): harmonics 1 and 2 held at 0 and −6 dB, harmonic 3 falling from 0 dB to off as harmonic 4 rises from off to 0 dB, from 0.25 s to 3.25 s of a note held 3.5 s, at C3 and at G4. The lanes are timed macro moves in `enth.perf/1` (`controls`), what a DAW's macro automation plays:
 
 | Version | Modules | Lanes the player maintains | Routes | RMS at the crossing | H3 / H4 at the crossing |
 | --- | --- | --- | --- | --- | --- |
@@ -125,7 +125,7 @@ enth audition before1-C3.wav before2-C3.wav after-C3.wav \
 
 ## Spectra from a measured snapshot (`enth spectrum`; built 2026-12-14, lane SNP)
 
-The Sola lead ([sola-recreation-wishlist.md](../sola-recreation-wishlist.md), item 4) wants spectra connected to measured harmonic snapshots. `enth spectrum FILE@START` reads one ([agent-cli.md](../agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)): the pitch (YIN's, the peaks', or `--note`/`--hz`), the levels of harmonics 1 to 24 against the loudest, whether each tracks the pitch within `--tolerance` (an off-pitch partial is reported and left off the list, not forced onto it), the noise beside each harmonic (so a breath is not mistaken for partials), the peaks off the grid, a confidence with its reasons, and the list, op and `--set` text for `spectrum1.a` or (`--into`) `.b`. Two snapshots and one route are the whole recipe:
+The song's lead ([recreation-wishlist.md](../recreation-wishlist.md), item 4) wants spectra connected to measured harmonic snapshots. `enth spectrum FILE@START` reads one ([agent-cli.md](../agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)): the pitch (YIN's, the peaks', or `--note`/`--hz`), the levels of harmonics 1 to 24 against the loudest, whether each tracks the pitch within `--tolerance` (an off-pitch partial is reported and left off the list, not forced onto it), the noise beside each harmonic (so a breath is not mistaken for partials), the peaks off the grid, a confidence with its reasons, and the list, op and `--set` text for `spectrum1.a` or (`--into`) `.b`. Two snapshots and one route are the whole recipe:
 
 ```sh
 enth spectrum lead.wav@0.15 --into spectrum1.a        # prints set: spectrum1.a=-2 -6.7 0 -17 -25.7 -30 -34 -38

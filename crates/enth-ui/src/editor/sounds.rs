@@ -21,10 +21,12 @@
 //! line on the card, wherever it is restricted (Recreate mode, a round, a duel, a live lesson: the flag lane UIA's Add
 //! menus use) and on a module or a list the overlay locks or hides.
 //!
-//! **The drop's position.** egui-baseview's patch 11 forwards the files but not the drag's position, so a drop can
-//! come with no pointer position (on X11 the drag's source holds the pointer until the drop). Such a drop waits up
-//! to [`WAIT_S`] for the pointer's first position (the host's enter event after the drop), then is dropped with a
-//! line on the status line. Forwarding the position is a fork patch for lane FK (docs/editor.md).
+//! **The drop's position.** During an OS drag the window gets no cursor moves (on X11 the drag's source holds the
+//! pointer), so egui knows the pointer only if the integration says where the drag is. egui-baseview's patch 14 does on
+//! X11 and Windows: the drag's position is egui's pointer while the files hover and in the frame of the drop, and a
+//! drag that leaves takes it away, so [`target`] lights the area under the file and the drop lands there. Where a drop
+//! still comes with no position (macOS, where patch 14 forwards none) it waits up to [`WAIT_S`] for the pointer's first
+//! position (the window's next cursor move), then is let go with [`LOST`] on the status line.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -89,7 +91,8 @@ pub struct FileState {
     pub error_on: Option<Target>,
 }
 
-/// How long a drop with no pointer position waits for one (s of egui's input time).
+/// How long a drop with no pointer position waits for one (s of egui's input time): the fallback for a host that does
+/// not say where a drag is (see the [module docs](self)).
 pub const WAIT_S: f64 = 0.5;
 
 /// A job on its way.

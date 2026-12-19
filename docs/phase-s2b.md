@@ -1,6 +1,6 @@
 # Phase S2b — the data freeze for the next model (draft)
 
-> **Draft for the owner. Written by lane S2B on 2026-11-30 and revised the same day by lane S2B-REV with the six-lane research report and your rulings of that day. Not yet agreed.** Two documents stand behind it, and their numbers win where this page rounds them: the S2b research note, [`_local/research/2026-11-30-00-s2b-research-note.md`](../_local/research/2026-11-30-00-s2b-research-note.md), and the report on the next model, [`_local/research/2026-11-30-01-sound-to-patch-next-model.md`](../_local/research/2026-11-30-01-sound-to-patch-next-model.md). Work may proceed on the defaults in [Your part](#your-part) until you steer.
+> **Draft for the owner. Written by lane S2B on 2026-11-30 and revised the same day by lane S2B-REV with the six-lane research report and your rulings of that day. Not yet agreed.** Two documents stand behind it, and their numbers win where this page rounds them: the S2b research note, `_local/research/2026-11-30-00-s2b-research-note.md` (not published), and the report on the next model, `_local/research/2026-11-30-01-sound-to-patch-next-model.md` (not published). Work may proceed on the defaults in [Your part](#your-part) until you steer.
 
 **Goal: a model that proposes S2a sounds, trained on data frozen once, inside a create loop that can show what the model is worth.** S2a's eleven modules shipped on 2026-11-29 ([s2a-gates.md](s2a-gates.md)), and the shipped model, propose v0-b, knows only the P1 modules. S2b freezes what the next model learns from: **template 1**, the **`ds2` sampler** with its draw table ("generator 2"), the **mask and label rules** for the new modules, and **layout 2**, which is layout 1's 102 entries followed by about 185 appended ones. The old `ds1` samples are padded instead of re-rendered, new structure is rendered in one night, and v0-b warm-starts the wider head. Then the tiered loop runs: T1 proxies, a T2 confirmation, a T3 ship ([ml/README.md](../ml/README.md#fast-loop-minutes-to-an-hour-not-hours-lane-ftl)).
 
@@ -225,7 +225,7 @@ Sizes are agent-hours and this plan's estimates. H = heavy local build, L = ligh
 | Reserved bins (A6) | — | up to 48: three groups of 16 |
 | **Width** | **102** | **185, so 287; with the bins up to 233, so 335** |
 
-The note lists every entry, what stays at the template's value, and the mask rules ([§3 and §4](../_local/research/2026-11-30-00-s2b-research-note.md)).
+The note lists every entry, what stays at the template's value, and the mask rules (§3 and §4 (not published)).
 
 **The reserved bins** (proposal; decision 12):
 
@@ -252,7 +252,7 @@ The note lists every entry, what stays at the template's value, and the mask rul
 
 ## The training arms
 
-The note's six T1 knobs stand ([§7](../_local/research/2026-11-30-00-s2b-research-note.md)). The report adds four arms and three readings. Each arm is one paired comparison of about 11 minutes a run on an idle GPU.
+The note's six T1 knobs stand (§7 (not published)). The report adds four arms and three readings. Each arm is one paired comparison of about 11 minutes a run on an idle GPU.
 
 | # | Arm | From |
 | --- | --- | --- |

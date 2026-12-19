@@ -118,6 +118,10 @@ pub struct Session {
     /// load and by the first recorded change (an edit, undo or redo: SK's `edit` and S2s's undo and redo clear it), after which
     /// the user's own patch is saved.
     pub(crate) unloaded_patch: Option<String>,
+    /// Why the stored patch did not load (lane FXA, review F2): set with [`Session::unloaded_patch`] by
+    /// [`Session::load_patch`] and read only while that holds a text, for the editor's line where the preset name
+    /// goes and the `patch_unloaded` flag of the saved `enth` field ([`Session::save_instance`]).
+    pub(crate) unloaded_why: Option<StateError>,
     /// The `enth` field text that was refused as too new for this build (`schema_too_new`), while the session holds
     /// the default instance state in its place. [`Session::save_instance`] writes it back verbatim, so a project saved
     /// by a newer enth keeps its newer preferences through an older build's save. Cleared by a successful
@@ -185,6 +189,7 @@ impl Session {
             requests: Vec::new(),
             last_error: None,
             unloaded_patch: None,
+            unloaded_why: None,
             unloaded_instance: None,
             telemetry: None,
             telemetry_maps: Vec::new(),
@@ -231,6 +236,10 @@ impl Session {
         s.gesture_open = self.gestures.open.is_some();
         s.last_error.clone_from(&self.last_error);
         s.patch_unloaded = self.unloaded_patch.is_some();
+        s.patch_unloaded_why = self
+            .unloaded_patch
+            .is_some()
+            .then(|| self.unloaded_reason());
         s.instance_unloaded = self.unloaded_instance.is_some();
         s
     }
@@ -384,6 +393,9 @@ pub struct SessionStatus {
     /// The stored patch did not load and the session plays the init patch instead; until the first edit, a save
     /// writes the stored text back unchanged ([`crate::state::LoadReport::fell_back`]).
     pub patch_unloaded: bool,
+    /// While [`SessionStatus::patch_unloaded`]: why, in the decode error's words (its first error: the path and what
+    /// is wrong there), for the editor's line where the preset name goes (lane FXA, review F2).
+    pub patch_unloaded_why: Option<String>,
     /// The stored `enth` field was written by a newer build and the session uses the default preferences instead;
     /// until the first change of the monitor bypass or the editor preferences, a save writes the stored text back
     /// unchanged ([`crate::state::LoadReport`]).
@@ -696,6 +708,11 @@ pub enum SessionError {
         /// The hidden kinds, in catalogue order, each once.
         kinds: Vec<enth_patch::ModuleKind>,
     },
+    /// Refused while the stored patch did not load (lane FXA, review F2): the session plays the init patch in its
+    /// place and saves the stored text back unchanged, so an edit would have nothing of the stored patch to change
+    /// and would throw it away. Nothing changed. Loading a preset (the explicit discard) or a host undo of the load
+    /// ends it.
+    PatchUnloaded,
     /// Not implemented yet: a P1b stub that a later lane fills in.
     Unsupported {
         /// What was called.
@@ -719,6 +736,7 @@ impl SessionError {
             SessionError::Locked { .. } => "locked",
             SessionError::LessonLive { .. } => "lesson_live",
             SessionError::Experimental { .. } => "experimental_refused",
+            SessionError::PatchUnloaded => "patch_unloaded",
             SessionError::Unsupported { .. } => "unsupported",
         }
     }
@@ -742,6 +760,9 @@ impl SessionError {
                     .to_owned()
             }
             SessionError::Experimental { kinds } => crate::frozen::hint(kinds),
+            SessionError::PatchUnloaded => "the patch saved here did not load in this build: load a preset to start \
+                 over, or undo the change in the host (Edit > Undo); a newer patch needs a newer enth"
+                .to_owned(),
             SessionError::Unsupported { lane, .. } => format!("not built yet (lane {lane})"),
         }
     }
@@ -767,6 +788,9 @@ impl std::fmt::Display for SessionError {
                 write!(f, "{what} is refused while a lesson is live")
             }
             SessionError::Experimental { kinds } => f.write_str(&crate::frozen::message(kinds)),
+            SessionError::PatchUnloaded => f.write_str(
+                "the patch did not load: nothing can be edited until a preset is loaded in its place",
+            ),
             SessionError::Unsupported { what, lane } => {
                 write!(f, "{what} is not implemented yet (lane {lane})")
             }

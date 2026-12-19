@@ -126,16 +126,24 @@ pub struct AutomateJoinOut {
     pub inside: f64,
 }
 
-/// `enth.rpp-automation/1`: what the live action "enth: write automation" writes into the running project's instance
+/// `enth.rpp-automation/2`: what the live action "enth: write automation" writes into the running project's instance
 /// (`<fx-guid>.automation.json` in the exchange folder). It cuts the live envelopes at the edges itself, by the same
-/// rules, so an edit made in REAPER since the save is joined and not lost.
+/// rules, so an edit made in REAPER since the save is joined and not lost. Version 2 (lane FXA, 2026-12-15) adds
+/// `base` and `written_at`: the action refuses a plan made for another patch than the instance has, says how old the
+/// plan is, and renames a plan it wrote to `<fx-guid>.automation.done.json`; it refuses a version 1 plan.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RppAutomationPlan {
-    /// `enth.rpp-automation/1`.
+    /// `enth.rpp-automation/2`.
     pub schema: String,
     /// The instance's FX GUID (`{…}`): the action refuses another instance.
     pub fx_guid: String,
+    /// The instance's patch fingerprint in the saved project the plan was made from (`fp2:`, the output's
+    /// `fingerprint_before`): the action refuses the plan when the running instance has another (its patch changed in
+    /// REAPER since that save).
+    pub base: String,
+    /// When the plan was written (UTC, `2026-12-15T09:30:00Z`): the action says how old it is.
+    pub written_at: String,
     /// The performance.
     pub performance: String,
     /// Its fingerprint.

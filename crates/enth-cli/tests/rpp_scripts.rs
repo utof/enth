@@ -147,3 +147,100 @@ fn every_dofile_loads_from_the_scripts_own_folder() {
     }
     assert_eq!(found, 4);
 }
+
+/// The names in a folder, sorted.
+fn names(dir: &str) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+/// F15 (review 2, 2026-12-15): a dangling symlink with a script's name was taken as missing and written through
+/// without `--force`, creating a file wherever it pointed. A symlink is refused without `--force`, and with it the
+/// link itself is replaced by the script: the file it points at is never written.
+#[cfg(unix)]
+#[test]
+fn a_symlink_is_refused_without_force_and_never_written_through() {
+    let s = Scratch::new("rpp_scripts_symlink");
+    let dir = s.path("scripts");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(s.path("elsewhere")).unwrap();
+    // A dangling link alone: the review's case.
+    let dangling = s.path("elsewhere/gone.lua");
+    let (a, b) = (SCRIPTS[0].name, SCRIPTS[3].name);
+    std::os::unix::fs::symlink(&dangling, Path::new(&dir).join(a)).unwrap();
+    let o = run(&["rpp", "scripts", "--to", &dir]);
+    assert!(
+        !Path::new(&dangling).exists(),
+        "written through the link: {}",
+        o.stdout
+    );
+    assert_eq!(names(&dir), [a], "nothing written: {}", o.stdout);
+    let v = json(&o);
+    assert_eq!(
+        (o.code, v["error"].as_str()),
+        (2, Some("script_symlink")),
+        "{v}"
+    );
+    // And a link to a file elsewhere.
+    let kept = s.write("elsewhere/kept.lua", "mine");
+    std::os::unix::fs::symlink(&kept, Path::new(&dir).join(b)).unwrap();
+    let o = run(&["rpp", "scripts", "--to", &dir]);
+    let v = json(&o);
+    assert_eq!(
+        (o.code, v["error"].as_str()),
+        (2, Some("script_symlink")),
+        "{v}"
+    );
+    let message = v["message"].as_str().unwrap();
+    assert!(message.contains(a) && message.contains(b), "{message}");
+    assert!(!Path::new(&dangling).exists());
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "mine");
+    let mut want = vec![a.to_owned(), b.to_owned()];
+    want.sort();
+    assert_eq!(names(&dir), want, "nothing written");
+    // --force: the links become the scripts; what they pointed at is untouched.
+    let o = run(&["rpp", "scripts", "--to", &dir, "--force"]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    for name in [a, b] {
+        let p = Path::new(&dir).join(name);
+        assert!(std::fs::symlink_metadata(&p).unwrap().is_file(), "{name}");
+    }
+    assert!(!Path::new(&dangling).exists());
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "mine");
+    let st = statuses(&json(&o));
+    assert_eq!(st.iter().filter(|s| *s == "replaced").count(), 2, "{st:?}");
+    assert_eq!(names(&dir).len(), 5);
+}
+
+/// F15: an entry that cannot be read as a file (here a folder with a script's name, the portable case of a
+/// permission error) is reported before anything is written, with or without `--force`.
+#[test]
+fn an_entry_that_cannot_be_read_is_reported_before_anything_is_written() {
+    let s = Scratch::new("rpp_scripts_unreadable");
+    let dir = s.path("scripts");
+    let blocked = SCRIPTS[2].name;
+    std::fs::create_dir_all(Path::new(&dir).join(blocked)).unwrap();
+    for force in [false, true] {
+        let mut args = vec!["rpp", "scripts", "--to", &dir];
+        if force {
+            args.push("--force");
+        }
+        let o = run(&args);
+        assert_eq!(names(&dir), [blocked], "nothing written: {}", o.stdout);
+        let v = json(&o);
+        assert_eq!(
+            (o.code, v["error"].as_str()),
+            (4, Some("write_failed")),
+            "{v}"
+        );
+        assert!(v["message"].as_str().unwrap().contains(blocked), "{v}");
+        assert!(
+            v["hint"].as_str().unwrap().contains("nothing was written"),
+            "{v}"
+        );
+    }
+}

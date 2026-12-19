@@ -9,7 +9,7 @@ expression: v
       "description": "A rejecting guard the best patch breaks (lane GFT).",
       "properties": {
         "bound": {
-          "description": "Which bound: `silent`, `protect_distance`, `protect_level`, `notes_cents`, `notes_octave` or `drowns`.",
+          "description": "Which bound: `silent`, `protect_distance`, `protect_level`, `notes_cents`, `notes_octave`, `drowns` or\n`notes_dropped` (lane FXJ).",
           "type": "string"
         },
         "limit": {
@@ -236,6 +236,25 @@ expression: v
       ],
       "type": "object"
     },
+    "PhraseAsJudgedOut": {
+      "additionalProperties": false,
+      "description": "The start and the best patch as `enth phrase judge` judges them without a reference (refine's `as_judged`).",
+      "properties": {
+        "score": {
+          "$ref": "#/$defs/PhraseScoreOut",
+          "description": "The best patch's."
+        },
+        "start_score": {
+          "$ref": "#/$defs/PhraseScoreOut",
+          "description": "The start's `overall`, as `enth phrase judge START --spec SPEC` prints it."
+        }
+      },
+      "required": [
+        "start_score",
+        "score"
+      ],
+      "type": "object"
+    },
     "PhraseFreeOut": {
       "additionalProperties": false,
       "description": "What a refine could move.",
@@ -361,13 +380,21 @@ expression: v
           "type": "array"
         },
         "guard_penalty": {
-          "description": "What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine\n`/4`): half a point per cent the notes move past 20, 10 for a sub-octave, 2 per dB of drowning plus 2, 40 for\nsilence, 10 for a broken protect window (beside its share of `penalty`). 0 exactly when the verdict is not\n`rejected`.",
+          "description": "What `enth phrase refine` adds to `score` for the rejecting guards (lane GFD: judge and rank `/3`, refine\n`/4`): half a point per cent the notes move past 20, 10 for a sub-octave or an octave up, 10 for notes its\nvoice drops (lane FXJ), 2 per dB of drowning plus 2, 40 for silence, 10 for a broken protect window (beside its\nshare of `penalty`); per window. 0 exactly when the verdict is not `rejected`.",
           "format": "double",
           "type": "number"
         },
         "notes": {
-          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires) or `estimate` (the pitch read from its sound).",
+          "description": "What decided the notes guard: `kept` (its own tuning is the reference's, or without one it plays the notes as\nwritten, so `notes_changed` never fires), `exact` (`/4`, lane FXJ: its own tuning sizes how far every note\nmoved, `notes_cents`, whatever the estimate reads) or `estimate` (the pitch read from its sound). A voice that\ndrops notes the performance plays (mono, legato or too little polyphony for the notes held at once, and not\nas the reference does) is never `kept`: `tuning_differs` says so first and `notes_changed` fires in the windows\nthose notes sound in (lane FXJ).",
           "type": "string"
+        },
+        "notes_cents": {
+          "description": "With `notes` `exact`: how far its own tuning moves every note, cents (from the reference's, or without one\nfrom the performance's; an octave up is +1200). `notes_changed` fires past 20; the guard adds half a point per\ncent past 20.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "objective": {
           "description": "`score + guard_penalty` (lane GFD, with `guard_penalty`): refine's objective, the value it minimises with\n`--bounds penalty` (its `objective` and `start_objective` are this field of `score` and `start_score`).",
@@ -393,7 +420,7 @@ expression: v
           "type": "number"
         },
         "tuning_differs": {
-          "description": "What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does.",
+          "description": "What its tuning changes against the reference's (`osc1.fine 0 -> 45`), when it does; first, the notes its\nvoice drops (`polyphony 8 -> voice mode mono: it drops 3 of the performance's notes …`).",
           "items": {
             "type": "string"
           },
@@ -655,11 +682,22 @@ expression: v
       "type": "object"
     }
   },
-  "$id": "enth.phrase-refine/4",
+  "$id": "enth.phrase-refine/5",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`enth.phrase-refine/4`: a patch refined with the phrase judge as the objective.",
+  "description": "`enth.phrase-refine/5`: a patch refined with the phrase judge as the objective.",
   "properties": {
+    "as_judged": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PhraseAsJudgedOut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "With `reference_from` `start` and no protect window (lane FXJ, `/5`): the start and the best patch as `enth\nphrase judge` judges them with the spec as it is (no reference: the notes as written, drowning and loudness\nagainst the target alone). Absent otherwise (with a reference refine's scores are the judge's already; a\nprotect window needs one)."
+    },
     "broken": {
       "description": "The rejecting guards the best patch breaks, each with its value and limit (lane GFT).",
       "items": {
@@ -715,7 +753,11 @@ expression: v
       "description": "The performance (never changed by the search)."
     },
     "reference": {
-      "description": "What protect windows keep: the spec's reference, or the start patch.",
+      "description": "What the search judged against (protect windows keep it, the notes guard and drowning compare with it): the\nspec's reference, or without one the start patch (`reference_from`).",
+      "type": "string"
+    },
+    "reference_from": {
+      "description": "`spec` (the spec's or `--reference`'s patch) or `start` (the spec has none: refine judged against its start, so\nits scores are `enth phrase judge --reference START`'s, not `enth phrase judge`'s without one; `as_judged`\ngives those). `/5`, lane FXJ.",
       "type": "string"
     },
     "renders": {
@@ -731,8 +773,8 @@ expression: v
       "type": "integer"
     },
     "schema": {
-      "const": "enth.phrase-refine/4",
-      "description": "`enth.phrase-refine/4` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,\n`macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`).",
+      "const": "enth.phrase-refine/5",
+      "description": "`enth.phrase-refine/5` (`/3`, lane GFT: `settings.bounds`, `settings.macros`, `feasible`, `broken`,\n`macros`; `/4`, lane GFD: `guard_penalty` and `objective` in `start_score` and `score`; `/5`, lane FXJ: the\njudge's `/4` scores, `reference_from`, `as_judged`).",
       "type": "string"
     },
     "score": {
@@ -748,7 +790,7 @@ expression: v
       "type": "string"
     },
     "start_objective": {
-      "description": "The start's objective (`start_score.objective`, the same number as `enth phrase judge`'s `overall.objective`\nfor the start).",
+      "description": "The start's objective (`start_score.objective`): the same number as `enth phrase judge START --reference R`'s\n`overall.objective`, R being `reference` (with `reference_from` `start`, the start itself; `as_judged` has the\njudge's without a reference).",
       "format": "double",
       "type": "number"
     },
@@ -789,6 +831,7 @@ expression: v
     "target",
     "perf",
     "reference",
+    "reference_from",
     "free",
     "settings",
     "stop",

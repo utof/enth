@@ -31,7 +31,7 @@ that scenario's files. Steps marked **(REAPER)** ran only inside the scenario.
 > - Seven starting patches in `content/starters/` (lane PST).
 > - The judge reads a target that went through a saturator, and knows where each module's pitch comes from (lanes
 >   JDG, JDT); hidden kinds and audio assets for voices, resonators, pads, strings, attacks and grains (see
->   [the status of every wish](sola-recreation-wishlist.md#status-2026-12-15)).
+>   [the status of every wish](recreation-wishlist.md#status-2026-12-15)).
 
 ## 0. Orient, and start from a starter
 
@@ -272,10 +272,43 @@ REAPER only.
 If an older `enth` binary is on the path, the patch may hold a module it does not know and fail with `unknown_kind`;
 the hint names the binary's engine version. Rebuild or reinstall `enth` and run again.
 
+The other way round is the common one here: a Linux CLI rebuilt daily writes a patch with a module the Windows plugin
+in the prefix does not know yet. "enth: apply patch" then says `enth: not applied: the plugin could not load the
+patch … (unknown_kind: …); it plays its init patch now … Edit > Undo ('enth: apply patch') brings the old patch
+back`, and the plugin's window shows `Not loaded: …` where the preset name goes, with editing off until you load a
+preset or undo. Do the Edit > Undo, then install the plugin from the same build as the CLI.
+
+5. **`enth rpp automate --live` and the ExtState folder.** The CLI writes the plan beside the project unless
+   `--exchange-dir` says otherwise, and "enth: write automation" reads the folder the ExtState names first. With the
+   ExtState set (step 2), give `--exchange-dir` that folder (by the CLI's path to it). The CLI's note says where it
+   wrote and how the action looks; the action names the plan file it used, how old it is and the performance it came
+   from, and names a plan for the instance it found in another folder and did not use.
+
+### When a live action says no (lane FXA, 2026-12-15)
+
+- **`stale fingerprint: the instance's patch changed in REAPER … since the export or apply the agent's patch was made
+  from`.** You changed the sound after the export or after the last apply (a knob, an undo, another apply). Nothing
+  was written. Run "enth: export patch" again and have the agent rebuild its patch from that new export; then apply.
+  (Until lane FXA, an apply after another apply compared the instance with itself and could write over your change.)
+- **`not applied: the plugin could not load the patch`.** See above: Edit > Undo, then the same build for plugin
+  and CLI.
+- **`refused: plan … was made for the instance's patch …`** ("enth: write automation"). The patch changed since the
+  project was saved for the plan: save the project and run `enth rpp automate … --live` again. A plan the action
+  wrote is renamed `<guid>.automation.done.json`; running the action again says the plan was used, instead of writing
+  the same moves twice.
+- **Stopping the watch.** After an apply the action keeps the exchange record up to date while the project is open
+  (it reads the instance twice after each change, and only decodes it when it changed). To stop it, run "enth: apply
+  patch" again with no new patch in the folder: it says `nothing to apply … stopped watching the instance`.
+
 ## Where the pieces do not fit yet
 
 - **The exchange record follows an undo only while the project stays open after the apply.** Once REAPER or the
-  project is closed, nothing follows the instance until the next export or apply.
+  project is closed, nothing follows the instance until the next export or apply. The stale check no longer depends
+  on it: the record's `base` stays the last export's or apply's.
+- **An enth inside an FX container** is not one the actions pick (they take the focused enth window or the first
+  enth on the selected track's top level), and the CLI reads it but refuses to write to it (`in_container`). REAPER
+  keeps the envelopes of a plugin inside a container on the container (REAPER 7.82's own save:
+  `crates/enth-cli/tests/data/reaper-7.82-container-clap.rpp`). Move enth out of the container to use these tools.
 - **`rpp check` reads what plays from the saved project.** An edit not yet saved is not in `played`.
 - **Refine does not move what a macro drives**, and `--macro` refuses a macro the performance moves: use
   `--macro-base` for the first and `enth gesture` for the second.

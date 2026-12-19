@@ -235,12 +235,64 @@ impl Default for UiState {
     }
 }
 
-/// The on-disk shape: the schema first, then the state.
+/// The on-disk shape: the schema first, then the state, then (only while the stored patch did not load) the flag
+/// that says so.
 #[derive(Serialize)]
 struct InstanceFile<'a> {
     schema: &'static str,
     #[serde(flatten)]
     state: &'a InstanceState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    patch_unloaded: Option<&'a PatchUnloaded>,
+}
+
+/// The `enth` field's `patch_unloaded` object (lane FXA, review F2): written by a save while the stored patch did
+/// not load, so a script reading the saved state (REAPER's "enth: apply patch") can tell that the instance plays its
+/// init patch, not the stored one, and why. **Absent whenever the patch loaded**, so every other state keeps its
+/// bytes; never read back (a load decides afresh), and older builds ignore it (an unknown field). It carries the
+/// build's engine version and the number of module kinds it knows: the two say which build could not read it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PatchUnloaded {
+    /// The decode error's code: the first patch error's (`unknown_kind`), or the state error's (`bad_json`).
+    pub code: String,
+    /// Why, in the decode error's words (its first error: the path and what is wrong there).
+    pub error: String,
+    /// What to do about it, in one line (the decode error's hint).
+    pub hint: String,
+    /// This build's engine version ([`enth_patch::file::ENGINE_VERSION`]).
+    pub engine: &'static str,
+    /// How many module kinds this build knows ([`enth_patch::ModuleKind::ALL`]: kinds are only ever appended, so a
+    /// build with fewer cannot load a patch that uses a later one).
+    pub kinds: usize,
+}
+
+impl PatchUnloaded {
+    /// The flag for a patch that failed to load with `why` (`None`: the reason was not kept).
+    pub fn new(why: Option<&StateError>) -> PatchUnloaded {
+        let (code, error, hint) = match why {
+            Some(StateError::Patch(invalid)) => match invalid.0.first() {
+                Some(v) => (v.error.code(), v.to_string(), v.error.hint()),
+                None => (
+                    "bad_patch",
+                    "the patch is not valid".to_owned(),
+                    String::new(),
+                ),
+            },
+            Some(e) => (e.code(), e.to_string(), e.hint()),
+            None => (
+                "bad_patch",
+                "this build could not read the stored patch".to_owned(),
+                "a newer patch needs a newer enth".to_owned(),
+            ),
+        };
+        PatchUnloaded {
+            code: code.to_owned(),
+            error,
+            hint,
+            engine: enth_patch::file::ENGINE_VERSION,
+            kinds: enth_patch::ModuleKind::ALL.len(),
+        }
+    }
 }
 
 impl InstanceState {
@@ -262,9 +314,15 @@ impl InstanceState {
 
     /// The `enth` field's text: compact JSON, schema first, byte-deterministic.
     pub fn to_json(&self) -> String {
+        self.to_json_with(None)
+    }
+
+    /// [`InstanceState::to_json`] with the `patch_unloaded` flag after the state when given (lane FXA).
+    pub fn to_json_with(&self, unloaded: Option<&PatchUnloaded>) -> String {
         let file = InstanceFile {
             schema: STATE_SCHEMA,
             state: self,
+            patch_unloaded: unloaded,
         };
         // Only strings, bools and integers: serialising cannot fail.
         serde_json::to_string(&file).unwrap_or_default()
@@ -610,11 +668,25 @@ impl Session {
     /// The `enth` field for a save. While the stored field was written by a newer build and nothing was changed
     /// since ([`SessionStatus::instance_unloaded`](crate::SessionStatus)), the stored text unchanged, like
     /// [`Session::save_patch`].
+    ///
+    /// While the stored patch did not load ([`SessionStatus::patch_unloaded`](crate::SessionStatus)), the field
+    /// carries a [`PatchUnloaded`] object after the state (lane FXA, review F2), so the saved state says the
+    /// instance plays its init patch and why. The stored text of a newer build's field is not touched, so that one
+    /// case goes without the flag.
     pub fn save_instance(&self) -> String {
         match &self.unloaded_instance {
             Some(text) => text.clone(),
+            None if self.unloaded_patch.is_some() => self
+                .instance
+                .to_json_with(Some(&PatchUnloaded::new(self.unloaded_why.as_ref()))),
             None => self.instance.to_json(),
         }
+    }
+
+    /// Why the stored patch did not load, in the decode error's words (lane FXA): see
+    /// [`SessionStatus::patch_unloaded_why`](crate::SessionStatus).
+    pub(crate) fn unloaded_reason(&self) -> String {
+        PatchUnloaded::new(self.unloaded_why.as_ref()).error
     }
 
     /// Both fields ([`Session::save_patch`], [`Session::save_instance`]).
@@ -695,6 +767,7 @@ impl Session {
                 report.patch_schema = Some(loaded.from_schema);
                 report.notes = loaded.notes;
                 self.unloaded_patch = None;
+                self.unloaded_why = None;
                 Some(loaded.patch)
             }
             Err(e) => {
@@ -702,6 +775,7 @@ impl Session {
                 // A field over the size cap is not an enth state: nothing worth keeping.
                 self.unloaded_patch =
                     (!matches!(e, StateError::TooLarge { .. })).then(|| text.to_owned());
+                self.unloaded_why = Some(e.clone());
                 self.last_error = Some(SessionError::State(e.clone()));
                 report.errors.push(e);
                 None

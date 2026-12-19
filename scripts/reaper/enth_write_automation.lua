@@ -1,7 +1,15 @@
 -- enth: write automation (lane ENV, 2026-12-15). Writes a performance's macro moves into the selected enth instance's
 -- automation envelopes in the running project, as one undo step ("enth: write automation"). The moves come from
 -- <fx-guid>.automation.json in the exchange folder, which `enth rpp automate PROJECT.rpp PERF.json --performance
--- RECEIPT.json --live` writes (enth.rpp-automation/1: the range in project seconds and, per macro, the new points).
+-- RECEIPT.json --live` writes (enth.rpp-automation/2: the range in project seconds and, per macro, the new points;
+-- since lane FXA also the fingerprint of the instance's patch the plan was made for, `base`, and when, `written_at`).
+--
+-- The plan (lane FXA, review F6): the exchange folder is the ExtState "enth"/"exchange_dir" when set, else
+-- `enth-exchange` beside the project, else REAPER's resource folder; the action says which plan file it used, how old
+-- it is and which performance it came from, and names a plan for the instance waiting in another of those folders
+-- (not used). It refuses a plan made for another patch than the instance has now (`base`: the patch changed since the
+-- project was saved for the plan) and an enth.rpp-automation/1 plan (it says neither). A plan it wrote is used up:
+-- it is renamed <fx-guid>.automation.done.json, so running the action again does not write it twice.
 --
 -- The same rules as `enth rpp automate` on a project file (crates/enth-cli/src/rpp_env.rs): inside the range
 -- [from_s, to_s) the envelope's points are replaced by the plan's; the points outside stay as they are; at the range's
@@ -56,14 +64,48 @@ local function num(s, i, key)
   return v and tonumber(v) or nil
 end
 
--- The plan: {fx_guid, from, to, replace, envelopes = {{param, control, points = {{t, v, shape}, …}}, …}}.
+-- Seconds since 1970 of a UTC time `YYYY-MM-DDTHH:MM:SSZ` (days from the civil date, H. Hinnant's algorithm), or nil.
+local function utc_seconds(text)
+  local y, mo, d, h, mi, sec = (text or ""):match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)Z$")
+  if not y then return nil end
+  y, mo, d = tonumber(y), tonumber(mo), tonumber(d)
+  if mo <= 2 then y = y - 1 end
+  local era = (y >= 0 and y or y - 399) // 400
+  local yoe = y - era * 400
+  local doy = (153 * (mo > 2 and mo - 3 or mo + 9) + 2) // 5 + d - 1
+  local doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+  return (era * 146097 + doe - 719468) * 86400 + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(sec)
+end
+
+-- "made 3 min ago" from the plan's `written_at`.
+local function age(written_at)
+  local t = utc_seconds(written_at)
+  if not t then return "made at an unknown time" end
+  local s = os.time() - t
+  if s < 0 then return "made " .. written_at end
+  if s < 120 then return string.format("made %d s ago", s) end
+  if s < 7200 then return string.format("made %d min ago", s // 60) end
+  if s < 172800 then return string.format("made %d h ago", s // 3600) end
+  return string.format("made %d days ago", s // 86400)
+end
+
+-- The plan: {fx_guid, base, written_at, performance, from, to, replace, envelopes = {{param, control, points =
+-- {{t, v, shape}, …}}, …}}.
 local function read_plan(path)
   local s = slurp(path)
   if not s then return nil, "no " .. path .. ": run `enth rpp automate … --live` first" end
   local ok, plan = pcall(function()
-    if str(s, 1, "schema") ~= "enth.rpp-automation/1" then error("not an enth.rpp-automation/1 plan") end
+    local schema = str(s, 1, "schema")
+    if schema == "enth.rpp-automation/1" then
+      error("an older plan (enth.rpp-automation/1): it says neither when it was made nor which patch it was made "
+        .. "for, so it may be stale. Run enth rpp automate … --live again with this enth")
+    end
+    if schema ~= "enth.rpp-automation/2" then error("not an enth.rpp-automation/2 plan") end
     local p = {
       fx_guid = str(s, 1, "fx_guid") or "",
+      base = str(s, 1, "base") or "",
+      written_at = str(s, 1, "written_at"),
+      performance = str(s, 1, "performance") or "?",
       from = num(s, 1, "from_s"),
       to = num(s, 1, "to_s"),
       replace = raw(s, 1, "replace") == "true",
@@ -240,17 +282,57 @@ if not track then
   return
 end
 local id, guid = X.id(track, fx)
-local path = X.exchange_dir() .. "/" .. id .. ".automation.json"
+local dir = X.exchange_dir()
+local path = dir .. "/" .. id .. ".automation.json"
+local done_path = dir .. "/" .. id .. ".automation.done.json"
+-- The other folders a plan for this instance may wait in (the CLI writes beside the project unless told
+-- --exchange-dir): named, never used.
+local elsewhere = {}
+do
+  local seen = { [dir] = true }
+  local _, project = reaper.EnumProjects(-1)
+  local beside = project and project:match("^(.*)[/\\][^/\\]*$")
+  for _, d in ipairs({ reaper.GetExtState("enth", "exchange_dir"), beside and (beside .. "/enth-exchange") or "",
+    reaper.GetResourcePath() .. "/enth-exchange" }) do
+    if d ~= "" and not seen[d] then
+      seen[d] = true
+      local other = d .. "/" .. id .. ".automation.json"
+      local p = read_plan(other)
+      if p then
+        elsewhere[#elsewhere + 1] = string.format("another plan for this instance waits in %s (%s from %s): not used, "
+          .. "this action reads %s", other, age(p.written_at), p.performance, dir)
+      elseif slurp(other) then
+        elsewhere[#elsewhere + 1] = string.format("another plan file for this instance is in %s: not used, this action "
+          .. "reads %s", other, dir)
+      end
+    end
+  end
+end
+local function also()
+  return #elsewhere > 0 and ("; note: " .. table.concat(elsewhere, "; ")) or ""
+end
 local plan, why = read_plan(path)
 if not plan then
-  say("refused: " .. why)
+  local used = slurp(done_path) and read_plan(done_path)
+  if used and not slurp(path) then
+    why = string.format("no plan %s: the last one was written already (now %s, %s from %s); run enth rpp automate … "
+      .. "--live for a new one", path, done_path, age(used.written_at), used.performance)
+  end
+  say("refused: " .. why .. also())
   return
 end
+local whence = string.format("plan %s (%s from %s)", path, age(plan.written_at), plan.performance)
 if plan.fx_guid:gsub("[{}]", ""):lower() ~= id then
-  say(string.format("refused: %s is the plan of instance %s, not of %s", path, plan.fx_guid, guid))
+  say(string.format("refused: %s is the plan of instance %s, not of %s%s", path, plan.fx_guid, guid, also()))
   return
 end
 local before = X.read(track, fx)
+if not before or before.fingerprint ~= plan.base then
+  say(string.format("refused: %s was made for the instance's patch %s, and the instance has %s now: its patch changed "
+    .. "in REAPER since the project was saved for the plan. Save the project and run enth rpp automate … --live again "
+    .. "(nothing was written)%s", whence, plan.base, before and before.fingerprint or "none", also()))
+  return
+end
 local work = {}
 for _, e in ipairs(plan.envelopes) do
   local w, err = plan_one(track, fx, plan, e)
@@ -321,5 +403,10 @@ if before and after and before.fingerprint ~= after.fingerprint then
   note = string.format("; the instance's fingerprint is %s now (a macro gained an envelope): export again before the "
     .. "next apply", after.fingerprint)
 end
-say(string.format("written: %s over %s-%s s (undo: '%s')%s", table.concat(report, ", "), fmt(plan.from),
-  fmt(plan.to), UNDO_NAME, note))
+-- Used up: the same plan is never written twice by running the action again.
+os.remove(done_path)
+local moved, err = os.rename(path, done_path)
+local used = moved and string.format("; the plan is used up (now %s)", done_path)
+  or string.format("; the plan could not be marked used (%s): delete %s before running this again", tostring(err), path)
+say(string.format("written: %s over %s-%s s from %s (undo: '%s')%s%s%s", table.concat(report, ", "), fmt(plan.from),
+  fmt(plan.to), whence, UNDO_NAME, note, used, also()))

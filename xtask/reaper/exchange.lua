@@ -15,6 +15,13 @@
 --           envelopes' values there: scheme 1's fingerprint changed) and not the fingerprint; saved at both
 --           positions (exchange-<tag>-cursor0.rpp, -cursor3.rpp); a hand move of the automated macro 1 is not
 --           counted; an export record with a scheme-1 fingerprint is refused.
+--           Lane FXA, after the shipped actions: F1 (a musician's move after an apply refuses the next apply; an
+--           export and a candidate rebuilt from it go in) and F2 (a candidate with a module kind the plugin does not
+--           know is reported as not loaded, the state and the record say so, one undo restores A).
+--   automate (lane FXA, F6): "enth: write automation" with two plans in two folders: it names the one it used, its
+--           age and performance, and the other; a plan is used once; a plan for a changed patch is refused.
+--   watch (lane FXA, F12): what the apply action's watch costs per edit on the largest patch the plugin takes.
+--   container (lane FXA, for FXB's F3): REAPER's own save of an enth inside an FX container.
 --   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
 --           wrote (exchange-<tag>-cli.rpp), with its MIDI.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
@@ -182,6 +189,103 @@ local function cursor_phase(track, fx, dir, a_text, done_fn)
   end)
 end
 
+-- Lane FXA (review F1): after a live apply, a change the musician makes in REAPER must stop the next apply. The
+-- apply action leaves a watch running that rewrites the record when the project changes; the next apply must still
+-- see that the instance is no longer what the agent's candidate was built on. Then the way on: export again, and the
+-- candidate built on that export goes in. Ends with the instance holding A, macro 2 at 0.
+local function f1_phase(track, fx, dir, a_text, b_text, done_fn)
+  local id = X.id(track, fx)
+  local rec_path, patch_path = dir .. "/" .. id .. ".exchange.json", dir .. "/" .. id .. ".patch.json"
+  local applied_fp = X.read(track, fx).fingerprint
+  -- The musician moves macro 2 (no envelope drives it) after the apply; REAPER records it as an undo point.
+  reaper.TrackFX_SetParamNormalized(track, fx, MACRO_2, 0.7)
+  reaper.Undo_OnStateChange("enth test: macro 2 moved")
+  wait(2.5, function()
+    local moved = X.read(track, fx)
+    local rec = slurp(rec_path)
+    data("f1-record-after-change", rec:gsub("\n", ""))
+    check("f1-watch-follows-the-change", moved.fingerprint ~= applied_fp
+      and rec:find('"event":"changed"', 1, true) ~= nil
+      and rec:find('"fingerprint":"' .. moved.fingerprint .. '"', 1, true) ~= nil,
+      applied_fp .. " -> " .. moved.fingerprint .. "; " .. rec:gsub("\n", ""))
+    -- The agent's next candidate (built on the applied patch, A) is dropped in, and apply runs.
+    assert(io.open(patch_path, "wb")):write(b_text):close()
+    local undo_before = reaper.Undo_CanUndo2(0)
+    local applied, why = X.apply_from(dir, track, fx, false)
+    check("f1-change-after-apply-refused", applied == nil and why ~= nil and why:find("stale", 1, true) ~= nil
+      and reaper.Undo_CanUndo2(0) == undo_before,
+      applied and ("APPLIED over the musician's move: " .. applied.before .. " -> " .. applied.wrote) or tostring(why))
+    data("f1-refusal", tostring(why))
+    local function then_on(fn)
+      if not applied then return fn() end
+      -- The unchanged code wrote B over the move: take it back, so the scenario goes on from where it would.
+      wait_until(function() return X.finish_apply(track, fx, applied) end, 4, 0.1, function()
+        reaper.Undo_DoUndo2(0)
+        wait_until(function() return X.read(track, fx).fingerprint == moved.fingerprint end, 4, 0.1, function() fn() end)
+      end)
+    end
+    then_on(function()
+      -- The way on: export again (a new base), the candidate rebuilt on that export, apply.
+      local exported = X.export_to(dir, track, fx)
+      local base_text = slurp(exported.patch_file)
+      local rebuilt = base_text:gsub('"semi":0%.0', '"semi":7.0', 1)
+      assert(io.open(patch_path, "wb")):write(rebuilt):close()
+      local again, why2 = X.apply_from(dir, track, fx, false)
+      check("f1-apply-after-export-accepted", again ~= nil, tostring(why2))
+      wait_until(function() return again ~= nil and X.finish_apply(track, fx, again) end, 4, 0.1, function(took)
+        local now = X.read(track, fx)
+        -- The rebuilt candidate came from the export after the move, so the move is in it.
+        check("f1-rebuilt-candidate-keeps-the-change", took and now.patch == rebuilt and rebuilt ~= base_text
+          and base_text ~= a_text, string.format("%s: took %s, holds the rebuilt text %s, the export after the move "
+            .. "differs from A %s; export %s, moved %s", now.fingerprint, tostring(took), tostring(now.patch == rebuilt),
+            tostring(base_text ~= a_text), exported.fingerprint, moved.fingerprint))
+        reaper.Undo_DoUndo2(0)
+        wait_until(function() return X.read(track, fx).fingerprint == moved.fingerprint end, 4, 0.1, function()
+          reaper.TrackFX_SetParamNormalized(track, fx, MACRO_2, 0.0)
+          wait_until(function() return X.read(track, fx).patch == a_text end, 4, 0.1, function(back)
+            check("f1-back-to-a", back, X.read(track, fx).fingerprint)
+            done_fn()
+          end)
+        end)
+      end)
+    end)
+  end)
+end
+
+-- Lane FXA (review F2): a candidate this plugin build cannot load (A with osc1's kind unknown to it, as a kind added in
+-- a newer enth looks to an older plugin). The apply action must not say it applied: the plugin plays its init patch.
+-- Its saved state says so; one Edit > Undo brings A back.
+local function f2_phase(track, fx, dir, a_text, done_fn)
+  local bad = a_text:gsub('"kind":"osc"', '"kind":"nope"', 1)
+  X.export_to(dir, track, fx)
+  local file = dir .. "/" .. X.id(track, fx) .. ".patch.json"
+  assert(io.open(file, "wb")):write(bad):close()
+  local said = run_entry("enth_apply_patch.lua")
+  local function words() return (table.concat(said):gsub("\n", " | ")) end
+  wait_until(function()
+    local t = words()
+    return t:find("enth: applied", 1, true) ~= nil or t:find("not applied", 1, true) ~= nil
+      or t:find("did not take", 1, true) ~= nil
+  end, 6, 0.1, function()
+    local st = X.read(track, fx)
+    data("f2-said", words())
+    data("f2-enth-field", st.enth)
+    check("f2-unloadable-not-reported-applied", words():find("enth: applied", 1, true) == nil
+      and words():find("could not load", 1, true) ~= nil and words():find("Edit > Undo", 1, true) ~= nil, words())
+    check("f2-state-says-not-loaded", st.enth:find('"patch_unloaded"', 1, true) ~= nil
+      and st.enth:find("unknown_kind", 1, true) ~= nil, st.enth)
+    local rec = slurp(dir .. "/" .. X.id(track, fx) .. ".exchange.json")
+    check("f2-record-says-not-loaded", rec:find('"event":"not_loaded"', 1, true) ~= nil
+      and rec:find('"not_loaded":{', 1, true) ~= nil, (rec:gsub("\n", "")))
+    reaper.Undo_DoUndo2(0)
+    wait_until(function() return X.read(track, fx).patch == a_text end, 4, 0.1, function(back)
+      local now = X.read(track, fx)
+      check("f2-undo-restores", back and now.enth:find("patch_unloaded", 1, true) == nil, now.fingerprint .. " " .. now.enth)
+      done_fn()
+    end)
+  end)
+end
+
 local function build()
   pure_checks()
   local track, fx = new_project_with_fx()
@@ -269,7 +373,9 @@ local function build()
               end, 4, 0.1, function(applied)
                 check("action-apply", applied and reaper.Undo_CanUndo2(0) == X.UNDO_NAME,
                   (table.concat(said2):gsub("\n", " ")) .. " / undo " .. tostring(reaper.Undo_CanUndo2(0)))
-                cursor_phase(track, fx, dir, a_text, finish)
+                f1_phase(track, fx, dir, a_text, b_text, function()
+                  f2_phase(track, fx, dir, a_text, function() cursor_phase(track, fx, dir, a_text, finish) end)
+                end)
               end)
             end)
           end)
@@ -301,6 +407,235 @@ local function reopen()
   finish()
 end
 
-safe(function()
-  if phase == "build" then build() else reopen() end
-end)()
+-- Lane FXA (review F6): "enth: write automation" and the plans `enth rpp automate --live` wrote. The xtask copied the
+-- build phase's project into a folder of its own (ENTH_AUTO_PROJECT) and wrote plan 1 (perf-1) into the folder the
+-- ExtState names (ENTH_AUTO_EXT: the sandbox guide's setting), then plan 2 (perf-2) without --exchange-dir, beside the
+-- project. The action reads the ExtState folder. It must say which plan it used, how old it is and the performance it
+-- came from; a plan it wrote is used up (a second run says so); a plan made for another patch is refused.
+local MACRO_3 = 2
+local function automate()
+  local project, ext = os.getenv("ENTH_AUTO_PROJECT"), os.getenv("ENTH_AUTO_EXT")
+  reaper.SetExtState("enth", "exchange_dir", ext, false)
+  reaper.Main_openProject("noprompt:" .. project)
+  local track = reaper.GetTrack(0, 0)
+  if not track then
+    check("f6-project", false, project)
+    return finish()
+  end
+  reaper.SetOnlyTrackSelected(track)
+  wait_until(function() return X.read(track, 0) ~= nil end, 6, 0.1, function()
+    local id = X.id(track, 0)
+    local plan1 = ext .. "/" .. id .. ".automation.json"
+    local kept = slurp(plan1)
+    local before = X.read(track, 0)
+    local function run(label)
+      local w = (table.concat(run_entry("enth_write_automation.lua")):gsub("\n", " | "))
+      data("f6-said-" .. label, w)
+      return w
+    end
+    local w1 = run("1")
+    check("f6-names-the-plan", w1:find("written", 1, true) ~= nil and w1:find(plan1, 1, true) ~= nil
+      and w1:find("perf-1.json", 1, true) ~= nil and w1:find(" ago", 1, true) ~= nil, w1)
+    check("f6-names-the-other-plan", w1:find("perf-2.json", 1, true) ~= nil
+      or w1:find(project:match("^(.*)[/\\]") .. "/enth-exchange", 1, true) ~= nil, w1)
+    local w2 = run("2")
+    check("f6-plan-used-once", w2:find("written:", 1, true) == nil and w2:find("refused", 1, true) ~= nil, w2)
+    -- Undo the write; then the same plan again (an older copy of it) over a patch the musician changed since.
+    reaper.Undo_DoUndo2(0)
+    assert(io.open(plan1, "wb")):write(kept):close()
+    reaper.TrackFX_SetParamNormalized(track, 0, MACRO_3, 0.5)
+    reaper.Undo_OnStateChange("enth test: macro 3 moved")
+    wait_until(function() return X.read(track, 0).fingerprint ~= before.fingerprint end, 4, 0.1, function(changed)
+      local w3 = run("3")
+      check("f6-stale-plan-refused", changed and w3:find("written:", 1, true) == nil
+        and w3:find("refused", 1, true) ~= nil and w3:find("changed", 1, true) ~= nil, w3)
+      finish()
+    end)
+  end)
+end
+
+-- Lane FXA (review F12): what the apply action's watch costs REAPER's UI thread. The instance holds the largest patch
+-- the plugin takes (ENTH_STATE_CHUNK_FILE: A with an `attack` module playing 131,072 frames of stored sound, the
+-- asset cap; ENTH_WATCH_PATCH its text), macro 1 automated as in `build`. After an apply (export, apply, then the
+-- watch the action starts; the candidate is the big patch a fifth up), 20 edits, 2.3 s apart: each a hand move of macro 3 with an undo point. Every deferred call
+-- of the watch is timed (`reaper.defer` wrapped); the phase's own waits use the real one, so only the watch is timed.
+local EDITS, EDIT_GAP = 20, 2.3
+local function watch()
+  local track, fx = new_project_with_fx()
+  if fx < 0 then return finish() end
+  inject_state(track, fx)
+  local big = slurp(os.getenv("ENTH_WATCH_PATCH"))
+  local env = reaper.GetFXEnvelope(track, fx, MACRO_1, true)
+  for _, p in ipairs({ { 0, 0 }, { 2, 0 }, { 2.5, 1 } }) do reaper.InsertEnvelopePoint(env, p[1], p[2], 0, 0, false, true) end
+  reaper.Envelope_SortPoints(env)
+  local dir = OUT .. "/watch-" .. tag
+  reaper.RecursiveCreateDirectory(dir, 0)
+  local real_defer = reaper.defer
+  local now = reaper.time_precise
+  -- After `sec` seconds, fn (polled with the real defer: never timed).
+  local function after(sec, fn)
+    local t0 = now()
+    local function p() if now() - t0 < sec then real_defer(p) else safe(fn)() end end
+    real_defer(p)
+  end
+  local function until_true(pred, timeout, fn)
+    local t0 = now()
+    local function p()
+      local ok, yes = pcall(pred)
+      if ok and yes then return safe(fn)(true) end
+      if now() - t0 >= timeout then return safe(fn)(false) end
+      real_defer(p)
+    end
+    real_defer(p)
+  end
+  until_true(function() local s = X.read(track, fx); return s and s.patch == big end, 10, function(loaded)
+    check("watch-big-patch-loaded", loaded, #big .. " bytes of patch text")
+    if not loaded then return finish() end
+    data("watch-patch-bytes", #big)
+    data("watch-state-b64-bytes", #state_chunk(track, fx))
+    local t0 = now()
+    for _ = 1, 5 do X.read(track, fx) end
+    data("watch-read-ms", string.format("%.1f", (now() - t0) * 1000 / 5))
+    -- Of which REAPER and the plugin handing the state out (no decode): what a read costs when nothing changed.
+    t0 = now()
+    for _ = 1, 5 do X.chunk(track, fx) end
+    data("watch-chunk-ms", string.format("%.1f", (now() - t0) * 1000 / 5))
+    -- The decode's stages, 5 times each (ms per run): base64, the whole decode, the fingerprint of the patch text.
+    local format, key, b64 = X.chunk(track, fx)
+    local driven = X.driven(track, fx)
+    local st = X.decode(format, key, b64, driven)
+    local function ms(f)
+      local t = now()
+      for _ = 1, 5 do f() end
+      return (now() - t) * 1000 / 5
+    end
+    data("watch-stages-ms", string.format("b64 %.1f decode %.1f fingerprint %.1f unescape %.1f",
+      ms(function() X.b64_decode(b64) end), ms(function() X.decode(format, key, b64, driven) end),
+      ms(function() X.fingerprint(st.patch, driven) end),
+      ms(function() X.json_unescape(st.json:sub(st.ps + 1, st.pe - 2)) end)))
+    local exported = X.export_to(dir, track, fx)
+    -- The agent's candidate: the big patch a fifth up.
+    assert(io.open(exported.patch_file, "wb")):write((big:gsub('"semi":0%.0', '"semi":7.0', 1))):close()
+    local applied, why = X.apply_from(dir, track, fx, false)
+    check("watch-applied", applied ~= nil, "the big patch a fifth up, applied as the action does: " .. tostring(why))
+    if not applied then return finish() end
+    until_true(function() return X.finish_apply(track, fx, applied) end, 6, function()
+      -- Per edit: the time in the watch's deferred calls, the longest call, the calls; of that time, REAPER and the
+      -- plugin handing the state out (`clap_chunk` / `vst_chunk`, timed by wrapping the API) and how often; the rest
+      -- is the watch's own Lua work, with its longest stretch in one call.
+      local spent, longest, calls, host, fetches, lua_longest = 0, 0, 0, 0, 0, 0
+      local in_call = 0
+      local real_get = reaper.TrackFX_GetNamedConfigParm
+      reaper.TrackFX_GetNamedConfigParm = function(tr, f, key, ...)
+        if key ~= "clap_chunk" and key ~= "vst_chunk" then return real_get(tr, f, key, ...) end
+        local t = now()
+        local a, b = real_get(tr, f, key, ...)
+        local dt = now() - t
+        host, fetches, in_call = host + dt, fetches + 1, in_call + dt
+        return a, b
+      end
+      reaper.defer = function(f)
+        return real_defer(function()
+          in_call = 0
+          local t = now()
+          f()
+          local dt = now() - t
+          spent, calls = spent + dt, calls + 1
+          if dt > longest then longest = dt end
+          if dt - in_call > lua_longest then lua_longest = dt - in_call end
+        end)
+      end
+      local function reset() spent, longest, calls, host, fetches, lua_longest = 0, 0, 0, 0, 0, 0 end
+      local function measured()
+        return string.format("%.2f %.2f %d %.2f %d %.2f %.2f", spent * 1000, longest * 1000, calls, host * 1000, fetches,
+          (spent - host) * 1000, lua_longest * 1000)
+      end
+      X.watch(track, fx, applied)
+      local k = 0
+      local function edit()
+        k = k + 1
+        reset()
+        reaper.TrackFX_SetParamNormalized(track, fx, MACRO_3, k % 2 == 1 and 0.6 or 0.3)
+        reaper.Undo_OnStateChange("enth test: macro 3 move " .. k)
+        after(EDIT_GAP, function()
+          data("watch-edit-" .. k, measured())
+          if k < EDITS then return edit() end
+          -- Between edits: one more quiet gap with no change.
+          reset()
+          after(EDIT_GAP, function()
+            data("watch-quiet", measured())
+            reaper.TrackFX_GetNamedConfigParm = real_get
+            local rec = slurp(dir .. "/" .. X.id(track, fx) .. ".exchange.json")
+            data("watch-record", (rec:gsub("\n", "")))
+            check("watch-record-follows", rec:find('"fingerprint":"' .. X.read(track, fx).fingerprint .. '"', 1, true) ~= nil,
+              "the record holds the instance's fingerprint after the last edit")
+            reaper.defer = real_defer
+            reaper.SetExtState("enth", "watch:" .. X.id(track, fx), "", false)
+            finish()
+          end)
+        end)
+      end
+      edit()
+    end)
+  end)
+end
+
+-- Lane FXA (for lane FXB, review F3): what REAPER 7.82 saves for an enth inside an FX container. Patch A loaded at
+-- the top level, a container added after it and enth moved into it (REAPER's own move: the instance keeps its state
+-- and GUID), enth's macro 2 mapped onto the container (its parameter 0) with an envelope there, and an envelope on
+-- enth's macro 1 inside; one MIDI item. Saved as container-<tag>.rpp; the xtask copies nothing into the source tree
+-- (the CLI's fixture `crates/enth-cli/tests/data/reaper-7.82-container-<fmt>.rpp` is one such save, by hand).
+local function container()
+  local track, fx = new_project_with_fx()
+  if fx < 0 then return finish() end
+  inject_state(track, fx)
+  local guid = reaper.TrackFX_GetFXGUID(track, fx)
+  local c = reaper.TrackFX_AddByName(track, "Container", false, -1)
+  check("container-added", c == 1, tostring(c))
+  if c ~= 1 then return finish() end
+  -- REAPER 7's container addressing: child i (from 0) of the top-level FX at index k (from 0) in a chain of n FX is
+  -- 0x2000000 + (k + 1) + (i + 1) * (n + 1). Moving enth (index 0) into the container (index 1 of 2) as its child 0.
+  reaper.TrackFX_CopyToTrack(track, 0, track, 0x2000000 + 2 + 1 * 3, true)
+  local n = reaper.TrackFX_GetCount(track)
+  local _, kids = reaper.TrackFX_GetNamedConfigParm(track, 0, "container_count")
+  local inner = 0x2000000 + 1 + 1 * (n + 1)
+  local inner_guid = reaper.TrackFX_GetFXGUID(track, inner)
+  check("enth-inside", n == 1 and kids == "1" and inner_guid == guid,
+    string.format("top-level FX %d, container children %s, inner GUID %s (enth's %s)", n, tostring(kids),
+      tostring(inner_guid), tostring(guid)))
+  if inner_guid ~= guid then return finish() end
+  data("container-guid", reaper.TrackFX_GetFXGUID(track, 0))
+  data("enth-guid", guid)
+  -- Enth's macro 2 as the container's parameter, with an envelope on the container.
+  local okm, mapped = reaper.TrackFX_GetNamedConfigParm(track, 0, "container_map.add.0.1")
+  local cp = okm and tonumber(mapped) or nil
+  data("container-param", tostring(mapped))
+  local outer = cp and reaper.GetFXEnvelope(track, 0, cp, true)
+  check("container-envelope", outer ~= nil, "container parameter " .. tostring(mapped))
+  if outer then
+    for _, p in ipairs({ { 0, 0.25 }, { 1, 0.75 } }) do reaper.InsertEnvelopePoint(outer, p[1], p[2], 0, 0, false, true) end
+    reaper.Envelope_SortPoints(outer)
+  end
+  -- Enth's macro 1, inside.
+  local env = reaper.GetFXEnvelope(track, inner, MACRO_1, true)
+  check("inner-envelope", env ~= nil, "enth's macro 1 inside the container")
+  if env then
+    for _, p in ipairs({ { 0, 0 }, { 2, 0 }, { 2.5, 1 } }) do reaper.InsertEnvelopePoint(env, p[1], p[2], 0, 0, false, true) end
+    reaper.Envelope_SortPoints(env)
+  end
+  local item = reaper.CreateNewMIDIItemInProj(track, 0, 1, false)
+  local take = reaper.GetActiveTake(item)
+  reaper.MIDI_InsertNote(take, false, false, reaper.MIDI_GetPPQPosFromProjTime(take, 0),
+    reaper.MIDI_GetPPQPosFromProjTime(take, 0.5), 0, 57, 100, false)
+  -- What the live library makes of the inner instance (the actions pick top-level FX only).
+  local st, why = X.read(track, inner)
+  data("container-live-read", st and (st.format .. " " .. st.fingerprint .. " driven " .. table.concat(st.driven, ","))
+    or tostring(why))
+  local path = OUT .. "/container-" .. tag .. ".rpp"
+  reaper.Main_SaveProjectEx(0, path, 0)
+  check("container-saved", reaper.file_exists(path), path)
+  finish()
+end
+
+local phases = { build = build, reopen = reopen, automate = automate, watch = watch, container = container }
+safe(phases[phase])()

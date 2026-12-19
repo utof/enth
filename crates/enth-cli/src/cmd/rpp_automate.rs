@@ -16,9 +16,14 @@
 //! The copy is read back before the command answers (`verified`). `--live` writes the same plan for the running REAPER
 //! instead (`<fx-guid>.automation.json` in the exchange folder): "enth: write automation" applies it as one undo point.
 //!
-//! **Errors:** exit 2 `which_fx`, `unknown_fx`, `other_instance`, `bad_at`, `bad_range`, `envelope_exists`,
-//! `not_a_macro`, `no_moves`, `out_exists`, `same_file`, `no_guid`, `usage`; exit 3 `bad_rpp`, `no_instance`,
-//! `bad_performance`, `curved_join`, `automation_items`, `no_fxid`, a performance's own codes; exit 4 `write_failed`,
+//! Only an instance in a track's or the master's FX chain is written: REAPER plays those envelopes in project time,
+//! the time the points are written in (F7 of the second review, 2026-12-15: a take FX envelope counts from the item's
+//! start, so the curve landed offset by the item's position). Any other chain is refused with `not_on_a_track`, as
+//! `rpp audition` refuses it.
+//!
+//! **Errors:** exit 2 `which_fx`, `unknown_fx`, `other_instance`, `not_on_a_track`, `bad_at`, `bad_range`,
+//! `envelope_exists`, `not_a_macro`, `no_moves`, `out_exists`, `same_file`, `no_guid`, `usage`; exit 3 `bad_rpp`, `no_instance`,
+//! `in_container`, `bad_performance`, `curved_join`, `automation_items`, `no_fxid`, a performance's own codes; exit 4 `write_failed`,
 //! `verify_failed`; exit 5 `file_not_found`.
 
 use std::path::{Path, PathBuf};
@@ -26,7 +31,7 @@ use std::path::{Path, PathBuf};
 use enth_patch::{MacroIndex, ModSource, Patch};
 use enth_render::Controller;
 
-use super::rpp::{instance_out, pick, read};
+use super::rpp::{instance_out, pick, read, refuse_in_container, write_backup};
 use super::{Reply, Res};
 use crate::error::{self, CliError};
 use crate::patchio;
@@ -82,7 +87,8 @@ pub struct Args {
     /// Replace an existing copy at `--out` (or the default copy).
     #[arg(long, conflicts_with = "live")]
     pub overwrite: bool,
-    /// Write the project itself (close it in REAPER first); its old bytes go to `PROJECT.rpp.enth-backup`.
+    /// Write the project itself (close it in REAPER first); its old bytes go to `PROJECT.rpp.enth-backup`, or to the
+    /// first free `…-2`, `-3`, … when that exists (a backup is never overwritten).
     #[arg(long, conflicts_with = "live")]
     pub in_place: bool,
     /// For the running REAPER: write the plan (`<fx-guid>.automation.json`) to the exchange folder instead of a copy;
@@ -391,7 +397,25 @@ pub fn run(a: &Args) -> Res {
         a.fx.as_deref()
             .or(receipt.as_ref().map(|r| r.instance.fx_guid.as_str())),
     )?;
+    refuse_in_container(&p, k)?;
     let inst = &p.instances[k];
+    // F7: the points are project times, which only a track's and the master's chain play them in.
+    if !matches!(inst.chain, "track" | "master") {
+        let why = match inst.chain {
+            "take" => {
+                "REAPER counts a take FX envelope's times from the item's start, and automate writes project times"
+            }
+            "chain" => "an FX chain file has no project time to write points in",
+            _ => {
+                "only a track's or the master's FX chain plays envelopes in project time, which automate writes"
+            }
+        };
+        return Err(error::usage(
+            "not_on_a_track",
+            format!("instance {} is in the {} chain: {why}", k + 1, inst.chain),
+            "automate an instance in a track's (or the master's) FX chain: move enth there in REAPER and save; nothing was written",
+        ));
+    }
     let bare = |g: &str| g.trim().trim_matches(['{', '}']).to_ascii_uppercase();
     if let Some(r) = &receipt
         && inst
@@ -614,6 +638,8 @@ pub fn run(a: &Args) -> Res {
         let plan = RppAutomationPlan {
             schema: ids::RPP_AUTOMATION.to_owned(),
             fx_guid: guid.to_owned(),
+            base: fingerprint_before.clone(),
+            written_at: super::journal::now_utc(),
             performance: patchio::show(&a.perf),
             perf_fingerprint: crate::capture::perf_fingerprint(&file),
             from_s: from,
@@ -636,16 +662,15 @@ pub fn run(a: &Args) -> Res {
         let text = serde_json::to_string_pretty(&plan).unwrap_or_else(|e| unreachable!("{e}"));
         std::fs::write(&path, format!("{text}\n"))
             .map_err(|e| error::write_failed(&patchio::show(&path), &e))?;
+        // Lane FXA (review F6): where the plan went, and where the action will look for it.
+        notes.push(format!(
+            "the plan is in {}: \"enth: write automation\" reads <fx-guid>.automation.json from the folder REAPER's ExtState enth/exchange_dir names when that is set (a sandboxed REAPER's setup sets it), else from enth-exchange beside the open project, else from REAPER's resource folder; give --exchange-dir that folder when it is not this one. The action refuses the plan once the instance's patch is no longer {fingerprint_before}, and renames a plan it wrote to <fx-guid>.automation.done.json",
+            patchio::show(&dir)
+        ));
         (None, None, Some(patchio::show(&path)))
     } else {
-        let (out, backup) = if a.in_place {
-            (
-                a.project.clone(),
-                Some(PathBuf::from(format!(
-                    "{}.enth-backup",
-                    a.project.display()
-                ))),
-            )
+        let out = if a.in_place {
+            a.project.clone()
         } else {
             let out = a.out.clone().unwrap_or_else(|| default_copy(&a.project));
             if same_file(&out, &a.project) {
@@ -662,12 +687,13 @@ pub fn run(a: &Args) -> Res {
                     "give another --out, or --overwrite to replace it",
                 ));
             }
-            (out, None)
+            out
         };
-        if let Some(b) = &backup {
-            std::fs::write(b, p.text.as_bytes())
-                .map_err(|e| error::write_failed(&patchio::show(b), &e))?;
-        }
+        let backup = if a.in_place {
+            Some(write_backup(&a.project, p.text.as_bytes())?)
+        } else {
+            None
+        };
         std::fs::write(&out, written.as_bytes())
             .map_err(|e| error::write_failed(&patchio::show(&out), &e))?;
         let on_disk = std::fs::read_to_string(&out)

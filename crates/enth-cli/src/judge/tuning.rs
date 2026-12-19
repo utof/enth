@@ -18,7 +18,7 @@
 //! the pitch estimate only decides for a candidate whose own patch moves them. The layers also explain a harmonic
 //! family under the played notes: a sub layer an octave under makes one at half the notes' pitch.
 
-use enth_patch::catalogue::{ModuleKind, VoiceParam};
+use enth_patch::catalogue::{ModuleKind, VoiceMode, VoiceParam};
 use enth_patch::{ModSource, ModuleInstance, Patch, Section};
 
 use super::facts::{self, Facts, How, Role};
@@ -41,6 +41,10 @@ pub struct Layer {
     pub keytrack: f64,
     /// A voice effect that rings at a pitch of its own (not a generator).
     pub rings: bool,
+    /// It plays an asset (`attack`, `grain`; lane FXJ, rv3 F6): its pitch is the asset's own, which the judge does not
+    /// know, moved by `semi` and `fine`, and with `track` on by the note's distance from `root` (`cents` takes the
+    /// asset to sound on `root`; `keytrack` is 1 with `track` on, 0 with it off: one pitch on every note).
+    pub asset: bool,
 }
 
 impl Layer {
@@ -63,6 +67,8 @@ enum Size {
     Sign,
     /// No size (a toggle, a wobble).
     Plain,
+    /// No size of its own: what it does is in its layer's `cents` (an `osc`'s `sync` to the first).
+    InLayer,
     /// Whether a component sounds (`heard`) or rings (`rings`): 0 or 1.
     Heard,
 }
@@ -102,7 +108,7 @@ impl Entry {
                 "{:+} cents: below 0 it rings an octave under",
                 if v < 0.0 { -1200.0 } else { 1200.0 }
             )),
-            Size::Hz | Size::Plain | Size::Heard => None,
+            Size::Hz | Size::Plain | Size::InLayer | Size::Heard => None,
         };
         match size {
             Some(s) => format!("{} {w} -> {v} ({s})", self.addr),
@@ -126,6 +132,13 @@ pub struct Tuning {
     excited: bool,
     /// Heard generators with no pitch (noise), by id.
     unpitched: Vec<String>,
+    /// How many notes it plays at once: 1 in mono or legato, else its polyphony (lane FXJ, rv3 F5).
+    capacity: usize,
+    /// The voice setting that decides it, in words: `voice mode mono`, `polyphony 4`.
+    voice: String,
+    /// The layers that play an asset, by id, with the asset they play (its short id; `None` without one) and why the
+    /// judge cannot take them to play the notes as written (lane FXJ, rv3 F6).
+    assets: Vec<(String, Option<String>, String)>,
 }
 
 /// Whether a module's sound can be heard: enabled, and its `heard` parameter (a generator's `level`, an effect's
@@ -188,6 +201,12 @@ fn ringing(p: &Patch, m: &ModuleInstance, f: &Facts) -> bool {
 impl Tuning {
     /// Read `p`'s tuning.
     pub fn of(p: &Patch) -> Tuning {
+        let mode = VoiceMode::from_value(p.voice.get(VoiceParam::Mode)).unwrap_or(VoiceMode::Poly);
+        let polyphony = p.voice.get(VoiceParam::Polyphony).round().max(1.0) as usize;
+        let (capacity, voice) = match mode {
+            VoiceMode::Poly => (polyphony, format!("polyphony {polyphony}")),
+            m => (1, format!("voice mode {}", m.key())),
+        };
         let mut t = Tuning {
             layers: Vec::new(),
             values: Vec::new(),
@@ -195,6 +214,9 @@ impl Tuning {
             unknown: Vec::new(),
             excited: false,
             unpitched: Vec::new(),
+            capacity,
+            voice,
+            assets: Vec::new(),
         };
         // The first enabled `osc` is the sync master: a later one with `sync` on plays at its pitch.
         let master = p
@@ -225,6 +247,10 @@ impl Tuning {
             let slave = m.kind == ModuleKind::Osc
                 && master.is_some_and(|x| x.id != m.id)
                 && m.get("sync").is_some_and(|s| s > 0.5);
+            // Lane FXJ (rv3 F6): a layer that plays an asset follows the note only with `track` on, from `root`.
+            let asset = f.pitch.iter().any(|k| k.how == How::FromRoot);
+            let track = m.get("track").is_some_and(|v| v > 0.5);
+            let root = f64::from(m.get("root").unwrap_or(60.0));
             for k in f.pitch {
                 let Some(v) = m.get(k.key) else { continue };
                 let addr = format!("{}.{}", m.id, k.key);
@@ -235,6 +261,10 @@ impl Tuning {
                     },
                     // The master ignores its own sync.
                     How::SyncToFirst if master.is_some_and(|x| x.id == m.id) => continue,
+                    // `root` moves the layer 100 cents down per key with `track` on (nothing with it off); `track`
+                    // decides whether it follows the note at all (its keytrack).
+                    How::FromRoot if k.key == "root" && track => Size::Cents(-100.0),
+                    How::SyncToFirst | How::FromRoot => Size::InLayer,
                     How::Wobble => {
                         if on && v != 0.0 {
                             wobbles.push(format!(
@@ -257,7 +287,27 @@ impl Tuning {
                 value: if on { 1.0 } else { 0.0 },
                 size: Size::Heard,
             });
-            if on {
+            if on && asset {
+                t.layers.push(Layer {
+                    id: m.id.to_string(),
+                    cents: offset_cents(m, f) + if track { (60.0 - root) * 100.0 } else { 0.0 },
+                    keytrack: if track { 1.0 } else { 0.0 },
+                    rings: false,
+                    asset: true,
+                });
+                t.assets.push((
+                    m.id.to_string(),
+                    p.assets.uses.get(&m.id).map(enth_patch::AssetId::short),
+                    if track {
+                        format!(
+                            "{} plays its asset at the note from root {root} (track on): the asset's own pitch is not known, so whether it plays the notes as written is not checked",
+                            m.id
+                        )
+                    } else {
+                        format!("{} plays its asset at one pitch on every note (track off)", m.id)
+                    },
+                ));
+            } else if on {
                 t.layers.push(Layer {
                     id: m.id.to_string(),
                     cents: if slave {
@@ -267,6 +317,7 @@ impl Tuning {
                     },
                     keytrack: 1.0,
                     rings: false,
+                    asset: false,
                 });
             }
         }
@@ -281,6 +332,7 @@ impl Tuning {
                     cents: 0.0,
                     keytrack: 1.0,
                     rings: true,
+                    asset: false,
                 };
                 for k in f.pitch {
                     let Some(v) = m.get(k.key) else { continue };
@@ -332,6 +384,7 @@ impl Tuning {
                         cents: 0.0,
                         keytrack: 0.0,
                         rings: true,
+                        asset: false,
                     };
                     for k in r.pitch {
                         let Some(v) = m.get(k.key) else { continue };
@@ -451,6 +504,17 @@ impl Tuning {
                 });
             }
         }
+        for (id, a, _) in &self.assets {
+            if let Some((_, b, _)) = other.assets.iter().find(|x| &x.0 == id)
+                && a != b
+            {
+                out.push(format!(
+                    "{id} plays another asset ({} -> {}): the pitch of either is not known",
+                    b.as_deref().unwrap_or("none"),
+                    a.as_deref().unwrap_or("none")
+                ));
+            }
+        }
         for m in &self.movers {
             if !other.movers.contains(m) {
                 out.push(format!("new or changed: {m}"));
@@ -491,7 +555,8 @@ impl Tuning {
                 )
             });
         }
-        for l in &self.layers {
+        why.extend(self.assets.iter().map(|(_, _, w)| w.clone()));
+        for l in self.layers.iter().filter(|l| !l.asset) {
             if !l.follows() {
                 why.push(format!(
                     "{} follows the note by {} % (keytrack), from middle C",
@@ -510,7 +575,7 @@ impl Tuning {
             && !self
                 .layers
                 .iter()
-                .any(|l| l.follows() && near(l.cents, 0.0))
+                .any(|l| !l.asset && l.follows() && near(l.cents, 0.0))
             && why.is_empty()
         {
             why.push("no layer plays on the note itself".to_owned());
@@ -547,7 +612,7 @@ impl Tuning {
     /// [`SNAP_CENTS`]); layers that snap to no such ratio are left out. `None` without a layer that snaps.
     pub fn common_fundamental(&self) -> Option<(u32, u32)> {
         let mut acc: Option<(u32, u32)> = None;
-        for l in self.layers.iter().filter(|l| l.follows()) {
+        for l in self.layers.iter().filter(|l| l.follows() && !l.asset) {
             let Some(r) = snap(l.cents) else { continue };
             acc = Some(match acc {
                 None => r,
@@ -557,14 +622,137 @@ impl Tuning {
         acc
     }
 
+    /// How many notes it plays at once (1 in mono or legato, else its polyphony) and the setting that decides it in
+    /// words (`voice mode mono`, `polyphony 4`).
+    pub fn voices(&self) -> (usize, &str) {
+        (self.capacity, &self.voice)
+    }
+
     /// The layers under the note (a sub an octave under), as `osc3 (-1200 cents)`.
     pub fn under(&self) -> Vec<String> {
         self.layers
             .iter()
-            .filter(|l| l.follows() && l.cents < -SNAP_CENTS)
+            .filter(|l| l.follows() && !l.asset && l.cents < -SNAP_CENTS)
             .map(|l| format!("{} ({} cents)", l.id, l.cents.round()))
             .collect()
     }
+
+    /// How far `self` (a candidate) moves every note from where `other` (the reference) plays it, in cents, when the
+    /// two patches say so exactly (lane FXJ, rv3 F1): every layer moved by one size (`osc1.semi 0 -> 12`: +1200), or
+    /// else the layers' common fundamental moved (a saw and its octave layer both an octave up). `None` when nothing
+    /// sizes the move: a kind the table does not classify, a route, glide or wobble that differs, a value of no size
+    /// that differs, or layers with no common fundamental. A layer added an octave over the note moves nothing (0).
+    pub fn exact_move(&self, other: &Tuning) -> Option<f64> {
+        if !self.unknown.is_empty() || !other.unknown.is_empty() || self.movers != other.movers {
+            return None;
+        }
+        // A layer that plays an asset is sized only against the same asset (lane FXJ, rv3 F6).
+        if !self
+            .assets
+            .iter()
+            .map(|(id, a, _)| (id, a))
+            .eq(other.assets.iter().map(|(id, a, _)| (id, a)))
+        {
+            return None;
+        }
+        let sized = |a: &Tuning, b: &Tuning| {
+            a.values.iter().all(|v| {
+                v.size != Size::Plain
+                    || b.values
+                        .iter()
+                        .find(|w| w.addr == v.addr)
+                        .is_none_or(|w| v.same(w))
+            })
+        };
+        if !sized(self, other) || !sized(other, self) {
+            return None;
+        }
+        let same = self.layers.len() == other.layers.len()
+            && self
+                .layers
+                .iter()
+                .zip(&other.layers)
+                .all(|(a, b)| a.id == b.id && a.keytrack == b.keytrack && a.rings == b.rings);
+        if same
+            && let Some(d) = one_size(
+                self.layers
+                    .iter()
+                    .zip(&other.layers)
+                    .map(|(a, b)| a.cents - b.cents),
+            )
+        {
+            return Some(d);
+        }
+        let (a, b) = (self.fundamental()?, other.fundamental()?);
+        Some(1200.0 * enth_dsp::util::math::log2(a / b))
+    }
+
+    /// Without a reference: where the patch plays every note against the performance's, in cents, when its own
+    /// parameters say so exactly (lane FXJ, rv3 F1): every layer follows the note fully and nothing moves the pitch,
+    /// and either every layer sits at one offset (`osc1.semi 12`: +1200) or the layers have a common fundamental.
+    /// `None` otherwise (and for a patch that plays the notes as written: [`Tuning::plays_the_notes`] decides first).
+    pub fn exact_from_the_notes(&self) -> Option<f64> {
+        if !self.unknown.is_empty()
+            || !self.movers.is_empty()
+            || !self.assets.is_empty()
+            || !self.layers.iter().all(Layer::follows)
+        {
+            return None;
+        }
+        if let Some(c) = one_size(self.layers.iter().map(|l| l.cents)) {
+            return Some(c);
+        }
+        Some(1200.0 * enth_dsp::util::math::log2(self.fundamental()?))
+    }
+
+    /// The common fundamental of the layers as a ratio of the played note, when every layer follows the note fully
+    /// and snaps to a ratio ([`Tuning::common_fundamental`] with none left out); `None` without layers.
+    fn fundamental(&self) -> Option<f64> {
+        if self.layers.is_empty()
+            || !self
+                .layers
+                .iter()
+                .all(|l| !l.asset && l.follows() && snap(l.cents).is_some())
+        {
+            return None;
+        }
+        self.common_fundamental()
+            .map(|(p, q)| f64::from(p) / f64::from(q))
+    }
+}
+
+/// The notes (`(on, off)` in seconds) that a voice playing `capacity` notes at once drops (lane FXJ, rv3 F5): a note
+/// that a later one cuts within the first half of its length, as the engine steals the oldest held note when every
+/// voice is taken (in mono or legato the one sounding). A legato line whose notes overlap by a little keeps its
+/// notes; a chord played on one voice keeps one of them.
+pub fn dropped(capacity: usize, notes: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut order: Vec<(f64, f64)> = notes.to_vec();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut held: Vec<(f64, f64)> = Vec::new();
+    let mut out = Vec::new();
+    for n in order {
+        held.retain(|h| h.1 > n.0);
+        while held.len() >= capacity.max(1) {
+            // The oldest held note gives up its voice now.
+            let (i, _) = held
+                .iter()
+                .enumerate()
+                .min_by(|a, b| a.1.0.total_cmp(&b.1.0))
+                .unwrap_or_else(|| unreachable!("held is not empty"));
+            let v = held.remove(i);
+            if n.0 - v.0 < 0.5 * (v.1 - v.0) {
+                out.push(v);
+            }
+        }
+        held.push(n);
+    }
+    out
+}
+
+/// The one size every value has (within a hundredth of a cent); `None` for none or for sizes that differ.
+fn one_size(mut it: impl Iterator<Item = f64>) -> Option<f64> {
+    let first = it.next()?;
+    it.all(|x| (x - first).abs() <= 0.01).then_some(first)
 }
 
 fn heard_words(addr: &str, now: bool, new: bool) -> String {
@@ -652,6 +840,22 @@ fn ratio_gcd(a: (u32, u32), b: (u32, u32)) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lane FXJ (rv3 F5): a chord on one voice drops all but one of its notes; a legato line that overlaps a little
+    /// drops none; enough polyphony drops none.
+    #[test]
+    fn a_voice_too_few_drops_the_notes_a_chord_plays() {
+        let chords = [(0.0, 1.0), (0.0, 1.0), (1.0, 2.0), (1.0, 2.0)];
+        assert_eq!(dropped(1, &chords).len(), 2);
+        assert_eq!(dropped(2, &chords), Vec::<(f64, f64)>::new());
+        let legato = [(0.0, 0.53), (0.5, 1.03), (1.0, 1.5)];
+        assert_eq!(dropped(1, &legato), Vec::<(f64, f64)>::new());
+        // Three notes at once on two voices: the first is cut at once.
+        assert_eq!(
+            dropped(2, &[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)]),
+            [(0.0, 1.0)]
+        );
+    }
 
     #[test]
     fn ratios_snap_and_combine() {
@@ -844,5 +1048,35 @@ mod tests {
             why.iter().any(|w| w.contains("sidebands sit on 1/2")),
             "{why:?}"
         );
+    }
+
+    /// Lane FXJ (rv3 F6, F1): an `attack` layer follows the note only with `track` on, from `root`; the asset's own
+    /// pitch is not known, so no patch with one plays the notes as written by its parameters alone, while against
+    /// the same layer a move of `root` is sized (12 keys down: an octave up).
+    #[test]
+    fn an_asset_layer_follows_from_root_only_with_track_on() {
+        let attack = |params: &str| {
+            Tuning::of(&patch(&format!(
+                r#"{{"schema":1,"generators":[{{"id":"attack1","kind":"attack","params":{{{params}}}}}]}}"#
+            )))
+        };
+        let off = attack(r#""track":false"#);
+        assert_eq!(off.layers[0].keytrack, 0.0);
+        assert!(
+            off.why_not_as_written()[0].contains("one pitch on every note"),
+            "{off:?}"
+        );
+        let on = attack(r#""track":true,"root":60"#);
+        assert_eq!((on.layers[0].keytrack, on.layers[0].cents), (1.0, 0.0));
+        assert!(!on.plays_the_notes() && on.exact_from_the_notes().is_none());
+        assert!(on.why_not_as_written()[0].contains("not known"), "{on:?}");
+        let up = attack(r#""track":true,"root":48"#);
+        assert_eq!(up.exact_move(&on), Some(1200.0));
+        assert_eq!(up.differences(&on), ["attack1.root 60 -> 48 (+1200 cents)"]);
+        // With track off, root moves nothing.
+        let off48 = attack(r#""track":false,"root":48"#);
+        assert_eq!(off48.exact_move(&off), Some(0.0));
+        // Track toggled: no one size.
+        assert_eq!(on.exact_move(&off), None);
     }
 }

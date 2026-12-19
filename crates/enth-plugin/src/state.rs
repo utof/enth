@@ -246,6 +246,46 @@ mod tests {
         assert_eq!(plugin.host_params().serialize_fields()["patch"], newer);
     }
 
+    /// Lane FXA (review F2): the saved `enth` field says when the stored patch did not load (a kind this build does
+    /// not know), with the decode error, the engine version and the number of kinds this build knows; a state whose
+    /// patch loads keeps its bytes (no such member), and a later good load drops it.
+    #[test]
+    fn the_saved_state_says_when_the_patch_did_not_load() {
+        let plugin = Enth::default();
+        let unknown = custom_patch_json().replacen(r#""kind":"osc""#, r#""kind":"nope""#, 1);
+        assert_ne!(unknown, custom_patch_json());
+        let mut fields = BTreeMap::new();
+        fields.insert("patch".to_owned(), unknown.clone());
+        plugin.host_params().deserialize_fields(&fields);
+        let saved = plugin.host_params().serialize_fields();
+        assert_eq!(saved["patch"], unknown, "the patch text is kept");
+        let enth: serde_json::Value = serde_json::from_str(&saved["enth"]).unwrap();
+        let flag = &enth["patch_unloaded"];
+        assert_eq!(flag["code"], "unknown_kind", "{enth}");
+        assert!(
+            flag["error"].as_str().is_some_and(|e| e.contains("nope")),
+            "{enth}"
+        );
+        assert_eq!(flag["engine"], enth_patch::file::ENGINE_VERSION);
+        assert_eq!(flag["kinds"], enth_patch::ModuleKind::ALL.len());
+
+        // The flag is never read back: the load decides afresh. A good patch drops it, and the bytes are the old ones.
+        let mut fields = BTreeMap::new();
+        fields.insert("patch".to_owned(), custom_patch_json());
+        fields.insert("enth".to_owned(), saved["enth"].clone());
+        plugin.host_params().deserialize_fields(&fields);
+        let saved = plugin.host_params().serialize_fields();
+        assert!(
+            !saved["enth"].contains("patch_unloaded"),
+            "{}",
+            saved["enth"]
+        );
+        assert_eq!(
+            saved["enth"],
+            Enth::default().host_params().serialize_fields()["enth"]
+        );
+    }
+
     #[test]
     fn a_damaged_field_never_panics() {
         let plugin = Enth::default();

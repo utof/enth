@@ -98,6 +98,8 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         // Lane TEX's hidden kind.
         ModuleKind::Attack => "Attack",
         ModuleKind::Grain => "Grain",
+        // Lane LAG's hidden kind.
+        ModuleKind::Lag => "Lag",
     }
 }
 

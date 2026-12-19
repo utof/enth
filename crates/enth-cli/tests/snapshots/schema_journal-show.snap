@@ -1,5 +1,6 @@
 ---
 source: crates/enth-cli/tests/schemas.rs
+assertion_line: 36
 expression: v
 ---
 {
@@ -195,7 +196,7 @@ expression: v
       "description": "A patch, by file and fingerprint.",
       "properties": {
         "file": {
-          "description": "The patch file, relative to the journal's folder when it is under it (else absolute); null for the project's\nown patch in an `enth rpp audition`.",
+          "description": "The patch file, relative to the journal's folder, with `..` for a file outside it (since 2026-12-15, lane FXB;\nbefore, a file outside it was stored absolute, and such entries are still read); as typed when no relative\npath exists (another drive); null for the project's own patch in an `enth rpp audition`.",
           "type": [
             "string",
             "null"

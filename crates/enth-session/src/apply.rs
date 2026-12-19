@@ -172,12 +172,20 @@ impl Session {
         }
         self.learn_refuse(&ops)?; // a lesson step's locks refuse the whole transaction (lane SL, crate::learn)
         self.frozen_refuse_ops(&ops)?; // no hidden kind is added in a round or a lesson (lane FXC, crate::frozen)
+        // Lane FXA (review F2): while the stored patch did not load, the session plays the init patch in its place
+        // and saves the stored text back. An edit of the stand-in would throw that text away for the init patch plus
+        // the edit, and would not touch the stored patch either: refused, nothing changes, the stored text stays.
+        // The way on is explicit: load a preset (Init to start over), or undo the change in the host.
+        if self.unloaded_patch.is_some() {
+            let err = SessionError::PatchUnloaded;
+            self.last_error = Some(err.clone());
+            return Err(err);
+        }
         let before = self.patch.clone();
         let delivered = ops.clone();
         self.history
             .edit(&mut self.patch, ops, gesture)
             .map_err(SessionError::Edit)?;
-        self.unloaded_patch = None;
         self.last_error = None;
         Ok(self.deliver(&before, &delivered, gesture.is_some()))
     }
