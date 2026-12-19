@@ -405,7 +405,7 @@ Edits, undo, redo, host folds and host loads need no new entry: the edit path, `
 | `Move`, `SetLabel` | the module |
 | `SetAmpEnv` | the new amplitude envelope and the old one |
 | `SetSlot` | the slot's new target and its old one (a slot lets the host move a parameter) |
-| `SetMeta` | nothing |
+| `SetMeta`, `SetBendRange` | nothing (no render reads the bend range a patch proposes; lane SFU, 2026-12-20) |
 | a kind this build does not know (`Op` is `non_exhaustive`) | refused while anything is locked (fail closed) |
 
 **The policy, for the F1l judge:**
@@ -470,7 +470,7 @@ The `enth` field's optional `learn` object holds the in-flight `LessonRef` (pack
 | What | Where |
 | --- | --- |
 | The lifecycle: the stash, step loads, Next, Back, Finished, Restore with your history, Keep, a new lesson keeping the first stash, `too_large` refusals | `tests/learn.rs` |
-| Every op kind on a locked control refused, changing nothing and delivering nothing (13 kinds, plus a macro route and a cleared slot); a transaction refused whole; free controls and `SetMeta` stay editable; Show me through the locks; a negative control (the check disabled) fails these tests | `tests/learn.rs` |
+| Every op kind on a locked control refused, changing nothing and delivering nothing (13 kinds, plus a macro route and a cleared slot); a transaction refused whole; free controls, `SetMeta` and `SetBendRange` stay editable; Show me through the locks; a negative control (the check disabled) fails these tests | `tests/learn.rs` |
 | One plan per step load against a running engine (a patch step, a Recreate step, a step without a start, Back, Restore), and no other learn entry reaching the engine | `tests/learn.rs` |
 | No audio-thread contact: six lessons while a test audio thread renders under `assert_no_alloc` | `tests/learn.rs` |
 | Jobs: a settled sound check, a stale result refused after an edit, wrong and failed results, cancellation on a step change, hints, Listen examples level-matched | `tests/learn.rs` |

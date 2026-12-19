@@ -39,9 +39,11 @@
 //!   peaks are as high in either mode and only their widths differ.
 //! - **The noise** is drawn every sample whatever the levels, so the stream depends only on the seed and the samples
 //!   since the note began (moving `breath` or `consonant` never shifts it, as `noise`'s rule asks). The consonant's
-//!   band is a TPT state-variable band-pass ([`crate::svf`]) of unity peak whose −3 dB width is `consonant_width`
-//!   octaves (`k = 2^(w/2) − 2^(−w/2)`, the analogue prototype's); it runs only while `consonant` is above 0, and
-//!   starts cold each time it rises from 0.
+//!   band is a TPT state-variable band-pass ([`crate::svf`]) of unity peak with the damping of an analogue band
+//!   `consonant_width` octaves wide (`k = 2^(w/2) − 2^(−w/2)`) and only its centre pre-warped, so it comes out
+//!   narrower near Nyquist, by an amount that depends on the sample rate (RV5 V1: 3.24 octaves for the default 4 at
+//!   44.1 kHz; kept as built, the widths pinned by a test and tabled in docs/dsp/vocal.md); it runs only while
+//!   `consonant` is above 0, and starts cold each time it rises from 0.
 //! - **Zipper-free, as `formant`:** every coefficient and weight ramps linearly across the segment from the previous
 //!   segment's end, and `mix`, `breath` and `consonant` ramp the same way (Klatt interpolates AF and AH over each 5 ms
 //!   update for the same reason).
@@ -1208,6 +1210,91 @@ mod tests {
             );
         }
         assert!((width_k(4.0) - 3.75).abs() < 1e-6);
+    }
+
+    /// RV5 V1 (the December 15 review): only the band's centre is pre-warped, so after the bilinear transform the
+    /// band is narrower than `consonant_width` asks, the more the nearer its upper edge comes to Nyquist, and its width
+    /// depends on the sample rate. The DSP stays as it is (the coordinator's default: keep the sound, fix the page);
+    /// this pins the widths, measured on the band's own impulse response as the block runs it, so a later change to
+    /// them is deliberate. docs/dsp/vocal.md's table is these numbers (`-- --nocapture` prints them).
+    #[test]
+    fn the_consonant_width_per_sample_rate_is_pinned() {
+        use core::fmt::Write as _;
+        const RATES: [f32; 4] = [44_100.0, 48_000.0, 96_000.0, 192_000.0];
+        // Centre (Hz), asked width (octaves), the width measured at each rate (octaves).
+        const PINNED: [(f32, f32, [f64; 4]); 7] = [
+            (6_000.0, 4.0, [3.2367, 3.3162, 3.7577, 3.9302]),
+            (7_000.0, 1.0, [0.8363, 0.8600, 0.9629, 0.9906]),
+            (3_000.0, 1.5, [1.4473, 1.4553, 1.4886, 1.4971]),
+            (1_000.0, 6.0, [5.8618, 5.8813, 5.9680, 5.9918]),
+            (1_000.0, 0.5, [0.4983, 0.4985, 0.4996, 0.4999]),
+            (16_000.0, 0.5, [0.1671, 0.2072, 0.4127, 0.4771]),
+            (16_000.0, 6.0, [2.5114, 2.8134, 4.2360, 5.0823]),
+        ];
+        const LEN: usize = 1 << 13;
+        for (hz, width, want) in PINNED {
+            let mut row = String::new();
+            for (sr, want) in RATES.into_iter().zip(want) {
+                let c = Coeffs::new(hz, width_k(width), sr);
+                // The band's impulse response, as `consonant_band` runs it (fixed coefficients).
+                let mut ir = vec![0.0f64; LEN];
+                let mut st = [0.0f32; 2];
+                for (b, chunk) in ir.chunks_mut(32).enumerate() {
+                    let mut x = [0.0f32; 32];
+                    if b == 0 {
+                        x[0] = 1.0;
+                    }
+                    let mut y = [0.0f32; 32];
+                    consonant_band(&mut st, &c, &c, &x, &mut y);
+                    for (o, v) in chunk.iter_mut().zip(y) {
+                        *o = f64::from(v);
+                    }
+                }
+                // Its magnitude at `f` Hz (the DTFT, by a rotating phasor).
+                let mag = |f: f64| {
+                    let w = 2.0 * core::f64::consts::PI * f / f64::from(sr);
+                    let (c1, s1) = (math::cos(w), math::sin(w));
+                    let (mut cr, mut ci) = (1.0f64, 0.0f64);
+                    let (mut re, mut im) = (0.0f64, 0.0f64);
+                    for &h in &ir {
+                        re += h * cr;
+                        im -= h * ci;
+                        (cr, ci) = (cr * c1 - ci * s1, ci * c1 + cr * s1);
+                    }
+                    (re * re + im * im).sqrt()
+                };
+                let half = mag(f64::from(hz)) * core::f64::consts::FRAC_1_SQRT_2;
+                // The −3 dB point between `inside` (above it) and `outside` (below it), by bisection.
+                let edge = |mut inside: f64, mut outside: f64| {
+                    for _ in 0..40 {
+                        let mid = f64::midpoint(inside, outside);
+                        if mag(mid) >= half {
+                            inside = mid;
+                        } else {
+                            outside = mid;
+                        }
+                    }
+                    f64::midpoint(inside, outside)
+                };
+                let lo = edge(f64::from(hz), 1.0);
+                let hi = edge(f64::from(hz), 0.5 * f64::from(sr) - 1.0);
+                let got = math::log2(hi / lo);
+                // The closed form gives the same edges (it is the same filter, in exact arithmetic).
+                for f in [lo, hi] {
+                    let db = 20.0 * math::log10(consonant_response(&c, f, f64::from(sr)));
+                    assert!(
+                        (db + 3.0103).abs() < 0.01,
+                        "{hz} Hz {width} oct at {sr}: {db} dB at {f}"
+                    );
+                }
+                let _ = write!(row, " | {got:.4} ({lo:.0}-{hi:.0} Hz)");
+                assert!(
+                    (got - want).abs() < 0.002,
+                    "{hz} Hz, {width} oct at {sr} Hz: {got:.4} octaves, pinned {want}"
+                );
+            }
+            eprintln!("consonant {hz} Hz, {width} oct{row}");
+        }
     }
 
     /// The −3 dB bandwidth of section `i` alone (the others off), from the closed form, in Hz.

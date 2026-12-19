@@ -36,7 +36,7 @@ Per voice, from the note-on:
 
   in `f64` through the pinned `libm` (`exp2`), rounded once to 32.32 fixed point. With `track` off every key plays the sound at its own speed (a click, a breath, a hammer); with it on, `root` plays it as recorded and 12 keys up twice as fast.
 - **Level**: `level` (linear %) ramped per segment, times the velocity gain $1 - v_s + v_s\,v$ ($v_s$ = `velocity`, $v$ the note's velocity) and the envelope, both taken at the segment's ends and ramped between.
-- **Declicks, per sample.** A note that starts inside the sound (`start` > 0) fades in with a raised cosine over 1 ms. A **mono retrigger** (a note-on on a voice that sounds, `voice.mode` mono) restarts the sound while the old read fades out with a raised cosine over 2.5 ms, at the new step. A new note on a free voice starts the sound as recorded (at `start` 0 its first sample is the asset's).
+- **Declicks, per sample.** A note that starts inside the sound (`start` > 0) fades in with a raised cosine over 1 ms. A **mono retrigger** (a note-on on a voice that sounds, `voice.mode` mono) restarts the sound while the old read fades out with a raised cosine over 2.5 ms, at the new step, from the level its last sample had (the fade-in's too, when it was still fading in). A read still fading keeps fading through later retriggers: a voice holds up to 30 of them, as many as 2.5 ms spans segments at the highest supported rate (384 kHz), so a flam or a quick run on a mono patch cuts no read short (RV5 A1, fixed by lane SFU on 2026-12-20: before, a second retrigger within 2.5 ms cut the older read to 0, and a retrigger during the fade-in started its tail at full level). A new note on a free voice starts the sound as recorded (at `start` 0 its first sample is the asset's).
 - **Audio routes out** carry the output before `level` (with the envelope and velocity), as every generator's.
 
 ## The reader (`enth_dsp::sample`)
@@ -68,6 +68,8 @@ From `crates/enth-dsp/src/sample/tests.rs` and `crates/enth-engine/tests/attack.
 | `length` 50 ms, `fade` 20 ms | silent from sample 3359 (70 ms = 3360) |
 | `start` 101 ms (at 0.87 of the peak) | largest step 0.01528, the tone's own; largest second difference 4.0 times the tone's (a linear one-segment fade would be 15 times, a cut 460) |
 | Mono retrigger (a 330 Hz tone restarted a tone up) | largest second difference 0.00186 around it, under the two tones' own (0.00069 + 0.00084) times 1.5 |
+| Three mono retriggers 32 samples apart on a held 330 Hz tone (`quick_mono_retriggers_cut_no_tail`) | largest second difference 0.00072 around them, the tone's own 0.00069; largest step 0.01528, the tone's (before lane SFU's fix: 0.14095 and 0.12978, the first read cut to 0) |
+| A retrigger 32 samples into a note that starts at 101 ms, during its 1 ms fade-in (`a_retrigger_during_the_fade_in_fades_out_from_where_it_was`) | largest step 0.01528, the tone's; largest second difference 4.8 times the tone's, the fade-in's own curvature (before: a step of 0.03128 and 28.6 times, the tail starting at full level) |
 
 **Aliasing**, measured with the repo's harness (`enth_dsp::alias`): a band-limited saw on middle C (harmonics to 21.6 kHz, 0.45 of 48 kHz; 131,072 frames, the asset cap) with `track` on, from two octaves down to three up, in dB of the harmonics. Up to key 78 the harness's own measure (32,768 samples); above, the sound is shorter than that and a short window (8,192, ±4 bins) measures it:
 
@@ -91,7 +93,7 @@ The asset's own samples, read by no resampler, measure −88.7 dB (−86.6 dB on
 
 | | Measured |
 | --- | --- |
-| The module by value (its 32 voice slots inline) | 2,592 bytes; the bank is shared behind an `Arc` (a snapshot copies the 2.5 KB, never the bank) |
+| The module | 56 bytes by value, and its 32 voices' state on the heap, 32,512 bytes, allocated when the plan is prepared (lane SFU: room for 30 fading reads per voice; before, one, and 2,592 bytes inline); the bank is shared behind an `Arc` (a snapshot copies the 32 KB, never the bank) |
 | A 30 ms click (1,440 frames at 48 kHz) | 8 levels, 6,868 floats (27 KB), 4.1 ms to build (the first build also designs the filters) |
 | 1 s at 48 kHz | 192,380 floats (0.77 MB, 8.0× the PCM16 data), 52 ms |
 | The cap, 131,072 frames at 48 kHz or 192 kHz | 523,370 floats (2.09 MB), 133–136 ms |
@@ -136,7 +138,7 @@ Its row in `crates/enth-cli/src/judge/facts.rs` (docs/agent-cli.md, "Where the p
 ## Tests and goldens
 
 - `enth-dsp`: `sample/tests.rs` (integer positions read the source; a sine between samples; the emphasised read flat and its images; every level's band; the level's hysteresis; reads past the end silent and the tails dying; a one-frame sound; one bank per asset per thread; the filters' design; the bank pinned bit for bit).
-- `enth-engine`: `tests/attack.rs` (the measurements above: silent without its asset or with a missing one; once per note; track, root, bends, semi and fine; other rates; length, fade and start; velocity; the mono retrigger; the same bits for any host block and any render seed; an edit plays on through a swap while another asset crossfades; aliasing), `tests/reserved_kinds.rs`, the `attack` case of `benches/cost.rs`.
+- `enth-engine`: `tests/attack.rs` (the measurements above: silent without its asset or with a missing one; once per note; track, root, bends, semi and fine; other rates; length, fade and start; velocity; the mono retrigger, quick retriggers and a retrigger during the fade-in; the same bits for any host block and any render seed; an edit plays on through a swap while another asset crossfades; aliasing), `tests/reserved_kinds.rs`, the `attack` case of `benches/cost.rs`.
 - `enth-patch`: `tests/attack.rs` (the binding through the file, the ops and their inverses, the wire form by prefix, the diff; hashes and the canonical form follow it; an entry a module plays cannot be removed and its change is heard), `tests/rejections.rs` (`asset_in_use`), the catalogue's `nine_parameters_in_the_design_pages_order` and `attack_runs_per_voice`, the reserved-kinds snapshot.
 - `enth-cli`: `tests/attack.rs` (by key: `params`, `apply` with `add`, `set`, `route` and `use_asset`, `asset add --to`, `get`, `render`, `audition`; stripped and recovered bit for bit), `tests/reserved_kinds.rs` (hidden).
 - Goldens (each embeds its synthesised asset): `attack-click` (a 30 ms noise-and-click at its own speed over the init saw, a chord at three velocities), `attack-track` (a 24 kHz pluck transient on middle C with `track`, `start`, `length` and `fade`, an LFO on `semi`, a bend, keys from C2 to C7: mip levels 0–3), `attack-retrigger` (mono retriggers, velocity 100 %, the level automated, a fresh note after the sound has ended). The resume test (`tests/golden/tests/resume.rs`) passes for all three. Through the plugin, `cargo xtask host-render`'s CLI = plugin (`crates/enth-plugin/tests/cli-equal.profile.toml`) gives the engine's hashes for `attack-click` and `attack-track` at host blocks 1, 64, 100 and 4096; `attack-retrigger` is skipped there, since its automation of an engine address has no host parameter (as `wt-automation`).
