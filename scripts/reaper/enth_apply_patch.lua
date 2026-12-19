@@ -4,7 +4,9 @@
 -- an undo, another apply), nothing is written: export again, and have the agent rebuild its patch from that export.
 -- Set the ExtState "enth"/"apply_force" to "1" to write anyway. If the plugin cannot load the patch (a module kind or
 -- a parameter its build does not know), it plays its init patch: the action says so, with the plugin's reason, never
--- "applied", and Edit > Undo brings the old patch back. After the apply it keeps watching the instance while the
+-- "applied", and Edit > Undo brings the old patch back. If a Recreate round or a lesson open in the instance refuses it
+-- (it holds an experimental module: `experimental_refused`, lane FXC), the round's or the lesson's own patch plays on,
+-- and the action says that instead. After the apply it keeps watching the instance while the
 -- project stays open, so an undo (or a later edit) is written into <fx-guid>.exchange.json (lane ENV: `undone`,
 -- `changed`); running it again ends the old watch, and running it when the file holds the instance's patch already
 -- (nothing new from the agent) only stops the watch. See enth_exchange.lua for the details.
@@ -39,7 +41,16 @@ end
 local t0 = reaper.time_precise()
 local function poll()
   local ok, fingerprint, exact, unloaded = X.finish_apply(track, fx, applied)
-  if ok and unloaded then
+  if ok and unloaded and X.refused_in_round(unloaded) then
+    -- Lane HRN (FXC's follow-up): a Recreate round or a lesson open in the instance refused the patch (it holds an
+    -- experimental module); the round's or the lesson's own patch plays on, not the init patch.
+    reaper.ShowConsoleMsg(string.format("enth: not applied: a Recreate round or a lesson open in the instance refused it "
+      .. "(%s.patch.json; %s: %s); the round's or the lesson's own patch plays on, and its saved state keeps the patch "
+      .. "as text until the next change. %s, then export and apply again. Edit > Undo ('%s') takes the text back. "
+      .. "(plugin engine %s, %s module kinds)\n", applied.base, unloaded.code, unloaded.error, unloaded.hint,
+      X.UNDO_NAME, unloaded.engine, tostring(unloaded.kinds or "?")))
+    X.watch(track, fx, applied)
+  elseif ok and unloaded then
     -- Lane FXA (review F2): the plugin kept the text but plays its init patch.
     reaper.ShowConsoleMsg(string.format("enth: not applied: the plugin could not load the patch in %s.patch.json "
       .. "(%s: %s); it plays its init patch now, and its saved state keeps the patch as text. Edit > Undo ('%s') brings "
