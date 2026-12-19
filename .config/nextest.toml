@@ -42,6 +42,13 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 [profile.ci.junit]
 path = "junit.xml"
 
+[[profile.ci.overrides]]
+# The binaries with the longest tests start first, so those tests do not run alone at the end of a half. On a whole-
+# workspace run's times (4,806 tests, lane CIS on the remote build machine, 4 at a time) the slower half packs into
+# 337 s instead of 372 s; starting every test longest-first would give 333 s.
+filter = 'binary_id(enth-ui::starters) | binary_id(enth-lesson-tool::bin/enth-lesson-tool) | binary_id(enth-lesson-tool::check) | binary_id(enth-datagen::bank) | binary_id(enth-datagen::bin/enth-datagen)'
+priority = 50
+
 [profile.explore]
 # Nightly proptest exploration: ten times the cases means longer tests.
 status-level = "fail"
