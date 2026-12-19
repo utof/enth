@@ -853,3 +853,96 @@ fn a_profile_that_cannot_be_measured_says_the_clis_line_on_its_card_and_changes_
     ));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review 6 (lane FXD): results that arrive late
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Hands the editor a reader that holds its jobs ([`Later`]); the switch lets them run.
+fn hold(h: &mut Harness<'_, App>) -> Arc<std::sync::atomic::AtomicBool> {
+    let later = Later::default();
+    let release = Arc::clone(&later.release);
+    h.state_mut()
+        .editor
+        .sounds_mut()
+        .set_reader(Box::new(later));
+    release
+}
+
+/// Review 6, F1 (closed by lane FXC's patch generation): the window closes while a file is read, the host loads
+/// another patch with the same module, and the window opens again before the result comes. The result is not stored
+/// in the loaded patch, and writes no undo step there.
+#[test]
+fn f1_a_file_read_across_a_closed_window_and_a_host_load_is_not_stored_in_the_loaded_patch() {
+    let dir = scratch("fxd-f1-closed");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let mut h = editor(patch());
+    let release = hold(&mut h);
+    h.run_steps(3);
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    assert!(h.state().editor.sounds().busy(), "reading");
+    let mut other = patch();
+    "Other".clone_into(&mut other.meta.name);
+    let app = h.state_mut();
+    app.editor.close();
+    let report = app.session.load_patch(&other.to_json());
+    assert!(report.errors.is_empty(), "{report:?}");
+    let loaded = app.session.patch().to_json();
+    app.editor.open(&app.session, &app.theme);
+    release.store(true, std::sync::atomic::Ordering::Release);
+    h.run_steps(4);
+    let s = &h.state().session;
+    assert_eq!(s.patch().to_json(), loaded, "the loaded patch, as loaded");
+    assert!(!s.history().can_undo(), "no step written into it");
+    assert!(!h.state().editor.sounds().busy());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Review 6, F1's last case: the card a file was dropped on is removed while the file is read, and a card of the same
+/// kind is added, which takes the lowest free id: the removed card's. The result is not stored in the new card.
+#[test]
+fn f1_a_file_read_for_a_removed_card_is_not_stored_in_a_new_card_with_its_id() {
+    use enth_patch::{Op, Position};
+    let dir = scratch("fxd-f1-same-id");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let mut h = editor(patch());
+    let release = hold(&mut h);
+    h.run_steps(3);
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    assert!(h.state().editor.sounds().busy(), "reading");
+    h.state_mut()
+        .session
+        .edit(vec![Op::RemoveModule { id: id("attack1") }], None)
+        .unwrap();
+    h.run_steps(2);
+    let app = h.state_mut();
+    let fresh = app.session.patch().free_id(ModuleKind::Attack);
+    assert_eq!(fresh, id("attack1"), "the removed card's id comes back");
+    app.session
+        .edit(
+            vec![Op::AddModule {
+                at: Position {
+                    section: ModuleKind::Attack.section(),
+                    index: 0,
+                },
+                module: ModuleInstance::new(fresh, ModuleKind::Attack),
+            }],
+            None,
+        )
+        .unwrap();
+    h.run_steps(2);
+    let before = h.state().session.patch().to_json();
+    release.store(true, std::sync::atomic::Ordering::Release);
+    h.run_steps(4);
+    assert_eq!(
+        h.state().session.patch().to_json(),
+        before,
+        "the new attack1 has no sound"
+    );
+    assert!(!h.state().editor.sounds().busy());
+    let _ = std::fs::remove_dir_all(dir);
+}

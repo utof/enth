@@ -295,12 +295,24 @@ impl Sounds {
         reading
     }
 
+    /// Forgets the files being read for cards that left the patch, and their error lines (review 6, F1, lane FXD):
+    /// a card added later takes the lowest free id of its kind, which may be the removed card's, and a late result
+    /// would land in it. Nothing is said: the card the file was dropped on is gone.
+    fn forget_removed(&mut self, patch: &Patch) {
+        let before = (self.pending.len(), self.errors.len());
+        self.pending.retain(|m, _| patch.find(m).is_some());
+        self.errors.retain(|m, _| patch.find(m).is_some());
+        self.changed |= (self.pending.len(), self.errors.len()) != before;
+    }
+
     /// At the top of a frame: the jobs that ended, applied to `session` (unless `hold`: a drag's gesture is open, and
-    /// they wait for its end). Returns what to say on the status line (what was measured).
+    /// they wait for its end); a job whose card left the patch is forgotten first. Returns what to say on the status
+    /// line (what was measured).
     pub(crate) fn poll(&mut self, session: &mut dyn SessionEdit, hold: bool) -> Option<String> {
         if let Some(reader) = self.reader.as_mut() {
             self.ready.extend(reader.finished());
         }
+        self.forget_removed(session.patch());
         if hold || self.ready.is_empty() {
             return None;
         }
@@ -313,7 +325,7 @@ impl Sounds {
                 .find(|(_, p)| p.ticket == ticket)
                 .map(|(m, _)| m.clone())
             else {
-                continue; // a later drop on the card replaced it
+                continue; // a later drop there replaced it, or its card left the patch
             };
             let pending = self.pending.remove(&module).expect("found");
             let outcome = match result {
