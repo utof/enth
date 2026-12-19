@@ -34,6 +34,7 @@ pub use card::{Card, CardOutput, strip_min_width};
 pub(crate) use card::{Form, control};
 pub use envelope::stages as envelope_stages;
 pub use intent::{Grip, Hovered, Intent, Intents};
+pub(crate) use menu::close_entry;
 pub use present::Control;
 pub use view::{CardKey, CardKind, CardView, ParamView, RouteView};
 

@@ -1314,6 +1314,8 @@ impl Session {
             self.last_error = Some(err.clone());
             return Err(err);
         }
+        // No hidden module kind reaches a Recreate round (lane FXC, crate::frozen).
+        self.frozen_refuse_patch(preset)?;
         self.end_gesture();
         self.pump();
         let loaded = self.load_preset_steps(preset, key)?;
@@ -1381,7 +1383,7 @@ impl Session {
     ) -> Result<PresetKey, PresetError> {
         self.end_gesture();
         // Lane FXA: while the stored patch did not load, the patch here is only its stand-in (the init patch).
-        if self.unloaded_patch.is_some() {
+        if self.plays_stand_in() {
             return Err(PresetError::Session(SessionError::PatchUnloaded));
         }
         let plan = plan_save(&self.patch.meta, request)?;

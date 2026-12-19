@@ -2355,3 +2355,268 @@ fn m1_a_resumed_round_is_checked_by_fingerprint() {
     .unwrap();
     assert_eq!(view(&t).error.unwrap().code(), "target_drift");
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hidden module kinds stay out of a round (lane FXC, review 2 F8)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// What every refusal of a hidden kind in a round or a lesson says, whatever the path.
+const REFUSED: &str = "experimental_refused";
+
+/// A `pad` (a hidden kind: no round's catalogue, answer code or scorer knows it) as the last generator of `patch`.
+fn add_pad(patch: &Patch) -> Op {
+    Op::AddModule {
+        at: Position {
+            section: Section::Generators,
+            index: patch.generators.len(),
+        },
+        module: ModuleInstance::new(id("pad1"), ModuleKind::Pad),
+    }
+}
+
+/// `patch` with a `pad`: a user preset saved from a starter, or an agent's candidate.
+fn with_pad(mut patch: Patch) -> Patch {
+    let op = add_pad(&patch);
+    apply_all(&mut patch, &[op]).unwrap();
+    patch
+}
+
+fn holds_hidden(patch: &Patch) -> bool {
+    patch.modules().any(|(_, m)| m.kind.is_hidden())
+}
+
+/// Every editor preset load (a click, ◀ ▶, a favourite, the search, audition, Create's "Use this") is
+/// `Session::load_preset`: refused in a round, with nothing changed and the reason for the editor to show.
+#[test]
+fn f8_a_preset_with_a_hidden_kind_is_refused_during_a_round() {
+    let mut s = mid_round();
+    drain(&mut s);
+    let before = s.save(None);
+    let undo = s.history().can_undo();
+    let err = s
+        .load_preset(&with_pad(custom_patch()), None)
+        .expect_err("refused in a round");
+    assert_eq!(err.code(), REFUSED);
+    assert!(err.hint().contains("pad"), "{}", err.hint());
+    assert_eq!(s.status().last_error, Some(err), "the editor shows it");
+    assert_eq!(s.save(None), before, "the round's patch and record");
+    assert_eq!(s.history().can_undo(), undo);
+    assert!(!holds_hidden(s.patch()));
+    // Once the round has ended, the same preset loads.
+    s.game_end(EndChoice::Restore).unwrap();
+    assert!(
+        s.load_preset(&with_pad(custom_patch()), None)
+            .unwrap()
+            .changed
+    );
+    assert!(holds_hidden(s.patch()));
+}
+
+#[test]
+fn f8_a_hidden_kind_is_not_added_during_a_round() {
+    let mut s = mid_round();
+    drain(&mut s);
+    let before = s.save(None);
+    let err = s
+        .edit(vec![add_pad(s.patch())], None)
+        .expect_err("refused in a round");
+    assert_eq!(err.code(), REFUSED);
+    assert_eq!(s.save(None), before);
+    s.game_end(EndChoice::Restore).unwrap();
+    s.edit(vec![add_pad(s.patch())], None).unwrap();
+    assert!(holds_hidden(s.patch()));
+}
+
+/// A host state that holds the live round with a patch holding a `pad` (an agent's apply into a project mid-round):
+/// the round's patch plays on, and the host's text is kept and saved back unchanged until the next change, so the
+/// host's state is not lost.
+#[test]
+fn f8_a_host_load_with_a_hidden_kind_is_refused_during_a_round_and_its_text_kept() {
+    let mut s = mid_round();
+    drain(&mut s);
+    shell_requests(&mut s);
+    let round = s.patch().to_json();
+    let record = s.game_record().unwrap().clone();
+    let undo = s.history().can_undo();
+    let text = with_pad(custom_patch()).to_json();
+    let mut host = s.save(None);
+    host.patch.clone_from(&text);
+    let report = s.load(&host);
+    assert_eq!(s.patch().to_json(), round, "the round's patch plays on");
+    assert_eq!(
+        s.game_record().unwrap(),
+        &record,
+        "nothing was seated, so nothing is logged"
+    );
+    assert_eq!(s.history().can_undo(), undo, "the round's history");
+    assert_eq!(
+        report
+            .errors
+            .iter()
+            .map(enth_session::StateError::code)
+            .collect::<Vec<_>>(),
+        [REFUSED]
+    );
+    assert!(!report.fell_back);
+    let status = s.status();
+    assert_eq!(status.last_error.map(|e| e.code()), Some(REFUSED));
+    assert!(status.patch_unloaded);
+    assert_eq!(s.save_patch(None), text, "the host's patch, unchanged");
+    let requests = shell_requests(&mut s);
+    assert!(
+        !requests.contains(&ShellRequest::ShowPatch),
+        "nothing was replaced: {requests:?}"
+    );
+    // The round goes on, and its first change makes the round's patch the one saved. The patch that plays is the
+    // round's own, not the init patch standing in for an unreadable one, so lane FXA's refusal of edits while a
+    // stored patch did not load (review F2) does not apply here.
+    s.edit(vec![set(CUTOFF, 950.0)], None).unwrap();
+    assert!(!s.status().patch_unloaded);
+    assert_ne!(s.save_patch(None), text);
+    assert!(!s.save_instance().contains("patch_unloaded"));
+}
+
+/// The saved `enth` field's `patch_unloaded` flag (lane FXA, review F2: what "enth: apply patch" reads back) says why
+/// a host load was refused in a round: the refusal's code and words, not the fallback for a reason not kept.
+#[test]
+fn f8_a_refused_host_load_says_why_in_the_saved_state() {
+    let mut s = mid_round();
+    drain(&mut s);
+    let mut host = s.save(None);
+    host.patch = with_pad(custom_patch()).to_json();
+    let report = s.load(&host);
+    let why = report.errors[0].to_string();
+    assert!(why.contains("pad"), "{why}");
+    let saved = s.save_instance();
+    let flag = &serde_json::from_str::<serde_json::Value>(&saved).unwrap()["patch_unloaded"];
+    assert_eq!(flag["code"], REFUSED, "{saved}");
+    assert_eq!(flag["error"], why.as_str(), "{saved}");
+    assert_eq!(flag["hint"], report.errors[0].hint().as_str(), "{saved}");
+    assert!(
+        flag["hint"]
+            .as_str()
+            .is_some_and(|h| h.contains("end the round or the lesson first")),
+        "{saved}"
+    );
+    assert_eq!(
+        s.status().patch_unloaded_why,
+        Some(why),
+        "the editor's line"
+    );
+}
+
+/// A round started over a stored patch this build could not read keeps that text as its stash, and Restore seats the
+/// init patch in its place again. The reason kept must then be that text's, not a host load refused during the round:
+/// the saved flag says `unknown_kind`, and edits are refused as for any stand-in (lane FXA's rule), so the stored text
+/// survives. A stale `experimental_refused` would have let the first edit drop it.
+#[test]
+fn f8_restoring_an_unread_stash_after_a_refused_load_is_a_stand_in_again() {
+    let mut s = Session::new(custom_patch());
+    let mut v: serde_json::Value = serde_json::from_str(&Patch::init().to_json()).unwrap();
+    v["generators"][0]["kind"] = "nope".into();
+    let unread = v.to_string();
+    assert!(s.load_patch(&unread).fell_back);
+    play(&mut s, 0);
+    drain(&mut s);
+    assert_eq!(
+        s.game_record().unwrap().stash.as_deref(),
+        Some(unread.as_str())
+    );
+    let mut host = s.save(None);
+    host.patch = with_pad(custom_patch()).to_json();
+    assert_eq!(s.load(&host).errors[0].code(), REFUSED);
+    s.game_end(EndChoice::Restore).unwrap();
+    assert_eq!(s.save_patch(None), unread, "the stash's text, kept");
+    let saved = s.save_instance();
+    let flag = &serde_json::from_str::<serde_json::Value>(&saved).unwrap()["patch_unloaded"];
+    assert_eq!(flag["code"], "unknown_kind", "{saved}");
+    let err = s
+        .edit(vec![set(CUTOFF, 950.0)], None)
+        .expect_err("the init patch stands in");
+    assert_eq!(err.code(), "patch_unloaded");
+    assert_eq!(s.save_patch(None), unread);
+}
+
+/// REAPER's Undo back past the round's start to a state whose patch holds a `pad`: the host's `enth` field (loaded
+/// first) ends the round, so nothing is frozen when its patch loads.
+#[test]
+fn f8_a_host_state_without_the_round_loads_its_hidden_kinds() {
+    let mut s = Session::new(with_pad(custom_patch()));
+    let before = s.save(None);
+    play(&mut s, 0);
+    drain(&mut s);
+    assert!(!holds_hidden(s.patch()), "the round deals its own start");
+    let report = s.load(&before);
+    assert_eq!(report.errors, []);
+    assert_eq!(s.round(), None);
+    assert_eq!(s.save(None), before);
+}
+
+/// The other way round: a round started over a patch with a `pad` deals its own start (generated from the listed
+/// kinds only), keeps the player's patch in the stash as text, and gives it back byte for byte.
+#[test]
+fn f8_a_round_over_a_patch_with_a_hidden_kind_deals_its_own_start_and_restores_it() {
+    let own = with_pad(custom_patch());
+    let mut s = Session::new(own.clone());
+    s.game_tick(0, EditorView::Opened);
+    s.game_start(source()).unwrap();
+    assert_eq!(s.patch().to_json(), own.to_json(), "preparing: still yours");
+    let prepare = job(&drain(&mut s), "prepare");
+    s.game_job_done(prepare.id, prepared()).unwrap();
+    assert_eq!(s.patch().to_json(), start_patch().to_json());
+    assert!(!holds_hidden(s.patch()));
+    assert_eq!(
+        s.game_record().unwrap().stash.as_deref(),
+        Some(own.to_json().as_str())
+    );
+    s.game_end(EndChoice::Restore).unwrap();
+    assert_eq!(s.patch().to_json(), own.to_json(), "restored byte for byte");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lane FXC (review 2, F9): the patch generation
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The generation moved on since `seen`: `seen` takes the new one.
+fn moved_on(s: &Session, seen: &mut u64, what: &str) {
+    use enth_session::SessionView;
+    let now = s.patch_generation();
+    assert_ne!(now, *seen, "{what} moves it on");
+    *seen = now;
+}
+
+/// Every replacement of the whole patch moves the generation on, and nothing else does: an edit, an undo of an edit
+/// and a refused host load leave it (the editor drops what it held for the old patch when it moves).
+#[test]
+fn f9_the_patch_generation_moves_on_with_every_whole_patch_replacement() {
+    use enth_session::SessionView;
+    let mut s = Session::new(custom_patch());
+    let mut seen = s.patch_generation();
+    s.edit(vec![set(CUTOFF, 950.0)], None).unwrap();
+    s.undo().unwrap();
+    assert_eq!(
+        s.patch_generation(),
+        seen,
+        "an edit and its undo replace nothing"
+    );
+    s.load_patch(&init_patch().to_json());
+    moved_on(&s, &mut seen, "a host state load");
+    s.load_preset(&custom_patch(), None).unwrap();
+    moved_on(&s, &mut seen, "a preset load");
+    s.undo().unwrap();
+    moved_on(&s, &mut seen, "the undo of a preset load");
+    s.redo().unwrap();
+    moved_on(&s, &mut seen, "its redo");
+    play(&mut s, 1_000);
+    moved_on(&s, &mut seen, "a round's start");
+    s.load_patch(&with_pad(custom_patch()).to_json());
+    assert_eq!(
+        s.patch_generation(),
+        seen,
+        "a refused host load replaces nothing"
+    );
+    s.game_reveal().unwrap();
+    moved_on(&s, &mut seen, "the reveal");
+    s.game_end(EndChoice::Restore).unwrap();
+    moved_on(&s, &mut seen, "the restore");
+}

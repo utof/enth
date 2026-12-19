@@ -61,6 +61,10 @@ impl FrameReport {
     }
 }
 
+/// The status line's words when the patch was replaced while a dropped sound file was read (lane FXC, F9): the read
+/// belonged to the old patch and is dropped.
+const DROP_AGAIN: &str = "The patch changed while a dropped file was read: drop it again";
+
 /// The editor. See the [module docs](self).
 pub struct Editor {
     layout: Layout,
@@ -82,6 +86,15 @@ pub struct Editor {
     /// 30 to 90 ms). The cards show them as they are made; the session gets them all at the release, in the drag's
     /// gesture (one undo step, one plan), so the editor's thread never builds a table a frame.
     held: Vec<(ParamAddr, f32)>,
+    /// The patch generation ([`SessionView::patch_generation`](enth_session::SessionView::patch_generation)) the open
+    /// drag began in (lane FXC, review 2 F9): the drag and its held edits belong to that patch only.
+    drag_generation: u64,
+    /// A drag whose patch was replaced under it (a host state load, a preset load, a round's seat): its control goes
+    /// on sending values until the pointer's release, and they are dropped, never written into the new patch.
+    stale_drag: bool,
+    /// The patch generation the last frame drew: when it changes, the field being typed, the rename, the source being
+    /// dragged and the files being read are dropped ([`Editor::follow_patch`]).
+    seen_generation: u64,
     /// Cards whose "More" disclosure is open.
     more: BTreeSet<CardKey>,
     overlay: Box<dyn Overlay + Send + Sync>,
@@ -168,6 +181,9 @@ impl Editor {
             midi_settings: false,
             gesture: None,
             held: Vec::new(),
+            drag_generation: 0,
+            stale_drag: false,
+            seen_generation: 0,
             more: BTreeSet::new(),
             overlay: Box::new(NoOverlay),
             notice: String::new(),
@@ -701,6 +717,7 @@ impl Editor {
         self.presets.set_restricted(restricted);
         let experimental = (!restricted).then(|| session.instance().ui.experimental);
         let ctx = ui.ctx().clone();
+        self.follow_patch(&ctx, session);
         // Sound files (lane UIC): the jobs the shell's reader finished (they wait while a drag's gesture is open), then
         // this frame's files over the window, for the cards' drop areas.
         if let Some(said) = self.sounds.poll(session, self.gesture.is_some()) {
@@ -1106,8 +1123,23 @@ impl Editor {
         pointer_down: bool,
     ) {
         for intent in intents {
+            self.end_stale_drag(session);
             match &intent {
-                Intent::Preset(p) => self.presets.apply(session, p),
+                Intent::Preset(p) => {
+                    // A load ends an open drag first (lane FXC, F9): its held edits land in the patch they were made
+                    // on, as its own undo step before the load's.
+                    if matches!(
+                        p,
+                        browser::PresetIntent::Step(_)
+                            | browser::PresetIntent::Load { .. }
+                            | browser::PresetIntent::Audition(_)
+                    ) && self.gesture.is_some()
+                    {
+                        self.end_drag(session);
+                        self.stale_drag = true;
+                    }
+                    self.presets.apply(session, p);
+                }
                 #[cfg(feature = "recreate")]
                 Intent::Game(g) => self.recreate.push(g.clone()),
                 #[cfg(feature = "learn")]
@@ -1134,12 +1166,18 @@ impl Editor {
                 Intent::Begin(_) => {
                     self.release_held(session);
                     self.gesture = Some(session.begin_gesture());
+                    self.drag_generation = session.patch_generation();
+                    self.stale_drag = false;
                 }
                 Intent::End(_) => {
                     self.release_held(session);
                     session.end_gesture();
                     self.gesture = None;
+                    self.stale_drag = false;
                 }
+                // The values of a drag whose patch was replaced (lane FXC, F9): dropped until the release.
+                Intent::Set { .. } | Intent::SetMacro { .. } | Intent::SetDepth { .. }
+                    if self.stale_drag => {}
                 // A structural edit of a slow kind inside a drag waits for the drag's release (lane UIB).
                 Intent::Set { addr, value }
                     if self.gesture.is_some()
@@ -1191,12 +1229,50 @@ impl Editor {
                 }
             }
         }
+        self.end_stale_drag(session);
         if self.gesture.is_some() && !pointer_down {
             self.release_held(session);
             session.end_gesture();
             self.gesture = None;
         }
+        if !pointer_down {
+            self.stale_drag = false;
+        }
         self.presets.settle(session, pointer_down);
+    }
+
+    /// Follows the session's patch generation at the top of a frame (lane FXC, review 2 F9). When the whole patch was
+    /// replaced since the last frame (a host state load between two frames, a preset load, a round's or a lesson's
+    /// seat), what the editor held for the old patch is dropped rather than written into the new one: the open drag
+    /// and its held edits ([`Editor::end_stale_drag`]), the value or the name being typed, the source being dragged
+    /// onto a control, and the sound files being read (the status line says to drop them again).
+    fn follow_patch(&mut self, ctx: &Context, session: &mut dyn SessionEdit) {
+        self.end_stale_drag(session);
+        let generation = session.patch_generation();
+        if generation == self.seen_generation {
+            return;
+        }
+        self.seen_generation = generation;
+        super::cards::close_entry(ctx);
+        add_module::close_rename(ctx);
+        if DragAndDrop::has_payload_of_type::<SourceDrag>(ctx) {
+            DragAndDrop::clear_payload(ctx);
+        }
+        if self.sounds.forget_reading() {
+            self.said = Some(DROP_AGAIN.to_owned());
+        }
+    }
+
+    /// Ends the open drag if the patch it began in was replaced (lane FXC, F9): its held edits are dropped, its
+    /// gesture closed with nothing written in it, and its control's further values are dropped until the release.
+    fn end_stale_drag(&mut self, session: &mut dyn SessionEdit) {
+        if self.gesture.is_none() || session.patch_generation() == self.drag_generation {
+            return;
+        }
+        self.held.clear();
+        session.end_gesture();
+        self.gesture = None;
+        self.stale_drag = true;
     }
 
     /// Recreate mode (a round, a duel, or the mode entered with no round yet) or a live lesson (lane UIA): the editor
@@ -1267,6 +1343,10 @@ impl Editor {
     /// and one undo step. An address that is gone (its module removed meanwhile) is left out.
     fn release_held(&mut self, session: &mut dyn SessionEdit) {
         if self.held.is_empty() {
+            return;
+        }
+        if session.patch_generation() != self.drag_generation {
+            self.held.clear(); // made on a patch that is gone (lane FXC, F9)
             return;
         }
         let ops: Vec<_> = std::mem::take(&mut self.held)

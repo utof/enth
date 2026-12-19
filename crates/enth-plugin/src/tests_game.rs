@@ -510,3 +510,52 @@ fn the_vote_and_the_dispute_reach_the_round_log_file() {
     assert_eq!(lines[1]["result"]["rating"], 2);
     assert_eq!(lines[1]["dispute"], "it sounded much closer than that");
 }
+
+/// Lane FXC (review 2 F8, with lane FXA's F2 flag): a host state load mid-round whose patch holds a hidden kind (an
+/// agent's "enth: apply patch" into the project) is refused: the round's patch plays on, the host's text is saved
+/// back, and the saved `enth` field's `patch_unloaded` says why with the refusal's own code, which is what the apply
+/// action reads back to say "not applied".
+#[test]
+fn a_host_load_refused_mid_round_says_why_in_the_saved_state() {
+    let mut host = Host::new(SR);
+    let spec = SpecPreset::by_id(1).unwrap().spec(LATEST_GENERATOR, 42);
+    host.frame(|s| {
+        s.game_tick(host_now(), EditorView::Opened);
+        s.game_start(RoundSource::Settings(spec)).unwrap();
+    });
+    host.until("the prepared target", |s| {
+        s.round().is_some_and(|r| r.phase == Phase::Playing)
+    });
+    let round = host.frame(|s| s.patch().to_json());
+    let mut with_pad = Patch::init();
+    let pad = enth_patch::Op::AddModule {
+        at: enth_patch::Position {
+            section: enth_patch::model::Section::Generators,
+            index: with_pad.generators.len(),
+        },
+        module: enth_patch::model::ModuleInstance::new(
+            enth_patch::ModuleId::new("pad1").unwrap(),
+            enth_patch::ModuleKind::Pad,
+        ),
+    };
+    enth_patch::apply_all(&mut with_pad, &[pad]).unwrap();
+    let mut fields = host.plugin.host_params().serialize_fields();
+    fields.insert("patch".to_owned(), with_pad.to_json());
+    host.plugin.host_params().deserialize_fields(&fields);
+
+    assert_eq!(
+        host.frame(|s| s.patch().to_json()),
+        round,
+        "the round's patch plays on"
+    );
+    assert!(host.frame(|s| s.round().is_some_and(|r| r.phase == Phase::Playing)));
+    let saved = host.plugin.host_params().serialize_fields();
+    assert_eq!(saved["patch"], with_pad.to_json(), "the host's text, kept");
+    let enth: serde_json::Value = serde_json::from_str(&saved["enth"]).unwrap();
+    let flag = &enth["patch_unloaded"];
+    assert_eq!(flag["code"], "experimental_refused", "{enth}");
+    assert!(
+        flag["error"].as_str().is_some_and(|e| e.contains("pad")),
+        "{enth}"
+    );
+}
