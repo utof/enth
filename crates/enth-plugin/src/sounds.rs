@@ -296,6 +296,8 @@ mod tests {
 
     /// Drops `owner` on a thread of its own, as a host's main thread drops the editor app at unload, and waits up to
     /// `limit` for the drop to return: how long it took, or `None` if it had not returned by then (it is left to finish).
+    /// Only the Unix tests below use it (a symlink to `/dev/zero`, a FIFO), so on Windows it would be dead code.
+    #[cfg(unix)]
     fn unload_within(
         owner: SoundWorkerOwner,
         limit: Duration,
