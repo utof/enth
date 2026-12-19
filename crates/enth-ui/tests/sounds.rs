@@ -1021,3 +1021,66 @@ fn f4_files_dropped_on_profile_a_then_b_of_one_card_are_both_measured() {
     assert!(!h.state().editor.sounds().busy());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Review 6, below its bar: a card removed with a sound no other module plays took only the binding away, and the
+/// entry stayed in the patch, counted against its cap with no way to remove it in the editor ("Remove sound" needs a
+/// module that plays it). The card's Remove now takes such a sound out with it, in the same undo step; a sound another
+/// module still plays stays.
+#[test]
+fn removing_a_card_takes_the_sound_only_it_played_out_of_the_patch_in_one_undo_step() {
+    let dir = scratch("fxd-remove");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    // Two attacks alone in the generators' lane, so both cards are inside the window.
+    let mut start = Patch::init();
+    start.generators = vec![
+        ModuleInstance::new(id("attack1"), ModuleKind::Attack),
+        ModuleInstance::new(id("attack2"), ModuleKind::Attack),
+    ];
+    let mut h = editor(start);
+    h.run_steps(3);
+    // The same file on both attacks: one entry, two modules play it.
+    let one = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, one, &wav);
+    let two = area(&h, "Attack 2", Target::Sound);
+    drop_at(&mut h, two, &wav);
+    let sound = *h
+        .state()
+        .session
+        .patch()
+        .assets
+        .uses
+        .get(&id("attack1"))
+        .unwrap();
+    assert_eq!(h.state().session.patch().assets.users(&sound).len(), 2);
+    let remove = |h: &mut Harness<'_, App>, title: &str| {
+        h.get_by_label(&format!("{title} menu")).click();
+        h.run_steps(3);
+        h.get_by_label("Remove").click();
+        h.run_steps(3);
+    };
+    // Attack 1 goes: Attack 2 still plays the sound, which stays.
+    remove(&mut h, "Attack 1");
+    let p = h.state().session.patch().clone();
+    assert!(p.find(&id("attack1")).is_none());
+    assert_eq!(p.assets.entries.len(), 1, "attack2 plays it");
+    assert!(status(&h).ends_with("Removed Attack 1"), "{}", status(&h));
+    // Attack 2 goes: no module plays the sound, which leaves the patch with it.
+    let before = p.clone();
+    remove(&mut h, "Attack 2");
+    let p = h.state().session.patch().clone();
+    assert!(p.find(&id("attack2")).is_none());
+    assert!(p.assets.is_empty(), "{:?}", p.assets);
+    assert!(
+        status(&h).ends_with("Removed Attack 2 and its sound"),
+        "{}",
+        status(&h)
+    );
+    // One undo puts the card and its sound back.
+    h.state_mut().session.undo().unwrap();
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        before.to_json_pretty()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -413,7 +413,7 @@ The rows are plain parameters (value events, no plan), automatable: a cell's dra
 
 | Dropped on | Does what | As the CLI |
 | --- | --- | --- |
-| an `attack`'s or `grain`'s sound | stores the file as the module's sound; a second drop replaces it (the old entry leaves the patch when no other module plays it); the card menu's **Remove sound** takes it away | `enth asset add PATCH FILE --to <id>` (the same patch bytes: enth-cli `tests/asset.rs`) |
+| an `attack`'s or `grain`'s sound | stores the file as the module's sound; a second drop replaces it (the old entry leaves the patch when no other module plays it); the card menu's **Remove sound** takes it away, and its **Remove** takes a sound no other module plays out with the card, in the same undo step ("Removed Attack 1 and its sound"; review 6, lane FXD: the entry used to stay, unplayed and counted against the patch's cap, with no way to remove it in the editor) | `enth asset add PATCH FILE --to <id>` (the same patch bytes: enth-cli `tests/asset.rs`) |
 | profile **A**'s or **B**'s bars of a `spectrum` or `pad` | sets the profile's 24 levels | `enth spectrum FILE --into <id>.a` (or `.b`) |
 | the table of a `partials` or `modal` | sets the ratios, levels and decays | `enth spectrum FILE --partials <id>` |
 
