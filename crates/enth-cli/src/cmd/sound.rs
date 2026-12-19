@@ -120,6 +120,8 @@ pub fn render(
             .stats
             .safety
             .map(|s| safety_out(s, r.frames(), r.sample_rate)),
+        // Lane BND (ADR-0009 B): the patch's proposed bend range is not what this render plays.
+        warnings: perf.bend_range_note(patch.bend_range).into_iter().collect(),
     };
     let mut reply = Reply::new(&res);
     if r.stats.non_finite_samples > 0 {
@@ -137,6 +139,9 @@ pub fn render(
     }
     for n in notes {
         reply = reply.note(&n);
+    }
+    for w in &res.warnings {
+        reply = reply.note(w);
     }
     Ok(reply)
 }

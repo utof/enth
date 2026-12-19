@@ -72,3 +72,4 @@ macros = [
     { value = 0.0 },
 ]
 slots = {}
+bend_range = 12

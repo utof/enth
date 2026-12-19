@@ -236,6 +236,16 @@ expression: v
         "null"
       ]
     },
+    "bend_range": {
+      "description": "The pitch-bend range the patch proposes (lane BND, ADR-0009 B): what a full MIDI pitch bend should mean, in\nwhole semitones 0-96 (2 is the General MIDI default, 12 an octave, 0 ignores bends). The plugin adopts it on a\npreset load or `enth rpp apply`, never on a project load; no hash covers it and no render reads it (a render\nplays its performance's `bend_range`). Absent when it proposes none.",
+      "format": "uint8",
+      "maximum": 96,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "engine": {
       "description": "The engine version the patch was written by.",
       "type": [

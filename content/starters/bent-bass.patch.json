@@ -206,5 +206,6 @@
    "value": 0.0
   }
  ],
- "slots": {}
+ "slots": {},
+ "bend_range": 12
 }

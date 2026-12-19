@@ -253,7 +253,10 @@ pub fn get(path: &Path, addrs: &[String], plain: bool) -> Res {
     let (p, _) = patchio::load(path)?;
     let mut values: BTreeMap<String, Reading> = BTreeMap::new();
     let (mut modules, mut routes, mut meta) = (None, None, None);
+    let mut bend_range = None;
+    let mut notes = Vec::new();
     if addrs.is_empty() {
+        bend_range = p.bend_range;
         modules = Some(module_list(&p));
         routes = Some(ranges::routes(&p));
         for (_, m) in p.modules() {
@@ -272,6 +275,16 @@ pub fn get(path: &Path, addrs: &[String], plain: bool) -> Res {
             "routes" => routes = Some(ranges::routes(&p)),
             "modules" => modules = Some(module_list(&p)),
             "meta" => meta = Some(meta_of(&p)),
+            // Lane BND (ADR-0009 B): the pitch-bend range the patch proposes.
+            "bend_range" => {
+                bend_range = p.bend_range;
+                if bend_range.is_none() {
+                    notes.push(
+                        "the patch proposes no pitch-bend range: a preset load or `enth rpp apply` keeps the instance's own (2 semitones unless set); `enth apply --ops '{\"bend_range\": 12}'` proposes one"
+                            .to_owned(),
+                    );
+                }
+            }
             "voice" => insert_builtin(&mut values, &p, Builtin::Voice, plain, false),
             "master" => insert_builtin(&mut values, &p, Builtin::Master, plain, false),
             _ if !a.contains('.') => {
@@ -299,8 +312,13 @@ pub fn get(path: &Path, addrs: &[String], plain: bool) -> Res {
         routes,
         combined,
         meta,
+        bend_range,
     };
-    Ok(Reply::new(&res).columns(&["id", "kind", "route", "depth"]))
+    let mut reply = Reply::new(&res).columns(&["id", "kind", "route", "depth"]);
+    for n in &notes {
+        reply = reply.note(n);
+    }
+    Ok(reply)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -385,6 +385,16 @@ expression: v
   "additionalProperties": false,
   "description": "`enth.explain/1`: what a parameter, a module or a module kind does, from the catalogue; with `--patch`, also\nwhat it does in that patch, measured.",
   "properties": {
+    "bend_range": {
+      "description": "With `--patch`, for `voice` and its parameters: the pitch-bend range the patch proposes, in semitones (lane BND,\nADR-0009 B), which the plugin adopts on a preset load or `enth rpp apply`; absent when it proposes none.",
+      "format": "uint8",
+      "maximum": 96,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "hint": {
       "description": "The next command to try.",
       "type": "string"

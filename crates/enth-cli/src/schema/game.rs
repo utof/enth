@@ -372,6 +372,11 @@ pub struct ExplainOut {
     /// What the engine measured on `--patch`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measured: Option<MeasuredOut>,
+    /// With `--patch`, for `voice` and its parameters: the pitch-bend range the patch proposes, in semitones (lane BND,
+    /// ADR-0009 B), which the plugin adopts on a preset load or `enth rpp apply`; absent when it proposes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 96))]
+    pub bend_range: Option<u8>,
     /// The next command to try.
     pub hint: String,
 }

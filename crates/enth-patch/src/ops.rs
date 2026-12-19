@@ -25,6 +25,7 @@
 //! | `SetAsset { id, asset }` | puts, replaces (`Some`) or removes (`None`) the audio asset entry `id` (lane TEX) | `SetAsset` with the old entry (or `None`) |
 //! | `UseAsset { module, asset }` | gives a module of an asset kind an entry to play, or takes it away (lane TEX) | `UseAsset` with the old one |
 //! | `SetVia { route, via }` | gives an existing control route a via (a second source that scales it), or takes it away (lane VIA, ADR-0009) | `SetVia` with the old one |
+//! | `SetBendRange { semitones }` | sets (`Some`, 0–96) or clears (`None`) the pitch-bend range the patch proposes (lane BND, ADR-0009 B); `NoAudio` | `SetBendRange` with the old one |
 //!
 //! `Move` is `MoveModule`, `RemoveRoute` is `Unroute`, `SetDepth` is the update half of `SetRoute` and `SetSlot`
 //! is `AssignSlot` in docs/design.md: the lane decision split `SetRoute` (insert or update) in two so every op
@@ -78,7 +79,9 @@ use crate::addr::{
     MacroIndex, ModSource, ModuleId, ParamAddr, Position, RouteAddr, SlotIndex, Target,
 };
 use crate::asset::{Asset, AssetId, MAX_ASSETS, MAX_EMBEDDED_FRAMES};
-use crate::catalogue::{Builtin, MACRO_VALUE, MASTER_PARAMS, ModuleKind, Rate, VOICE_PARAMS};
+use crate::catalogue::{
+    BEND_RANGE, Builtin, MACRO_VALUE, MASTER_PARAMS, ModuleKind, Rate, VOICE_PARAMS,
+};
 use crate::error::{OpError, PatchError};
 use crate::model::{MAX_ROUTES, ModuleInstance, Patch, PatchMeta, Route};
 use crate::validate::{audio_into_sync_master, check_route_ends, check_via, closes_audio_cycle};
@@ -204,6 +207,13 @@ pub enum Op {
         /// The via.
         via: Option<ModSource>,
     },
+    /// Set (`Some`, whole semitones 0 to 96: `out_of_range` above) or clear (`None`) the pitch-bend range the patch
+    /// proposes (lane BND, ADR-0009 B; [`Patch::bend_range`]). Nothing audible: no render reads it. The plugin
+    /// adopts the proposal only on a deliberate load (the editor's preset load, `enth rpp apply`), never on this op.
+    SetBendRange {
+        /// The range, or `None` for no proposal.
+        semitones: Option<u8>,
+    },
 }
 
 impl Op {
@@ -227,6 +237,7 @@ impl Op {
             Op::SetAsset { .. } => "SetAsset",
             Op::UseAsset { .. } => "UseAsset",
             Op::SetVia { .. } => "SetVia",
+            Op::SetBendRange { .. } => "SetBendRange",
         }
     }
 
@@ -248,7 +259,7 @@ pub enum Effect {
     Macro(MacroIndex),
     /// The render plan must be recompiled: modules or routes changed, or a structural parameter.
     Structural,
-    /// Nothing audible: labels, metadata, names, slots.
+    /// Nothing audible: labels, metadata, names, slots, the proposed bend range.
     NoAudio,
 }
 
@@ -263,9 +274,11 @@ pub fn effect(patch: &Patch, op: &Op) -> Effect {
         },
         Op::SetDepth { route, .. } => Effect::Depth(route.clone()),
         Op::SetMacro { index, .. } => Effect::Macro(*index),
-        Op::SetSlot { .. } | Op::SetLabel { .. } | Op::SetMeta { .. } | Op::SetMacroName { .. } => {
-            Effect::NoAudio
-        }
+        Op::SetSlot { .. }
+        | Op::SetLabel { .. }
+        | Op::SetMeta { .. }
+        | Op::SetMacroName { .. }
+        | Op::SetBendRange { .. } => Effect::NoAudio,
         // An entry no module plays is not heard; putting data back under a module that plays it is.
         Op::SetAsset { id, .. } if !patch.assets.uses.values().any(|a| a == id) => Effect::NoAudio,
         Op::AddModule { .. }
@@ -391,6 +404,13 @@ fn apply_one(p: &mut Patch, op: &Op) -> Result<Vec<Op>, OpError> {
         Op::SetAsset { id, asset } => set_asset(p, *id, asset.as_ref()),
         Op::UseAsset { module, asset } => use_asset(p, module, *asset),
         Op::SetVia { route, via } => set_via(p, route, via.as_ref()),
+        Op::SetBendRange { semitones } => {
+            if let Some(r) = semitones {
+                BEND_RANGE.check(f32::from(*r))?;
+            }
+            let old = core::mem::replace(&mut p.bend_range, *semitones);
+            Ok(vec![Op::SetBendRange { semitones: old }])
+        }
     }
 }
 

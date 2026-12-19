@@ -40,6 +40,8 @@
 //! string (the rest of the JSON byte for byte, but for a `patch_unloaded` flag in the `enth` string, which goes: lane
 //! FXE), the length before it, and for VST3 the size in REAPER's header; the
 //! controller's state, the indentation and the line endings stay. The new lines are 128 characters, as REAPER writes.
+//! [`write_patch_with_range`] (lane BND, `enth rpp apply`) also sets the `enth` string's `midi.bend_range` to the
+//! range the patch proposes (ADR-0009 B), the rest of that string byte for byte.
 
 use std::fmt;
 
@@ -143,6 +145,24 @@ impl Midi {
     /// MPE is on (a zone has member channels).
     pub fn mpe(self) -> bool {
         self.mpe_lower > 0 || self.mpe_upper > 0
+    }
+
+    /// The `midi` object the plugin saves for these settings (`enth-session`'s `MidiState::stored`), compact, or
+    /// `None` at the defaults (the plugin saves none then). Lane BND: what `enth rpp apply` writes when it adopts a
+    /// patch's proposed bend range.
+    pub fn state_json(self) -> Option<String> {
+        if self.is_default() {
+            return None;
+        }
+        let mpe = if self.mpe() {
+            format!(
+                r#","mpe":{{"lower":{},"upper":{}}}"#,
+                self.mpe_lower, self.mpe_upper
+            )
+        } else {
+            String::new()
+        };
+        Some(format!(r#"{{"bend_range":{}{mpe}}}"#, self.bend_range))
     }
 
     /// The settings the `enth` field's text holds.
@@ -1214,6 +1234,28 @@ impl<'a> Scan<'a> {
 /// `text` with `inst`'s patch replaced by `patch`, and nothing else changed (see the module docs). `inst` must come
 /// from [`instances`] of this `text`.
 pub fn write_patch(text: &str, inst: &Instance, patch: &str) -> Result<String, RppError> {
+    write_state(text, inst, patch, None).map(|(out, _)| out)
+}
+
+/// [`write_patch`], and the instance's pitch-bend range set to `bend_range` when one is given (lane BND, ADR-0009 B:
+/// `enth rpp apply` adopts the range the patch proposes, as the editor's preset load does): the `enth` string's
+/// `midi` object becomes what the plugin saves for that range and the instance's MPE layout ([`with_bend_range`]).
+/// Returns the text, and why the range was not written when it could not be (a state from a newer enth, or none).
+pub fn write_patch_with_range(
+    text: &str,
+    inst: &Instance,
+    patch: &str,
+    bend_range: Option<u8>,
+) -> Result<(String, Option<String>), RppError> {
+    write_state(text, inst, patch, bend_range)
+}
+
+fn write_state(
+    text: &str,
+    inst: &Instance,
+    patch: &str,
+    bend_range: Option<u8>,
+) -> Result<(String, Option<String>), RppError> {
     let ls = lines(text);
     let span = &inst.span;
     let at = |m: &str| err(span.first, m.to_owned());
@@ -1222,14 +1264,26 @@ pub fn write_patch(text: &str, inst: &Instance, patch: &str) -> Result<String, R
     let (s, e) = patch_span(json).map_err(|m| at(&m))?;
     let literal = serde_json::to_string(patch).map_err(|e| at(&e.to_string()))?;
     let mut edits = vec![(s, e, literal)];
+    let mut refused = bend_range.map(|_| "its state has no `enth` field to hold it".to_owned());
     // The plugin's flag that the stored patch did not load (lane FXA) goes: the copy holds a patch the plugin loads
-    // afresh, and a stale flag would tell a script reading the state that the new one failed too.
+    // afresh, and a stale flag would tell a script reading the state that the new one failed too. The bend range
+    // (lane BND) is set in the same string.
     if let Some((es, ee)) = enth_span(json).map_err(|m| at(&m))?
         && let Ok(enth) = serde_json::from_slice::<String>(&json[es..ee])
-        && let Some(without) = without_member(&enth, "patch_unloaded")
     {
-        let literal = serde_json::to_string(&without).map_err(|e| at(&e.to_string()))?;
-        edits.push((es, ee, literal));
+        let mut new = without_member(&enth, "patch_unloaded");
+        if let Some(range) = bend_range {
+            refused = None;
+            match with_bend_range(new.as_deref().unwrap_or(&enth), range) {
+                Ok(Some(with)) => new = Some(with),
+                Ok(None) => {}
+                Err(why) => refused = Some(why),
+            }
+        }
+        if let Some(new) = new {
+            let literal = serde_json::to_string(&new).map_err(|e| at(&e.to_string()))?;
+            edits.push((es, ee, literal));
+        }
     }
     edits.sort_by_key(|(from, _, _)| *from);
     let mut new_json = Vec::with_capacity(json.len() + edits[0].2.len());
@@ -1284,7 +1338,54 @@ pub fn write_patch(text: &str, inst: &Instance, patch: &str) -> Result<String, R
     for l in &ls[span.end..] {
         out.push_str(l);
     }
-    Ok(out)
+    Ok((out, refused))
+}
+
+/// The `enth` string `enth` (the plugin's `enth.plugin-state/1`) with its pitch-bend range set to `range` (lane BND):
+/// its `midi` object replaced by the one the plugin saves for that range and the MPE layout it holds
+/// ([`Midi::state_json`]; none at the defaults), added at its end when it has none; every other byte kept. `Ok(None)`
+/// when it already holds that range; an error, saying why, for a state this build does not write (not one, or a
+/// newer version: the plugin would keep its text whole).
+fn with_bend_range(enth: &str, range: u8) -> Result<Option<String>, String> {
+    let v: serde_json::Value = serde_json::from_str(enth)
+        .map_err(|e| format!("its `enth` state does not read as JSON ({e})"))?;
+    match v.get("schema").and_then(serde_json::Value::as_str) {
+        Some("enth.plugin-state/1") => {}
+        Some(other) => {
+            return Err(format!(
+                "its `enth` state is {other}, which this build does not write (a newer enth saved it)"
+            ));
+        }
+        None => return Err("its `enth` state has no schema".to_owned()),
+    }
+    let midi = Midi::of_state(enth);
+    if midi.bend_range == range {
+        return Ok(None);
+    }
+    let want = Midi {
+        bend_range: range,
+        ..midi
+    };
+    let b = enth.as_bytes();
+    let found = Scan::new(b, 0).member(&["midi"])?;
+    Ok(Some(match (found, want.state_json()) {
+        (Some((vs, ve)), Some(obj)) => format!("{}{obj}{}", &enth[..vs], &enth[ve..]),
+        (Some(_), None) => without_member(enth, "midi").ok_or("its `midi` member does not read")?,
+        (None, Some(obj)) => {
+            let close = enth.trim_end().len() - 1;
+            if b.get(close) != Some(&b'}') {
+                return Err("its `enth` state is not an object".to_owned());
+            }
+            let empty = enth[..close].trim_end().ends_with('{');
+            format!(
+                "{}{}\"midi\":{obj}{}",
+                &enth[..close],
+                if empty { "" } else { "," },
+                &enth[close..]
+            )
+        }
+        (None, None) => return Ok(None),
+    }))
 }
 
 fn encode_lines(bytes: &[u8], indent: &str, ending: &str) -> Vec<String> {
@@ -1614,5 +1715,76 @@ mod tests {
         assert_eq!(m(r#"{"midi":{"mpe":{"lower":20,"upper":20}}}"#), (2, 0, 15));
         let on = Midi::of_state(r#"{"midi":{"mpe":{"lower":15,"upper":0}}}"#);
         assert!(on.mpe() && !on.is_default());
+    }
+
+    /// Lane BND (ADR-0009 B): `rpp apply` sets the range a patch proposes in the `enth` string as the plugin saves it
+    /// (`enth-session`'s `MidiState::stored`; the strings are those its tests pin), the MPE layout and every other
+    /// byte kept; a state this build does not write is left alone, with the reason.
+    #[test]
+    fn the_bend_range_is_written_as_the_plugin_saves_it() {
+        const STATE: &str = r#"{"schema":"enth.plugin-state/1","monitor":{"fx_bypass":false},"ui":{"layout":"lanes","scale_percent":100,"advanced":false}}"#;
+        let with = |midi: &str| format!("{},\"midi\":{midi}}}", &STATE[..STATE.len() - 1]);
+        // No `midi` object (the defaults): one is added at the end.
+        assert_eq!(
+            with_bend_range(STATE, 48).unwrap().as_deref(),
+            Some(with(r#"{"bend_range":48}"#).as_str())
+        );
+        // One there: replaced in place, MPE kept, what follows it kept.
+        let mpe = with(r#"{"bend_range":2,"mpe":{"lower":15,"upper":0}}"#);
+        assert_eq!(
+            with_bend_range(&mpe, 12).unwrap().as_deref(),
+            Some(with(r#"{"bend_range":12,"mpe":{"lower":15,"upper":0}}"#).as_str())
+        );
+        let followed = format!(
+            "{},\"midi\":{{\"bend_range\":24}},\"preset\":{{\"last\":\"x\"}}}}",
+            &STATE[..STATE.len() - 1]
+        );
+        assert_eq!(
+            with_bend_range(&followed, 7).unwrap().unwrap(),
+            followed.replace(r#"{"bend_range":24}"#, r#"{"bend_range":7}"#)
+        );
+        // Back to the defaults: the object goes, and the bytes are the plugin's default state.
+        assert_eq!(
+            with_bend_range(&with(r#"{"bend_range":12}"#), 2)
+                .unwrap()
+                .as_deref(),
+            Some(STATE)
+        );
+        // The same range: nothing to write. A wider stored range reads as 96, as in the plugin.
+        assert_eq!(with_bend_range(&with(r#"{"bend_range":12}"#), 12), Ok(None));
+        assert_eq!(with_bend_range(STATE, 2), Ok(None));
+        assert_eq!(
+            with_bend_range(&with(r#"{"bend_range":120}"#), 96),
+            Ok(None)
+        );
+        // `null`, or a `midi` this cannot read (the defaults to the plugin): replaced.
+        assert_eq!(
+            with_bend_range(&with("null"), 12).unwrap().as_deref(),
+            Some(with(r#"{"bend_range":12}"#).as_str())
+        );
+        assert_eq!(
+            Midi::of_state(
+                &with_bend_range(&with(r#"{"bend_range":"x"}"#), 12)
+                    .unwrap()
+                    .unwrap()
+            )
+            .bend_range,
+            12
+        );
+        // A state with only its schema takes one too.
+        assert_eq!(
+            with_bend_range(r#"{"schema":"enth.plugin-state/1"}"#, 5)
+                .unwrap()
+                .as_deref(),
+            Some(r#"{"schema":"enth.plugin-state/1","midi":{"bend_range":5}}"#)
+        );
+        // A newer state, or none this reads: left alone, with the reason.
+        assert!(
+            with_bend_range(r#"{"schema":"enth.plugin-state/2"}"#, 12)
+                .unwrap_err()
+                .contains("enth.plugin-state/2")
+        );
+        assert!(with_bend_range(r#"{"monitor":{}}"#, 12).is_err());
+        assert!(with_bend_range("not json", 12).is_err());
     }
 }

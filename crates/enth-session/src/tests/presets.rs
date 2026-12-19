@@ -478,3 +478,121 @@ fn the_loaded_state_round_trips_through_the_hosts_save() {
     assert_eq!(other.patch().to_json(), session.patch().to_json());
     assert_eq!(other.instance().preset, session.instance().preset);
 }
+
+/// `preset` proposing a bend range (lane BND, ADR-0009 B).
+fn proposing(mut preset: Patch, range: Option<u8>) -> Patch {
+    enth_patch::apply(&mut preset, Op::SetBendRange { semitones: range }).unwrap();
+    preset
+}
+
+/// Lane BND (ADR-0009 B): the editor's preset load gives the instance the bend range the preset proposes, marks the
+/// project dirty, and saves it with the instance; undo and redo of the load step move the patch (proposal included)
+/// but never the instance's range; a preset that proposes none leaves the range alone; MPE stays as it was.
+#[test]
+fn a_preset_load_adopts_the_proposed_bend_range_and_its_undo_keeps_it() {
+    let (mut session, _engine) = live(patch());
+    let lower = crate::state::MpeZones {
+        lower: 15,
+        upper: 0,
+    };
+    session.set_mpe(lower);
+    session.drain_requests().for_each(drop);
+    let start = session.patch().clone();
+    let preset = proposing(bright(), Some(12));
+    let loaded = session.load_preset(&preset, None).unwrap();
+    assert!(loaded.changed && loaded.undoable);
+    assert_eq!(
+        session.patch().bend_range,
+        Some(12),
+        "the patch holds the proposal"
+    );
+    assert_eq!(
+        session.instance().bend_range(),
+        12,
+        "the instance adopts it"
+    );
+    assert_eq!(session.instance().mpe(), lower, "MPE is untouched");
+    let requests: Vec<ShellRequest> = session.drain_requests().collect();
+    assert!(
+        requests.contains(&ShellRequest::BendRange(12)),
+        "{requests:?}"
+    );
+    assert!(
+        requests.contains(&ShellRequest::InstanceEdited),
+        "{requests:?}"
+    );
+    assert!(
+        requests.contains(&ShellRequest::PatchEdited),
+        "{requests:?}"
+    );
+    assert!(
+        session
+            .save_instance()
+            .contains(r#""midi":{"bend_range":12,"mpe":{"lower":15,"upper":0}}"#),
+        "{}",
+        session.save_instance()
+    );
+    // Undo restores the patch, proposal and all, but not the instance's setting; redo likewise.
+    assert_eq!(session.undo(), Ok(true));
+    assert!(same(session.patch(), &start));
+    assert_eq!(session.patch().bend_range, None);
+    assert_eq!(session.instance().bend_range(), 12, "undo keeps the range");
+    assert_eq!(session.redo(), Ok(true));
+    assert_eq!(session.instance().bend_range(), 12);
+    assert!(
+        !session
+            .drain_requests()
+            .any(|r| matches!(r, ShellRequest::BendRange(_))),
+        "undo and redo say nothing about the range"
+    );
+    // A preset that proposes none leaves the range as it is.
+    session.load_preset(&plain(), None).unwrap();
+    assert_eq!(session.instance().bend_range(), 12);
+    assert!(
+        !session
+            .drain_requests()
+            .any(|r| matches!(r, ShellRequest::BendRange(_) | ShellRequest::InstanceEdited))
+    );
+}
+
+/// Loading the preset the patch already is still adopts its range (the load is deliberate: the user may have moved
+/// the range in the MIDI menu since), and a proposal equal to the instance's range asks the shell for nothing.
+#[test]
+fn reloading_the_same_preset_adopts_its_range_again() {
+    let preset = proposing(bright(), Some(24));
+    let (mut session, _engine) = live(preset.clone());
+    session.set_bend_range(2);
+    session.drain_requests().for_each(drop);
+    let loaded = session.load_preset(&preset, None).unwrap();
+    assert!(!loaded.changed, "the patch was the preset already");
+    assert_eq!(session.instance().bend_range(), 24);
+    let requests: Vec<ShellRequest> = session.drain_requests().collect();
+    assert_eq!(
+        requests,
+        [ShellRequest::BendRange(24), ShellRequest::InstanceEdited]
+    );
+    session.load_preset(&preset, None).unwrap();
+    assert_eq!(session.drain_requests().count(), 0, "no change, no request");
+}
+
+/// A host state load (a project opening, the host's undo) never adopts a proposal: the instance keeps the range it
+/// saved, which is what the user had last. Neither does an edit that sets the proposal.
+#[test]
+fn a_host_state_load_and_an_edit_never_adopt_the_proposal() {
+    let (mut session, _engine) = live(patch());
+    session.set_bend_range(5);
+    session.drain_requests().for_each(drop);
+    let text = proposing(patch(), Some(48)).to_json();
+    let report = session.load_patch(&text);
+    assert_eq!(report.errors, []);
+    assert_eq!(session.patch().bend_range, Some(48));
+    assert_eq!(session.instance().bend_range(), 5);
+    edit(&mut session, vec![Op::SetBendRange { semitones: Some(7) }]);
+    assert_eq!(session.patch().bend_range, Some(7));
+    assert_eq!(session.instance().bend_range(), 5);
+    assert!(
+        !session
+            .drain_requests()
+            .any(|r| matches!(r, ShellRequest::BendRange(_) | ShellRequest::InstanceEdited))
+    );
+}

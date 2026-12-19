@@ -826,3 +826,94 @@ fn reaper_keeps_the_envelopes_of_an_instance_in_a_container_on_the_container() {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), text, "{file}");
     }
 }
+
+/// Lane BND (ADR-0009 B): `apply` is a deliberate load, so the instance takes the pitch-bend range the candidate
+/// proposes (the `midi` object of its own state, as the plugin saves it), with a note; a candidate that proposes none
+/// leaves it; proposing the default takes the object away again; `audition`'s writer (`write_patch`) never moves it.
+#[test]
+fn apply_gives_the_instance_the_bend_range_the_patch_proposes() {
+    let s = Scratch::new("rpp_apply_bend_range");
+    let plain = candidate(&s);
+    let proposing = |file: &str, ops: &str| {
+        let p = s.path(file);
+        std::fs::copy(&plain, &p).unwrap();
+        let o = run(&["apply", &p, "--ops", ops]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        p
+    };
+    let cand = proposing("twelve.patch.json", r#"{"bend_range": 12}"#);
+    let two = proposing("two.patch.json", r#"{"bend_range": 2}"#);
+    for file in ["roundtrip-clap.rpp", "roundtrip-vst3.rpp"] {
+        let p = project(&s, file);
+        let original = std::fs::read_to_string(&p).unwrap();
+        let before = &rpp::instances(&original).unwrap()[0];
+        assert!(before.midi.is_default(), "{file}: the fixture plays at +-2");
+        let a: RppApplyOut = ok(&[
+            "rpp",
+            "apply",
+            &p,
+            &cand,
+            "--fingerprint",
+            &before.fingerprint(),
+        ]);
+        assert!(a.verified && a.changed, "{file}");
+        let copy = std::fs::read_to_string(&a.out).unwrap();
+        let inst = &rpp::instances(&copy).unwrap()[0];
+        assert_eq!(inst.midi.bend_range, 12, "{file}: the instance took it");
+        assert!(inst.patch.contains(r#""bend_range":12"#), "{file}");
+        assert_eq!(
+            a.instance.midi.as_ref().map(|m| m.bend_range),
+            Some(12),
+            "{file}"
+        );
+        assert!(
+            a.notes
+                .iter()
+                .any(|n| n.contains("pitch-bend range is now +-12") && n.contains("it was +-2")),
+            "{file}: {:?}",
+            a.notes
+        );
+        // Only the state lines changed.
+        let (old, new) = (lines(&original), lines(&copy));
+        let first = a.lines.first - 1;
+        assert_eq!(old[..first], new[..first]);
+        assert_eq!(old[first + a.lines.before..], new[first + a.lines.after..]);
+        // A candidate that proposes none leaves the range; one that proposes 2 takes the object away again.
+        let b: RppApplyOut = ok(&[
+            "rpp",
+            "apply",
+            &a.out,
+            &plain,
+            "--fingerprint",
+            &a.fingerprint,
+            "--out",
+            &s.path("b.rpp"),
+        ]);
+        let kept = &rpp::instances(&std::fs::read_to_string(&b.out).unwrap()).unwrap()[0];
+        assert_eq!(kept.midi.bend_range, 12, "{file}");
+        assert!(
+            !b.notes.iter().any(|n| n.contains("pitch-bend")),
+            "{:?}",
+            b.notes
+        );
+        let c: RppApplyOut = ok(&[
+            "rpp",
+            "apply",
+            &b.out,
+            &two,
+            "--fingerprint",
+            &b.fingerprint,
+            "--out",
+            &s.path("c.rpp"),
+        ]);
+        let back = &rpp::instances(&std::fs::read_to_string(&c.out).unwrap()).unwrap()[0];
+        assert!(back.midi.is_default(), "{file}: {:?}", back.midi);
+        assert!(c.instance.midi.is_none(), "{file}");
+        // The audition's writer writes the patch alone.
+        let auditioned = rpp::write_patch(&original, before, &inst.patch).unwrap();
+        assert!(rpp::instances(&auditioned).unwrap()[0].midi.is_default());
+        for f in ["b.rpp", "c.rpp"] {
+            std::fs::remove_file(s.path(f)).unwrap();
+        }
+    }
+}
