@@ -54,6 +54,10 @@ const READ_BY: &[(&str, &str)] = &[
     ("crates/enth-plugin/tests/cli-equal.profile.toml", "xtask"),
     // `enth-ui`'s `tests/drop_equals_command.rs` compares a drop with what `enth asset add` wrote there.
     ("crates/enth-cli/tests/data/editor-drop/", "enth-ui"),
+    // The decoder fixtures: `enth-import`'s decoder tests (lane FXD) and `enth-cli`'s `create`, `audition` and
+    // `audition_source` tests read them; neither crate depends on `enth-plugin`.
+    ("crates/enth-plugin/tests/fixtures/create/", "enth-import"),
+    ("crates/enth-plugin/tests/fixtures/create/", "enth-cli"),
 ];
 
 /// Paths (files or directory prefixes) that cannot change what a Rust crate builds or tests.

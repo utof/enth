@@ -20,8 +20,8 @@
 //! - **192 kHz and above:** the analysis runs at 8,000 to 191,999 Hz (`enth_analysis::intake::SAMPLE_RATES`). A file
 //!   at 192 kHz or more is **decimated exactly 2:1** (again while it is still 192 kHz or more): a fixed 63-tap
 //!   half-band FIR (flat to 40 kHz at 192 kHz, −61 dB at 56 kHz, below −100 dB from 60 kHz), summed in `f64` in a
-//!   fixed order, so the same file gives the same bits everywhere. Other rates outside the range are refused with a
-//!   hint that says so.
+//!   fixed order, so the same file gives the same bits everywhere. Other rates outside the range, and any above
+//!   [`MAX_FILE_RATE`], are refused with a hint that says so; WAV, FLAC and Ogg Vorbis refuse them before reading.
 //! - **The codec hint:** each decode reports a [`CodecHint`] (lossy or not, and the bitrate when the stream says),
 //!   which the shell passes to the intake (`IntakeCfg::codec`): a lossy file's cut-off is found on sparser spectra.
 
@@ -177,7 +177,7 @@ fn cancelled() -> DecodeError {
 /// The hint of a rate outside the analysis's range.
 pub fn rate_hint() -> String {
     format!(
-        "the analysis runs at {} to {} Hz; files at 192 kHz and above are decimated exactly 2:1 until they are under \
+        "the analysis runs at {} to {} Hz; files at 192 to 768 kHz are decimated exactly 2:1 until they are under \
          192 kHz (192 kHz to 96 kHz, 352.8 kHz to 176.4 kHz), other rates are refused: resample the file to 44.1 or 48 kHz",
         SAMPLE_RATES.start,
         SAMPLE_RATES.end - 1
@@ -395,10 +395,24 @@ fn reserve(max: usize, claimed: usize) -> Vec<f32> {
     Vec::with_capacity(max.min(claimed).min(RESERVE))
 }
 
-/// Whether [`finish`] takes a file at `rate`: within the analysis's range once halved while it is at or above the
-/// range's top and even. Checked before a decoder reads (as [`wav_window`] does), so a header with a rate no file has
-/// reads nothing; for every rate it accepts, nothing changes.
+/// The highest file rate read: 768 kHz, the highest PCM rate in use (decimated three times, to 96 kHz). Without a
+/// bound, halving alone takes any rate of the form $r \times 2^k$ down into the analysis's range (8 kHz doubled 19
+/// times is 4,194,304,000 Hz), and the decode's cap, [`MAX_DECODE_S`] times the claimed rate, would hold nothing back
+/// (review 6, F3, lane FXD).
+pub const MAX_FILE_RATE: u32 = 768_000;
+
+/// The most channels an Ogg Vorbis stream may have here: the eight whose order the Vorbis I specification defines
+/// (FLAC's own limit). Its header may claim up to 255, and a packet of a few bytes decodes to thousands of frames on
+/// each, so a small file could decode past what the machine holds within the 60 s cap (review 6, F3).
+pub const MAX_VORBIS_CHANNELS: u8 = 8;
+
+/// Whether [`finish`] takes a file at `rate`: at most [`MAX_FILE_RATE`], and within the analysis's range once halved
+/// while it is at or above the range's top and even. Checked before a decoder reads (as [`wav_window`] does), so a
+/// header with a rate no file has reads nothing; for every rate it accepts, nothing changes.
 fn rate_taken(rate: u32) -> bool {
+    if rate > MAX_FILE_RATE {
+        return false;
+    }
     let mut r = rate;
     while r >= SAMPLE_RATES.end && r.is_multiple_of(2) {
         r /= 2;
@@ -1147,6 +1161,14 @@ fn vorbis(
     let channels = u16::from(r.ident_hdr.audio_channels);
     let rate = r.ident_hdr.audio_sample_rate;
     let nominal = r.ident_hdr.bitrate_nominal;
+    // The header's claims, checked before a packet decodes (review 6, F3): the rate sizes the cap, and lewton takes any
+    // rate but 0 and up to 255 channels.
+    if !rate_taken(rate) {
+        return Err(rate_refused(rate));
+    }
+    if r.ident_hdr.audio_channels > MAX_VORBIS_CHANNELS {
+        return Err(vorbis_channels(r.ident_hdr.audio_channels));
+    }
     let max = limit(channels, rate, max_s);
     let mut out = Vec::new();
     let mut truncated = false;
@@ -1177,6 +1199,17 @@ fn vorbis(
         codec: CodecHint::lossy(Codec::Vorbis, kbps),
         truncated,
     })
+}
+
+/// The error of an Ogg Vorbis stream with more than [`MAX_VORBIS_CHANNELS`] channels.
+fn vorbis_channels(channels: u8) -> DecodeError {
+    DecodeError {
+        code: "bad_file",
+        message: format!(
+            "the Ogg Vorbis file has {channels} channels; at most {MAX_VORBIS_CHANNELS} are read"
+        ),
+        hint: "export it again in stereo or mono".to_owned(),
+    }
 }
 
 fn mp3(
@@ -1300,7 +1333,8 @@ fn vorbis_window(
     let nominal = r.ident_hdr.bitrate_nominal;
     let blocks = Blocks::of(&r.ident_hdr);
     let ch = usize::from(channels);
-    if ch == 0 || !SAMPLE_RATES.contains(&rate) {
+    if ch == 0 || r.ident_hdr.audio_channels > MAX_VORBIS_CHANNELS || !SAMPLE_RATES.contains(&rate)
+    {
         return Ok(None);
     }
     let end = (end_s * f64::from(rate)) as u64;
@@ -1561,7 +1595,7 @@ fn finish(raw: Raw, format: Format) -> Result<Decoded, DecodeError> {
         rate /= 2;
         decimation *= 2;
     }
-    if !SAMPLE_RATES.contains(&rate) {
+    if !rate_taken(raw.rate) {
         return Err(rate_refused(raw.rate));
     }
     Ok(Decoded {
@@ -1712,7 +1746,17 @@ mod tests {
         ] {
             assert!(rate_taken(rate), "{rate}");
         }
-        for rate in [0, 7_999, 192_001, 655_350, 1_000_001, u32::MAX] {
+        // Above MAX_FILE_RATE: halving would take each into the range (lane FXD, review 6 F3).
+        for rate in [
+            0,
+            7_999,
+            192_001,
+            655_350,
+            1_000_001,
+            1_536_000,
+            4_194_304_000,
+            u32::MAX,
+        ] {
             assert!(!rate_taken(rate), "{rate}");
         }
     }
@@ -2129,5 +2173,111 @@ mod tests {
             stop < 1e-4,
             "80 kHz (it would alias to 16 kHz) removed: {stop}"
         );
+    }
+
+    // ---- Ogg Vorbis (review 6, F3): what the identification header claims is checked before a packet decodes ----
+
+    /// The CRC of an Ogg page (polynomial 0x04C11DB7, no reflection, initial value 0), its CRC field read as zeros.
+    fn ogg_crc(page: &[u8]) -> u32 {
+        let mut crc = 0u32;
+        for (i, &b) in page.iter().enumerate() {
+            let b = if (22..26).contains(&i) { 0 } else { b };
+            crc ^= u32::from(b) << 24;
+            for _ in 0..8 {
+                crc = if crc & 0x8000_0000 == 0 {
+                    crc << 1
+                } else {
+                    (crc << 1) ^ 0x04C1_1DB7
+                };
+            }
+        }
+        crc
+    }
+
+    /// enth-plugin's fixture `tone.ogg` (mono, 48 kHz, three pages; `tests_create.rs` says how it was made) with its
+    /// identification header claiming `rate` and `channels`, the first page's CRC made again.
+    fn ogg_claiming(rate: u32, channels: u8) -> Vec<u8> {
+        let mut b = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../enth-plugin/tests/fixtures/create/tone.ogg"
+        ))
+        .unwrap();
+        // The first page: a 27-byte header, one lacing value, the 30-byte identification packet.
+        assert_eq!((&b[..4], b[26], b[27]), (&b"OggS"[..], 1, 30));
+        assert_eq!(&b[28..35], b"\x01vorbis");
+        assert_eq!(
+            ogg_crc(&b[..58]).to_le_bytes(),
+            b[22..26],
+            "the CRC is made as Ogg makes it"
+        );
+        b[28 + 11] = channels;
+        b[28 + 12..28 + 16].copy_from_slice(&rate.to_le_bytes());
+        let crc = ogg_crc(&b[..58]);
+        b[22..26].copy_from_slice(&crc.to_le_bytes());
+        b
+    }
+
+    #[test]
+    fn f3_an_ogg_vorbis_rate_the_analysis_cannot_take_is_refused_before_a_packet_decodes() {
+        // The honest file decodes, and polls `stop` once a packet.
+        let calls = std::cell::Cell::new(0usize);
+        let count = || {
+            calls.set(calls.get() + 1);
+            false
+        };
+        let raw = vorbis(
+            std::io::Cursor::new(ogg_claiming(48_000, 1)),
+            &count,
+            MAX_DECODE_S,
+        )
+        .unwrap();
+        assert_eq!((raw.rate, raw.channels), (48_000, 1));
+        assert!(calls.get() > 10, "{} packets", calls.get());
+        // A rate no file has (odd, or above every rate a file is made at: 8 kHz doubled 19 times halves down to one
+        // the analysis takes, so halving alone is no bound) is refused as the WAV and FLAC readers refuse it, before
+        // a packet is decoded: the claimed rate sizes the decode's cap, and a lie would lift it.
+        for rate in [u32::MAX, 4_194_304_000, 1_536_000, 192_001, 7_999] {
+            calls.set(0);
+            let e = vorbis(
+                std::io::Cursor::new(ogg_claiming(rate, 1)),
+                &count,
+                MAX_DECODE_S,
+            )
+            .unwrap_err();
+            assert_eq!(e.code, "sample_rate", "{rate}");
+            assert_eq!(e.message, format!("the file is at {rate} Hz"));
+            assert_eq!(calls.get(), 0, "{rate}: no packet decoded");
+        }
+        // More channels than the Vorbis I specification orders: refused before a packet decodes too (the mono
+        // fixture's setup header reads the same with any channel count, so only the identification header lies).
+        calls.set(0);
+        let e = vorbis(
+            std::io::Cursor::new(ogg_claiming(48_000, 9)),
+            &count,
+            MAX_DECODE_S,
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "bad_file");
+        assert_eq!(
+            e.message,
+            "the Ogg Vorbis file has 9 channels; at most 8 are read"
+        );
+        assert_eq!(calls.get(), 0, "no packet decoded");
+        // The window read leaves both to it.
+        let dir = std::env::temp_dir().join(format!("enth-import-f3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, bytes) in [
+            ("fast.ogg", ogg_claiming(4_194_304_000, 1)),
+            ("wide.ogg", ogg_claiming(48_000, 9)),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            assert!(
+                matches!(decode_window(&path, &|| false, 0.1, 0.35), Ok(None)),
+                "{name}"
+            );
+            assert!(decode_path(&path, &|| false).is_err(), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
