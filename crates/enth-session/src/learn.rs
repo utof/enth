@@ -2014,8 +2014,8 @@ impl LearnEdit for Session {
                 Err(e) => {
                     // The same fallback as a load: the init patch plays and a readable-elsewhere text is kept.
                     let keep = !matches!(e, StateError::TooLarge { .. });
-                    self.last_error = Some(SessionError::State(e));
-                    (Patch::init(), keep.then_some(text))
+                    self.last_error = Some(SessionError::State(e.clone()));
+                    (Patch::init(), keep.then_some((text, e)))
                 }
             };
             self.close_drag();
