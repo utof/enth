@@ -908,7 +908,7 @@ fn every_op_kind_on_a_locked_control_is_refused_and_changes_nothing() {
             .unwrap_or_else(|e| panic!("{op:?} after the lesson: {e:?}"));
         kinds.insert(op.name());
     }
-    // Every op kind but `SetMeta`, which touches no control (the next test).
+    // Every op kind but `SetMeta` and `SetBendRange`, which touch no control (the next test).
     let all = [
         "SetParam",
         "AddModule",
@@ -953,7 +953,8 @@ fn a_transaction_with_one_locked_op_is_refused_whole_and_free_controls_stay_free
         matches!(&e, SessionError::Locked { op: "SetLabel", .. }),
         "{e:?}"
     );
-    // Free controls, a free module and the metadata stay editable.
+    // Free controls, a free module, the metadata and the bend range the patch proposes (no render reads it: lane
+    // BND's follow-up 3) stay editable.
     s.edit(vec![set("osc1.level", 50.0)], None).unwrap();
     s.edit(
         vec![Op::SetMeta {
@@ -961,6 +962,13 @@ fn a_transaction_with_one_locked_op_is_refused_whole_and_free_controls_stay_free
                 name: "mine".to_owned(),
                 ..PatchMeta::default()
             },
+        }],
+        None,
+    )
+    .unwrap();
+    s.edit(
+        vec![Op::SetBendRange {
+            semitones: Some(12),
         }],
         None,
     )

@@ -16,8 +16,9 @@
 //!
 //! The safe route: the project is read and never written. For every patch (the baseline, the project's own, first)
 //! and source, a copy of the project is written beside it (where its relative media paths still resolve) with the
-//! patch in the instance (`rpp::write_patch`, as `enth rpp apply` writes it) and its render settings set by
-//! `crate::rpp_render`; REAPER renders the copy from its command line (`-nosplash -newinst -renderproject COPY`, or the
+//! patch in the instance (`rpp::write_patch_with_range`, as `enth rpp apply` writes it: a candidate that proposes a
+//! bend range is rendered with the instance's range set to it, lane SFU, while the baseline keeps the project's) and
+//! its render settings set by `crate::rpp_render`; REAPER renders the copy from its command line (`-nosplash -newinst -renderproject COPY`, or the
 //! caller's template) into `DIR/renders/`, the copy is removed, and the files go to `enth audition` with their
 //! `--signals` and one window. The project's bytes are read again at the end (`project_unchanged`).
 //!
@@ -821,8 +822,11 @@ pub fn run(a: &Args) -> Res {
         same_as_baseline: true,
     }];
     let mut texts = vec![None];
+    // The bend range each patch proposes (ADR-0009 B): a candidate's renders take it, as `enth rpp apply` would.
+    let mut ranges: Vec<Option<u8>> = vec![None];
     for (path, label) in a.candidates.iter().zip(&names) {
         let (patch, n) = patchio::load(path)?;
+        ranges.push(patch.bend_range);
         notes.extend(n.into_iter().map(|x| format!("{label}: {x}")));
         let mut norm = patch.clone();
         norm.engine.clone_from(&baseline.engine);
@@ -965,6 +969,8 @@ pub fn run(a: &Args) -> Res {
     let mut wavs = Vec::with_capacity(jobs.len());
     let mut copies = Vec::with_capacity(jobs.len());
     let mut times = Vec::with_capacity(jobs.len());
+    // Per patch, what its copies did with the bend range it proposes: `Ok(range)` taken, `Err((range, why))` not.
+    let mut range_taken: Vec<Option<Result<u8, (u8, String)>>> = vec![None; patches.len()];
     for (n, job) in jobs.iter().enumerate() {
         let slug = format!(
             "{:02}-{}-{}",
@@ -982,16 +988,35 @@ pub fn run(a: &Args) -> Res {
                 .map_err(|e| error::write_failed(&patchio::show(&dir), &e))?;
         }
         std::fs::create_dir_all(&dir).map_err(|e| error::write_failed(&patchio::show(&dir), &e))?;
-        let with_patch = match &texts[job.patch] {
-            None => p.text.clone(),
-            Some(json) => rpp::write_patch(&p.text, inst, json).map_err(|e| {
-                error::invalid(
-                    "bad_rpp",
-                    format!("{}: {e}", p.name),
-                    "save the project from REAPER again",
-                )
-                .in_file(p.name.clone())
-            })?,
+        let (with_patch, midi) = match &texts[job.patch] {
+            None => (p.text.clone(), inst.midi),
+            Some(json) => {
+                let range = ranges[job.patch];
+                let (text, refused) = rpp::write_patch_with_range(&p.text, inst, json, range)
+                    .map_err(|e| {
+                        error::invalid(
+                            "bad_rpp",
+                            format!("{}: {e}", p.name),
+                            "save the project from REAPER again",
+                        )
+                        .in_file(p.name.clone())
+                    })?;
+                let midi = match (range, refused) {
+                    (Some(r), None) => {
+                        range_taken[job.patch] = Some(Ok(r));
+                        rpp::Midi {
+                            bend_range: r,
+                            ..inst.midi
+                        }
+                    }
+                    (Some(r), Some(why)) => {
+                        range_taken[job.patch] = Some(Err((r, why)));
+                        inst.midi
+                    }
+                    (None, _) => inst.midi,
+                };
+                (text, midi)
+            }
         };
         let dir_text = paths.path(&dir).map_err(unmapped)?;
         let prepared = rpp_render::prepare(
@@ -1013,7 +1038,8 @@ pub fn run(a: &Args) -> Res {
                 "save the project from REAPER again",
             )
         })?;
-        // Read back before it is written: the instance holds the patch, every instance is where it was.
+        // Read back before it is written: the instance holds the patch (and the range it was given), every instance
+        // is where it was.
         let again = rpp::instances(&prepared.text).map_err(|e| {
             error::failed(
                 "verify_failed",
@@ -1025,7 +1051,7 @@ pub fn run(a: &Args) -> Res {
         if again.len() != p.instances.len()
             || again
                 .get(k)
-                .is_none_or(|x| x.patch != want || x.fx_guid != inst.fx_guid)
+                .is_none_or(|x| x.patch != want || x.fx_guid != inst.fx_guid || x.midi != midi)
         {
             return Err(error::failed(
                 "verify_failed",
@@ -1055,6 +1081,19 @@ pub fn run(a: &Args) -> Res {
         times.push(ran?);
         wavs.push(rendered(&dir, &dir_text, &log, &reaper, &paths)?);
         copies.push(a.keep_copies.then(|| patchio::show(&copy)));
+    }
+    for (pt, taken) in patches.iter().zip(&range_taken) {
+        match taken {
+            Some(Ok(r)) if *r != inst.midi.bend_range => notes.push(format!(
+                "{} proposes a pitch-bend range of +-{r} semitones: its renders play the project's bends at +-{r}, as `enth rpp apply` would set the instance (the baseline keeps the instance's +-{}); an RPN 0 in the MIDI, or MPE, still sets its own",
+                pt.label, inst.midi.bend_range
+            )),
+            Some(Err((r, why))) => notes.push(format!(
+                "{} proposes a pitch-bend range of +-{r} semitones, but its renders keep the instance's +-{} ({why})",
+                pt.label, inst.midi.bend_range
+            )),
+            _ => {}
+        }
     }
     let unchanged = std::fs::read(&a.project).is_ok_and(|b| b == original);
     if !unchanged {

@@ -195,6 +195,68 @@ fn renders_copies_and_leaves_the_project_alone() {
     assert_eq!(signals, ["track", "track", "mix", "mix"]);
 }
 
+/// Lane BND's follow-up 1 (2026-12-19): a candidate that proposes a bend range (ADR-0009 B) is heard as `enth rpp
+/// apply` would leave the instance: its copies give the instance that range, the baseline's keep the project's, the
+/// project is untouched, and a note says so. Before, every copy kept the project's range.
+#[test]
+fn a_candidate_is_heard_at_the_bend_range_it_proposes() {
+    let s = Scratch::new("rpp-audition-bend-range");
+    let song = project(&s);
+    let before = std::fs::read(&song).unwrap();
+    let cand = candidate(&s);
+    let o = run(&["apply", &cand, "--ops", r#"{"bend_range": 12}"#]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let template = stand_in(&wav(&s));
+    let o = run(&[
+        "rpp",
+        "audition",
+        &song,
+        &cand,
+        "--fx",
+        "3",
+        "--labels",
+        "bent",
+        "--sources",
+        "mix",
+        "--start",
+        "1.5",
+        "--end",
+        "4",
+        "--reaper-command",
+        &template,
+        "--out",
+        &s.path("clips"),
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let r: RppAuditionOut = serde_json::from_value(json(&o)).unwrap();
+    assert!(r.project_unchanged);
+    assert_eq!(std::fs::read(&song).unwrap(), before);
+    let project = rpp::instances(&String::from_utf8(before).unwrap()).unwrap()[2].midi;
+    assert_eq!(project.bend_range, 2, "the fixture plays at +-2");
+    assert_eq!(r.clips.len(), 2);
+    for c in &r.clips {
+        let dir = std::path::Path::new(&c.render).parent().unwrap();
+        let copy = std::fs::read_to_string(dir.join("copy.rpp")).unwrap();
+        let inst = &rpp::instances(&copy).unwrap()[2];
+        let want = if c.patch == "bent" { 12 } else { 2 };
+        assert_eq!(inst.midi.bend_range, want, "{}", c.label);
+        assert_eq!(
+            (inst.midi.mpe_lower, inst.midi.mpe_upper),
+            (project.mpe_lower, project.mpe_upper),
+            "{}: the MPE layout is the instance's",
+            c.label
+        );
+    }
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.contains("bent proposes a pitch-bend range of +-12")
+                && n.contains("the baseline keeps the instance's +-2")),
+        "{:?}",
+        r.notes
+    );
+}
+
 #[test]
 fn keeps_copies_when_asked_and_refuses_to_overwrite_them() {
     let s = Scratch::new("rpp-audition-keep");

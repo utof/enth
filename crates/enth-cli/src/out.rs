@@ -100,12 +100,38 @@ fn round_number(n: &Number) -> Number {
     Number::from_f64(x).unwrap_or_else(|| Number::from(0))
 }
 
-/// `x` rounded to 4 significant digits, by decimal formatting (exact and idempotent).
+/// `x` rounded to 4 significant digits, by decimal formatting (exact and idempotent). A finite `x` stays finite: at
+/// the very top of the range, where rounding up would pass `f64::MAX` (|x| from about 1.7975e308, which rounds to
+/// 1.798e308), the last digit goes toward zero instead (`1.797e308`), as `enth-params`'s rounded display does at the
+/// top of the `f32` range (lane CIS). Before, such an `x` became infinity, which JSON cannot hold.
 pub fn round4(x: f64) -> f64 {
     if x == 0.0 || !x.is_finite() {
         return x;
     }
-    format!("{x:.3e}").parse().unwrap_or(x)
+    let sci = format!("{x:.3e}");
+    match sci.parse::<f64>() {
+        Ok(r) if r.is_finite() => r,
+        _ => last_digit_toward_zero(&sci)
+            .and_then(|t| t.parse().ok())
+            .unwrap_or(x),
+    }
+}
+
+/// `"-1.798e308"` → `"-1.797e308"`: `{:.3e}` text (four significant digits) with its mantissa one unit in the last
+/// place nearer zero. `None` for text of another shape.
+fn last_digit_toward_zero(sci: &str) -> Option<String> {
+    let (mantissa, exp) = sci.split_once('e')?;
+    let (sign, mantissa) = match mantissa.strip_prefix('-') {
+        Some(m) => ("-", m),
+        None => ("", mantissa),
+    };
+    let (int, frac) = mantissa.split_once('.')?;
+    if int.len() != 1 || frac.len() != 3 {
+        return None;
+    }
+    let units: u32 = format!("{int}{frac}").parse().ok()?;
+    let m = units.checked_sub(1)?;
+    Some(format!("{sign}{}.{:03}e{exp}", m / 1000, m % 1000))
 }
 
 /// A JSON value as one line.
@@ -146,5 +172,37 @@ mod tests {
             let once = round4(x);
             assert_eq!(round4(once), once, "{x}");
         }
+    }
+
+    /// Lane CIS's note (2026-12-19): four digits of |x| from about 1.7975e308 up round past `f64::MAX`, so `round4`
+    /// gave infinity and a field holding it printed `null`. The last digit goes toward zero there instead.
+    #[test]
+    fn rounding_at_the_top_of_f64_stays_finite() {
+        #[derive(Serialize)]
+        struct Out {
+            x: f64,
+            y: f64,
+        }
+        assert_eq!(round4(f64::MAX), 1.797e308);
+        assert_eq!(round4(-f64::MAX), -1.797e308);
+        assert_eq!(round4(1.797_5e308), 1.797e308);
+        assert_eq!(round4(1.797_4e308), 1.797e308);
+        assert_eq!(round4(1.7e308), 1.7e308);
+        assert_eq!(round4(9.999_6e307), 1e308);
+        for x in [f64::MAX, 1.797_5e308, -1.797_61e308] {
+            let once = round4(x);
+            assert!(once.is_finite(), "{x}");
+            assert_eq!(round4(once), once, "{x}");
+        }
+        let v = to_value(&Out {
+            x: round4(f64::MAX),
+            y: round4(-f64::MAX),
+        });
+        assert_eq!(line(&v), "{\"x\":1.797e+308,\"y\":-1.797e+308}\n");
+        assert_eq!(
+            last_digit_toward_zero("1.000e5").as_deref(),
+            Some("0.999e5")
+        );
+        assert_eq!(last_digit_toward_zero("1.0e5"), None);
     }
 }

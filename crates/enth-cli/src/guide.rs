@@ -106,6 +106,20 @@ mod tests {
         }
     }
 
+    /// The ops page's table has a row for every verb the wire format reads (lane BND noticed that `via` had none).
+    #[test]
+    fn the_ops_page_has_a_row_for_every_verb() {
+        let rows: Vec<&str> = OPS.lines().filter(|l| l.starts_with("| `")).collect();
+        for verb in enth_patch::wire::VERBS {
+            let named = format!("`{verb}`");
+            assert!(
+                rows.iter()
+                    .any(|r| r.split('|').nth(1).is_some_and(|c| c.contains(&named))),
+                "{verb} has no row"
+            );
+        }
+    }
+
     /// The main page points agents that can hear to the listen page, which names the clip format that worked and
     /// commands this CLI has.
     #[test]
