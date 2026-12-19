@@ -226,6 +226,8 @@ fn games() -> Vec<EarGameOut> {
         .collect();
     games.extend(Game::ALL.iter().map(|g| {
         let taps = g.answer_kind(1) == enth_music::ear::AnswerKind::Taps;
+        let slider =
+            (1..=g.max_level()).find(|l| g.answer_kind(*l) == enth_music::ear::AnswerKind::Value);
         EarGameOut {
             id: g.id(),
             key: g.key().to_owned(),
@@ -234,8 +236,15 @@ fn games() -> Vec<EarGameOut> {
             levels: g.max_level(),
             answer: if taps { "taps" } else { "choice" }.to_owned(),
             playable: !taps,
-            note: taps
-                .then(|| "answered by tapping, which this build does not have yet".to_owned()),
+            note: if taps {
+                Some("answered by tapping, which this build does not have yet".to_owned())
+            } else {
+                slider.map(|l| {
+                    format!(
+                        "from level {l} it is answered on a slider: play those levels in the plugin"
+                    )
+                })
+            },
         }
     }));
     games
@@ -351,6 +360,17 @@ fn prepare(spec: EarSpec, first: u32, game: &EarGameOut) -> Result<Prepared, Cli
     };
     let challenge = Challenge::ear(spec).map_err(|e| refused(&e))?;
     let set: EarSet = question::prepare(&challenge).map_err(|e| refused(&e))?;
+    // A level answered on a slider (Frequency finder's last; lane EUF) has no option to name on a command line.
+    if set.questions().iter().any(|q| q.slider.is_some()) {
+        return Err(error::invalid(
+            "not_playable_here",
+            format!(
+                "`enth ear` does not play level {} of {}: it is answered on a slider",
+                spec.level, game.title
+            ),
+            "play that level in the plugin, or pick a lower level: its answers are choices",
+        ));
+    }
     let questions = if first == 0 {
         set.questions().to_vec()
     } else {
