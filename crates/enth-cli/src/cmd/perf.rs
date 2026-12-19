@@ -10,10 +10,11 @@
 //! What it reads (`crate::midi`): SMF formats 0 and 1, every track or the one `--track` names, times through the
 //! file's whole tempo map. What it writes, as the plugin plays MIDI (`enth-plugin`'s `notes.rs`):
 //!
-//! - **Notes** with their velocity, on and off in seconds from `--start`. A note-off ends the oldest open note of
-//!   its track, channel and key. A note that started before the window and still sounds at its start is left out
-//!   (`--held-notes start` starts it at 0 instead); a note whose note-off is past the window's end keeps it (the
-//!   clip ends with the note held); a note the file never releases is held to the end.
+//! - **Notes** with their velocity, on and off in seconds from `--start`. A note-off ends every held note of its
+//!   channel and key, from any track, as REAPER and the plugin play it (no note ids; `crate::phrase`). A note that
+//!   started before the window and still sounds at its start is left out (`--held-notes start` starts it at 0
+//!   instead); a note whose note-off is past the window's end keeps it (the clip ends with the note held); a note the
+//!   file never releases is held to the end.
 //! - **Pitch bend** read with `--bend-range` semitones (the plugin's range; default 2), on the 14-bit grid: when
 //!   every note kept is on one channel, its bends become the performance's `bend`; when the notes are on several
 //!   channels, each note gets its channel's bends as its own `pitch` curve (the CLI's notes all play on one
@@ -407,6 +408,10 @@ fn from_midi(a: &FromMidi) -> Res {
         notes_out.push(format!(
             "{held_past_end} note(s) end after the window: the clip ends with them held"
         ));
+    }
+    let shared = phrase.shared_note_offs(start_s, end_s);
+    if shared > 0 {
+        notes_out.push(phrase::shared_note_offs_note(shared));
     }
     if bend_kind != "none" {
         notes_out.push(format!(

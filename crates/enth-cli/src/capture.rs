@@ -1204,6 +1204,10 @@ pub fn read(
             built.held_past_end
         ));
     }
+    let shared = phrase.shared_note_offs(window_start, window_end);
+    if shared > 0 {
+        notes_out.push(phrase::shared_note_offs_note(shared));
+    }
     if bend_kind != "none" {
         notes_out.push(format!(
             "pitch bend read at +-{bend_range} semitones, the instance's range ({bend_range_from})"

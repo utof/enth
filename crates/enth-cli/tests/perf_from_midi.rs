@@ -11,7 +11,7 @@ use common::{Scratch, json, run};
 use enth_analysis::fft::{FftPath, FftPlanner};
 use enth_analysis::pitch::Yin;
 use enth_cli::perf::{Perf, Source};
-use enth_cli::schema::{PerfFile, PerfFromMidiOut};
+use enth_cli::schema::{NoteRef, PerfFile, PerfFromMidiOut};
 use enth_patch::Patch;
 use enth_patch::Route;
 use enth_patch::catalogue::{AdsrParam, OscParam, PhaseMode, Wave};
@@ -549,4 +549,62 @@ fn bad_files_and_flags_are_clear_errors() {
     assert_eq!(json(&o)["error"], "too_long");
     let (o, _) = from_midi(&[&long_mid, "--dur", "10"]);
     assert_eq!(o.counts.held_past_end, 1);
+}
+
+/// C1 of the fourth review (lane HRN): two notes of one key and channel at once. REAPER 7.82 sends no note ids, so the
+/// plugin's engine takes a note-off as a wildcard and ends every held voice of the key; REAPER's own notes
+/// (`MIDI_GetNote`) pair the same way. Measured by `reaper-test`'s `overlap` scenario (CLAP and VST3: after the first
+/// note-off both notes are silent, in an overlapping pair and in a nested one). The performance must end them there
+/// too: here at 120 bpm and 480 ticks a beat, A3 at velocity 127 from 0.5 s and at velocity 40 from 1.0 s, note-offs
+/// at 1.5 s and 2.5 s; then a nested pair (127 from 3.5 s, 40 from 4.0 to 4.5 s, the 127's note-off at 6.0 s). A
+/// second track's note-off of C4 ends the first track's C4 too: the plugin cannot tell the tracks apart.
+#[test]
+fn overlapping_notes_of_one_key_end_together_at_the_first_note_off() {
+    let s = Scratch::new("perf_from_midi_overlap");
+    let on = |key: u8, vel: u8| vec![0x90, key, vel];
+    let off = |key: u8| vec![0x80, key, 0];
+    let conductor = track(&[(0, tempo(500_000))]);
+    let lead = track(&[
+        (480, on(57, 127)),
+        (960, on(57, 40)),
+        (1440, off(57)),
+        (2400, off(57)),
+        (3360, on(57, 127)),
+        (3840, on(57, 40)),
+        (4320, off(57)),
+        (5760, off(57)),
+        (6240, on(60, 100)),
+        (7680, off(60)),
+    ]);
+    let other = track(&[(6720, on(60, 90)), (6912, off(60))]);
+    let mid = s.path("overlap.mid");
+    std::fs::write(&mid, smf(&[conductor, lead, other])).unwrap();
+    let (out, _) = from_midi(&[&mid]);
+    let notes: Vec<(NoteRef, f64, f64, u8)> = out
+        .perf
+        .notes
+        .iter()
+        .map(|n| (n.note.clone(), n.on_s, n.off_s, n.vel))
+        .collect();
+    let a3 = |on: f64, off: f64, vel: u8| (NoteRef::Name("A3".to_owned()), on, off, vel);
+    let c4 = |on: f64, off: f64, vel: u8| (NoteRef::Name("C4".to_owned()), on, off, vel);
+    assert_eq!(
+        notes,
+        [
+            a3(0.5, 1.5, 127),
+            a3(1.0, 1.5, 40),
+            a3(3.5, 4.5, 127),
+            a3(4.0, 4.5, 40),
+            c4(6.5, 7.2, 100),
+            c4(7.0, 7.2, 90),
+        ],
+        "{:#?}",
+        out.perf.notes
+    );
+    let said = out.notes.join(" | ");
+    assert!(
+        said.contains("3 note-off(s) ended more than one held note of their key and channel at once")
+            && said.contains("as REAPER and the plugin play it"),
+        "{said}"
+    );
 }
