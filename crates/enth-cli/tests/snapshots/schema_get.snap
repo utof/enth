@@ -193,6 +193,16 @@ expression: v
   "additionalProperties": false,
   "description": "`enth.get/2`: values read from a patch (/2, lane CLQ: each route's range, and `combined`).",
   "properties": {
+    "bend_range": {
+      "description": "The pitch-bend range the patch proposes, in semitones (lane BND, ADR-0009 B): what a full MIDI bend should mean\nin the plugin, which adopts it on a preset load or `enth rpp apply` (renders play the performance's\n`bend_range`). Given with no addresses, or when asked for (`bend_range`); absent when the patch proposes none.",
+      "format": "uint8",
+      "maximum": 96,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "combined": {
       "description": "With `routes`: each destination that more than one route moves, all of them at once.",
       "items": {

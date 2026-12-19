@@ -24,6 +24,11 @@
 //! be the project's (else `stale_fingerprint`: the owner changed the sound in REAPER since), unless `--force`. The
 //! copy is read back before the command answers (`verified`).
 //!
+//! `apply` is a deliberate load (lane BND, ADR-0009 B): a candidate that proposes a pitch-bend range (`"bend_range"`)
+//! gives it to the instance, as the editor's preset load does ([`rpp::write_patch_with_range`]: the `midi` object of
+//! the plugin's own state, its MPE layout kept), and a note says so; a candidate that proposes none leaves the
+//! instance's range alone. `audition` writes only the patch, so it plays a candidate at the instance's range.
+//!
 //! An instance inside a REAPER 7 FX container is read (`list`, `export`) but never written: `apply`, `automate` and
 //! `audition` refuse it with `in_container` ([`refuse_in_container`], F3 of the second review) until the format is
 //! checked against a project REAPER saved.
@@ -80,7 +85,8 @@ pub enum Sub {
         overwrite: bool,
     },
     /// Write a patch into one instance, in a copy of the project: only that instance's state changes (MIDI,
-    /// envelopes, slots and every other line stay), and a stale fingerprint is refused.
+    /// envelopes, slots and every other line stay), and a stale fingerprint is refused. The instance takes the
+    /// pitch-bend range the patch proposes, if any.
     Apply {
         /// The project (`.rpp`) or FX chain (`.RfxChain`).
         #[arg(value_name = "PROJECT.rpp")]
@@ -611,14 +617,23 @@ fn apply(a: &Apply<'_>) -> Res {
         }
         out
     };
-    let written = rpp::write_patch(&p.text, inst, &text).map_err(|e| {
-        error::invalid(
-            "bad_rpp",
-            format!("{}: {e}", p.name),
-            "save the project from REAPER again",
-        )
-        .in_file(p.name.clone())
-    })?;
+    // Lane BND (ADR-0009 B): a deliberate load, so the instance adopts the bend range the patch proposes.
+    let (written, range_refused) =
+        rpp::write_patch_with_range(&p.text, inst, &text, patch.bend_range).map_err(|e| {
+            error::invalid(
+                "bad_rpp",
+                format!("{}: {e}", p.name),
+                "save the project from REAPER again",
+            )
+            .in_file(p.name.clone())
+        })?;
+    let midi = match (patch.bend_range, &range_refused) {
+        (Some(bend_range), None) => rpp::Midi {
+            bend_range,
+            ..inst.midi
+        },
+        _ => inst.midi,
+    };
     // Read it back before anything is written: the instance holds the new patch, and every other line is the
     // project's.
     let verify_failed = |why: String| {
@@ -635,7 +650,7 @@ fn apply(a: &Apply<'_>) -> Res {
             n.patch == text
                 && n.format == inst.format
                 && n.fx_guid == inst.fx_guid
-                && n.midi == inst.midi
+                && n.midi == midi
                 && n.patch_unloaded.is_none()
         })
         .ok_or_else(|| verify_failed(format!("instance {} does not hold the new patch", k + 1)))?;
@@ -688,6 +703,17 @@ fn apply(a: &Apply<'_>) -> Res {
             "{}; the copy drops that flag, since it holds the new patch, which the plugin decides on afresh when the project opens",
             unloaded_text(u)
         ));
+    }
+    match (patch.bend_range, &range_refused) {
+        (Some(r), None) if r != inst.midi.bend_range => notes.push(format!(
+            "the instance's pitch-bend range is now +-{r} semitones, as the patch proposes (it was +-{}): a full MIDI bend in the project now bends {r} semitones; an RPN 0 in the MIDI, or MPE, still sets its own",
+            inst.midi.bend_range
+        )),
+        (Some(r), Some(why)) => notes.push(format!(
+            "the patch proposes a pitch-bend range of +-{r} semitones, but the instance keeps +-{} ({why}): set it in the plugin window's MIDI menu",
+            inst.midi.bend_range
+        )),
+        _ => {}
     }
     // F2: a plugin build that does not know a kind keeps the text it cannot load and plays its init patch, and the
     // read-back above cannot tell (it reads the text). Say which kinds the plugin must know.

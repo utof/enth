@@ -51,9 +51,16 @@ content/starters/sung-lead.patch.json`, or `enth gesture --target take.wav@12.5 
 content/starters/sung-lead.patch.json` (the notes the take sings, for example from `enth perf from-midi`), which turns a sung take's vowel and effort into macro moves.
 
 **Pitch bend range.** The plugin reads MIDI pitch bend with its instance's range (2 semitones unless the instance's
-state or an RPN 0 message sets another); a patch cannot carry it. The demos use 2. For deeper bass scoops set the
-instance's range (RPN 0) and the performance's `bend_range` to the same value, or use a note's own `pitch` curve (a
-CLAP note expression in the plugin), as the bass demo's last note does for its one-octave drop.
+state, its MIDI menu or an RPN 0 message sets another). A patch may propose one (`"bend_range"`, lane BND,
+ADR-0009 B), which the instance takes when the patch is loaded from the preset browser or by `enth rpp apply`, and
+never when a project opens. **`bent-bass` proposes 12** (an octave each way: the wheel's full throw is an octave
+drop or rise; the demo's 2-semitone scoops use a sixth of it), because it is the patch made for bends; the others
+propose none and play at the instance's range, 2 by default (their bends are vibrato and small scoops, which need the
+wheel's finer steps at a narrow range). The demos read their bends at 2, except the bass's at 12 (`bend_range` in the performance): a
+render plays the performance's range, never the patch's, and `enth render` warns when the two differ. Moving the bass
+demo from 2 to 12 changed its render by a residual 86 dB under the signal (the -200 cent scoops land on the ±12
+semitone MIDI grid at -199.95 cents). A note's own `pitch` curve (a CLAP note expression in the plugin) still carries
+the bass demo's one-octave drop on the last note.
 
 ## The macros, measured
 

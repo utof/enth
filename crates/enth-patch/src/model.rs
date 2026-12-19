@@ -27,6 +27,7 @@
 //! 7. Vias (lane VIA, ADR-0009): each entry of [`Patch::vias`] names an existing route, a control route (not an audio
 //!    route), and a via source that exists (a modulator or a built-in source); a per-voice via scales only a route into
 //!    a per-voice destination (`route_rate_mismatch`).
+//! 8. The proposed bend range (lane BND, ADR-0009 B), when there is one, is 0 to 96 semitones.
 
 use core::fmt;
 use std::collections::BTreeMap;
@@ -259,6 +260,13 @@ pub struct Patch {
     /// every patch without one; a route's via is written on the route in the file (`"via": "modwheel"`) and is
     /// absent from the file and from both hashes when unused. Ops keep every entry on an existing route.
     pub vias: BTreeMap<RouteAddr, ModSource>,
+    /// The pitch-bend range the patch **proposes** (lane BND, ADR-0009 B): what a full MIDI pitch bend should mean,
+    /// in whole semitones, 0 to 96 ([`BEND_RANGE`](crate::catalogue::BEND_RANGE)); `None` when it proposes none, as
+    /// in every patch written before. A hint for the plugin, not a sound: the range is the instance's setting, which
+    /// a deliberate load adopts (the editor's preset load, `enth rpp apply`) and a host state load never does, and
+    /// RPN 0 and MPE still win at play time. No hash covers it ([`identical`](crate::canon::identical) does) and no
+    /// render reads it: the engine takes bends in semitones. In the file `"bend_range": 12`, absent when `None`.
+    pub bend_range: Option<u8>,
 }
 
 impl Patch {
@@ -285,6 +293,7 @@ impl Patch {
             slots: core::array::from_fn(|_| None),
             assets: Assets::default(),
             vias: BTreeMap::new(),
+            bend_range: None,
         }
     }
 

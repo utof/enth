@@ -488,7 +488,7 @@ pub struct TemplateOut {
 #[serde(deny_unknown_fields)]
 pub struct ChangeOut {
     /// The verb (`set`, `add`, `remove`, `move`, `route`, `unroute`, `enable`, `amp_env`, `macro`, `slot`, `label`,
-    /// `meta`).
+    /// `meta`, `asset`, `use_asset`, `via`, `bend_range`).
     pub op: String,
     /// What it changed: an address, a module id, a route `src -> dst`.
     pub target: String,
@@ -553,6 +553,12 @@ pub struct GetOut {
     /// The metadata, when asked for (`meta`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<MetaOut>,
+    /// The pitch-bend range the patch proposes, in semitones (lane BND, ADR-0009 B): what a full MIDI bend should mean
+    /// in the plugin, which adopts it on a preset load or `enth rpp apply` (renders play the performance's
+    /// `bend_range`). Given with no addresses, or when asked for (`bend_range`); absent when the patch proposes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 96))]
+    pub bend_range: Option<u8>,
 }
 
 /// One module of a patch.
@@ -706,6 +712,11 @@ pub struct RenderOut {
     /// the patch has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safety: Option<SafetyOut>,
+    /// What this render plays differently from a plugin instance, in words; absent when nothing. Today one case (lane
+    /// BND, ADR-0009 B): the patch proposes a pitch-bend range and the performance bends at another (the render plays
+    /// the performance's `bend_range`; a plugin that adopted the patch's plays the same MIDI bend over its own).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// What a render's `safety` stage did: its ceiling, how far it turned the sound down and for how long.
@@ -1142,6 +1153,13 @@ pub struct PatchDoc {
     /// Host automation slots: 1-based slot number to address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slots: Option<BTreeMap<String, String>>,
+    /// The pitch-bend range the patch proposes (lane BND, ADR-0009 B): what a full MIDI pitch bend should mean, in
+    /// whole semitones 0-96 (2 is the General MIDI default, 12 an octave, 0 ignores bends). The plugin adopts it on a
+    /// preset load or `enth rpp apply`, never on a project load; no hash covers it and no render reads it (a render
+    /// plays its performance's `bend_range`). Absent when it proposes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 96))]
+    pub bend_range: Option<u8>,
     /// Audio assets, by id (lane TEX, docs/assets.md); absent when the patch has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assets: Option<Vec<AssetDoc>>,
@@ -1279,6 +1297,18 @@ pub enum OpDoc {
     /// `{"via": "lfo1 -> osc1.fine", "to": "modwheel"}`: give a route a second source that scales it, or (with null)
     /// take it away (lane VIA).
     Via(ViaOp),
+    /// `{"bend_range": 12}`: the pitch-bend range the patch proposes, or (with null) none (lane BND).
+    BendRange(BendRangeOp),
+}
+
+/// `bend_range` (lane BND, ADR-0009 B).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BendRangeOp {
+    /// Whole semitones 0-96 (text such as `"12st"` or `"1oct"` is read too), or null for no proposal. The plugin
+    /// adopts it on a preset load or `enth rpp apply`; nothing audible changes in a render.
+    #[schemars(range(max = 96))]
+    pub bend_range: Option<u8>,
 }
 
 /// `via` (lane VIA, ADR-0009).

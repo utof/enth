@@ -48,6 +48,9 @@
 //!   addresses (written sparse, only assigned slots).
 //! - A route may carry `"via": "<source>"` (lane VIA, ADR-0009: a second source that scales it), written only when it
 //!   has one.
+//! - A patch may carry a top-level `"bend_range": 12` (lane BND, ADR-0009 B: the pitch-bend range it proposes, whole
+//!   semitones 0 to 96), written as a whole number and only when it has one. No hash covers it and no render reads
+//!   it.
 //! - Unknown fields are rejected (`deny_unknown_fields`); `schema` is checked and migrated before these types are
 //!   used (`migrate` works on `serde_json::Value`).
 //! - **Write through the typed `PatchFile`** (`Patch::to_json`): `serde_json::to_value` widens an `f32` to `f64` text
@@ -120,10 +123,35 @@ pub struct PatchFile {
     /// Assigned automation slots: 1-based slot number → address text.
     #[serde(default)]
     pub slots: BTreeMap<u8, String>,
+    /// The pitch-bend range the patch proposes (lane BND, ADR-0009 B; `Patch::bend_range`): whole semitones 0 to 96,
+    /// written as a whole number (`"bend_range": 12`); **absent** when it proposes none, so a patch without one
+    /// writes exactly the text it always did. Read as any value (a number, or text such as `"12st"`; `null` is
+    /// none), so a wrong one is a typed error at `bend_range` (`out_of_range`, `not_integral`, `bad_value`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "whole_number"
+    )]
+    pub bend_range: Option<RawValue>,
     /// Audio assets (lane TEX, docs/assets.md), sorted by id; **absent** when the patch has none, so a patch without
     /// assets writes exactly the text it always did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assets: Vec<AssetFile>,
+}
+
+/// `PatchFile::bend_range` as a file writes it: a whole number (`12`, not `12.0`), as the plugin's own `midi.bend_range`.
+#[allow(
+    clippy::ref_option,
+    reason = "serde's serialize_with passes the field by reference"
+)]
+fn whole_number<S: serde::Serializer>(v: &Option<RawValue>, s: S) -> Result<S::Ok, S::Error> {
+    match v {
+        // A whole number from 0 to 255 (checked), so the cast is exact.
+        Some(RawValue::Num(x)) if x.fract() == 0.0 && (0.0..=f32::from(u8::MAX)).contains(x) => {
+            s.serialize_u8(*x as u8)
+        }
+        other => other.serialize(s),
+    }
 }
 
 /// One audio asset in a file (lane TEX, docs/assets.md): its id, shape and provenance, and its data as `pcm16`

@@ -5,7 +5,8 @@
 //! - **[`exact_hash`]: "is this the same patch?"** Covers everything that can change a render, in the order and
 //!   under the ids the patch has: module ids (seeds follow ids), order, disabled modules, depth-0 routes, route
 //!   order, every value as raw f32 bits. It leaves out what never changes the sound: the engine stamp, meta, labels,
-//!   macro names and slots. It keys render caches and goldens.
+//!   macro names, slots and the proposed bend range (lane BND, ADR-0009 B: no render reads it). It keys render
+//!   caches and goldens.
 //! - **[`canonical_hash`]: "is this the same patch up to symmetry?"** It hashes [`canonicalise`]`(p)`: the patch with
 //!   the differences that cannot be heard taken out. It keys dedup, leaderboard entries and the `structure` score.
 //!
@@ -25,7 +26,8 @@
 //! 4. Relabels ids as `<prefix><n>` in the final order (prefixes from `ModuleSpec::id_prefix`), rewriting routes
 //!    and `voice.amp_env`.
 //! 5. Sorts routes by (destination, source), so the summation order is gone (rounding only).
-//! 6. Clears what does not change the sound: engine stamp, meta, labels, macro names, slots. Macro **values** stay.
+//! 6. Clears what does not change the sound: engine stamp, meta, labels, macro names, slots, the proposed bend range.
+//!    Macro **values** stay.
 //! 7. Stores `-0.0` as `0.0` and the top of a periodic range as its bottom, like the ops do.
 //!
 //! **Hard sync (the exception to step 3).** The first *enabled* `osc` in `generators` is the master of every
@@ -138,13 +140,13 @@ pub fn canonical_hash(p: &Patch) -> PatchHash {
 
 /// The canonical form of a patch (see the [module docs](self)): idempotent, and the same for every patch that
 /// differs only by ids, the order of interchangeable modules, disabled modules, depth-0 routes, meta, labels,
-/// macro names and slots. Meant for valid patches; an invalid one gets a best-effort result.
+/// macro names, slots and the proposed bend range. Meant for valid patches; an invalid one gets a best-effort result.
 pub fn canonicalise(p: &Patch) -> Patch {
     canonical_form(p).0
 }
 
 /// Bit-exact structural equality of two patches, **everything included** (engine stamp, meta, labels, macro names,
-/// slots): f32 values compare by bits, so `-0.0 != 0.0` and a NaN equals itself. This is the "exact structural
+/// slots, the proposed bend range): f32 values compare by bits, so `-0.0 != 0.0` and a NaN equals itself. This is the "exact structural
 /// equality" the tests mean; `Patch`'s derived `==` compares floats by value.
 pub fn identical(a: &Patch, b: &Patch) -> bool {
     encode(a, MAGIC_FULL, true) == encode(b, MAGIC_FULL, true)
@@ -285,6 +287,14 @@ fn encode(p: &Patch, magic: &[u8], full: bool) -> Vec<u8> {
             e.opt_str(a.name.as_deref());
             e.opt_str(a.source.as_deref());
             e.opt_str(a.licence.as_deref());
+        }
+        // Lane BND (ADR-0009 B): the proposed bend range changes no render, so only `identical` sees it.
+        match p.bend_range {
+            Some(r) => {
+                e.u8(1);
+                e.u8(r);
+            }
+            None => e.u8(0),
         }
     }
     e.0
@@ -860,6 +870,7 @@ fn build(g: &Graph<'_>, orders: &[Vec<usize>; 4]) -> (Patch, Vec<u8>) {
         slots: core::array::from_fn(|_| None),
         assets: canonical_assets(g, &new_id),
         vias,
+        bend_range: None,
     };
     let bytes = encode(&patch, MAGIC_CANON, false);
     (patch, bytes)

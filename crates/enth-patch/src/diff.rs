@@ -27,8 +27,8 @@ use crate::ops::{Op, apply};
 /// modules `b` does not have (the amplitude envelope last), modules `a` does not have, the amplitude envelope, the
 /// order inside each section, module values, enabled flags and labels, `b`'s asset bindings, the built-in `voice` and
 /// `master`, routes in
-/// `b`'s summation order (each with `b`'s via, lane VIA), macros, slots, metadata. Identical patches give
-/// `Some(vec![])`.
+/// `b`'s summation order (each with `b`'s via, lane VIA), macros, slots, metadata, the proposed bend range (lane
+/// BND). Identical patches give `Some(vec![])`.
 ///
 /// An editor preset load is built on it (`Session::load_preset` in `enth-session`): one history entry with these
 /// ops. The CLI's `diff` command uses it too.
@@ -272,7 +272,7 @@ fn plan(a: &Patch, b: &Patch, strip_routes: bool) -> Option<Vec<Op>> {
             })?;
         }
     }
-    // 9. Macros, slots, metadata.
+    // 9. Macros, slots, metadata, the proposed bend range.
     for (i, (have, want)) in w.cur.macros.clone().iter().zip(&b.macros).enumerate() {
         let index = MacroIndex::new(i)?;
         if have.value.to_bits() != want.value.to_bits() {
@@ -300,6 +300,12 @@ fn plan(a: &Patch, b: &Patch, strip_routes: bool) -> Option<Vec<Op>> {
     if w.cur.meta != b.meta {
         w.push(Op::SetMeta {
             meta: b.meta.clone(),
+        })?;
+    }
+    // Lane BND (ADR-0009 B): the bend range the patch proposes.
+    if w.cur.bend_range != b.bend_range {
+        w.push(Op::SetBendRange {
+            semitones: b.bend_range,
         })?;
     }
     // The stamp is the one thing no op changes.

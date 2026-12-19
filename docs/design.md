@@ -51,6 +51,7 @@ pub struct Patch {
     pub macros: [Macro; 8],
     pub slots: [Option<ParamAddr>; 64],       // host-exposed automation slots (§4)
     pub vias: BTreeMap<RouteAddr, ModSource>, // a route's second source that scales it (ADR-0009); empty in most patches
+    pub bend_range: Option<u8>,               // the pitch-bend range the patch proposes (ADR-0009 B); not hashed, never rendered
 }
 pub struct ModuleInstance { pub id: ModuleId, pub kind: ModuleKind, pub label: Option<String> /* UI only, not hashed */,
                             pub enabled: bool, pub values: Vec<f32> /* dense, in the kind's ParamSpec order; never NaN, never -0.0 */ }
@@ -75,6 +76,8 @@ out = from_norm(n)
 So `+1oct` on a Log cutoff of 20 Hz–20 kHz is exactly 10.03 %. The CLI accepts musical units where they make sense (`+1oct` on a cutoff, `+12st` on pitch) and converts them at the current base value, saying so where the scale is not Log. **Polarity belongs to the source**, not the route: an LFO is bipolar or unipolar, envelopes and velocity run 0–1, and the key source is `(note − 60) / 120`. A route then carries only a depth; a curve is deferred (an additive field later). A voice-rate source routed to a global destination is a validation error (`route_rate_mismatch`).
 
 **A route's via** (2026-12-15, lane VIA, [ADR-0009](adr/0009-route-via-bend-range-fx-slots.md)): a route may name a second source that scales it, so the mod wheel can bring in vibrato. Its term becomes `(depth / 100) · source · via`, each source over its own span (`(depth · source) · via` in `f32`, in that order), sampled per segment as the source is. The via's rate counts as the source's does: a per-voice via (velocity, key, pressure, timbre, an envelope) can only scale a route into a per-voice destination. In the file it is `"via": "modwheel"` on the route, absent when unused, and in memory a side table keyed by the route, so a patch without one writes, hashes and renders as before. One via per route; several controls at once go through an envelope with attack and decay 0 whose sustain they drive (its sustain stage follows the parameter every segment).
+
+**The bend range a patch proposes** (2026-12-19, lane BND, [ADR-0009](adr/0009-route-via-bend-range-fx-slots.md) B): an optional top-level `"bend_range": 12` (whole semitones 0 to 96, written as a whole number after `slots`, absent when unused, so every other patch keeps its bytes), in memory `Patch::bend_range`, set by `Op::SetBendRange` (`NoAudio`; wire `{"bend_range": 12}` or `null`). It is a hint, not a sound: what a full MIDI bend means is the plugin instance's setting (`midi.bend_range` in its saved state, [plugin.md](plugin.md#pitch-bend-and-note-tuning-lane-pb)), which a deliberate load adopts (the editor's preset load, `enth rpp apply`) and a host state load never does; RPN 0 and MPE still win at play time. The engine takes bends in semitones, so no render reads the proposal, neither hash covers it (`identical` does, the canonical form clears it), and `enth render` keeps playing its performance's `bend_range`.
 
 Every mutation is an **op**:
 

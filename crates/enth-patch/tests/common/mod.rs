@@ -444,6 +444,11 @@ pub fn make_op(p: &Patch, (c, a, b, bits): Raw, fresh: &mut u32) -> Op {
             let id = pick(&envs, a).map_or_else(unknown, |(_, m)| m.id.clone());
             Op::SetAmpEnv { id }
         }
+        // Lane BND (ADR-0009 B): the proposed bend range, about 1 op in 120, taken from `SetMacroName` (`c / 20` is
+        // read only by the asset arm, which takes another value of it); now and then above 96 (`out_of_range`).
+        17 if b % 2 == 1 && c / 20 % 3 == 1 => Op::SetBendRange {
+            semitones: (bits & 0x80 == 0).then_some(((bits >> 8) % 100) as u8),
+        },
         17 => {
             let index = MacroIndex::new(usize::from(a) % 8).unwrap();
             if b % 2 == 0 {

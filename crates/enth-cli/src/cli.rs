@@ -107,7 +107,8 @@ pub enum Cmd {
     Get {
         /// The patch file.
         patch: PathBuf,
-        /// Addresses (filter1.cutoff), module ids (filter1), voice, master, routes, modules, meta. None: a summary.
+        /// Addresses (filter1.cutoff), module ids (filter1), voice, master, routes, modules, meta, `bend_range`. None:
+        /// a summary.
         addrs: Vec<String>,
         /// Plain numbers instead of unit strings.
         #[arg(long)]
