@@ -13,7 +13,8 @@
 //! shows the five files work together from the folder that command fills.
 #![allow(
     clippy::disallowed_methods,
-    reason = "tests run an interpreter and read scratch files"
+    clippy::print_stderr,
+    reason = "tests run an interpreter and read scratch files, and say on stderr why they skip"
 )]
 
 mod common;
