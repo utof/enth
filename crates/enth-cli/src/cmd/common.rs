@@ -178,12 +178,16 @@ fn source_swing(p: &Patch, src: &ModSource) -> (f64, String) {
 }
 
 /// A route's `means` with its via (lane VIA): what the route does at full via, and how the via scales it.
-fn scaled_by(p: &Patch, via: Option<&ModSource>, means: String) -> String {
+fn scaled_by(p: &Patch, src: &ModSource, via: Option<&ModSource>, means: String) -> String {
     let Some(via) = via else {
         return means;
     };
     let (lo, _) = source_swing(p, via);
     let scale = match via {
+        // E1 (fourth review): the source times itself, never the other way.
+        _ if via == src => format!(
+            "scaled by {via} itself (the route adds depth times {via} squared): nothing at {via} = 0, the same way at either end of its swing"
+        ),
         ModSource::Key => "scaled by key, (note - 60) / 120: nothing at C4, the other way below it, half at five octaves up"
             .to_owned(),
         ModSource::Timbre => {
@@ -379,7 +383,7 @@ fn change(p: &Patch, op: &Op) -> ChangeOut {
         ),
         Op::SetDepth { route, depth } => ChangeOut {
             means: route_means(p, &route.src, &route.dst, *depth)
-                .map(|m| scaled_by(p, p.via(&route.src, &route.dst), m)),
+                .map(|m| scaled_by(p, &route.src, p.via(&route.src, &route.dst), m)),
             ..c(
                 "route",
                 route.to_string(),
@@ -487,7 +491,7 @@ fn change(p: &Patch, op: &Op) -> ChangeOut {
             ChangeOut {
                 means: depth
                     .and_then(|d| route_means(p, &route.src, &route.dst, d))
-                    .map(|m| scaled_by(p, via.as_ref(), m)),
+                    .map(|m| scaled_by(p, &route.src, via.as_ref(), m)),
                 ..c(
                     "via",
                     route.to_string(),
