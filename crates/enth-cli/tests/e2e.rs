@@ -224,6 +224,7 @@ fn a_failing_step_returns_a_fix_that_passes_when_applied() {
     let after = applied.check.unwrap();
     assert!(after.pass && after.fix.is_none() && after.blocked.is_empty());
     // `after` is a real render: the readings the fix promised are the ones the step measured.
+    let mut compared = 0;
     for r in &after.results {
         if let Some(promised) = fix.after.get(feature_path(&r.expect)) {
             let got = match r.got.as_ref().unwrap() {
@@ -234,8 +235,12 @@ fn a_failing_step_returns_a_fix_that_passes_when_applied() {
                 panic!("{promised:?}");
             };
             assert_eq!(got, *promised, "{}", r.expect);
+            compared += 1;
         }
     }
+    // Every promised reading was compared: an `after` keyed differently from the items would skip them all.
+    assert_eq!(compared, fix.after.len(), "{:?}", fix.after.keys());
+    assert!(compared >= 3, "attack, brightness and duration at least");
 
     // The judge: the same list and performance on the written patch.
     let (code, out) = spawn(&["check", &fixed, "--expect", goal, "--perf", perf], None);
