@@ -1270,6 +1270,44 @@ fn f8_a_host_load_refused_in_a_lesson_says_why_in_the_saved_state() {
     assert!(!s.save_instance().contains("patch_unloaded"));
 }
 
+/// The lesson's Restore of a stash this build could not read, after a host load refused in the lesson: the reason
+/// kept is the stash's (`unknown_kind`), not the refusal's, so the init patch that stands in refuses edits and the
+/// stored text survives (`f8_restoring_an_unread_stash_after_a_refused_load_is_a_stand_in_again` in game.rs).
+#[test]
+fn f8_a_lesson_restoring_an_unread_stash_after_a_refused_load_is_a_stand_in_again() {
+    let mut s = Session::new(custom_patch());
+    let mut v: serde_json::Value = serde_json::from_str(&Patch::init().to_json()).unwrap();
+    v["generators"][0]["kind"] = "nope".into();
+    let unread = v.to_string();
+    assert!(s.load_patch(&unread).fell_back);
+    s.game_tick(1_000, EditorView::Opened);
+    let (fake, _log) = Fake::new(three_steps());
+    s.learn_start(fake).unwrap();
+    assert_eq!(
+        s.learn_record().unwrap().stash.as_deref(),
+        Some(unread.as_str())
+    );
+    let pad = Op::AddModule {
+        at: at(Section::Generators, s.patch().generators.len()),
+        module: ModuleInstance::new(id("pad1"), ModuleKind::Pad),
+    };
+    let mut host = s.save(None);
+    let mut with_pad = s.patch().clone();
+    apply_all(&mut with_pad, &[pad]).unwrap();
+    host.patch = with_pad.to_json();
+    assert_eq!(s.load(&host).errors[0].code(), "experimental_refused");
+    s.learn_end(EndChoice::Restore).unwrap();
+    assert_eq!(s.save_patch(None), unread, "the stash's text, kept");
+    let saved = s.save_instance();
+    let flag = &serde_json::from_str::<serde_json::Value>(&saved).unwrap()["patch_unloaded"];
+    assert_eq!(flag["code"], "unknown_kind", "{saved}");
+    let err = s
+        .edit(vec![set(CUTOFF, 1800.0)], None)
+        .expect_err("the init patch stands in");
+    assert_eq!(err.code(), "patch_unloaded");
+    assert_eq!(s.save_patch(None), unread);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The saved state
 // ---------------------------------------------------------------------------------------------------------------

@@ -2505,6 +2505,38 @@ fn f8_a_refused_host_load_says_why_in_the_saved_state() {
     );
 }
 
+/// A round started over a stored patch this build could not read keeps that text as its stash, and Restore seats the
+/// init patch in its place again. The reason kept must then be that text's, not a host load refused during the round:
+/// the saved flag says `unknown_kind`, and edits are refused as for any stand-in (lane FXA's rule), so the stored text
+/// survives. A stale `experimental_refused` would have let the first edit drop it.
+#[test]
+fn f8_restoring_an_unread_stash_after_a_refused_load_is_a_stand_in_again() {
+    let mut s = Session::new(custom_patch());
+    let mut v: serde_json::Value = serde_json::from_str(&Patch::init().to_json()).unwrap();
+    v["generators"][0]["kind"] = "nope".into();
+    let unread = v.to_string();
+    assert!(s.load_patch(&unread).fell_back);
+    play(&mut s, 0);
+    drain(&mut s);
+    assert_eq!(
+        s.game_record().unwrap().stash.as_deref(),
+        Some(unread.as_str())
+    );
+    let mut host = s.save(None);
+    host.patch = with_pad(custom_patch()).to_json();
+    assert_eq!(s.load(&host).errors[0].code(), REFUSED);
+    s.game_end(EndChoice::Restore).unwrap();
+    assert_eq!(s.save_patch(None), unread, "the stash's text, kept");
+    let saved = s.save_instance();
+    let flag = &serde_json::from_str::<serde_json::Value>(&saved).unwrap()["patch_unloaded"];
+    assert_eq!(flag["code"], "unknown_kind", "{saved}");
+    let err = s
+        .edit(vec![set(CUTOFF, 950.0)], None)
+        .expect_err("the init patch stands in");
+    assert_eq!(err.code(), "patch_unloaded");
+    assert_eq!(s.save_patch(None), unread);
+}
+
 /// REAPER's Undo back past the round's start to a state whose patch holds a `pad`: the host's `enth` field (loaded
 /// first) ends the round, so nothing is frozen when its patch loads.
 #[test]
