@@ -2,10 +2,12 @@
 # enth merge gates. Judge them by the exit status and nothing else: 0 means every check passed.
 #
 #   scripts/gate.sh lane <worktree>   Fast, for a lane before it reports: fmt, workspace clippy (-D warnings) with
-#                                     the default features and again with `--all-features`, layers, wasm-check
-#                                     (only when a core crate, L0-L5, is affected, or the check or the layer file
-#                                     changed: `cargo xtask affected --steps`; lane GTW), and `cargo test` of the
-#                                     crates the change touches plus every crate that
+#                                     the default features and again with `--all-features`, layers, CI's
+#                                     cross-target clippy of enth-plugin and xtask for x86_64-pc-windows-gnu and
+#                                     aarch64-apple-darwin (only when either is affected), wasm-check (only when a core
+#                                     crate, L0-L5, is affected, or the check or the layer file changed; both decided by
+#                                     `cargo xtask affected --steps`, lane GTW), and `cargo test` of the crates the
+#                                     change touches plus every crate that
 #                                     depends on them (`cargo xtask affected`, against the merge base with main;
 #                                     ENTH_GATE_BASE=<rev> names another base). When `enth-ui` or `enth-plugin` is
 #                                     among them, their tests run a second time with `--all-features` (step
@@ -17,7 +19,8 @@
 #                                     When `enth-plugin` is affected, also `cargo xtask validate` (the pinned
 #                                     clap-validator on the debug bundle; lane VAL).
 #   scripts/gate.sh full <worktree>   Everything, for the coordinator before a merge: the lane checks with the
-#                                     whole workspace's tests (and `test-features` always), plus cargo-deny (bans,
+#                                     whole workspace's tests (and cross-target, wasm-check and `test-features`
+#                                     always), plus cargo-deny (bans,
 #                                     licenses, sources), golden,
 #                                     host-render and validate on the default plugin (`cargo xtask host-render`,
 #                                     `cargo xtask validate`; see xtask/src/plugin.rs for the default).
@@ -133,11 +136,25 @@ if [ "$mode" = lane ]; then
   affected=$(cargo xtask affected "${base_args[@]}")
   lane_steps=$(cargo xtask affected "${base_args[@]}" --steps)
 fi
+# The standard libraries the cross-target step needs (`rustup target add`, once per machine): missing ones fail here, in
+# seconds, rather than as a long "can't find crate for `std`" after the default clippy steps.
+cross_targets=(x86_64-pc-windows-gnu aarch64-apple-darwin)
+if [ "$mode" = full ] || awk -F'\t' '$1 == "cross-target" { f = 1 } END { exit !f }' <<<"$lane_steps"; then
+  if command -v rustup >/dev/null 2>&1; then
+    installed=$(rustup target list --installed)
+    for target in "${cross_targets[@]}"; do
+      if ! grep -qx "$target" <<<"$installed"; then
+        echo "GATE FAILED ($mode): the cross-target clippy needs the standard library for $target: run \`rustup target add $target\` once on this machine" >&2
+        exit 1
+      fi
+    done
+  fi
+fi
 # calls_for <step> <why not>: true when this gate runs <step>, saying why it does or does not.
 calls_for() {
   local why
   if [ "$mode" = full ]; then return 0; fi
-  why=$(printf '%s\n' "$lane_steps" | awk -F'\t' -v s="$1" '$1 == s { print $2; exit }')
+  why=$(awk -F'\t' -v s="$1" '$1 == s { print $2; exit }' <<<"$lane_steps")
   if [ -n "$why" ]; then
     echo "== [$1] runs: $why"
     return 0
@@ -148,6 +165,14 @@ calls_for() {
 
 step clippy cargo clippy --workspace --all-targets --locked -- -D warnings
 step clippy-features cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+# Lane GTW (row 4): CI's cross-target job, exactly as ci.yml runs it (type checking only, so no mingw or Apple SDK is
+# needed). No gate ran it, and on 2026-12-19 main turned red twice on Windows-only dead code in the plugin that the lane
+# gates had passed; on CI it fails after under a minute.
+if calls_for cross-target "neither enth-plugin nor xtask is affected"; then
+  for target in "${cross_targets[@]}"; do
+    step "clippy-$target" cargo clippy -p enth-plugin -p xtask --all-targets --all-features --locked --target "$target" -- -D warnings
+  done
+fi
 if calls_for wasm-check "no core crate (L0-L5) is affected, and neither the check nor xtask/layers.toml changed"; then
   step wasm-check cargo xtask wasm-check
 fi
