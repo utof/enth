@@ -174,10 +174,10 @@ pub struct PlayedOut {
     /// Its end.
     pub to_s: f64,
     /// `fnv1a64:` of what plays there: the instance's envelopes (identifier, active, range, automation items, and the
-    /// points that set its values in the window: the last before it, those inside, the first after; not their
-    /// selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,
+    /// points that set its values in the window: the last before it, those inside, the first after, with their bezier
+    /// tension; not their selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,
     /// length, loop, mute, offset, rate, takes, events, a pooled item's with its pool's; not selection, editor views or
-    /// GUIDs), those sends and tracks' mutes, and the tempo. Audio items, other tracks' effects and envelopes, pooled automation items' contents are
+    /// GUIDs), those sends and tracks' mutes, and the tempo (the tempo envelope's points with their tension). Audio items, other tracks' effects and envelopes, pooled automation items' contents are
     /// not in it.
     pub fingerprint: String,
     /// The instance's envelopes counted.

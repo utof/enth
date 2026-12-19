@@ -7,7 +7,8 @@
 //!
 //! - every envelope of the instance (`<PARMENV`): its identifier, whether it is active, its range, how many automation
 //!   items it holds, and the points that set its values in the window: the last one before it, those inside, the first
-//!   one after (time, value, shape, tension; not whether a point is selected). An inactive envelope counts as such.
+//!   one after (time, value, shape and the bezier tension, token 7 of REAPER's `PT` line, A2 of the fourth review; not
+//!   whether a point is selected). An inactive envelope counts as such.
 //! - the MIDI items that overlap the window on the instance's track and on every track that sends to it (`AUXRECV`):
 //!   each item's position, length, loop, mute, take offset, play rate and take lines, and its MIDI sources' events
 //!   (`E`/`X` lines and their `ENV` shapes, sysex blocks, the ticks per quarter note, the tempo lock); not selection,
@@ -15,7 +16,8 @@
 //!   review, lane FXE) counts with its pool's events, which REAPER writes into the pool's first source in the file
 //!   only, wherever that lies. The sends themselves count by source, mute and MIDI flags; a source track by its
 //!   mute.
-//! - the project tempo (`TEMPO`) and the tempo envelope's points.
+//! - the project tempo (`TEMPO`) and the tempo envelope's points (time, tempo, shape, a time signature, the marker's
+//!   flags and its tension; not its selection).
 //!
 //! **What does not:** audio items, the instance's patch (its own fingerprint), the effects and envelopes of other
 //! tracks, pooled automation items' contents, MIDI that reaches the instance by other routes (a folder, a hardware
@@ -297,13 +299,40 @@ fn window_points(pts: &[rpp_env::Pt], from: f64, to: f64) -> Vec<rpp_env::Pt> {
     pts[first..=last.max(first)].to_vec()
 }
 
+/// A point token that is a number other than 0 (`None`: absent, 0, or not a number).
+fn nonzero<'a>(token: Option<&&'a str>) -> Option<&'a str> {
+    token
+        .copied()
+        .filter(|x| x.parse::<f64>().is_ok_and(|v| v != 0.0))
+}
+
+/// A tempo envelope point as it counts (A2 of the fourth review). REAPER's line is `PT time bpm shape [sig selected
+/// flags tension …]` (SWS's `BR_EnvelopePoint::ReadLine`; the `ReaTeam/Doc` state chunk notes): the time signature counts when
+/// one is set, the flags (set tempo, partial measure, metronome) and the bezier tension when not 0; whether the point
+/// is selected does not (REAPER writes a selected point's `0 1` after its shape). A point with none of them counts as
+/// its first four tokens, as before.
+fn tempo_point(line: &str) -> String {
+    let w: Vec<&str> = line.split_whitespace().collect();
+    let mut out = w[..w.len().min(4)].join(" ");
+    if let Some(sig) = w.get(4).filter(|s| **s != "0") {
+        let _ = write!(out, " {sig}");
+    }
+    if let Some(flags) = w.get(6).filter(|s| **s != "0") {
+        let _ = write!(out, " flags {flags}");
+    }
+    if let Some(tension) = nonzero(w.get(7)) {
+        let _ = write!(out, " tension {tension}");
+    }
+    out
+}
+
 /// What `text` (the project [`rpp::instances`] read `inst` from) plays `inst` over `[from, to]` (project seconds).
 pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
     let ls = rpp::lines(text);
     let mut canon = String::new();
     let mut points = 0;
 
-    // The instance's envelopes: the PT tokens (time, value, shape, tension) of the points that matter.
+    // The instance's envelopes: the PT tokens (time, value, shape, sig; tension) of the points that matter.
     let envs = rpp_env::envelopes(text, inst);
     for e in &envs {
         if !e.active {
@@ -318,12 +347,8 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
         let keep = window_points(&e.pts(), from, to);
         for (n, p) in &e.points {
             if keep.contains(p) {
-                let w: Vec<&str> = trimmed(&ls, *n)
-                    .split_whitespace()
-                    .skip(1)
-                    .take(4)
-                    .collect();
-                let _ = writeln!(
+                let w: Vec<&str> = trimmed(&ls, *n).split_whitespace().skip(1).collect();
+                let _ = write!(
                     canon,
                     "PT {} {} {} {}",
                     w[0],
@@ -331,6 +356,11 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
                     w.get(2).unwrap_or(&"0"),
                     w.get(3).unwrap_or(&"0")
                 );
+                // A2 (fourth review): the bezier tension, when there is one.
+                if let Some(tension) = nonzero(w.get(6)) {
+                    let _ = write!(canon, " {tension}");
+                }
+                canon.push('\n');
                 points += 1;
             }
         }
@@ -347,9 +377,12 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
         }
         for t in children(&ls, Some(r), "TEMPOENVEX") {
             for (_, line) in own_lines(&ls, t) {
-                if line.starts_with("ACT ") || line.starts_with("PT ") {
+                if line.starts_with("ACT ") {
                     let w: Vec<&str> = line.split_whitespace().take(5).collect();
                     canon.push_str(&w.join(" "));
+                    canon.push('\n');
+                } else if line.starts_with("PT ") {
+                    canon.push_str(&tempo_point(line));
                     canon.push('\n');
                 }
             }
@@ -531,6 +564,43 @@ mod tests {
         assert_eq!(
             bass_played(&ghost.replacen("POSITION 50\r\n", "POSITION 60\r\n", 1)).fingerprint,
             g.fingerprint
+        );
+    }
+
+    /// A2 (fourth review): a point's bezier tension (token 7 of `PT time value shape sig selected flags tension`, as
+    /// SWS reads it) counts, its selection does not; the tempo envelope's too.
+    #[test]
+    fn a_points_tension_counts_and_its_selection_does_not() {
+        let bez = SONG.replace("PT 4 0.7 0\r\n", "PT 4 0.7 5 0 0 0 0.3\r\n");
+        let p = bass_played(&bez);
+        let with = |line: &str| bass_played(&bez.replace("PT 4 0.7 5 0 0 0 0.3\r\n", line));
+        assert_ne!(with("PT 4 0.7 5 0 0 0 -0.6\r\n").fingerprint, p.fingerprint);
+        assert_eq!(with("PT 4 0.7 5 0 1 0 0.3\r\n").fingerprint, p.fingerprint);
+        // No tension and a tension of 0 are one curve.
+        assert_eq!(
+            with("PT 4 0.7 5 0 0 0 0\r\n").fingerprint,
+            with("PT 4 0.7 5\r\n").fingerprint
+        );
+        // The tempo envelope: a marker's tension counts, its selection does not (REAPER writes `0 1` after a
+        // selected point's shape: no time signature, selected).
+        let tempo = SONG.replace(
+            "    DEFSHAPE 1 -1 -1\r\n  >\r\n  RULERHEIGHT",
+            "    DEFSHAPE 1 -1 -1\r\n    PT 0 120 1\r\n    PT 2 100 5 0 0 0 0.4\r\n  >\r\n  RULERHEIGHT",
+        );
+        assert_ne!(tempo, SONG);
+        let t = bass_played(&tempo);
+        let tempo_with = |from: &str, to: &str| bass_played(&tempo.replace(from, to)).fingerprint;
+        assert_ne!(
+            tempo_with("PT 2 100 5 0 0 0 0.4", "PT 2 100 5 0 0 0 -0.4"),
+            t.fingerprint
+        );
+        assert_eq!(
+            tempo_with("PT 2 100 5 0 0 0 0.4", "PT 2 100 5 0 1 0 0.4"),
+            t.fingerprint
+        );
+        assert_eq!(
+            tempo_with("PT 0 120 1\r\n", "PT 0 120 1 0 1\r\n"),
+            t.fingerprint
         );
     }
 
