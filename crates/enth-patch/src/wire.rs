@@ -23,7 +23,8 @@
 //!   {"meta": {"name": "Soft pluck", "tags": ["pluck"]}},
 //!   {"asset": "3f0c…64 hex…", "to": {"rate": 48000, "frames": 4800, "licence": "CC0-1.0", "pcm16": "AAAB…"}},
 //!   {"use_asset": "attack1", "to": "3f0c12ab"},
-//!   {"via": "lfo1 -> osc1.fine", "to": "pressure"}
+//!   {"via": "lfo1 -> osc1.fine", "to": "pressure"},
+//!   {"bend_range": 12}
 //! ]
 //! ```
 //!
@@ -44,6 +45,7 @@
 //! | `asset` | the entry's id (64 hex digits, or a unique prefix of 8 or more naming an entry the patch has); `to`: the entry (`rate`, `frames`, optional `name`, `source`, `licence`, `pcm16`, as in a file's `assets`) or `null` to remove it | `SetAsset` (lane TEX; data that does not hash to the id is `bad_asset`) |
 //! | `use_asset` | module id; `to`: an entry's id or prefix, or `null` | `UseAsset` (lane TEX) |
 //! | `via` | `"src -> dst"` of an existing route; `to`: a source (`modwheel`, `pressure`, `macro3`, `env2`, …) or `null` | `SetVia` (lane VIA, ADR-0009): the route then adds `depth · src · via` |
+//! | `bend_range` | whole semitones 0–96 (a number, or text like `"12st"`), or `null` for no proposal | `SetBendRange` (lane BND, ADR-0009 B): the pitch-bend range the patch proposes |
 //!
 //! Input is an array of ops (a single object is one op). An object is read by finding its verb key in the order
 //! above (`add` comes before `label`, so `{"add": "osc", "label": "Bass"}` is an `add`); a key the verb does not use
@@ -61,7 +63,7 @@ use crate::addr::{
     AddrError, MacroIndex, ModSource, ModuleId, ParamAddr, Position, RouteAddr, SlotIndex,
 };
 use crate::asset::{Asset, AssetId};
-use crate::catalogue::{MACRO_VALUE, ModuleKind};
+use crate::catalogue::{BEND_RANGE, MACRO_VALUE, ModuleKind};
 use crate::error::{Invalid, PatchError, Violation};
 use crate::file::{AssetFile, Params, RawValue, module_values, resolve_value};
 use crate::model::{ModuleInstance, Patch, PatchMeta, Route};
@@ -84,6 +86,7 @@ pub const VERBS: &[&str] = &[
     "asset",
     "use_asset",
     "via",
+    "bend_range",
 ];
 
 type Failure = (String, PatchError);
@@ -430,6 +433,18 @@ fn parse_op(p: &Patch, elem: &Value) -> Result<Vec<Op>, Failure> {
                 Field::Missing => return bad_op("via", "to", "missing 'to'"),
             };
             Ok(vec![Op::SetVia { route, via }])
+        }
+        "bend_range" => {
+            let k = Keys::new("bend_range", map, &[])?;
+            let semitones = match k.get("bend_range") {
+                None | Some(Value::Null) => None,
+                Some(v) => {
+                    let r = resolve_value(&BEND_RANGE, &raw_from_json(v))
+                        .map_err(|e| ("bend_range".to_owned(), e))?;
+                    Some(r as u8)
+                }
+            };
+            Ok(vec![Op::SetBendRange { semitones }])
         }
         _ => fail(
             "",
@@ -931,5 +946,8 @@ fn op_json(p: &Patch, op: &Op) -> Value {
                     .map_or(Value::Null, |v| Value::from(v.to_string())),
             ),
         ]),
+        Op::SetBendRange { semitones } => {
+            obj([("bend_range", semitones.map_or(Value::Null, Value::from))])
+        }
     }
 }

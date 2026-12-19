@@ -13,7 +13,8 @@ use super::{
 use crate::addr::{AddrError, ModSource, ModuleId, ParamAddr, RouteAddr, SlotIndex};
 use crate::asset::{Asset, AssetId, Assets};
 use crate::catalogue::{
-    MACRO_VALUE, MASTER_PARAMS, MasterParam, ModuleKind, ModuleSpec, VOICE_PARAMS, VoiceParam,
+    BEND_RANGE, MACRO_VALUE, MASTER_PARAMS, MasterParam, ModuleKind, ModuleSpec, VOICE_PARAMS,
+    VoiceParam,
 };
 use crate::error::{Invalid, PatchError, Violation};
 use crate::model::{
@@ -138,6 +139,7 @@ impl Patch {
                     ))
                 })
                 .collect(),
+            bend_range: self.bend_range.map(|r| RawValue::Num(f32::from(r))),
             assets: self
                 .assets
                 .entries
@@ -409,6 +411,20 @@ impl PatchFile {
             }
         }
 
+        // Lane BND (ADR-0009 B): the proposed bend range, a whole number of semitones 0 to 96.
+        let bend_range = match self
+            .bend_range
+            .as_ref()
+            .map(|raw| resolve_value(&BEND_RANGE, raw))
+        {
+            None => None,
+            Some(Ok(v)) => Some(v as u8),
+            Some(Err(e)) => {
+                errs.push(Violation::new("bend_range", e));
+                None
+            }
+        };
+
         let assets = resolve_assets(&self.assets, &bindings, &mut errs);
 
         if !errs.is_empty() {
@@ -438,6 +454,7 @@ impl PatchFile {
             slots,
             assets,
             vias,
+            bend_range,
         };
         let problems = violations(&patch);
         if problems.is_empty() {

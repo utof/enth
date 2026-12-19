@@ -210,8 +210,8 @@ mod lag;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
 pub use builtin::{
-    Builtin, GLIDE_MODES, GlideMode, MACRO_VALUE, MASTER_PARAMS, MasterParam, VOICE_MODES,
-    VOICE_PARAMS, VoiceMode, VoiceParam,
+    BEND_RANGE, Builtin, GLIDE_MODES, GlideMode, MACRO_VALUE, MASTER_PARAMS, MasterParam,
+    VOICE_MODES, VOICE_PARAMS, VoiceMode, VoiceParam,
 };
 pub use chorus::{CHORUS_MODES, CHORUS_PARAMS, ChorusMode, ChorusParam};
 pub use comb::{COMB_PARAMS, CombParam};
