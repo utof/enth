@@ -64,6 +64,15 @@ fn the_levels_reveal_in_order() {
     assert_eq!(l[2].param, l[3].param);
     // Level 4 names the parameter and says how far: a range for a knob, the value for a choice.
     assert!(l[3].param.is_some());
+    // A knob turns (`turn`) and gets a range; a choice does not turn and gets none (its text names the setting).
+    assert_eq!(
+        l[3].range.is_some(),
+        l[3].turn.is_some(),
+        "range {:?}, turn {:?}: {}",
+        l[3].range,
+        l[3].turn,
+        l[3].text
+    );
     if let Some(r) = &l[3].range {
         assert_eq!(r.len(), 2, "{r:?}");
     }
