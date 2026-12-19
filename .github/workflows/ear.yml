@@ -86,3 +86,7 @@ jobs:
       - name: Check every ear game
         timeout-minutes: 10
         run: cargo xtask ear-check
+      # Two unit tests repeat `ear-check` (the items digest and the shipped games' hard checks, lane TSH): the gate
+      # skips them (`#[ignore]`), this job and the nightly run them. Release, on the build above.
+      - name: The ear unit tests the gate leaves to ear-check
+        run: cargo test --release --locked -p enth-lesson-tool --bin enth-lesson-tool -- --ignored --exact ear::tests::the_committed_items_digest_is_current ear::tests::the_shipped_games_hold_every_hard_check
