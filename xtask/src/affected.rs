@@ -19,6 +19,10 @@
 //! `cargo xtask affected --not-run lane|full` prints instead the checks the project promises for this change that
 //! the gate of that mode does not run, one per line as `<check>\t<why>` ([`not_run`]); `scripts/gate.sh` names them in
 //! its last line, so "GATE PASSED" is not read as "the plugin and the REAPER scripts were checked" (lane TST).
+//!
+//! `cargo xtask affected --steps` prints the lane gate's conditional steps this change calls for, the same way
+//! ([`steps`]: `wasm-check` and `cross-target`; lane GTW). `cargo xtask affected --touched` prints the crates the change
+//! touches and those whose tests read a changed file, without their dependants: what `scripts/gate.sh preflight` tests.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -100,13 +104,19 @@ const CONTENT_MARKDOWN_DATA: &[&str] = &[
 /// tools (`content/starters/tools/`, any depth; they write the starters' checks and demos, and nothing in a build or a
 /// test runs or reads them).
 fn content_inert(path: &str) -> bool {
-    path.starts_with("content/starters/tools/") && path.ends_with(".py")
+    path.starts_with("content/starters/tools/") && has_extension(path, "py")
+}
+
+fn has_extension(path: &str, ext: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
 /// Markdown under `content/` that only `enth-cli`'s page check reads (see [`CONTENT_MARKDOWN_DATA`]).
 fn content_page(path: &str) -> bool {
     path.starts_with("content/")
-        && path.ends_with(".md")
+        && has_extension(path, "md")
         && !CONTENT_MARKDOWN_DATA.iter().any(|p| under(path, p))
 }
 
@@ -123,24 +133,45 @@ const INERT: &[&str] = &[
     ".gitattributes",
 ];
 
-const USAGE: &str = "usage: cargo xtask affected [--base <rev>] [--not-run lane|full]";
+const USAGE: &str =
+    "usage: cargo xtask affected [--base <rev>] [--not-run lane|full | --steps | --touched]";
+
+/// What `cargo xtask affected` prints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Output {
+    /// The crates to test: the touched ones, their dependants and the readers.
+    Affected,
+    /// The touched crates and the readers, without the dependants (`gate.sh preflight`).
+    Touched,
+    /// The lane gate's conditional steps this change calls for ([`steps`]).
+    Steps,
+    /// The promised checks a gate of this mode does not run ([`not_run`]).
+    NotRun(Gate),
+}
 
 pub fn affected(args: &[String]) -> Result<(), String> {
     let mut base = None;
-    let mut not_run_mode = None;
+    let mut output = Output::Affected;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
-        match arg.as_str() {
-            "--base" => base = Some(rest.next().ok_or(USAGE)?.clone()),
-            "--not-run" => {
-                not_run_mode = Some(match rest.next().map(String::as_str) {
-                    Some("lane") => Gate::Lane,
-                    Some("full") => Gate::Full,
-                    _ => return Err(USAGE.to_owned()),
-                });
+        let next = match arg.as_str() {
+            "--base" => {
+                base = Some(rest.next().ok_or(USAGE)?.clone());
+                continue;
             }
+            "--not-run" => Output::NotRun(match rest.next().map(String::as_str) {
+                Some("lane") => Gate::Lane,
+                Some("full") => Gate::Full,
+                _ => return Err(USAGE.to_owned()),
+            }),
+            "--steps" => Output::Steps,
+            "--touched" => Output::Touched,
             _ => return Err(USAGE.to_owned()),
+        };
+        if output != Output::Affected {
+            return Err(USAGE.to_owned());
         }
+        output = next;
     }
     let meta = crate::metadata()?;
     let names: BTreeSet<&str> = meta
@@ -170,21 +201,45 @@ pub fn affected(args: &[String]) -> Result<(), String> {
         })
         .collect();
     let changed = changed_files(&meta.workspace_root, base.as_deref())?;
-    let result = compute(&changed, &members);
-    if let Some(gate) = not_run_mode {
-        for (check, why) in not_run(&changed, &result, gate) {
-            println!("{check}\t{why}");
+    let selection = select(&changed, &members);
+    let result = selection.affected();
+    let lines = match output {
+        Output::NotRun(gate) => not_run(&changed, &result, gate),
+        Output::Steps => {
+            let cfg = crate::layers(&meta.workspace_root)?;
+            let core: BTreeMap<&str, u8> = cfg
+                .layers
+                .iter()
+                .filter(|(_, layer)| **layer <= cfg.core.max_layer)
+                .map(|(name, layer)| (name.as_str(), *layer))
+                .collect();
+            steps(&changed, &selection, &core)
         }
-        return Ok(());
-    }
-    eprintln!(
-        "affected: {} changed file(s) touch {} of {} crates",
-        changed.len(),
-        result.len(),
-        members.len()
-    );
-    for name in result {
-        println!("{name}");
+        Output::Affected | Output::Touched => {
+            let names = if output == Output::Touched {
+                selection.touched_and_read()
+            } else {
+                result
+            };
+            eprintln!(
+                "affected: {} changed file(s) touch {} of {} crates{}",
+                changed.len(),
+                names.len(),
+                members.len(),
+                if output == Output::Touched {
+                    " (without their dependants)"
+                } else {
+                    ""
+                }
+            );
+            for name in names {
+                println!("{name}");
+            }
+            return Ok(());
+        }
+    };
+    for (check, why) in lines {
+        println!("{check}\t{why}");
     }
     Ok(())
 }
@@ -318,8 +373,91 @@ fn not_run(changed: &[String], affected: &[String], gate: Gate) -> Vec<(&'static
     out
 }
 
+/// Files whose change calls for `wasm-check` whatever crate is affected: the check itself and the layer file that
+/// names the core crates.
+const WASM_CHECK_FILES: &[&str] = &["xtask/src/main.rs", "xtask/layers.toml"];
+
+/// The lane gate's conditional steps this change calls for, each with why (lane GTW, rows 4 and 11 of the 2026-12-20
+/// workflow report). `scripts/gate.sh lane` runs exactly these and says why it skips the others; `gate.sh full` runs
+/// them all. `core` names the core crates with their layers (`[core] max_layer` of `xtask/layers.toml`).
+///
+/// - `wasm-check` builds only the core crates for `wasm32-unknown-unknown`, so it is called for when a core crate is
+///   affected (a change to one, or to the root manifest, the lock file, the toolchain or anything unknown, which
+///   affect every crate) or the check or the layer file changed. A change above the core crates cannot break it: 4 of
+///   the 6 lanes of 2026-12-19/20 ran it for 22 to 46 s with no core crate touched.
+/// - `cross-target` is CI's job of that name (clippy on `enth-plugin` and `xtask` for `x86_64-pc-windows-gnu` and
+///   `aarch64-apple-darwin`): called for when `enth-plugin` or `xtask` is affected, by a change to it or to a crate it
+///   builds on (a page only `xtask`'s tests read does not count). No lane gate ran it, and on 2026-12-19 main turned
+///   red twice on Windows-only dead code in the plugin that the lane gates passed.
+fn steps(
+    changed: &[String],
+    selection: &Selection,
+    core: &BTreeMap<&str, u8>,
+) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    let core_crate = selection
+        .affected()
+        .into_iter()
+        .find_map(|name| core.get(name.as_str()).map(|layer| (name, *layer)));
+    let why = core_crate
+        .map(|(name, layer)| {
+            format!("{name} (L{layer}) is affected, and every core crate must build for wasm32-unknown-unknown")
+        })
+        .or_else(|| {
+            changed
+                .iter()
+                .find(|p| WASM_CHECK_FILES.contains(&p.as_str()))
+                .map(|p| format!("{p} changed"))
+        });
+    if let Some(why) = why {
+        out.push(("wasm-check", why));
+    }
+    let lints = ["enth-plugin", "xtask"]
+        .into_iter()
+        .find(|name| selection.closure.contains(*name));
+    if let Some(name) = lints {
+        out.push((
+            "cross-target",
+            format!(
+                "{name} is affected: CI's cross-target job lints enth-plugin and xtask for Windows and macOS"
+            ),
+        ));
+    }
+    out
+}
+
+/// What a change selects ([`select`]), before and after the reverse-dependency closure.
+#[derive(Debug, Default)]
+struct Selection {
+    /// The crates whose own files changed, or files their build compiles in ([`BUILT_INTO`]); every member when
+    /// the change touches the build configuration or an unknown file.
+    touched: BTreeSet<String>,
+    /// `touched` and every crate that depends on one of them.
+    closure: BTreeSet<String>,
+    /// The crates whose tests read a changed file ([`READ_BY`], the pages under `content/`).
+    read: BTreeSet<String>,
+}
+
+impl Selection {
+    /// What `cargo xtask affected` prints and the lane gate tests: the closure and the readers, sorted.
+    fn affected(&self) -> Vec<String> {
+        self.closure.union(&self.read).cloned().collect()
+    }
+
+    /// What `gate.sh preflight` tests: the touched crates and the readers, without the dependants, sorted.
+    fn touched_and_read(&self) -> Vec<String> {
+        self.touched.union(&self.read).cloned().collect()
+    }
+}
+
 /// The crates touched by `changed` and everything that depends on them, sorted.
+#[cfg(test)]
 fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
+    select(changed, members).affected()
+}
+
+/// What `changed` selects among `members`.
+fn select(changed: &[String], members: &[Member]) -> Selection {
     let mut touched: BTreeSet<&str> = BTreeSet::new();
     let mut read: BTreeSet<&str> = BTreeSet::new();
     for path in changed {
@@ -362,18 +500,15 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
         if INERT.iter().any(|p| under(path, p)) {
             continue;
         }
-        match owner {
-            Some(m) => {
-                touched.insert(m.name.as_str());
-            }
-            None => {
-                return members
-                    .iter()
-                    .map(|m| m.name.clone())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-            }
+        if let Some(m) = owner {
+            touched.insert(m.name.as_str());
+        } else {
+            let all: BTreeSet<String> = members.iter().map(|m| m.name.clone()).collect();
+            return Selection {
+                touched: all.clone(),
+                closure: all,
+                read: BTreeSet::new(),
+            };
         }
     }
     // Reverse-dependency closure.
@@ -386,15 +521,19 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
                 .push(m.name.as_str());
         }
     }
-    let mut result: BTreeSet<&str> = BTreeSet::new();
-    let mut queue: Vec<&str> = touched.into_iter().collect();
+    let mut closure: BTreeSet<&str> = BTreeSet::new();
+    let mut queue: Vec<&str> = touched.iter().copied().collect();
     while let Some(name) = queue.pop() {
-        if result.insert(name) {
+        if closure.insert(name) {
             queue.extend(dependants.get(name).into_iter().flatten());
         }
     }
-    result.extend(read);
-    result.into_iter().map(str::to_owned).collect()
+    let owned = |set: BTreeSet<&str>| set.into_iter().map(str::to_owned).collect();
+    Selection {
+        touched: owned(touched),
+        closure: owned(closure),
+        read: owned(read),
+    }
 }
 
 #[cfg(test)]
@@ -602,7 +741,11 @@ mod tests {
             member("enth-engine", "crates/enth-engine", &[]),
             member("enth-session", "crates/enth-session", &["enth-engine"]),
             member("enth-ui", "crates/enth-ui", &["enth-session"]),
-            member("enth-plugin", "crates/enth-plugin", &["enth-session", "enth-ui"]),
+            member(
+                "enth-plugin",
+                "crates/enth-plugin",
+                &["enth-session", "enth-ui"],
+            ),
             member("enth-lesson-tool", "tools/lesson", &["enth-session"]),
             member("enth-cli", "crates/enth-cli", &["enth-engine"]),
             member("enth-golden", "tests/golden", &["enth-engine"]),
@@ -614,7 +757,13 @@ mod tests {
                 &members,
             )
         };
-        let readers = ["enth-cli", "enth-golden", "enth-session", "enth-ui", "xtask"];
+        let readers = [
+            "enth-cli",
+            "enth-golden",
+            "enth-session",
+            "enth-ui",
+            "xtask",
+        ];
         assert_eq!(
             got(&["content/starters/bent-bass.patch.json"]),
             [
@@ -707,6 +856,57 @@ mod tests {
             "content/startersX/mallet.patch.json",
             "content/starters/*.patch.json"
         ));
+    }
+
+    /// Lane GTW (rows 4 and 11): wasm-check only when a core crate is affected or the check changed; the
+    /// cross-target clippy when the plugin or xtask is affected, not when xtask's tests merely read a page.
+    #[test]
+    fn the_lane_gate_runs_wasm_and_cross_target_checks_only_when_called_for() {
+        let mut members = workspace();
+        members.push(member("enth-plugin", "crates/enth-plugin", &["session"]));
+        members.push(member("enth-cli", "crates/enth-cli", &[]));
+        let core: BTreeMap<&str, u8> = [("dsp", 0), ("engine", 2)].into_iter().collect();
+        let names = |paths: &[&str]| {
+            let changed: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
+            steps(&changed, &select(&changed, &members), &core)
+                .into_iter()
+                .map(|(step, _)| step)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&["crates/dsp/src/lib.rs"]),
+            ["wasm-check", "cross-target"]
+        );
+        assert_eq!(names(&["crates/ui/src/lib.rs"]), Vec::<&str>::new());
+        assert_eq!(names(&["crates/session/src/lib.rs"]), ["cross-target"]);
+        assert_eq!(names(&["xtask/src/affected.rs"]), ["cross-target"]);
+        assert_eq!(
+            names(&["xtask/layers.toml"]),
+            ["wasm-check", "cross-target"]
+        );
+        assert_eq!(names(&["docs/gr1.md"]), Vec::<&str>::new());
+        assert_eq!(names(&["tools/tool/src/main.rs"]), Vec::<&str>::new());
+        assert_eq!(names(&["Cargo.lock"]), ["wasm-check", "cross-target"]);
+        let changed = ["crates/engine/src/lib.rs".to_owned()];
+        let (_, why) = &steps(&changed, &select(&changed, &members), &core)[0];
+        assert!(why.starts_with("engine (L2) is affected"), "{why}");
+    }
+
+    /// `gate.sh preflight` tests the touched crates and the readers, not the dependants.
+    #[test]
+    fn the_preflight_selection_leaves_out_the_dependants() {
+        let mut members = workspace();
+        members.push(member("enth-cli", "crates/enth-cli", &[]));
+        let got = |paths: &[&str]| {
+            let changed: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
+            select(&changed, &members).touched_and_read()
+        };
+        assert_eq!(got(&["crates/session/src/lib.rs"]), ["session"]);
+        assert_eq!(
+            got(&["crates/dsp/src/lib.rs", "docs/a.md"]),
+            ["dsp", "enth-cli"]
+        );
+        assert_eq!(got(&["Cargo.toml"]).len(), members.len());
     }
 
     #[test]

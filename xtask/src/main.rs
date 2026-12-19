@@ -104,9 +104,12 @@ impl LayersFile {
 const USAGE: &str = "usage: cargo xtask <command>
   check-layers                      workspace members only depend on lower layers
   wasm-check                        core crates build for wasm32-unknown-unknown
-  affected [--base <rev>]           the workspace crates a change touches, plus their dependants (one per line;
+  affected [--base <rev>] [--touched | --steps | --not-run lane|full]
+                                    the workspace crates a change touches, plus their dependants (one per line;
                                     the change is the working tree against the merge base with main; used by
-                                    `scripts/gate.sh lane`)
+                                    `scripts/gate.sh lane`); --touched: without the dependants (`gate.sh
+                                    preflight`); --steps: the lane gate's conditional steps the change calls for;
+                                    --not-run: the promised checks that gate does not run
   bundle [<pkg>|--package <pkg>]... [--release] [--universal] [...]
                                     build plugins and create .clap / .vst3 bundles in target/bundled
                                     (--universal, macOS only: both Apple targets merged with lipo; release.yml)

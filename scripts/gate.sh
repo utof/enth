@@ -2,8 +2,10 @@
 # enth merge gates. Judge them by the exit status and nothing else: 0 means every check passed.
 #
 #   scripts/gate.sh lane <worktree>   Fast, for a lane before it reports: fmt, workspace clippy (-D warnings) with
-#                                     the default features and again with `--all-features`, layers, wasm-check,
-#                                     and `cargo test` of the crates the change touches plus every crate that
+#                                     the default features and again with `--all-features`, layers, wasm-check
+#                                     (only when a core crate, L0-L5, is affected, or the check or the layer file
+#                                     changed: `cargo xtask affected --steps`; lane GTW), and `cargo test` of the
+#                                     crates the change touches plus every crate that
 #                                     depends on them (`cargo xtask affected`, against the merge base with main;
 #                                     ENTH_GATE_BASE=<rev> names another base). When `enth-ui` or `enth-plugin` is
 #                                     among them, their tests run a second time with `--all-features` (step
@@ -116,18 +118,41 @@ test_totals() {
   awk '/^test result/ { p += $4; f += $6 } END { print "   tests passed:", p + 0, "failed:", f + 0 }' "$logdir/$mode-$count-${1:-test}.log"
 }
 
+base_args=()
+if [ -n "${ENTH_GATE_BASE:-}" ]; then base_args=(--base "$ENTH_GATE_BASE"); fi
+
 # Cheap checks first, so the first failure comes early.
 step metadata cargo metadata --format-version 1 --locked
 step fmt cargo fmt --all --check
 step layers cargo xtask check-layers
-step clippy cargo clippy --workspace --all-targets --locked -- -D warnings
-step clippy-features cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-step wasm-check cargo xtask wasm-check
 
-base_args=()
-if [ -n "${ENTH_GATE_BASE:-}" ]; then base_args=(--base "$ENTH_GATE_BASE"); fi
+# The lane gate's conditional steps (lane GTW): `cargo xtask affected --steps` prints the ones this change calls for
+# as `<step>\t<why>`; the full gate runs them all.
+lane_steps=""
 if [ "$mode" = lane ]; then
   affected=$(cargo xtask affected "${base_args[@]}")
+  lane_steps=$(cargo xtask affected "${base_args[@]}" --steps)
+fi
+# calls_for <step> <why not>: true when this gate runs <step>, saying why it does or does not.
+calls_for() {
+  local why
+  if [ "$mode" = full ]; then return 0; fi
+  why=$(printf '%s\n' "$lane_steps" | awk -F'\t' -v s="$1" '$1 == s { print $2; exit }')
+  if [ -n "$why" ]; then
+    echo "== [$1] runs: $why"
+    return 0
+  fi
+  echo "== [$1] skipped: $2"
+  return 1
+}
+
+step clippy cargo clippy --workspace --all-targets --locked -- -D warnings
+step clippy-features cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+if calls_for wasm-check "no core crate (L0-L5) is affected, and neither the check nor xtask/layers.toml changed"; then
+  step wasm-check cargo xtask wasm-check
+fi
+
+if [ "$mode" = lane ]; then
   if [ -z "$affected" ]; then
     echo "== [test] no Rust crate is affected by this change: nothing to test"
   else
