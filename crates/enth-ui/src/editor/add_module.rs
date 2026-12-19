@@ -650,11 +650,15 @@ pub fn note(before: &Patch, intent: &Intent) -> Option<String> {
                     parts.push(format!("automation slots {} and {last}", rest.join(", ")));
                 }
             }
+            if super::cards::orphaned_sound(before, id).is_some() {
+                parts.push("its sound".to_owned());
+            }
             Some(match parts.as_slice() {
                 [] => format!("Removed {name}"),
                 [one] => format!("Removed {name} and {one}"),
                 [a, b] => format!("Removed {name}, {a} and {b}"),
-                _ => unreachable!("at most two parts"),
+                [a, b, c] => format!("Removed {name}, {a}, {b} and {c}"),
+                _ => unreachable!("at most three parts"),
             })
         }
         _ => None,
