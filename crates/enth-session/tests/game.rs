@@ -2467,10 +2467,42 @@ fn f8_a_host_load_with_a_hidden_kind_is_refused_during_a_round_and_its_text_kept
         !requests.contains(&ShellRequest::ShowPatch),
         "nothing was replaced: {requests:?}"
     );
-    // The round goes on, and its first change makes the round's patch the one saved.
+    // The round goes on, and its first change makes the round's patch the one saved. The patch that plays is the
+    // round's own, not the init patch standing in for an unreadable one, so lane FXA's refusal of edits while a
+    // stored patch did not load (review F2) does not apply here.
     s.edit(vec![set(CUTOFF, 950.0)], None).unwrap();
     assert!(!s.status().patch_unloaded);
     assert_ne!(s.save_patch(None), text);
+    assert!(!s.save_instance().contains("patch_unloaded"));
+}
+
+/// The saved `enth` field's `patch_unloaded` flag (lane FXA, review F2: what "enth: apply patch" reads back) says why
+/// a host load was refused in a round: the refusal's code and words, not the fallback for a reason not kept.
+#[test]
+fn f8_a_refused_host_load_says_why_in_the_saved_state() {
+    let mut s = mid_round();
+    drain(&mut s);
+    let mut host = s.save(None);
+    host.patch = with_pad(custom_patch()).to_json();
+    let report = s.load(&host);
+    let why = report.errors[0].to_string();
+    assert!(why.contains("pad"), "{why}");
+    let saved = s.save_instance();
+    let flag = &serde_json::from_str::<serde_json::Value>(&saved).unwrap()["patch_unloaded"];
+    assert_eq!(flag["code"], REFUSED, "{saved}");
+    assert_eq!(flag["error"], why.as_str(), "{saved}");
+    assert_eq!(flag["hint"], report.errors[0].hint().as_str(), "{saved}");
+    assert!(
+        flag["hint"]
+            .as_str()
+            .is_some_and(|h| h.contains("end the round or the lesson first")),
+        "{saved}"
+    );
+    assert_eq!(
+        s.status().patch_unloaded_why,
+        Some(why),
+        "the editor's line"
+    );
 }
 
 /// REAPER's Undo back past the round's start to a state whose patch holds a `pad`: the host's `enth` field (loaded

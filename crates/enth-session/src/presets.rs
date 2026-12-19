@@ -1383,7 +1383,7 @@ impl Session {
     ) -> Result<PresetKey, PresetError> {
         self.end_gesture();
         // Lane FXA: while the stored patch did not load, the patch here is only its stand-in (the init patch).
-        if self.unloaded_patch.is_some() {
+        if self.plays_stand_in() {
             return Err(PresetError::Session(SessionError::PatchUnloaded));
         }
         let plan = plan_save(&self.patch.meta, request)?;

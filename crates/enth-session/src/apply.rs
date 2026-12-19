@@ -175,8 +175,9 @@ impl Session {
         // Lane FXA (review F2): while the stored patch did not load, the session plays the init patch in its place
         // and saves the stored text back. An edit of the stand-in would throw that text away for the init patch plus
         // the edit, and would not touch the stored patch either: refused, nothing changes, the stored text stays.
-        // The way on is explicit: load a preset (Init to start over), or undo the change in the host.
-        if self.unloaded_patch.is_some() {
+        // The way on is explicit: load a preset (Init to start over), or undo the change in the host. A host load
+        // refused in a round or a lesson keeps its text too, but the round's patch is no stand-in (crate::frozen).
+        if self.plays_stand_in() {
             let err = SessionError::PatchUnloaded;
             self.last_error = Some(err.clone());
             return Err(err);
@@ -186,6 +187,7 @@ impl Session {
         self.history
             .edit(&mut self.patch, ops, gesture)
             .map_err(SessionError::Edit)?;
+        self.drop_refused_load(); // its first change makes the round's patch the one saved (lane FXC)
         self.last_error = None;
         Ok(self.deliver(&before, &delivered, gesture.is_some()))
     }

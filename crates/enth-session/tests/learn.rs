@@ -1225,6 +1225,51 @@ fn f8_a_hidden_kind_never_reaches_a_live_lesson() {
     assert_eq!(s.patch().to_json(), step);
 }
 
+/// Lane FXC, for lane FXA's `patch_unloaded` flag (review F2): a host load refused in a lesson says so in the saved
+/// `enth` field with the refusal's own code, even when an earlier load had failed for another reason; and the step's
+/// patch, a real one (not the init patch standing in for an unreadable one), stays editable: its first change drops
+/// the host's text and the flag.
+#[test]
+fn f8_a_host_load_refused_in_a_lesson_says_why_in_the_saved_state() {
+    let mut s = Session::new(custom_patch());
+    // An earlier load of a patch this build cannot read (a kind it does not know), then a preset in its place.
+    let mut v: serde_json::Value = serde_json::from_str(&Patch::init().to_json()).unwrap();
+    v["generators"][0]["kind"] = "nope".into();
+    assert!(s.load_patch(&v.to_string()).fell_back);
+    s.load_preset(&custom_patch(), None).unwrap();
+    assert!(!s.status().patch_unloaded);
+    s.game_tick(1_000, EditorView::Opened);
+    let (fake, _log) = Fake::new(three_steps());
+    s.learn_start(fake).unwrap();
+    let pad = Op::AddModule {
+        at: at(Section::Generators, s.patch().generators.len()),
+        module: ModuleInstance::new(id("pad1"), ModuleKind::Pad),
+    };
+    let mut host = s.save(None);
+    let mut with_pad = s.patch().clone();
+    apply_all(&mut with_pad, &[pad]).unwrap();
+    host.patch = with_pad.to_json();
+    let report = s.load(&host);
+    assert_eq!(report.errors.len(), 1);
+    let saved = s.save_instance();
+    let flag = &serde_json::from_str::<serde_json::Value>(&saved).unwrap()["patch_unloaded"];
+    assert_eq!(flag["code"], "experimental_refused", "{saved}");
+    assert_eq!(
+        flag["error"],
+        report.errors[0].to_string().as_str(),
+        "{saved}"
+    );
+    assert_eq!(
+        s.status().patch_unloaded_why,
+        Some(report.errors[0].to_string())
+    );
+
+    s.edit(vec![set(CUTOFF, 1800.0)], None).unwrap();
+    assert!(!s.status().patch_unloaded);
+    assert_eq!(s.save_patch(None), s.patch().to_json());
+    assert!(!s.save_instance().contains("patch_unloaded"));
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The saved state
 // ---------------------------------------------------------------------------------------------------------------
