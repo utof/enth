@@ -754,6 +754,10 @@ impl Session {
     /// A patch that does not load is reported, shown in the status line (`last_error`), and kept as text: until the
     /// first edit, [`Session::save_patch`] writes it back unchanged.
     ///
+    /// **The bend range a patch proposes** ([`Patch::bend_range`], lane BND, ADR-0009 B) is never adopted here: a
+    /// host state load (a project opening, the host's undo) keeps the instance's own range, which the `enth` field
+    /// restores. Only a deliberate load does ([`Session::load_preset`], and `enth rpp apply` on a saved project).
+    ///
     /// **Host main thread** for a host state load (nice-plug's field `set`), or the GUI thread for an editor preset
     /// load, under the session lock; never the audio thread.
     pub fn load_patch(&mut self, text: &str) -> LoadReport {
