@@ -6,7 +6,10 @@
 --
 -- The instance stands in for the plugin too: a state written into it is "loaded" by `fx.loads(patch)`, which returns
 -- nil (the patch loads) or the plugin's `patch_unloaded` object ({code, error, hint, engine, kinds}); then the instance
--- saves the host's text with the flag in its `enth` field, as enth-session does.
+-- saves the host's text with the flag in its `enth` field, as enth-session did before review 8. An object with
+-- `keeps = true` is a round's or a lesson's refusal by a build since review 8 (F1): the instance keeps the patch it
+-- had, and the flag names the refused text (`refused`: `fnv1a64:` of its bytes). `opts.lag` makes the plugin take a
+-- written state one deferred call later, as a plugin that loads on its own main-thread turn does.
 
 local T = dofile(os.getenv("ENTH_LUA_TESTS") .. "/lib/testing.lua")
 
@@ -18,13 +21,22 @@ S.VST3_IDENT = "/plugins/enth-plugin.vst3<55555EADAA77C9FAF878DDDDB0B9D9BD"
 S.ENGINE = "0.4.0"
 S.KINDS = 31
 
+-- FNV-1a 64 of `text`'s bytes as the plugin names a refused text: `fnv1a64:` and 16 hex digits (an implementation of
+-- the stub's own, not the scripts').
+function S.fnv1a64(text)
+  local h = 0xcbf29ce484222325
+  for i = 1, #text do h = (h ~ text:byte(i)) * 0x100000001b3 end
+  return string.format("fnv1a64:%016x", h)
+end
+
 -- The `enth` field of an instance: the settings object, plus the flag when given.
 function S.enth_field(unloaded, extra)
   local parts = { '"schema":"enth.plugin-state/1"', '"ui":{"layout":"lanes","scale_percent":100,"advanced":false}' }
   if extra then parts[#parts + 1] = extra end
   if unloaded then
     parts[#parts + 1] = '"patch_unloaded":' .. T.encode(T.obj("code", unloaded.code, "error", unloaded.error,
-      "hint", unloaded.hint, "engine", unloaded.engine or S.ENGINE, "kinds", unloaded.kinds or S.KINDS))
+      "hint", unloaded.hint, "engine", unloaded.engine or S.ENGINE, "kinds", unloaded.kinds or S.KINDS,
+      "refused", unloaded.refused))
   end
   return "{" .. table.concat(parts, ",") .. "}"
 end
@@ -130,6 +142,7 @@ function S:enth(track, opts)
     patch = opts.patch or '{"schema":1,"engine":"0.4.0","meta":{"name":"Init"}}',
     enth = opts.enth or S.enth_field(),
     loads = opts.loads or function() return nil end,
+    lag = opts.lag,
     envelopes = {},
     params = {},
     enabled = true,
@@ -157,19 +170,24 @@ function S:state_of(fx)
 end
 
 -- Writes a state into the instance as REAPER does with `TrackFX_SetNamedConfigParm`: the plugin loads its patch, or
--- keeps the text and flags it.
+-- keeps the text and flags it (or, `keeps`, keeps its own patch and names the text). With `fx.lag` the plugin takes
+-- it at the next deferred call.
 function S:set_state(fx, b64)
   local st = S.read_chunk(fx.format, b64)
-  local unloaded = fx.loads(st.patch)
-  fx.patch = st.patch
-  -- The settings the host wrote, without an old flag; the plugin adds its own.
-  local enth = st.enth:gsub(',"patch_unloaded":%b{}', "")
-  if unloaded then enth = enth:gsub("}$", ',"patch_unloaded":' .. T.encode(T.obj("code", unloaded.code, "error",
-    unloaded.error, "hint", unloaded.hint, "engine", unloaded.engine or S.ENGINE, "kinds", unloaded.kinds or S.KINDS))
-    .. "}") end
-  fx.enth = enth
-  fx.writes = fx.writes + 1
-  self.changes = self.changes + 1
+  local function take()
+    local unloaded = fx.loads(st.patch)
+    local refused = unloaded and unloaded.keeps and S.fnv1a64(st.patch) or nil
+    if not refused then fx.patch = st.patch end
+    -- The settings the host wrote, without an old flag; the plugin adds its own.
+    local enth = st.enth:gsub(',"patch_unloaded":%b{}', "")
+    if unloaded then enth = enth:gsub("}$", ',"patch_unloaded":' .. T.encode(T.obj("code", unloaded.code, "error",
+      unloaded.error, "hint", unloaded.hint, "engine", unloaded.engine or S.ENGINE, "kinds", unloaded.kinds or S.KINDS,
+      "refused", refused)) .. "}") end
+    fx.enth = enth
+    fx.writes = fx.writes + 1
+    self.changes = self.changes + 1
+  end
+  if fx.lag then table.insert(self.queue, take) else take() end
 end
 
 -- Drains the deferred calls, the clock moving `step` seconds per call, at most `max` calls.

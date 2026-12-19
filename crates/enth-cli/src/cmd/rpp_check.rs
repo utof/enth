@@ -77,6 +77,15 @@ struct Now {
     flag: Option<rpp::Unloaded>,
 }
 
+/// Whether an exchange record's `not_loaded` is a round's or a lesson's refusal that kept the instance's own patch
+/// (a plugin built since review 8, F1: the flag names the refused text): the record's fingerprint is then what plays.
+fn kept_own(not_loaded: &serde_json::Value) -> bool {
+    not_loaded.get("code").and_then(serde_json::Value::as_str) == Some("experimental_refused")
+        && not_loaded
+            .get("refused")
+            .is_some_and(serde_json::Value::is_string)
+}
+
 fn read_audition(path: &Path) -> Result<(PathBuf, RppAuditionOut), CliError> {
     let file = if path.is_dir() {
         path.join(RECORD)
@@ -394,7 +403,12 @@ pub fn run(args: &Args) -> Res {
             ));
         }
     }
-    if let Some(u) = &now.flag {
+    if let Some(u) = now.flag.as_ref().filter(|u| u.played_this()) {
+        notes.push(format!(
+            "{}: the clips compare with that patch as usual; a candidate with an experimental module stays refused while the round or the lesson is open in the instance",
+            super::rpp::unloaded_text(u)
+        ));
+    } else if let Some(u) = &now.flag {
         notes.push(format!(
             "{}: no clip here is what the instance played then; {}",
             super::rpp::unloaded_text(u),
@@ -405,7 +419,16 @@ pub fn run(args: &Args) -> Res {
             }
         ));
     }
-    if let Some(n) = &now.not_loaded {
+    if let Some(n) = now.not_loaded.as_ref().filter(|n| kept_own(n)) {
+        let text = |k: &str| n.get(k).and_then(serde_json::Value::as_str).unwrap_or("?");
+        notes.push(format!(
+            "the record says a Recreate round or a lesson open in the instance refused the patch applied ({}: {}) and kept its own, whose fingerprint the record has: the clips compare with that patch as usual (plugin engine {}, {} module kinds)",
+            text("code"),
+            text("error"),
+            text("engine"),
+            n.get("kinds").map_or_else(|| "?".to_owned(), ToString::to_string)
+        ));
+    } else if let Some(n) = &now.not_loaded {
         let text = |k: &str| n.get(k).and_then(serde_json::Value::as_str).unwrap_or("?");
         notes.push(format!(
             "the record says the plugin could not load the instance's patch ({}: {}) and plays its init patch: no clip here is what the instance plays; in REAPER, Edit > Undo brings the patch from before the apply back (plugin engine {}, {} module kinds)",
@@ -446,8 +469,10 @@ pub fn run(args: &Args) -> Res {
         .and_then(serde_json::Value::as_u64)
         .and_then(|k| usize::try_from(k).ok())
         .or_else(|| now.flag.as_ref().and_then(|u| u.kinds));
-    // The instance plays its init patch, not the one it holds (the exchange record's or the saved state's flag).
-    let unloaded = now.not_loaded.is_some() || now.flag.is_some();
+    // The instance plays its init patch (or a round's or a lesson's own), not the one it holds (the exchange record's
+    // or the saved state's flag); not after a refusal that kept the round's or the lesson's patch (review 8, F1).
+    let unloaded = now.not_loaded.as_ref().is_some_and(|n| !kept_own(n))
+        || now.flag.as_ref().is_some_and(|u| !u.played_this());
     for p in &a.patches {
         let loaded = p
             .file

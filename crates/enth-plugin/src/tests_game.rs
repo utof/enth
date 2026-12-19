@@ -512,9 +512,9 @@ fn the_vote_and_the_dispute_reach_the_round_log_file() {
 }
 
 /// Lane FXC (review 2 F8, with lane FXA's F2 flag): a host state load mid-round whose patch holds a hidden kind (an
-/// agent's "enth: apply patch" into the project) is refused: the round's patch plays on, the host's text is saved
-/// back, and the saved `enth` field's `patch_unloaded` says why with the refusal's own code, which is what the apply
-/// action reads back to say "not applied".
+/// agent's "enth: apply patch" into the project) is refused: the round's patch plays on and is what the state saves
+/// (review 8, F1), and the saved `enth` field's `patch_unloaded` says why with the refusal's own code and names the
+/// refused text (`refused`), which is what the apply action reads back to say "not applied".
 #[test]
 fn a_host_load_refused_mid_round_says_why_in_the_saved_state() {
     let mut host = Host::new(SR);
@@ -550,10 +550,15 @@ fn a_host_load_refused_mid_round_says_why_in_the_saved_state() {
     );
     assert!(host.frame(|s| s.round().is_some_and(|r| r.phase == Phase::Playing)));
     let saved = host.plugin.host_params().serialize_fields();
-    assert_eq!(saved["patch"], with_pad.to_json(), "the host's text, kept");
+    assert_eq!(saved["patch"], round, "the round's patch, not the host's text");
     let enth: serde_json::Value = serde_json::from_str(&saved["enth"]).unwrap();
     let flag = &enth["patch_unloaded"];
     assert_eq!(flag["code"], "experimental_refused", "{enth}");
+    let text = with_pad.to_json();
+    let fnv = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    assert_eq!(flag["refused"], format!("fnv1a64:{fnv:016x}"), "{enth}");
     assert!(
         flag["error"].as_str().is_some_and(|e| e.contains("pad")),
         "{enth}"

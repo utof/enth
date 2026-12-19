@@ -11,7 +11,7 @@
 //! | --- | --- |
 //! | [`Session::load_preset`]: every editor preset load (a click, ◀ ▶, a favourite, the search, ▶ held), Create's "Use this", a duel's "Use their answer" | refused with [`SessionError::Experimental`]; nothing changes |
 //! | [`Session::edit`] with an `AddModule` of a hidden kind (the menus never offer one there; another caller might) | refused the same way |
-//! | [`Session::load_patch`]: a host state load (REAPER's Undo, the apply action, a project reload) | refused: the patch the session holds plays on (the round's or the step's) and the round or the lesson sees no load; **the host's text is kept** and every save writes it back unchanged until the first change (an edit, an undo or redo, a preset load, the round's or the lesson's end), with the saved `enth` field's `patch_unloaded` flag saying why (`experimental_refused`, lane FXA's flag); the report holds [`StateError::Experimental`] and `last_error` the session's error. Unlike a patch this build cannot read, what plays is no stand-in, so edits are not refused (`Session::plays_stand_in`) |
+//! | [`Session::load_patch`]: a host state load (REAPER's Undo, the apply action, a project reload) | refused: the patch the session holds plays on (the round's or the step's) and the round or the lesson sees no load; **every save writes the patch that plays** (review 8, F1: before, the host's text, so a reopen resumed the round without its patch) until the first change (an edit, an undo or redo, a preset load, the round's or the lesson's end), with the saved `enth` field's `patch_unloaded` flag saying why (`experimental_refused`, lane FXA's flag) and which text it refused (`refused`: FNV-1a 64 of the host's text, [`PatchUnloaded::refused`](crate::PatchUnloaded)); the report holds [`StateError::Experimental`] and `last_error` the session's error. Unlike a patch this build cannot read, what plays is no stand-in, so edits are not refused (`Session::plays_stand_in`) |
 //!
 //! "Live" is the instance's: a round record in any phase (from preparing to broken: the editor restricts them all) or
 //! a live lesson ([`Session::frozen`]). A host state load sets the `enth` field before the `patch` field
@@ -21,7 +21,8 @@
 //! **The other way round**, a frozen mode entered while the patch holds a hidden kind, needs no guard: a round deals
 //! its own start patch (generated from the listed kinds) and keeps the player's patch in its stash as text until the
 //! end (Restore brings it back byte for byte, Keep keeps the round's), and a lesson does the same with its step
-//! patches and its own stash. While a first round prepares, the player's patch still plays.
+//! patches and its own stash. While a first round prepares, the player's patch still plays; a host load refused then
+//! is not stashed: the stash is the player's patch, the text a save writes ([`Session::own_patch_text`]).
 //!
 //! Every refusal says the same thing ([`message`], [`hint`]), so the editor shows one message whatever the path.
 
@@ -111,9 +112,10 @@ impl Session {
     }
 
     /// [`Session::load_patch`]'s guard: `Some(report)` when the host's `text` is refused (frozen, and it decodes to a
-    /// patch holding a hidden kind). The session keeps the patch it holds and the history, keeps `text` to write it
-    /// back on every save until the first change, and nothing is delivered. `None` lets the load go on (a text that
-    /// does not decode takes the load's own error path).
+    /// patch holding a hidden kind). The session keeps the patch it holds and the history, and nothing is delivered.
+    /// It keeps `text` until the first change, for the saved flag's `refused` and the editor's line: saves write the
+    /// patch that plays (review 8, F1). `None` lets the load go on (a text that does not decode takes the load's own
+    /// error path).
     ///
     /// The refusal is also the reason kept for the saved `enth` field's `patch_unloaded` flag (lane FXA, review F2:
     /// what "enth: apply patch" reads back) and for the editor's "Not loaded" line, so both say this refusal and
@@ -140,18 +142,28 @@ impl Session {
     /// patch, while [`Session::save_patch`] writes the stored text back. Edits and preset saves are refused then
     /// ([`SessionError::PatchUnloaded`]), as they would only change the stand-in and drop the stored text.
     ///
-    /// A host load refused here ([`Session::frozen_refuse_load`]) keeps the host's text the same way, but what plays
-    /// is no stand-in: it is the round's or the step's own patch, which the player goes on editing. So it is not one,
-    /// and the first change drops the host's text and its flag ([`Session::drop_refused_load`]): the rule this build
-    /// had for every unread text before lane FXA.
+    /// A host load refused here ([`Session::frozen_refuse_load`]) keeps the host's text too, but what plays is no
+    /// stand-in: it is the round's or the step's own patch, which the player goes on editing and which every save
+    /// writes (review 8, F1). So it is not one, and the first change drops the host's text and its flag
+    /// ([`Session::drop_refused_load`]): the rule this build had for every unread text before lane FXA.
     pub(crate) fn plays_stand_in(&self) -> bool {
         self.unloaded_patch.is_some() && !self.holds_refused_load()
     }
 
     /// Whether the text kept is a host load refused here, not a patch that did not load.
-    fn holds_refused_load(&self) -> bool {
+    pub(crate) fn holds_refused_load(&self) -> bool {
         self.unloaded_patch.is_some()
             && matches!(self.unloaded_why, Some(StateError::Experimental { .. }))
+    }
+
+    /// The player's patch as a save writes it ([`Session::save_patch`] without the host fold): the stored text while
+    /// the init patch stands in for it ([`Session::plays_stand_in`]), else the patch that plays, a host load refused
+    /// here included (review 8, F1). What a round's or a lesson's stash keeps.
+    pub(crate) fn own_patch_text(&self) -> String {
+        match &self.unloaded_patch {
+            Some(text) if self.plays_stand_in() => text.clone(),
+            _ => self.patch.to_json(),
+        }
     }
 
     /// After a change (an edit) of the patch that plays: a host load refused here is dropped, so the next save writes

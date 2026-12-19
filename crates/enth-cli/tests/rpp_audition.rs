@@ -1679,6 +1679,109 @@ fn enth_of(text: &str, guid: &str) -> String {
     v["fields"]["enth"].as_str().unwrap().to_owned()
 }
 
+/// Review 8, F1: a round's or a lesson's refusal saved by a plugin built since keeps the round's or the lesson's patch
+/// in the state and names the refused text (`refused`). That patch is what played, so `rpp list` and `rpp export` say
+/// so, and `rpp check` compares the clips with it as usual, from the saved project and from an exchange record alike.
+#[test]
+fn a_refusal_that_kept_the_rounds_patch_is_checked_as_usual() {
+    let s = Scratch::new("rpp-audition-refused-kept");
+    std::fs::create_dir_all(s.path("song")).unwrap();
+    let song = s.path("song/song.rpp");
+    let bass = "{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}";
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/data/reaper-7.82-song.rpp",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let text = with_enth(&text, bass, ENTH_DEFAULT);
+    std::fs::write(&song, &text).unwrap();
+    let out = s.path("clips");
+    let o = run(&[
+        "rpp",
+        "audition",
+        &song,
+        "--fx",
+        bass,
+        "--sources",
+        "mix",
+        "--start",
+        "1.5",
+        "--end",
+        "6",
+        "--reaper-command",
+        &stand_in(&wav(&s)),
+        "--out",
+        &out,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let refused = "fnv1a64:0123456789abcdef";
+    let enth = enth_unloaded("experimental_refused").replace(
+        r#""kinds":31}"#,
+        &format!(r#""kinds":31,"refused":"{refused}"}}"#),
+    );
+    let flagged = s.write("song/flagged.rpp", &with_enth(&text, bass, &enth));
+    let o = run(&["rpp", "list", &flagged]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let v = json(&o);
+    let inst = v["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["fx_guid"] == bass)
+        .unwrap();
+    assert_eq!(inst["patch_unloaded"]["refused"], refused);
+    assert!(
+        o.stderr
+            .contains("the patch it holds is the round's or the lesson's own, which it played"),
+        "{}",
+        o.stderr
+    );
+    // Checked from the saved project: the baseline's clip is what the instance played.
+    let o = run(&["rpp", "check", &out, "--project", &flagged]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let c: RppCheckOut = serde_json::from_value(json(&o)).unwrap();
+    assert!(
+        c.clips.iter().all(|x| x.why.is_empty() && x.is_patch_now),
+        "{:?}",
+        c.clips
+    );
+    assert!(
+        c.notes
+            .iter()
+            .any(|n| n.contains("the clips compare with that patch as usual")),
+        "{:?}",
+        c.notes
+    );
+    // Exported: no "not what it played".
+    let o = run(&["rpp", "export", &flagged, "--fx", bass]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert!(!o.stderr.contains("not what it played"), "{}", o.stderr);
+    assert!(o.stderr.contains("which it played"), "{}", o.stderr);
+    // From the exchange record the apply action wrote after such a refusal: the same.
+    let fp = json(&o)["fingerprint"].as_str().unwrap().to_owned();
+    let x = s.write(
+        "x.exchange.json",
+        &format!(
+            r#"{{"schema":"enth.exchange/3","fingerprint":"{fp}","base":"{fp}","fx_guid":"{bass}","format":"CLAP","track":"","fx_index":0,"host_params":[],"event":"not_loaded","at":"2026-12-20T00:00:00Z","applied":{{"wrote":"fp2:0000000000000001","before":"{fp}","exact":false,"forced":false}},"not_loaded":{{"code":"experimental_refused","error":"experimental modules (pad) are refused while a Recreate round or a lesson is live","hint":"end the round or the lesson first","engine":"0.4.0","kinds":31,"refused":"{refused}"}}}}"#
+        ),
+    );
+    let o = run(&["rpp", "check", &out, "--exchange", &x]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let c: RppCheckOut = serde_json::from_value(json(&o)).unwrap();
+    assert!(
+        c.clips
+            .iter()
+            .all(|x| !x.why.iter().any(|w| w == "patch_changed") && x.is_patch_now),
+        "{:?}",
+        c.clips
+    );
+    assert!(
+        c.notes.iter().any(|n| n.contains("kept its own")),
+        "{:?}",
+        c.notes
+    );
+}
+
 /// The plugin's flag that the stored patch did not load (lane FXA; lane FXC's `experimental_refused`): `rpp list`
 /// shows it, `rpp check` makes every clip `patch_changed` and says what played, and `rpp apply` drops it from the copy
 /// it writes, the rest of the `enth` field kept byte for byte (lane FXE).

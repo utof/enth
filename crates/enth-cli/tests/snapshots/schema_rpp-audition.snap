@@ -499,7 +499,7 @@ expression: v
               "type": "null"
             }
           ],
-          "description": "The plugin's flag in its saved state that the stored patch did not load (lane FXA): when the project was saved,\nthe instance played its init patch, not this one; with the code `experimental_refused` (lane FXC), a Recreate\nround or a lesson open in it refused the patch (a hidden module kind) and the round's or lesson's patch played. Left out when absent, which is whenever the patch loaded\n(lane FXE, 2026-12-19, additive within version 2). A load decides afresh, so a newer plugin build may load it."
+          "description": "The plugin's flag in its saved state that the stored patch did not load (lane FXA): when the project was saved,\nthe instance played its init patch, not this one; with the code `experimental_refused` (lane FXC), a Recreate\nround or a lesson open in it refused a patch (a hidden module kind) and the round's or lesson's patch played:\nwith `refused` (review 8) that is this patch, without it (an older plugin build) this is the refused one. Left out when absent, which is whenever the patch loaded\n(lane FXE, 2026-12-19, additive within version 2). A load decides afresh, so a newer plugin build may load it."
         },
         "track": {
           "description": "Its track's name (empty when the track has none).",
@@ -606,6 +606,13 @@ expression: v
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "refused": {
+          "description": "With `experimental_refused`, from a plugin built since review 8 (F1, 2026-12-20): `fnv1a64:` and FNV-1a 64 of\nthe text the round or the lesson refused; the instance's patch is then the round's or the lesson's, the one\nthat played. Without it (an older build) the instance's patch is the refused text, and the round's or the\nlesson's played. Left out otherwise (additive within each command's version).",
+          "type": [
+            "string",
             "null"
           ]
         }

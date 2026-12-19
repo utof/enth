@@ -2385,6 +2385,14 @@ fn holds_hidden(patch: &Patch) -> bool {
     patch.modules().any(|(_, m)| m.kind.is_hidden())
 }
 
+/// `fnv1a64:` and FNV-1a 64 of `text`'s bytes, 16 hex digits (the flag's `refused`, the CLI's `fnv1a64`).
+fn fnv1a64(text: &str) -> String {
+    let h = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("fnv1a64:{h:016x}")
+}
+
 /// Every editor preset load (a click, ◀ ▶, a favourite, the search, audition, Create's "Use this") is
 /// `Session::load_preset`: refused in a round, with nothing changed and the reason for the editor to show.
 #[test]
@@ -2428,10 +2436,10 @@ fn f8_a_hidden_kind_is_not_added_during_a_round() {
 }
 
 /// A host state that holds the live round with a patch holding a `pad` (an agent's apply into a project mid-round):
-/// the round's patch plays on, and the host's text is kept and saved back unchanged until the next change, so the
-/// host's state is not lost.
+/// the round's patch plays on, and every save writes it (review 8, F1), with the flag naming the refused text, until
+/// the next change.
 #[test]
-fn f8_a_host_load_with_a_hidden_kind_is_refused_during_a_round_and_its_text_kept() {
+fn f8_a_host_load_with_a_hidden_kind_is_refused_during_a_round_and_the_rounds_patch_saved() {
     let mut s = mid_round();
     drain(&mut s);
     shell_requests(&mut s);
@@ -2461,7 +2469,7 @@ fn f8_a_host_load_with_a_hidden_kind_is_refused_during_a_round_and_its_text_kept
     let status = s.status();
     assert_eq!(status.last_error.map(|e| e.code()), Some(REFUSED));
     assert!(status.patch_unloaded);
-    assert_eq!(s.save_patch(None), text, "the host's patch, unchanged");
+    assert_eq!(s.save_patch(None), round, "the round's patch, not the host's text");
     let requests = shell_requests(&mut s);
     assert!(
         !requests.contains(&ShellRequest::ShowPatch),
@@ -2503,6 +2511,8 @@ fn f8_a_refused_host_load_says_why_in_the_saved_state() {
         Some(why),
         "the editor's line"
     );
+    // Review 8, F1: which text was refused (what "enth: apply patch" compares with the text it wrote).
+    assert_eq!(flag["refused"], fnv1a64(&host.patch).as_str(), "{saved}");
 }
 
 /// A round started over a stored patch this build could not read keeps that text as its stash, and Restore seats the
@@ -2672,5 +2682,63 @@ fn f2_the_next_round_after_keep_restores_the_kept_patch() {
         round,
         "Restore brings back the patch that played before the round"
     );
+    assert!(!holds_hidden(s.patch()));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review 8, F1: a refused host load is never saved in place of the round's patch
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A host load refused mid-round, then a project save and a reopen in a new instance: the reopened round plays the
+/// round's patch with the player's edits. Before, the save held the refused text in the `patch` field, the reopen
+/// refused it again, and the round played the fresh instance's init patch (whose first edit then dropped the text).
+#[test]
+fn f1_a_refused_load_saved_mid_round_keeps_the_rounds_patch_across_a_reopen() {
+    let mut s = mid_round();
+    drain(&mut s);
+    s.edit(vec![set(CUTOFF, 950.0)], None).unwrap();
+    let round = s.patch().to_json();
+    let mut host = s.save(None);
+    let hidden = with_pad(custom_patch()).to_json();
+    host.patch.clone_from(&hidden);
+    assert_eq!(s.load(&host).errors[0].code(), REFUSED);
+    assert_eq!(s.patch().to_json(), round, "the round's patch plays on");
+    let saved = s.save(None); // the project is saved
+    assert_eq!(saved.patch, round, "the patch that plays");
+    let flag = &serde_json::from_str::<serde_json::Value>(&saved.instance).unwrap()["patch_unloaded"];
+    assert_eq!(flag["code"], REFUSED);
+    assert_eq!(flag["refused"], fnv1a64(&hidden).as_str());
+    let mut t = Session::default(); // the project is reopened
+    assert_eq!(t.load(&saved).errors, [], "the round's patch loads");
+    assert!(t.game_record().is_some(), "the round resumes");
+    assert_eq!(t.patch().to_json(), round, "with the player's edits");
+    assert!(!t.status().patch_unloaded, "the flag is never read back");
+    // A save of the reopened project writes the round's patch and no flag.
+    let again = t.save(None);
+    assert_eq!(again.patch, round);
+    assert!(!again.instance.contains("patch_unloaded"), "{}", again.instance);
+}
+
+/// A host load refused while a first round prepares (the player's patch still plays) is not stashed: the stash is
+/// the player's patch, the text a save writes, so Restore gives that back, not the refused text.
+#[test]
+fn f1_a_load_refused_while_a_first_round_prepares_is_not_stashed() {
+    let own = custom_patch();
+    let mut s = Session::new(own.clone());
+    s.game_tick(1_000, EditorView::Opened);
+    s.game_start(source()).unwrap();
+    let prepare = job(&drain(&mut s), "prepare");
+    let mut host = s.save(None);
+    host.patch = with_pad(custom_patch()).to_json();
+    assert_eq!(s.load(&host).errors[0].code(), REFUSED);
+    assert_eq!(s.save_patch(None), own.to_json(), "a save writes the player's patch");
+    s.game_job_done(prepare.id, prepared()).unwrap();
+    assert_eq!(
+        s.game_record().unwrap().stash.as_deref(),
+        Some(own.to_json().as_str())
+    );
+    assert!(!s.status().patch_unloaded, "the round's start replaced the patch");
+    s.game_end(EndChoice::Restore).unwrap();
+    assert_eq!(s.patch().to_json(), own.to_json());
     assert!(!holds_hidden(s.patch()));
 }

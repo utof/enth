@@ -2172,10 +2172,7 @@ impl Session {
 
     /// The player's own patch text as a stash would save it (escaped): what [`STASH_BYTES`] bounds.
     pub(crate) fn own_patch_bytes(&self) -> usize {
-        match &self.unloaded_patch {
-            Some(text) => escaped_len(text),
-            None => escaped_len(&self.patch.to_json()),
-        }
+        escaped_len(&self.own_patch_text())
     }
 
     /// Set the saved round, keeping the `game` object's other fields; an empty object is saved as none, so a state
@@ -2194,10 +2191,7 @@ impl Session {
         self.close_drag();
         let fresh = History::with_cap(self.config.history_cap);
         let history = std::mem::replace(&mut self.history, fresh);
-        let own = self
-            .unloaded_patch
-            .clone()
-            .unwrap_or_else(|| self.patch.to_json());
+        let own = self.own_patch_text();
         let Some(record) = self.instance.game.as_mut().and_then(|g| g.round.as_mut()) else {
             return;
         };

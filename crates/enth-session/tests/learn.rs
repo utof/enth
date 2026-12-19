@@ -1195,7 +1195,8 @@ fn a_host_load_of_the_same_lesson_goes_on_and_any_other_ends_it() {
 
 /// Lane FXC (review 2 F8): a host state that keeps the live lesson but brings a patch with a `pad` (a hidden kind,
 /// which no lesson's checks know) is refused like a patch this build cannot seat: the step's patch plays on, the
-/// player is told nothing, and the host's text is kept for the next save. A preset is refused already
+/// player is told nothing, and the next save writes the step's patch (review 8, F1: before, the host's text, so a
+/// reopen resumed the lesson without its patch). A preset is refused already
 /// (`a_preset_load_and_a_game_round_wait_for_the_lesson_to_end`), and so is adding a `pad` by an edit.
 #[test]
 fn f8_a_hidden_kind_never_reaches_a_live_lesson() {
@@ -1227,7 +1228,13 @@ fn f8_a_hidden_kind_never_reaches_a_live_lesson() {
         edits,
         "the player saw no load"
     );
-    assert_eq!(s.save_patch(None), host.patch, "the host's text is kept");
+    let saved = s.save(None);
+    assert_eq!(saved.patch, step, "the step's patch, not the host's text");
+    // Reopened in a new instance: the lesson resumes with the step's patch.
+    let mut t = Session::default();
+    assert_eq!(t.load(&saved).errors, []);
+    assert_eq!(t.patch().to_json(), step);
+    assert!(t.learn_record().is_some_and(|l| l.lesson.is_some()));
     let err = s.edit(vec![pad], None).expect_err("refused in a lesson");
     assert_eq!(err.code(), "experimental_refused");
     assert_eq!(s.patch().to_json(), step);

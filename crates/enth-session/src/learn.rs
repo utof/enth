@@ -1874,10 +1874,7 @@ impl LearnEdit for Session {
             (stash, self.learn.stash_history.take())
         } else {
             self.close_drag();
-            let text = self
-                .unloaded_patch
-                .clone()
-                .unwrap_or_else(|| self.patch.to_json());
+            let text = self.own_patch_text();
             let fresh = History::with_cap(self.config.history_cap);
             (
                 Some(text),

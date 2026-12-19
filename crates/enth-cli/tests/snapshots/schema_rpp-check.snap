@@ -354,6 +354,13 @@ expression: v
             "integer",
             "null"
           ]
+        },
+        "refused": {
+          "description": "With `experimental_refused`, from a plugin built since review 8 (F1, 2026-12-20): `fnv1a64:` and FNV-1a 64 of\nthe text the round or the lesson refused; the instance's patch is then the round's or the lesson's, the one\nthat played. Without it (an older build) the instance's patch is the refused text, and the round's or the\nlesson's played. Left out otherwise (additive within each command's version).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
