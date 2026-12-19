@@ -212,7 +212,9 @@ impl Phrase {
             let order = (source, ei);
             match e.kind {
                 Kind::NoteOn { channel, key, vel } => {
-                    open.entry((channel, key)).or_default().push(self.spans.len());
+                    open.entry((channel, key))
+                        .or_default()
+                        .push(self.spans.len());
                     self.spans.push(Span {
                         source,
                         channel,

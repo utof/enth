@@ -569,7 +569,9 @@ fn a_note_off_ends_every_held_note_of_its_key_from_any_item() {
     assert_eq!(got, [(0.0, 1.0, 127), (0.5, 1.0, 40)], "{:#?}", perf.notes);
     let said = t.notes.join(" | ");
     assert!(
-        said.contains("1 note-off(s) ended more than one held note of their key and channel at once"),
+        said.contains(
+            "1 note-off(s) ended more than one held note of their key and channel at once"
+        ),
         "{said}"
     );
 }

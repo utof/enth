@@ -603,8 +603,9 @@ fn overlapping_notes_of_one_key_end_together_at_the_first_note_off() {
     );
     let said = out.notes.join(" | ");
     assert!(
-        said.contains("3 note-off(s) ended more than one held note of their key and channel at once")
-            && said.contains("as REAPER and the plugin play it"),
+        said.contains(
+            "3 note-off(s) ended more than one held note of their key and channel at once"
+        ) && said.contains("as REAPER and the plugin play it"),
         "{said}"
     );
 }
