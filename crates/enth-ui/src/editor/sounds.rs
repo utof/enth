@@ -23,10 +23,11 @@
 //!
 //! **The drop's position.** During an OS drag the window gets no cursor moves (on X11 the drag's source holds the
 //! pointer), so egui knows the pointer only if the integration says where the drag is. egui-baseview's patch 14 does on
-//! X11 and Windows: the drag's position is egui's pointer while the files hover and in the frame of the drop, and a
-//! drag that leaves takes it away, so [`target`] lights the area under the file and the drop lands there. Where a drop
-//! still comes with no position (macOS, where patch 14 forwards none) it waits up to [`WAIT_S`] for the pointer's first
-//! position (the window's next cursor move), then is let go with [`LOST`] on the status line.
+//! X11, Windows and macOS (there with baseview's patch 15, which converts the drag's point into the view): the drag's
+//! position is egui's pointer while the files hover and in the frame of the drop, and a drag that leaves takes it away,
+//! so [`target`] lights the area under the file and the drop lands there. Where a drop still comes with no position
+//! (the dev window: eframe's egui-winit forwards none) it waits up to [`WAIT_S`] for the pointer's first position (the
+//! window's next cursor move), then is let go with [`LOST`] on the status line.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
