@@ -316,7 +316,7 @@ fn the_card_says_reading_until_the_result_comes_and_a_drop_on_a_grain_stores_it_
     let at = area(&h, "Grain 1", Target::Sound);
     drop_at(&mut h, at, &wav);
     let state = h.state().editor.sounds().file_state(&id("grain1")).unwrap();
-    assert_eq!(state.reading, Some(("tone.wav".to_owned(), Target::Sound)));
+    assert_eq!(state.reading, vec![("tone.wav".to_owned(), Target::Sound)]);
     assert!(h.state().editor.sounds().busy());
     assert_eq!(
         h.state().session.patch().to_json_pretty(),
@@ -488,7 +488,7 @@ fn a_drop_on_a_locked_card_is_refused_and_a_drop_elsewhere_does_nothing() {
         .sounds()
         .file_state(&id("attack1"))
         .unwrap();
-    assert_eq!(state.reading, None, "nothing was read");
+    assert!(state.reading.is_empty(), "nothing was read");
     assert_eq!(
         state.error.map(|e| e.0).as_deref(),
         Some("Locked in this lesson step")
@@ -540,7 +540,7 @@ fn a_drop_in_recreate_mode_is_refused_and_taken_again_after_it() {
         .sounds()
         .file_state(&id("attack1"))
         .unwrap();
-    assert_eq!(state.reading, None, "nothing was read");
+    assert!(state.reading.is_empty(), "nothing was read");
     assert_eq!(
         state.error.map(|e| e.0).as_deref(),
         Some("No sounds are dropped in Recreate or a lesson")
@@ -943,6 +943,81 @@ fn f1_a_file_read_for_a_removed_card_is_not_stored_in_a_new_card_with_its_id() {
         before,
         "the new attack1 has no sound"
     );
+    assert!(!h.state().editor.sounds().busy());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A tone of `hz` with its odd harmonics only, at 1/k: another timbre than [`tone`]'s, so the two measure apart.
+fn odd_tone(rate: u32, secs: f64, hz: f64) -> Vec<i16> {
+    let n = (secs * f64::from(rate)) as usize;
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / f64::from(rate);
+            let s: f64 = [1, 3, 5, 7, 9]
+                .iter()
+                .map(|&k| (std::f64::consts::TAU * hz * f64::from(k) * t).sin() / f64::from(k))
+                .sum();
+            (s * 0.5 * 32767.0) as i16
+        })
+        .collect()
+}
+
+/// Review 6, F4: a file dropped on profile A of a `spectrum`, then another on its profile B before the first is read.
+/// Both are measured, each into its own profile.
+#[test]
+fn f4_files_dropped_on_profile_a_then_b_of_one_card_are_both_measured() {
+    use enth_patch::spectra::{self, Which};
+    let dir = scratch("fxd-f4");
+    let first = dir.join("first.wav");
+    let second = dir.join("second.wav");
+    write_wav(&first, 48_000, &tone(48_000, 1.0, 220.0));
+    write_wav(&second, 48_000, &odd_tone(48_000, 1.0, 330.0));
+    let levels = |path: &Path, which: Which| {
+        let enth_import::Read::Harmonics { list, .. } = cli_read(&enth_import::Job::Harmonics {
+            path: path.to_path_buf(),
+            start_s: 0.0,
+        }) else {
+            panic!("harmonics")
+        };
+        spectra::parse(which, &serde_json::Value::String(list))
+            .unwrap()
+            .to_vec()
+    };
+    let want_a = levels(&first, Which::A);
+    let want_b = levels(&second, Which::B);
+    assert_ne!(want_a, want_b, "the two files measure apart");
+    let start = fill_patch();
+    let mut h = editor(start.clone());
+    let release = hold(&mut h);
+    h.run_steps(3);
+    let a = area(&h, "Spectrum 1", Target::Profile(false));
+    drop_at(&mut h, a, &first);
+    let b = area(&h, "Spectrum 1", Target::Profile(true));
+    drop_at(&mut h, b, &second);
+    assert!(h.state().editor.sounds().busy(), "reading");
+    // The card says both, each over its own profile.
+    let state = h
+        .state()
+        .editor
+        .sounds()
+        .file_state(&id("spectrum1"))
+        .unwrap();
+    assert_eq!(
+        state.reading,
+        vec![
+            ("first.wav".to_owned(), Target::Profile(false)),
+            ("second.wav".to_owned(), Target::Profile(true)),
+        ]
+    );
+    for file in ["first.wav", "second.wav"] {
+        let line = enth_ui::editor::sounds::reading_text(file);
+        assert!(h.query_by_label(&line).is_some(), "{line}");
+    }
+    release.store(true, std::sync::atomic::Ordering::Release);
+    h.run_steps(4);
+    let patch = h.state().session.patch().clone();
+    assert_eq!(values(&patch, "spectrum1", 'a', 24), want_a, "profile A");
+    assert_eq!(values(&patch, "spectrum1", 'b', 24), want_b, "profile B");
     assert!(!h.state().editor.sounds().busy());
     let _ = std::fs::remove_dir_all(dir);
 }

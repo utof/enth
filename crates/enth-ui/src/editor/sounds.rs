@@ -83,12 +83,23 @@ pub enum SoundIntent {
 /// A card's file state, for its body ([`CardView::file`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FileState {
-    /// The file being read for it ("piano.wav"), and where it goes.
-    pub reading: Option<(String, Target)>,
+    /// The files being read for it ("piano.wav"), and where each goes: one per target, so a `spectrum`'s or a `pad`'s
+    /// profiles A and B are read side by side (review 6, F4, lane FXD).
+    pub reading: Vec<(String, Target)>,
     /// The last reading's error: the CLI's message and hint.
     pub error: Option<(String, String)>,
     /// Where the drop that failed was aimed.
     pub error_on: Option<Target>,
+}
+
+impl FileState {
+    /// The file being read for `target`, if one is.
+    pub fn reading_on(&self, target: Target) -> Option<&str> {
+        self.reading
+            .iter()
+            .find(|(_, on)| *on == target)
+            .map(|(name, _)| name.as_str())
+    }
 }
 
 /// How long a drop with no pointer position waits for one (s of egui's input time): the fallback for a host that does
@@ -116,8 +127,10 @@ struct Waiting {
 pub struct Sounds {
     reader: Option<Box<dyn SoundReader>>,
     next: Ticket,
-    /// One job per card: a new drop on a card replaces its job (the old one's result is ignored).
-    pending: BTreeMap<ModuleId, Pending>,
+    /// One job per drop target of a card (its module and [`area_index`]): a new drop there replaces the job (the old
+    /// one's result is ignored); a drop on the card's other target does not (review 6, F4: a second drop on profile B
+    /// used to discard profile A's file with no word).
+    pending: BTreeMap<(ModuleId, u8), Pending>,
     /// Results that wait while a drag holds a gesture open.
     ready: Vec<(Ticket, Result<Read, ImportError>)>,
     errors: BTreeMap<ModuleId, (String, String, Target)>,
@@ -175,7 +188,12 @@ impl Sounds {
     /// The file state of `module`'s card; `None` when the cards take no files.
     pub fn file_state(&self, module: &ModuleId) -> Option<FileState> {
         self.available().then(|| FileState {
-            reading: self.pending.get(module).map(|p| (p.file.clone(), p.target)),
+            reading: self
+                .pending
+                .iter()
+                .filter(|((m, _), _)| m == module)
+                .map(|(_, p)| (p.file.clone(), p.target))
+                .collect(),
             error: self
                 .errors
                 .get(module)
@@ -258,7 +276,7 @@ impl Sounds {
         self.changed = true;
         self.errors.remove(module);
         self.pending.insert(
-            module.clone(),
+            (module.clone(), area_index(target)),
             Pending {
                 ticket,
                 target,
@@ -300,7 +318,7 @@ impl Sounds {
     /// would land in it. Nothing is said: the card the file was dropped on is gone.
     fn forget_removed(&mut self, patch: &Patch) {
         let before = (self.pending.len(), self.errors.len());
-        self.pending.retain(|m, _| patch.find(m).is_some());
+        self.pending.retain(|(m, _), _| patch.find(m).is_some());
         self.errors.retain(|m, _| patch.find(m).is_some());
         self.changed |= (self.pending.len(), self.errors.len()) != before;
     }
@@ -319,15 +337,16 @@ impl Sounds {
         let mut said = None;
         self.changed = true;
         for (ticket, result) in std::mem::take(&mut self.ready) {
-            let Some(module) = self
+            let Some(slot) = self
                 .pending
                 .iter()
                 .find(|(_, p)| p.ticket == ticket)
-                .map(|(m, _)| m.clone())
+                .map(|(slot, _)| slot.clone())
             else {
                 continue; // a later drop there replaced it, or its card left the patch
             };
-            let pending = self.pending.remove(&module).expect("found");
+            let pending = self.pending.remove(&slot).expect("found");
+            let module = slot.0;
             let outcome = match result {
                 Ok(read) => apply(session, &module, pending.target, read),
                 Err(e) => Err(error_line(&e)),
@@ -547,8 +566,8 @@ pub(crate) fn file_line(
     let (Some(file), CardKey::Module(module)) = (&view.file, &view.key) else {
         return false;
     };
-    let (line, hint) = match (&file.reading, &file.error, file.error_on) {
-        (Some((name, on)), _, _) if *on == target => (reading_text(name), None),
+    let (line, hint) = match (file.reading_on(target), &file.error, file.error_on) {
+        (Some(name), _, _) => (reading_text(name), None),
         (None, Some((line, hint)), Some(on)) if on == target => (line.clone(), Some(hint.clone())),
         _ => return false,
     };
