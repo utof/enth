@@ -18,6 +18,18 @@ anywhere else. Uses only the standard library (ctypes) with libX11 and libXtst, 
                                              of the client window's pixels (sampled)
     xinput.py shot <png-path> [<title>]      write a PNG of the whole display, or of the client window of the window
                                              whose title has <title-substring> (a diagnostic: the pixels a click met)
+    xinput.py dropfile <title> <x> <y> <file> [direct]
+                                             drag <file> from a file manager and drop it at (x, y) of the client
+                                             window (lane HRN): an XDND version 5 source on this connection, as
+                                             drop-probe's (vendor/tests/drop-probe): it owns XdndSelection, sends
+                                             XdndEnter, XdndPosition and, once accepted, XdndDrop to the outermost
+                                             XdndAware window under the point (a Qt-style source; with `direct`, to
+                                             the client window itself) and answers ConvertSelection with a
+                                             text/uri-list. Prints what it heard; exit 0 when the drop finished
+                                             accepted, 4 when it was refused or no answer came. Run it in the
+                                             background from a REAPER script (starter_sound.lua): REAPER's own
+                                             window answers XDND on REAPER's main thread, which a blocking
+                                             os.execute holds (no XdndStatus then; measured)
 
 Exit status 0 on success, 2 when the window is missing, 3 when it is not (yet) drawable, 1 on any other error.
 """
@@ -188,6 +200,182 @@ def shot(path, window):
     write_png(path, w, h, rows)
 
 
+# ---- XDND (lane HRN): a drag source like a file manager's ----------------------------------------------------------
+
+x11.XInternAtom.restype = ctypes.c_ulong
+x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+x11.XCreateSimpleWindow.restype = ctypes.c_ulong
+x11.XCreateSimpleWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_uint,
+                                    ctypes.c_uint, ctypes.c_uint, ctypes.c_ulong, ctypes.c_ulong]
+x11.XDestroyWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+x11.XSetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+x11.XGetSelectionOwner.restype = ctypes.c_ulong
+x11.XGetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+x11.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+x11.XChangeProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int,
+                                ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+x11.XPending.argtypes = [ctypes.c_void_p]
+x11.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+x11.XGetWindowProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_long, ctypes.c_long,
+                                   ctypes.c_int, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+                                   ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong),
+                                   ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte))]
+
+x11.XSelectInput.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_long]
+
+CLIENT_MESSAGE, SELECTION_REQUEST, SELECTION_NOTIFY, PROPERTY_NOTIFY = 33, 30, 31, 28
+PROPERTY_CHANGE_MASK = 1 << 22
+
+
+def atom(text):
+    return x11.XInternAtom(dpy, text.encode(), 0)
+
+
+def aware(window):
+    """The window's XdndAware version, or None."""
+    kind, fmt, n, after = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong()
+    data = ctypes.POINTER(ctypes.c_ubyte)()
+    ok = x11.XGetWindowProperty(dpy, window, atom("XdndAware"), 0, 1, 0, 4, ctypes.byref(kind), ctypes.byref(fmt),
+                                ctypes.byref(n), ctypes.byref(after), ctypes.byref(data))
+    version = None
+    if ok == 0 and n.value >= 1 and fmt.value == 32:
+        version = ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[0]
+    if data:
+        x11.XFree(data)
+    return version
+
+
+def outermost_aware(x, y):
+    """The outermost viewable XdndAware window under root point (x, y), searching down from the root (Qt's way)."""
+    window = root
+    while True:
+        under = None
+        for kid in reversed(children(window)):  # the topmost first
+            kx, ky, kw, kh, viewable = geometry(kid)
+            if viewable and kx <= x < kx + kw and ky <= y < ky + kh:
+                under = kid
+                break
+        if under is None:
+            return None
+        if aware(under) is not None:
+            return under
+        window = under
+
+
+def client_message(target, kind, data):
+    event = (ctypes.c_long * 24)()
+    raw = ctypes.cast(event, ctypes.POINTER(ctypes.c_ulong))
+    struct.pack_into("i", event, 0, CLIENT_MESSAGE)
+    raw[4] = target          # window
+    raw[5] = kind            # message_type
+    struct.pack_into("i", event, 48, 32)  # format
+    for i, v in enumerate(data):
+        raw[7 + i] = v
+    x11.XSendEvent(dpy, target, 0, 0, event)
+    x11.XFlush(dpy)
+
+
+def server_time(window):
+    """A server timestamp, from a zero-length property append (ICCCM 2.1), as drop-probe and real drag sources stamp
+    their XdndPosition and XdndDrop (not CurrentTime, 0)."""
+    stamp = atom("ENTH_XINPUT_STAMP")
+    x11.XChangeProperty(dpy, window, stamp, atom("STRING"), 8, 2, b"", 0)  # PropModeAppend
+    x11.XFlush(dpy)
+    event = (ctypes.c_long * 24)()
+    raw = ctypes.cast(event, ctypes.POINTER(ctypes.c_ulong))
+    until = time.time() + 2.0
+    while time.time() < until:
+        while x11.XPending(dpy):
+            x11.XNextEvent(dpy, event)
+            if struct.unpack_from("i", event, 0)[0] == PROPERTY_NOTIFY and raw[4] == window and raw[5] == stamp:
+                return raw[6]
+        time.sleep(0.005)
+    return 0
+
+
+def drop_file(title, x, y, path, direct):
+    client = leaf(find(title))
+    cx, cy, _, _, _ = geometry(client)
+    rx, ry = cx + int(x), cy + int(y)
+    target = client if direct else outermost_aware(rx, ry)
+    if target is None:
+        print("no XdndAware window under (%d, %d)" % (rx, ry))
+        return 4
+    print("drop at (%d, %d) on the root, target %#x %r (XdndAware %s), client %#x" % (
+        rx, ry, target, name(target), aware(target), client))
+    source = x11.XCreateSimpleWindow(dpy, root, 0, 0, 1, 1, 0, 0, 0)
+    x11.XSelectInput(dpy, source, PROPERTY_CHANGE_MASK)
+    uri_list, selection = atom("text/uri-list"), atom("XdndSelection")
+    action = atom("XdndActionCopy")
+    stamp = server_time(source)
+    x11.XSetSelectionOwner(dpy, selection, source, stamp)
+    owned = x11.XGetSelectionOwner(dpy, selection) == source
+    uri = ("file://" + os.path.abspath(path).replace("%", "%25").replace(" ", "%20") + "\r\n").encode()
+    client_message(target, atom("XdndEnter"), [source, 5 << 24, uri_list, 0, 0])
+    client_message(target, atom("XdndPosition"), [source, 0, (rx << 16) | ry, stamp, action])
+    requestors = []
+    event = (ctypes.c_long * 24)()
+    raw = ctypes.cast(event, ctypes.POINTER(ctypes.c_ulong))
+
+    def serve():
+        """Answers one ConvertSelection; returns ("status", accept) / ("finished", accepted) for a client message."""
+        x11.XNextEvent(dpy, event)
+        kind = struct.unpack_from("i", event, 0)[0]
+        if kind == SELECTION_REQUEST:
+            requestor, sel, want, prop, when = raw[5], raw[6], raw[7], raw[8], raw[9]
+            requestors.append(requestor)
+            reply = (ctypes.c_long * 24)()
+            out = ctypes.cast(reply, ctypes.POINTER(ctypes.c_ulong))
+            struct.pack_into("i", reply, 0, SELECTION_NOTIFY)
+            out[4], out[5], out[6], out[8] = requestor, sel, want, when
+            if want == uri_list and prop:
+                x11.XChangeProperty(dpy, requestor, prop, uri_list, 8, 0, uri, len(uri))
+                out[7] = prop
+            else:
+                out[7] = 0
+            x11.XSendEvent(dpy, requestor, 0, 0, reply)
+            x11.XFlush(dpy)
+        elif kind == CLIENT_MESSAGE:
+            what = raw[5]
+            if what == atom("XdndStatus"):
+                return ("status", bool(raw[8] & 1), raw[7])
+            if what == atom("XdndFinished"):
+                return ("finished", bool(raw[8] & 1), raw[7])
+        return None
+
+    def wait_for(kind, seconds):
+        until = time.time() + seconds
+        while time.time() < until:
+            while x11.XPending(dpy):
+                got = serve()
+                if got and got[0] == kind:
+                    return got
+            time.sleep(0.01)
+        return None
+
+    status = wait_for("status", 3.0)
+    print("server time %d; selection owned %s; XdndStatus %s" % (stamp, owned, "none" if status is None else
+                                                  "accept %s from %#x" % (status[1], status[2])))
+    if not status or not status[1]:
+        client_message(target, atom("XdndLeave"), [source, 0, 0, 0, 0])
+        x11.XDestroyWindow(dpy, source)
+        x11.XFlush(dpy)
+        return 4
+    client_message(target, atom("XdndDrop"), [source, 0, stamp, 0, 0])
+    finished = wait_for("finished", 5.0)
+    print("data requested by [%s]; XdndFinished %s" % (", ".join("%#x" % r for r in requestors), "none"
+          if finished is None else "accepted %s from %#x" % (finished[1], finished[2])))
+    # Keep answering a late request for a moment before the source goes away.
+    until = time.time() + 0.3
+    while time.time() < until:
+        while x11.XPending(dpy):
+            serve()
+        time.sleep(0.01)
+    x11.XDestroyWindow(dpy, source)
+    x11.XFlush(dpy)
+    return 0 if finished and finished[1] else 4
+
+
 def main():
     args = sys.argv[1:]
     cmd = args[0] if args else ""
@@ -236,6 +424,8 @@ def main():
         pause(0.05)
         xtst.XTestFakeKeyEvent(dpy, mod, 0, 0)
         pause()
+    elif cmd == "dropfile":
+        sys.exit(drop_file(args[1], args[2], args[3], args[4], len(args) > 5 and args[5] == "direct"))
     elif cmd == "stats":
         top = find(args[1])
         window = leaf(top)
