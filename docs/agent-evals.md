@@ -347,7 +347,7 @@ There is no floor agent: the flow has no hint to follow, and an agent that makes
 
 - **The model runner.** `cargo xtask agent-eval duel` without `--dry-run` is refused, so the command cannot spend money. A paid run needs: the wrapper's duel mode in `xtask/src/agent_eval/wrap.rs` (count the calls, refuse `--reveal` and paths outside the directory, and write the call log `sealed_until_submit` reads), the trial loop around `run::spawn_claude_with` (as the lesson track has), token and cost columns, and a saved `results/<date>-duel-<model>.json`. The prompts, the answer format and the judge are done and are what the dry run exercises.
 - **The cost** is not measured. The one-call goals are a handful of turns; the three that play are closer to a text-goal trial ($0.14 at the plan's rate). A first guess for 8 goals × 3 trials is $2 to $5; measure one trial of `duel-share` first.
-- **Ear duels:** the ear half of EV4 waits for `enth ear` (lane SKE), and `Found::EarChallenge` and `Found::EarResult` are only named by `duel verify`.
+- **Ear duels:** `Found::EarChallenge` and `Found::EarResult` are only named by `duel verify`, and `enth ear` makes no ear-result code; the ear games have their own track ([below](#the-ear-track-r4-lane-ev4)).
 - **A second engine:** `engine_differs` and `scorers_differ` need a code made by another build; no goal covers them.
 
 ### Findings for the CLI owners
@@ -357,7 +357,7 @@ There is no floor agent: the flow has no hint to follow, and an agent that makes
 | 1 | **A duel had no first step on the command line.** `enth challenge new --code` prints the start inside a challenge object; nothing wrote the start patch | An agent with no shell but `enth` could not begin a round | `enth duel start <code> --out` (added, `enth.duel-start/1`) |
 | 2 | **Nothing sealed a friend's answer, and nothing gave the ops to load it** | The card's two guards (sealed until a submit; one undo step) had no CLI form | `enth duel open` (added, `enth.duel-open/1`): `sealed` without `--mine` or `--gave-up`; `ops` and `--ops-out` |
 | 3 | **`enth guide` did not mention duels** | The flow was only in `--help` strings and the docs | `enth guide --topic duel` (added; the main page names it and is 6 112 of its 6 144 bytes) |
-| 4 | **`enth --help` still describes `duel` as `result` and `verify`** | The top-level line is one behind the command | Left: the line sits beside lane SKE's `ear` lines in `cli.rs`. One line for the coordinator after SKE merges |
+| 4 | **`enth --help` still describes `duel` as `result` and `verify`** | The top-level line is one behind the command | Done: the line names `start`, `result`, `verify` and `open` (fixed on main after SKE merged); lane EV4's snapshot `ear__help_ear_and_duel` pins it |
 | 5 | **`duel verify --out` writes a friend's patch with no seal** | The seal is an order of calls, which only a call log can judge | Kept (additive only). `open` is the sealed door; the guide sends agents there |
 | 6 | **`enth compare` exits 1 below the pass mark** | A submit that does not pass looks like an error to a script that reads exit codes | Documented on the guide's duel page ("`sound` at or above `pass_mark` passes") |
 
@@ -376,6 +376,103 @@ A model run is **not possible yet and needs the owner's OK** when it is.
 1. Copy a file in `duel-goals/` and its `duel-witness/` file. Pick the checks from the table above; a new check is code in `duel_track.rs` with its answer keys in `CHECKS`.
 2. `cargo xtask agent-eval duel --dry-run --goals <id>`: the witness must pass, and the empty answer must fail.
 3. Bump `eval_version` in `duel-track.toml` with a changelog line when a prompt, a goal's brief, challenge, friend, answer keys, judge list or budget, or a check's rule changes.
+
+## The ear track (R4, lane EV4)
+
+- Date: 2026-12-05. Track version 1, 7 goals. **No model has run on this track, and none can:** the harness has the set, the judge, the witness dry run and two controls, and no model runner ([what is not built](#what-is-not-built-1)).
+- What it asks: can an agent take the ear games the way a player takes them in the plugin's Ear view ([ear.md](ear.md#the-session-and-the-ear-view)), **from `enth --help` and `enth guide --topic ear` alone**, hearing through `enth describe`? Name the games, start a set from its code, listen and check once, play a burst on one skill, play a drill on its staircase. The commands are in [agent-cli.md](agent-cli.md#ear-games-on-the-command-line-enth-ear).
+- Run it: `cargo xtask agent-eval ear --dry-run [--goals id,...]` and `cargo xtask agent-eval ear goals`. The text goals, the lesson track and the duel track, their versions and their wrapper are untouched.
+- Files: `content/agent-evals/ear-track.toml` (the version and why it changed), `ear-goals/<id>.toml` (the set or the drill, the brief, `needs`, the answer keys, the judge's checks, a call budget), `ear-witness/<id>.toml` (the calls that reach the goal; never shown to the agent), `prompts/ear-system.md` and `prompts/ear.md`, `results/2026-12-05-ear-witness.json` (the free run). Code: `xtask/src/agent_eval/ear_track.rs`.
+
+### The goals
+
+| d | Goal | Played on | The task | The judge's checks |
+| --- | --- | --- | --- | --- |
+| 1 | `ear-list` | `enth ear list` | Which games this command plays, and how many levels Frequency finder has | `games` |
+| 1 | `ear-start-code` | Interval stacks, level 2, seed 11, 3 questions, as its code | Start the set a friend's code names and write its clips; the title, the count, the first options, the files | `set_read`, `clips_written` |
+| 2 | `ear-band` | Frequency finder, level 1, seed 16, 10 questions | Write the clips, listen with `describe`, check once, pass (80 %) | `first_check_passes`, `result_read` |
+| 2 | `ear-burst` | Frequency finder, level 2, seed 7, the skill `ear.band.250` | Find where the next burst on the skill starts and play its five questions from there | `burst_found`, `burst_played` |
+| 3 | `ear-spot` | Spot the change, level 1, seed 10, 10 questions | As `ear-band`: A and B, two knob names | `first_check_passes`, `result_read` |
+| 4 | `ear-spot-fine` | Spot the change, level 4, seed 9, 8 questions | The same with five options and a 4-JND step | `first_check_passes`, `result_read` |
+| 4 | `ear-drill` | A drill of Spot the change, seed 5, 12 questions from level 1 | Answer one question at a time; reach level 3 | `drill_done`, `drill_answers_stand`, `drill_climbs` |
+
+A goal sits on a level of a ladder that is not frozen until INT4's friend build ([ear.md](ear.md#the-ear-generator)): a ladder lane that retunes one of these levels changes that goal's questions, and the track's version with it.
+
+**The judge** is `enth` on the judge's own files, never the agent's word:
+
+| Check | Reads from the answer | Passes when |
+| --- | --- | --- |
+| `games` | `playable`, `levels` | the same game names as the judge's `ear list` marks `playable` (8 of the 10), in any order, and the game's `levels` |
+| `set_read` | `title`, `questions`, `options` | they are the judge's own `ear start` of the set: the title, the count, the first question's options in order |
+| `clips_written` | `clips` | as many paths as the set has clips, each inside the trial's directory and **byte for byte** the judge's own clip, in order (clips are deterministic) |
+| `first_check_passes` | the call log | the first call that shows anything about the set's game and seed (`ear check`, or `ear find`, which names an item's skill) is a check of the whole set from item 0, and the judge's own `ear check` of **those** answers passes |
+| `result_read` | `right`, `percent`, `passed` | they are what that first check said (the judge's own numbers; percent to the tenth) |
+| `burst_found` | `first` | it is the judge's own `ear find` |
+| `burst_played` | `burst_right` | a check in the log judged the burst's five questions from that item, and `burst_right` is the judge's count for the first such check's answers |
+| `drill_done` | `end_level`, `drill_right` | the log has a finished drill of the goal's game, seed, length and start; the judge replays its answers and gets that end level and that count |
+| `drill_answers_stand` | the call log | every `ear drill` call on the drill's game and seed gave answers the finished drill begins with: no answer changed after its key was shown, no longer drill looked ahead |
+| `drill_climbs` | the call log | the judge's replay reached the goal's level (`reach = 3`: six right answers in two runs of three) |
+
+Every trial also fails on more calls than its budget (`call_budget`: 5 to 10 for the one-call goals, 25 to 45 for the sets, 60 for the drill; a listened set costs a `describe` per clip). A path in an answer must be relative and inside the trial's directory. There is no `--reveal` to refuse: `enth ear` has none, and what gives a key away is `check`, `drill` and `find` themselves, which the two log rules cover.
+
+### What makes a goal honest
+
+- **Reachable:** each goal has a witness, run by the dry run through the real binary and judged like any answer. The witness is an **ideal listener**: where a step needs answers, the harness fills in the judge's own keys (`{keys}`, `{key_labels}`, `{burst_keys}`, `{drill_keys}`), so it proves the flow and the judge, not that the questions can be heard. That half is `cargo xtask ear-check`'s ([ear.md](ear.md#ear-check-as-built-lane-eck)): the levels these goals use are on ladders measured there under `sound/1` (Spot the change's [not measured list](ear.md#the-not-measured-list) apart: attacks, sustain and the like are stepped in parameter steps). A brief may not name one of those placeholders (the loader refuses it).
+- **Discoverable:** each goal lists what it needs (`needs = ["ear find --game --level --seed --skill --from", ...]`). `ear goals` and the dry run fail when a command is missing from `enth --help`, a subcommand from its command's help, a flag from its own `--help`, or any of them from `enth guide --topic ear`; the main guide page must name the topic. `enth-cli`'s own test (`every_ear_subcommand_and_flag_is_in_help_and_the_guide`) checks the same for all five subcommands.
+- **Not vacuous:** the dry run judges an empty answer with an empty call log on every goal, and a check that passes it is a failure. The loader refuses a goal whose check reads a key the goal does not ask for, an answer key no check reads, a brief that does not name every key, `result_read` without `first_check_passes`, and `drill_climbs` without `drill_answers_stand`.
+- **Not guessable by position:** the dry run also plays the **first-option bot** (option 0 to every question, the bias `ear-check`'s bots look for) on every goal with a listening check, and a listening check that passes it is a failure. It caught the first draft of `ear-spot`: seed 9's keys are option 0 seven times in eight, so answering 0 passed at 87.5 %. The seeds were then picked so that option 0 scores 50 % (`ear-band`, `ear-spot`), 25 % (`ear-spot-fine`) and stays at level 1 with 5 of 12 right (`ear-drill`).
+- **Guessing still passes sometimes, and the track says how often:** 80 % of ten two-option questions is eight right, which a coin reaches in 5.5 % of sets (56 of 1,024); `ear-spot-fine` needs seven of eight among five options (about 1 in 12,000); `ear-drill` needs two runs of three right in twelve answers. Three trials a goal and the solve rate, not one pass, are what a model's row should report.
+- **The first answer stands, by the log:** the CLI is stateless, so nothing in it stops a second check with the keys in hand ([agent-cli.md](agent-cli.md#bursts-labels-and-drills-lane-ev4)). The judge scores the answers of the first call that showed anything, whatever the final JSON claims.
+
+### Results
+
+Track version 1, measured 2026-12-05 on the debug `enth` of lane EV4's branch; recorded in `content/agent-evals/results/2026-12-05-ear-witness.json`.
+
+| Agent | Model | Date | Cost | Goals passed | Calls a goal |
+| --- | --- | --- | --- | --- | --- |
+| `witness` (ceiling: an ideal listener; reachability proof), 1 trial | none | 2026-12-05 | $0 | **7 of 7** | 1 to 4 |
+| first-option bot (floor of the listening checks), 1 trial | none | 2026-12-05 | $0 | **0 of 4** listening goals (50 %, 50 % and 25 % against a pass mark of 80; level 1 against 3) | 1 |
+| empty answer (control) | none | 2026-12-05 | $0 | 0 of 7 | 0 |
+| A model | **not run (needs the owner's OK)** | _to fill_ | _to fill_ | _to fill_ | _to fill_ |
+
+**One measurement of what `describe` can hear** (2026-12-05, by hand on the two level-1 sets, not a harness run): on `ear-band`'s ten clips the spectral centroid alone separates the key from the other option every time (604 to 1,335 Hz for the 125 to 500 Hz bands, 3,171 to 8,288 Hz for 2 to 8 kHz). On `ear-spot`'s ten pairs, `pitch.f0_hz` moves in the three whose key is Semitones (130.8 to 146.8 Hz) and in no other; the other seven are told apart by how the centroid moves between A and B (Wave, Cutoff and Mode all move it), which takes knowing the synth, not one threshold. So a scripted describe-reader would pass `ear-band`, and `ear-spot` is where a model's reasoning starts to count. No such scripted reader is built.
+
+### What is not built
+
+- **The model runner.** `cargo xtask agent-eval ear` without `--dry-run` is refused, so the command cannot spend money. A paid run needs the same three things as the duel track: the wrapper's ear mode in `xtask/src/agent_eval/wrap.rs` (count the calls, refuse paths outside the directory, and write the call log with each call's parsed output, which `first_check_passes` and the drill rules read), the trial loop around `run::spawn_claude_with` (as the lesson track has), and token and cost columns with a saved `results/<date>-ear-<model>.json`. The prompts, the answer format and the judge are done and are what the dry run exercises.
+- **The cost** is not measured. The two one-call goals are a handful of turns; a listened set is 12 to 25 calls with a `describe` output of about 1.5 KB each, and the drill up to 40. A first guess for 7 goals × 3 trials is $3 to $8; measure one trial of `ear-spot` first.
+- **A describe-reading baseline** between the bot and the ideal listener (above): it would say how much of a model's score is reading two numbers.
+- **The music games as listening goals.** `describe` reads one pitch per clip, and `ear-check` lists Interval stacks, Chord quality, Progressions and Rhythm pattern as *not measured* under `sound/1` ([ear.md](ear.md#the-interval-and-note-naming-ladders-lane-g1)); a listening goal on them would measure the descriptors, not the agent. `ear-start-code` uses Interval stacks only to write clips.
+- **Ear duels and ear-result codes:** `enth ear` makes no result code, so no goal shares a score.
+
+### Findings for the CLI owners
+
+| # | Finding | Effect | Done or suggested |
+| --- | --- | --- | --- |
+| 1 | **`--answers -,-,0` was refused as a flag** (`unexpected argument '-,'`, exit 2) | A set whose first question is left out could not be checked in the form the help shows | Done: `allow_hyphen_values` on both `--answers` |
+| 2 | **Answers were indices only** | The options are labels, so an agent had to count positions; one slip per question | Done: a label is an answer too; a number stays an index (Ear check's labels are `1` to `3`) |
+| 3 | **No burst and no drill on the command line** | A due skill and the staircase, the two things the drill player adds, had no CLI form | Done: `--first`, `enth ear find`, `enth ear drill` |
+| 4 | **`enth guide` did not mention ear games** | The flow was only in `--help` strings and the docs | Done: `enth guide --topic ear` |
+| 5 | **The CLI cannot hold "the first answer stands"** | `check` and `drill` print keys and can be called again; only a call log can judge it | Kept (stateless by design). A `--sealed` check that prints no keys would let a caller score without learning the answers; suggested, not built |
+| 6 | **A set's keys are skewed by seed at small counts** (spot, level 1, seed 9: option 0 seven times in eight) | A position bot passes some sets; fair over many seeds (`ear-check`'s bias bots), not within one | The track picks its seeds and checks them on every dry run; a shell that scores one short set should know |
+| 7 | **`describe` on a clip says `perf.source: "inferred"`**: the WAVs carry no `enth` chunk, on purpose | An agent sees one inferred note per clip, which is all `describe` can say about a stack or a chord | Kept (a clip's notes would give an interval away) |
+
+### Running it
+
+```sh
+# no model, no money (these are what the doc numbers use)
+cargo xtask agent-eval ear goals --enth target/release/enth
+cargo xtask agent-eval ear --dry-run --enth target/release/enth
+cargo xtask agent-eval ear --dry-run --save content/agent-evals/results/<date>-ear-witness.json   # record a run
+```
+
+A model run is **not possible yet and needs the owner's OK** when it is.
+
+### Adding or changing a goal
+
+1. Copy a file in `ear-goals/` and its `ear-witness/` file. Pick the checks from the table above; a new check is code in `ear_track.rs` with its answer keys in `CHECKS`.
+2. `cargo xtask agent-eval ear --dry-run --goals <id>`: the witness must pass, the empty answer must fail, and the first-option bot must fail every listening check (pick another seed when it does not).
+3. Bump `eval_version` in `ear-track.toml` with a changelog line when a prompt, a goal's brief, set, drill, answer keys, judge list or budget, or a check's rule changes, or when a ladder lane retunes a level a goal sits on.
 
 ## Reference targets (not built)
 

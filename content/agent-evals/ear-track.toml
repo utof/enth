@@ -1,0 +1,11 @@
+# The agent ear track (lane EV4, docs/agent-evals.md "The ear track"): an agent takes the ear games through `enth ear`,
+# listening with `enth describe`, the way a player takes them in the plugin's Ear view. `cargo xtask agent-eval ear`.
+# `eval_version` changes whenever a prompt, a goal's brief, set, drill, answer keys, judge list or budget, or a judge
+# check's rule changes: results from different versions are not comparable. It is not the text goals' version
+# (`eval.toml`), the lesson track's (`lesson-track.toml`) or the duel track's (`duel-track.toml`), which this track
+# leaves alone. A ladder lane that retunes a level a goal sits on changes that goal's questions: bump it then too.
+schema = "enth.agent-eval-ear-set/1"
+eval_version = 1
+changelog = [
+  "1 (2026-12-05, R4 lane EV4): seven goals on `enth ear` (docs/ear.md, docs/agent-cli.md): name the games this command plays, start a set from its code and write its clips, hear a Frequency finder set and a Spot the change set at two levels (listen with `enth describe`, check once), play a burst on one skill, and play a drill on its staircase. The judge is `enth` (`ear list`, `start`, `check`, `find`, `drill`) and the call log: the first answer stands. The witness is an ideal listener (the harness fills in the judge's own keys); the controls are an empty answer and the first-option bot. No model has run and the track has no model runner.",
+]

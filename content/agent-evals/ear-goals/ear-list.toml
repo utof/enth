@@ -1,0 +1,20 @@
+schema = "enth.agent-eval-ear/1"
+id = "ear-list"
+added = "2026-12-05"
+difficulty = 1
+tags = ["ear", "list"]
+brief = """
+Which ear games can `enth ear` play on this computer, and how many levels does the game `{game}` have?
+
+Answer keys: `playable`, the list of the short names (`key`) of the games this command plays; `levels`, how many levels `{game}` has."""
+needs = ["ear list"]
+answer = ["playable", "levels"]
+judge = ["games"]
+rationale = "The first call of the Ear view's flow: what there is to play. Two games are listed and not played here (Dial it in is a Recreate round, Tap back is answered by tapping), so the list of all ten is the wrong answer; the level count is read off the same call."
+budget = { calls = 5, turns = 10, usd = 0.25 }
+
+[set]
+game = "band"
+level = 1
+seed = 1
+count = 1
