@@ -149,6 +149,7 @@ fn harness(patch: Patch, size: Vec2, render: bool) -> Harness<'static, App> {
                     progress: Arc::new(Progress::new()),
                     today: 20_500,
                     matched: None,
+                    confusable: Vec::new(),
                 },
             );
             app.editor
