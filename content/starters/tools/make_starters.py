@@ -411,7 +411,7 @@ def bent_bass():
         route("macro4", "filter1.cutoff", depth("filter1.cutoff", 380, 1520)),
         route("velocity", "filter1.cutoff", depth("filter1.cutoff", 380, 537)),
     ]
-    return patch(
+    p = patch(
         "Bent Bass", "A bass for bends and scoops: a saw over a sine sub, its edge driven above 140 Hz and darkened "
         "above 2.4 kHz so it sits under a voice.",
         ["bass"],
@@ -426,6 +426,10 @@ def bent_bass():
         ending(width={"crossover": 120, "high_width": 100}, reverb={"wet": -30, "low_cut": 300},
                delay={"mix": 0, "duck": 15}),
     )
+    # Lane BND (ADR-0009 B): the bass proposes an octave of pitch bend, for scoops and drops with the wheel; the
+    # plugin takes it on a preset load (the Starters tab) or `enth rpp apply`. No render reads it.
+    p["bend_range"] = 12
+    return p
 
 
 # ---------------------------------------------------------------------------------------------------------------

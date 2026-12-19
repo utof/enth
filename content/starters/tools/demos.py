@@ -1,8 +1,9 @@
 """Demo performances (enth.perf/1) for the starters: python3 demos.py [OUTDIR] (default: content/starters). Lane PST.
 
 Each is a short phrase with pitch bends, macro moves and (sung lead, choir pad) pressure and timbre curves. Bends use
-the plugin's default range of 2 semitones, so a plugin instance at its default plays the same; per-note `pitch`
-curves (CLAP note expressions in the plugin) carry the larger slides."""
+the plugin's default range of 2 semitones, so a plugin instance at its default plays the same, except the bent bass's,
+read at the 12 its patch proposes (lane BND: what an instance that loaded it plays); per-note `pitch` curves (CLAP
+note expressions in the plugin) carry the larger slides."""
 import json, os, sys
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -69,15 +70,16 @@ DEMOS = {
         + [{"control": "modwheel", "time_s": 5.0, "value": 0.0}]
         + ramp("macro2", [(0, 0.45), (2.0, 0.45), (4.0, 0.75), (7.0, 0.35)]),
     },
-    # A bass line with scoops into notes (2-semitone bends at the default range), Edge pushed in the gap between
-    # phrases and eased under the (imagined) singer, and a one-octave drop on the last note (a per-note pitch curve).
+    # A bass line with scoops into notes (2-semitone bends), Edge pushed in the gap between phrases and eased under
+    # the (imagined) singer, and a one-octave drop on the last note (a per-note pitch curve). The bends are read at
+    # +-12, the range the patch proposes (lane BND), so the demo is what an instance that loaded it plays.
     "bent-bass": {
         "dur_s": 8.0,
         "notes": [n("E1", 0.0, 0.45, 110), n("E1", 0.5, 0.95, 90), n("G1", 1.0, 1.7, 105), n("A1", 2.0, 2.45, 100),
                   n("E1", 2.5, 3.4, 112), n("D2", 4.0, 4.45, 100), n("B1", 4.5, 4.95, 96), n("A1", 5.0, 5.45, 100),
                   n("E1", 6.0, 7.6, 115, pitch=curve([(6.0, 0), (7.0, 0), (7.6, -1200)], "cents"))],
         "bend": curve([(0, -200), (0.1, 0), (0.99, 0), (1.0, -200), (1.12, 0), (2.49, 0), (2.5, -200), (2.62, 0),
-                       (3.99, 0), (4.0, -200), (4.1, 0)], "cents"), "bend_range": 2,
+                       (3.99, 0), (4.0, -200), (4.1, 0)], "cents"), "bend_range": 12,
         "controls": ramp("macro1", [(0, 0.2), (3.4, 0.2), (3.7, 0.8), (4.0, 0.25)])
         + ramp("macro3", [(0, 0.3), (5.5, 0.3), (6.0, 0.0)]),
     },
