@@ -608,7 +608,7 @@ fn stale_check(
         &scope,
         "check-fresh-when-nothing-changed",
         code == 0
-            && same["schema"] == "enth.rpp-check/2"
+            && same["schema"] == "enth.rpp-check/3"
             && same["all_fresh"] == true
             && same["clips"].as_array().is_some_and(|c| {
                 c.len() == 2

@@ -22,7 +22,8 @@
 //!
 //! **Output:** `enth.spectrum-cycle/1`. **Errors:** exit 2 `bad_start` (`--cycle` reads the whole file), `bad_frame`,
 //! `bad_into`; exit 3 the decoder's `unknown_format`, `bad_file`, `sample_rate`, `no_audio`, and `bad_cycle` (fewer
-//! than 4 samples, or a frame past the file's end); exit 4 `silent_window` (the cycle is DC or silence); exit 5
+//! than 4 samples, a frame past the file's end, or, without `--frame-length`, a file longer than
+//! [`MAX_SINGLE_CYCLE`] samples: D1 of the fourth review); exit 4 `silent_window` (the cycle is DC or silence); exit 5
 //! `file_not_found`.
 
 use enth_dsp::util::math::{atan2, cos, log10, sin};
@@ -48,6 +49,10 @@ pub const ABOVE_LIMIT: f64 = 0.01;
 pub const CREST_LIMIT_DB: f64 = 3.0;
 /// The shortest period read, in samples.
 const MIN_PERIOD: usize = 4;
+/// The longest file read as one period without `--frame-length`, in samples (after any decimation): 4096 is an
+/// 11.7 Hz period at 48 kHz, below every pitch a cycle is made for; a longer file is a frame set or a recording (D1
+/// of the fourth review).
+pub const MAX_SINGLE_CYCLE: usize = 4096;
 
 /// One period, mono, and where it came from.
 struct Period {
@@ -100,6 +105,22 @@ fn read_period(args: &Args) -> Result<Period, CliError> {
     let mut notes: Vec<String> = d.notes();
     let dec = d.decimation.max(1) as usize;
     let frame_length = match args.frame_length {
+        // D1: a wavetable of 256 frames read as one 12 s "period" gave a confident list and the wrong reason.
+        None if samples > MAX_SINGLE_CYCLE => {
+            let whole = samples * dec;
+            return Err(error::invalid(
+                "bad_cycle",
+                format!(
+                    "{shown} holds {whole} samples: longer than one cycle of any pitch ({MAX_SINGLE_CYCLE} samples is {:.1} Hz at {} Hz), so it is not read as one period without --frame-length",
+                    f64::from(d.sample_rate) / MAX_SINGLE_CYCLE as f64,
+                    d.sample_rate
+                ),
+                format!(
+                    "a frame set (a wavetable) needs --frame-length (--frame-length 2048 for most wavetable files) and --frame N; to read the whole file as one period anyway, give --frame-length {whole}"
+                ),
+            )
+            .in_file(&shown));
+        }
         None => samples,
         Some(n) if dec > 1 && n % dec != 0 => {
             return Err(error::invalid(

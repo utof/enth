@@ -124,7 +124,8 @@ never on the audio thread; the state the host saves carries the entry like any o
 
 A single-cycle wave is one period, so everything it is fits in 24 harmonic levels as long as it is band-limited and
 its shape does not depend on its phases. `enth spectrum FILE --cycle` (or `--frame-length N --frame K|last` for one
-frame of a wavetable file) reads the period by an exact DFT and prints the list a `spectrum` or `pad` profile takes
+frame of a wavetable file, which `--frame-length` must name: a file of more than 4096 samples is refused without it)
+reads the period by an exact DFT and prints the list a `spectrum` or `pad` profile takes
 (`--into spectrum1.a`, `pad1.b`), or with `--partials` the first 16 as a `partials` or `modal` bank, with the op that
 sets it ([agent-cli.md](agent-cli.md#a-spectrum-from-a-sound-enth-spectrum)). The patch then holds parameters only:
 nothing to embed, nothing to go missing.
