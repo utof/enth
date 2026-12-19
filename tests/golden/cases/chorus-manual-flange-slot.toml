@@ -1,0 +1,27 @@
+description = "Lane AUT: the slot twin of `chorus-manual-flange`, which CLI = plugin cannot play (it automates an engine address). The same patch with `chorus1.depth` to slot 1 (`slots`), the same notes and the same automation; the plugin plays it as the host's moves of those slots (`[automation]` in `crates/enth-plugin/tests/cli-equal.profile.toml`, whose normalised values give these plain values exactly; xtask's host_render test checks both files against `chorus-manual-flange`). No host value gives every original value exactly, so the twin automates to the nearest plain value a slot reaches: chorus1.depth at 0.6 s is 60.000004 (the original's 60.0). What the automation exercises is in `chorus-manual-flange`'s description."
+sample_rate = 48000
+seconds = 1.5
+
+[source]
+kind = "patch"
+notes = [{ key = 45, velocity = 1.0, on_s = 0.0, off_s = 1.3 }]
+
+automation = [
+    { time_s = 0.6, addr = "chorus1.depth", value = 60.000004 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1", polyphony = 8 }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } },
+    { id = "lfo1", kind = "lfo", params = { shape = "triangle", rate = 0.7, scope = "global" } },
+]
+fx = [{ id = "chorus1", kind = "chorus", params = { mode = "flanger", rate = 0.3, depth = 0, delay = 3, feedback = 55 } }]
+routes = [
+    { src = "lfo1", dst = "chorus1.delay", depth = 45.0 },
+]
+slots = { 1 = "chorus1.depth" }

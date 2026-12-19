@@ -405,7 +405,7 @@ pub fn engine_hash(sample_rate: u32, channels: u16, samples: &[f32]) -> String {
 /// [differs]                             # known to differ, under investigation: rendered, reported, not failing
 /// pad-choir = "differs from frame 0: 96000 of 192000 samples, largest 0.03"
 /// [automation]                          # host parameter events standing in for a case's automation
-/// engine-chord = "Slot 1=0.3@0.4003, Slot 2=0.9@0.5"
+/// svf-cutoff-jump-slot = "Slot 1=0.8257070779800415@0.2503"   # its patch binds slot 1 to the automated address
 /// ```
 #[derive(Clone, Debug, Default)]
 pub struct Profile {

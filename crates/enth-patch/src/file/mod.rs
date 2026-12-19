@@ -120,8 +120,9 @@ pub struct PatchFile {
     /// Macros 1–8, in order.
     #[serde(default)]
     pub macros: Vec<MacroFile>,
-    /// Assigned automation slots: 1-based slot number → address text.
-    #[serde(default)]
+    /// Assigned automation slots: 1-based slot number → address text. The keys are read as text or as numbers
+    /// ([`slot_numbers`]).
+    #[serde(default, deserialize_with = "slot_numbers")]
     pub slots: BTreeMap<u8, String>,
     /// The pitch-bend range the patch proposes (lane BND, ADR-0009 B; `Patch::bend_range`): whole semitones 0 to 96,
     /// written as a whole number (`"bend_range": 12`); **absent** when it proposes none, so a patch without one
@@ -309,6 +310,70 @@ impl Params {
     }
 }
 
+/// Reads `slots`, whose keys are slot numbers written as text (`"7"`, as JSON writes every key).
+///
+/// serde's own `u8` key only reads them from a format that parses a key as a number when asked for one, as
+/// `serde_json` and `toml`'s text reader do. Inside a buffered value (a TOML golden case's `[source.patch]`, read inside
+/// the case's internally tagged `source`) the key is plain text and the `u8` key refuses it, so a golden case could not
+/// bind a slot (lane AUT, 2026-12-20). Here the key is read as it comes, text or number, and the text must be a JSON
+/// integer from 0 to 255 (no sign, no leading zero, no fraction), what `serde_json` accepted before: a JSON file reads
+/// exactly as it did. Each number is checked against the slots (1–64) when the file becomes a patch. A repeated key
+/// keeps the last address, as before.
+fn slot_numbers<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<u8, String>, D::Error> {
+    struct SlotNumber(u8);
+
+    impl<'de> Deserialize<'de> for SlotNumber {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct Visitor;
+            impl serde::de::Visitor<'_> for Visitor {
+                type Value = SlotNumber;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("a slot number")
+                }
+                fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<SlotNumber, E> {
+                    u8::try_from(v)
+                        .map(SlotNumber)
+                        .map_err(|_| E::invalid_value(serde::de::Unexpected::Unsigned(v), &self))
+                }
+                fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<SlotNumber, E> {
+                    u8::try_from(v)
+                        .map(SlotNumber)
+                        .map_err(|_| E::invalid_value(serde::de::Unexpected::Signed(v), &self))
+                }
+                fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<SlotNumber, E> {
+                    let integer =
+                        v == "0" || (v.bytes().all(|b| b.is_ascii_digit()) && !v.starts_with('0'));
+                    v.parse::<u8>()
+                        .ok()
+                        .filter(|_| integer)
+                        .map(SlotNumber)
+                        .ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(v), &self))
+                }
+            }
+            d.deserialize_any(Visitor)
+        }
+    }
+
+    struct Slots;
+    impl<'de> serde::de::Visitor<'de> for Slots {
+        type Value = BTreeMap<u8, String>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an object of slot numbers and addresses")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((SlotNumber(n), addr)) = map.next_entry::<SlotNumber, String>()? {
+                out.insert(n, addr);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_map(Slots)
+}
+
 impl Serialize for Params {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
@@ -367,6 +432,39 @@ mod tests {
       "macros": [ { "value": 0.5, "name": "Brightness" } ],
       "slots": { "7": "filter1.cutoff", "12": "master.level" }
     }"#;
+
+    /// Lane AUT: a patch inside an internally tagged enum (how a golden case holds its `[source.patch]`) is read through
+    /// serde's buffer, where a slot key is plain text; serde's `u8` key refused it ("invalid type: string \"1\",
+    /// expected u8"), so no golden case could bind a slot. JSON keys keep their old rules.
+    #[test]
+    fn slot_numbers_read_inside_a_tagged_enum_and_keep_their_json_rules() {
+        #[derive(Deserialize)]
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        enum Source {
+            Patch { patch: Box<PatchFile> },
+        }
+        let text = r#"{ "kind": "patch", "patch": { "schema": 1, "slots": { "1": "osc1.level", "12": "master.level" } } }"#;
+        let Source::Patch { patch } = serde_json::from_str(text).unwrap();
+        assert_eq!(patch.slots.keys().copied().collect::<Vec<_>>(), [1, 12]);
+        let slots = |keys: &str| {
+            serde_json::from_str::<PatchFile>(&format!(r#"{{ "schema": 1, "slots": {keys} }}"#))
+        };
+        assert_eq!(
+            slots(r#"{ "7": "a", "0": "b", "255": "c" }"#)
+                .unwrap()
+                .slots
+                .len(),
+            3
+        );
+        assert_eq!(
+            slots(r#"{ "7": "a", "7": "b" }"#).unwrap().slots[&7],
+            "b",
+            "the last of a repeated key"
+        );
+        for bad in ["07", "+7", "-1", "256", "7.0", " 7", "", "x"] {
+            assert!(slots(&format!(r#"{{ "{bad}": "a" }}"#)).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn the_documented_shape_parses_and_keeps_order() {
