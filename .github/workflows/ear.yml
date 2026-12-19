@@ -17,27 +17,11 @@ name: ear
 # keeps it warm.
 
 on:
+  # Pull requests run only ci.yml (lane GTW, 2026-12-20): with the 20-job cap of the account, one crate-touching PR
+  # started 20 to 24 jobs and the next PR waited up to 10 minutes for runners. This check runs after the merge, on main.
   push:
     branches: [main]
-    paths:  # the same paths as pull_request: only what can change an ear game runs it
-      - "crates/enth-music/**"
-      - "crates/enth-challenge/**"
-      - "crates/enth-learn/**"
-      - "crates/enth-analysis/**"
-      - "crates/enth-render/**"
-      - "crates/enth-engine/**"
-      - "crates/enth-patch/**"
-      - "crates/enth-params/**"
-      - "crates/enth-dsp/**"
-      - "tools/lesson/**"
-      - "xtask/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".cargo/config.toml"
-      - ".github/workflows/ear.yml"
-  pull_request:
-    paths:
+    paths:  # only what can change an ear game runs it
       - "crates/enth-music/**"
       - "crates/enth-challenge/**"
       - "crates/enth-learn/**"
@@ -58,10 +42,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
