@@ -41,7 +41,9 @@
 --     without `base` (an older action's) counts its `fingerprint` as the base after `export` or `apply`; after
 --     `undone` or `changed` it says no base, and apply refuses it: export again.
 --     `not_loaded` (lane FXA; event `not_loaded` after an apply or a watch): the instance holds a patch its plugin
---     could not load and plays its init patch instead. The plugin's saved state says so (its `enth` field's
+--     could not load and plays its init patch instead, or (code `experimental_refused`, lane FXC) a patch a Recreate
+--     round or a lesson open in it refused, and the round's or the lesson's own patch plays. The plugin's saved state
+--     says so (its `enth` field's
 --     `patch_unloaded`: {"code","error","hint","engine","kinds"}, the plugin build's engine version and how many module
 --     kinds it knows), and the record carries that object. `null` when the patch loaded.
 -- Apply refuses when the instance's fingerprint is not the record's `base` (the sound was changed in REAPER since the
@@ -433,7 +435,8 @@ function M.chunk(track, fx, format)
 end
 
 -- The `patch_unloaded` object of the instance's `enth` field (lane FXA, review F2): the plugin could not load the
--- patch it holds and plays its init patch. A table {code, error, hint, engine, kinds, json} or nil.
+-- patch it holds and plays its init patch, or a round or a lesson refused it (`M.refused_in_round`). A table {code,
+-- error, hint, engine, kinds, json} or nil.
 local function unloaded_of(enth)
   if enth == "" then return nil end
   local ok, vs, ve = pcall(member, enth, 1, "patch_unloaded")
@@ -449,6 +452,13 @@ local function unloaded_of(enth)
       engine = text("engine") or "?", kinds = ka and tonumber(obj:sub(ka, kb - 1)) or nil, json = obj }
   end)
   return ok2 and u or { code = "?", error = "?", hint = "", engine = "?", json = obj }
+end
+
+-- Whether `unloaded` (a `patch_unloaded` table) is a host load a Recreate round or a lesson open in the instance
+-- refused (lane FXC's `experimental_refused`: the patch holds an experimental module): then the round's or the lesson's
+-- own patch plays, not the init patch (`enth rpp` says the same of a saved project, crates/enth-cli/src/rpp.rs).
+function M.refused_in_round(unloaded)
+  return unloaded ~= nil and unloaded.code == "experimental_refused"
 end
 
 -- The state REAPER handed out (`M.chunk`), decoded: the chunk's parts, the patch text and its fingerprint over
@@ -674,7 +684,8 @@ function M.apply_from(dir, track, fx, force)
 end
 
 -- After `apply_from`: true, the new fingerprint, whether the plugin kept the file's text, and (lane FXA, review F2)
--- the plugin's `patch_unloaded` object when it could not load the patch (it plays its init patch: Edit > Undo), once
+-- the plugin's `patch_unloaded` object when it did not load the patch (it plays its init patch, or a round's or a
+-- lesson's own patch with `experimental_refused`: Edit > Undo), once
 -- the plugin holds a patch other than the one it had; the record and the patch file are brought up to date. false
 -- while not yet.
 function M.finish_apply(track, fx, applied)
