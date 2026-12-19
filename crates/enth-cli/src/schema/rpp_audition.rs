@@ -1,4 +1,4 @@
-//! **Owner: lane CAP** (2026-12-14). `enth rpp audition` (`enth.rpp-audition/3`): a passage of a REAPER project
+//! **Owner: lane CAP** (2026-12-14). `enth rpp audition` (`enth.rpp-audition/4`): a passage of a REAPER project
 //! rendered by REAPER itself (its command-line render of copies of the project) with the project's patch and with
 //! candidates, as the synth alone, its track or the mix, handed to `enth audition` as aligned, labelled clips. Small
 //! on purpose: what changed, the window, the levels and gains, and where the clips are; the audio stays in files.
@@ -7,22 +7,24 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::audition::LevelOut;
-use super::handoff::RppInstanceOut;
+use super::handoff::{RppInstanceOut, RppMidiOut, RppUnloadedOut};
 use super::types::ChangeOut;
 
-/// `enth.rpp-audition/3`: the project's patch and candidates, rendered by REAPER over one window, as clips. Version 3
-/// (lane ENV, 2026-12-15) adds `time0_s` and `played`; `enth rpp check` still reads version 2 records (without them).
+/// `enth.rpp-audition/4`: the project's patch and candidates, rendered by REAPER over one window, as clips. Version 3
+/// (lane ENV, 2026-12-15) adds `time0_s` and `played`; version 4 (lane FXE, 2026-12-19, A3 of the fourth review)
+/// records the instance's MIDI settings (`instance.midi`, left out at the defaults, so a version 3 record, which never
+/// has it, cannot be told from one at the defaults). `enth rpp check` still reads version 2 and 3 records.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RppAuditionOut {
-    /// `enth.rpp-audition/3`.
+    /// `enth.rpp-audition/4`.
     pub schema: String,
     /// The project read. It is never written: every render is of a copy.
     pub project: String,
     /// The project's bytes were the same after the renders as before. False only when something else (REAPER, the
     /// owner) saved it meanwhile: the clips are then of the project as it was read.
     pub project_unchanged: bool,
-    /// The instance whose patch is swapped.
+    /// The instance whose patch is swapped, with its bypass and MIDI settings at the audition.
     pub instance: RppInstanceOut,
     /// The span asked for (project seconds).
     pub span: HostSpanOut,
@@ -174,11 +176,13 @@ pub struct PlayedOut {
     /// Its end.
     pub to_s: f64,
     /// `fnv1a64:` of what plays there: the instance's envelopes (identifier, active, range, automation items, and the
-    /// points that set its values in the window: the last before it, those inside, the first after; not their
-    /// selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,
-    /// length, loop, mute, offset, rate, takes, events; not selection, editor views or GUIDs), those sends and tracks'
-    /// mutes, and the tempo. Audio items, other tracks' effects and envelopes, pooled automation items' contents are
-    /// not in it.
+    /// points that set its values in the window: the last before it, those inside, the first after, with their bezier
+    /// tension; not their selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,
+    /// length, loop, mute, offset, rate, takes, events, a pooled item's with its pool's; not selection, editor views or
+    /// GUIDs), those sends and tracks' mutes, and the tempo (the tempo envelope's points with their tension); each
+    /// automation item on the instance's envelopes (where it sits and plays, its pool's points), REAPER's parameter
+    /// modulation and MIDI learn on its parameters, and the FX before it in its chain. Audio items and other tracks'
+    /// effects and envelopes are not in it.
     pub fingerprint: String,
     /// The instance's envelopes counted.
     pub envelopes: usize,
@@ -207,15 +211,15 @@ pub struct HostPerfOut {
     pub patch_fingerprint: Option<String>,
 }
 
-/// `enth.rpp-check/2` (lane EXC, 2026-12-15; version 2 lane ENV): whether an audition's clips still stand for the
-/// project, clip by clip. A clip is stale when what it rendered is not what would be rendered now: its patch (the
-/// project's for the baseline, the candidate file's for a candidate, with the automated values left out as the
-/// fingerprint does), the performance (by its fingerprint, or by what the project plays the instance: `played_now`)
-/// or the span.
+/// `enth.rpp-check/3` (lane EXC, 2026-12-15; version 2 lane ENV; version 3 lane FXE, 2026-12-19): whether an
+/// audition's clips still stand for the project, clip by clip. A clip is stale when what it rendered is not what would
+/// be rendered now: its patch (the project's for the baseline, the candidate file's for a candidate, with the automated
+/// values left out as the fingerprint does), the instance's bypass or MIDI settings (version 3), the performance (by
+/// its fingerprint, or by what the project plays the instance: `played_now`) or the span.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RppCheckOut {
-    /// `enth.rpp-check/2`.
+    /// `enth.rpp-check/3`.
     pub schema: String,
     /// The audition record read (`rpp-audition.json`).
     pub audition: String,
@@ -260,6 +264,24 @@ pub struct CheckPatchNowOut {
     /// For `exchange` after an apply: the label of the audition's patch that the instance holds now, when it is one of
     /// them.
     pub applied: Option<String>,
+    /// For `project`: the instance's bypass and MIDI settings now (version 3, lane FXE); null with `exchange` (the
+    /// record has none) or when the project no longer holds the instance.
+    pub instance: Option<CheckInstanceOut>,
+}
+
+/// The instance's settings outside its patch that change what a clip holds (lane FXE, A3 of the fourth review).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckInstanceOut {
+    /// Bypassed in REAPER (its clips are silent).
+    pub bypassed: bool,
+    /// Offline in REAPER (its clips are silent).
+    pub offline: bool,
+    /// Its MIDI input settings when they are not the defaults (a bend of ±2 semitones, MPE off), else null.
+    pub midi: Option<RppMidiOut>,
+    /// The plugin's flag in the saved state that it could not load the instance's patch (it played its init patch
+    /// when the project was saved), or null: with it, every clip is `patch_changed`.
+    pub patch_unloaded: Option<RppUnloadedOut>,
 }
 
 /// One clip's verdict.
@@ -275,13 +297,16 @@ pub struct CheckClipOut {
     /// `fresh` (nothing checked changed) or `stale`.
     pub state: String,
     /// Why it is stale: `patch_changed` (the instance's patch, for the baseline; the candidate file, for a candidate),
+    /// `instance_changed` (version 3: the instance was bypassed or offline at the audition and is not now, or the
+    /// reverse, or its MIDI settings changed: its bend range or MPE layout; `patch_now.instance` and a note say which),
     /// `performance_changed` (the performance given now has another fingerprint, or the project plays the instance
-    /// something else over the window: `played_now`), `span_changed` (the performance now covers another span than the clips),
-    /// `instance_missing` (the project has no such instance now).
+    /// something else over the window: `played_now`), `span_changed` (the performance now covers another span than the
+    /// clips), `instance_missing` (the project has no such instance now).
     pub why: Vec<String>,
     /// What could not be checked: `performance` (none recorded at the audition, or none given now), `span` (a
     /// performance file has no span), `played` (what the project plays was not compared: a version 2 record, or the
-    /// patch now from the exchange record).
+    /// patch now from the exchange record), `instance` (the instance's bypass and MIDI settings were not compared: the
+    /// patch now from the exchange record), `midi` (its MIDI settings were not compared: a record before version 4).
     pub unchecked: Vec<String>,
     /// Its patch is the instance's patch now (the baseline before any edit, or the candidate applied since).
     pub is_patch_now: bool,

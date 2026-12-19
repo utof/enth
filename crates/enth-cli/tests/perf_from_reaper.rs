@@ -276,6 +276,71 @@ fn items_clip_their_notes_and_chase_bends_to_their_start() {
     assert!(codes(&t).contains(&"before_item"));
 }
 
+/// C2 (fourth review, 2026-12-15): a bend left by an item that ended before the window is not carried into it.
+/// REAPER chases controllers at a playback or render start only from the items playing there (the in-item chase above),
+/// and the plugin centres every channel when the transport starts, so the clips start at rest; the receipt says what
+/// was left behind (`not_chased`). An item still playing at the window's start is chased as before.
+#[test]
+fn a_bend_left_by_an_item_that_ended_before_the_window_is_not_carried() {
+    let s = Scratch::new("from_reaper_ended_item");
+    let first = |end: f64| {
+        item(
+            1,
+            0.0,
+            end,
+            &[
+                note(0.1, true, 0, 48, 100),
+                json!({ "t": 0.4, "m": [0xE0, 0, 96] }),
+                note(0.6, false, 0, 48, 0),
+            ],
+        )
+    };
+    let second = item(
+        2,
+        1.5,
+        3.0,
+        &[note(1.6, true, 0, 60, 100), note(2.5, false, 0, 60, 0)],
+    );
+    // Item 1 (0-0.8 s) bends up a semitone and ends there, never centred; item 2 plays in the span (1-3 s).
+    let cap = base(
+        &[track(
+            1,
+            "synth",
+            &[fx(0, "CLAPi: enth (enth)")],
+            &[first(0.8), second.clone()],
+        )],
+        &[],
+        &[],
+    );
+    let (t, _) = capture(&s, "ended.json", &cap, &[]);
+    assert_eq!(t.window.start_s, 1.0);
+    assert_eq!(t.at_span_start.bend[0].cents, 0.0, "{:?}", t.at_span_start);
+    let left = t
+        .unrepresented
+        .iter()
+        .find(|u| u.what == "not_chased")
+        .unwrap_or_else(|| panic!("{:?}", t.unrepresented));
+    assert!(left.detail.contains("item 1"), "{}", left.detail);
+    // Item 1 still playing at the window's start (to 1.2 s): its bend is chased into the window.
+    let cap = base(
+        &[track(
+            1,
+            "synth",
+            &[fx(0, "CLAPi: enth (enth)")],
+            &[first(1.2), second],
+        )],
+        &[],
+        &[],
+    );
+    let (t, _) = capture(&s, "playing.json", &cap, &[]);
+    assert!(
+        (t.at_span_start.bend[0].cents - 100.0).abs() < 0.02,
+        "{:?}",
+        t.at_span_start
+    );
+    assert!(!codes(&t).contains(&"not_chased"));
+}
+
 #[test]
 fn an_envelope_point_moves_the_performances_fingerprint_and_not_the_patchs() {
     let s = Scratch::new("from_reaper_fingerprints");

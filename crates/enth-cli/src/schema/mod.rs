@@ -144,13 +144,16 @@ pub mod ids {
     /// `enth rpp apply` (lane PRF; /2 as `rpp-list/2`).
     pub const RPP_APPLY: &str = "enth.rpp-apply/2";
     /// `enth rpp audition` (lane CAP; /2, lane EXC: the instance as `rpp-list/2`; /3, lane ENV: `time0_s` and
-    /// `played`).
-    pub const RPP_AUDITION: &str = "enth.rpp-audition/3";
+    /// `played`; /4, lane FXE: the instance's MIDI settings are recorded, its `midi` left out meaning the defaults).
+    pub const RPP_AUDITION: &str = "enth.rpp-audition/4";
+    /// The audition records before lane FXE (they recorded no MIDI settings), which `enth rpp check` still reads.
+    pub const RPP_AUDITION_3: &str = "enth.rpp-audition/3";
     /// The audition records before lane ENV, which `enth rpp check` still reads.
     pub const RPP_AUDITION_2: &str = "enth.rpp-audition/2";
-    /// `enth rpp check` (lane EXC; /2, lane ENV: `played_now`): whether an audition's clips still stand for the
+    /// `enth rpp check` (lane EXC; /2, lane ENV: `played_now`; /3, lane FXE: `instance_changed`, the `unchecked`
+    /// values `instance` and `midi`, and `patch_now.instance`): whether an audition's clips still stand for the
     /// project.
-    pub const RPP_CHECK: &str = "enth.rpp-check/2";
+    pub const RPP_CHECK: &str = "enth.rpp-check/3";
     /// `enth rpp automate` (lane ENV): a performance's macro moves written as the instance's envelopes.
     pub const RPP_AUTOMATE: &str = "enth.rpp-automate/1";
     /// `enth rpp scripts`: the REAPER scripts written into a folder.

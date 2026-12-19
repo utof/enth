@@ -119,7 +119,7 @@ fn renders_copies_and_leaves_the_project_alone() {
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
     let r: RppAuditionOut = serde_json::from_value(json(&o)).unwrap();
-    assert_eq!(r.schema, "enth.rpp-audition/3");
+    assert_eq!(r.schema, "enth.rpp-audition/4");
     assert!(r.project_unchanged);
     assert_eq!(std::fs::read(&song).unwrap(), before);
     assert_eq!(left_beside(&s), Vec::<String>::new());
@@ -779,7 +779,7 @@ fn check_says_which_clips_are_stale_and_why() {
         let o = run(&a);
         assert_eq!(o.code, 0, "{}", o.stdout);
         let c: RppCheckOut = serde_json::from_value(json(&o)).unwrap();
-        assert_eq!(c.schema, "enth.rpp-check/2");
+        assert_eq!(c.schema, "enth.rpp-check/3");
         c
     };
     let whys = |c: &RppCheckOut| -> Vec<(String, Vec<String>, bool)> {
@@ -1225,7 +1225,7 @@ fn check_sees_what_the_project_plays_without_a_capture() {
     assert!(
         c.clips
             .iter()
-            .all(|x| x.unchecked == ["performance", "played"])
+            .all(|x| x.unchecked == ["performance", "played", "midi"])
     );
     assert!(c.notes.iter().any(|n| n.contains("enth.rpp-audition/2")));
 
@@ -1419,4 +1419,326 @@ fn check_notes_say_whether_the_playing_was_checked() {
         "{}",
         c.hint
     );
+}
+
+/// `text` with the `enth` field (the instance state outside the patch) of instance `guid`'s CLAP state set to `enth`:
+/// the state's JSON written again with it (the patch text kept), in 128-character lines.
+fn with_enth(text: &str, guid: &str, enth: &str) -> String {
+    let insts = rpp::instances(text).unwrap();
+    let inst = insts
+        .iter()
+        .find(|i| i.fx_guid.as_deref() == Some(guid))
+        .unwrap();
+    let (first, end) = inst.state_lines();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut bytes = Vec::new();
+    for l in &lines[first..end] {
+        bytes.extend(rpp::base64_decode(l.trim()).unwrap());
+    }
+    let len = usize::try_from(u64::from_le_bytes(bytes[..8].try_into().unwrap())).unwrap();
+    let mut v: serde_json::Value = serde_json::from_slice(&bytes[8..8 + len]).unwrap();
+    v["fields"]["enth"] = enth.into();
+    let json = serde_json::to_vec(&v).unwrap();
+    let mut stream = (json.len() as u64).to_le_bytes().to_vec();
+    stream.extend(&json);
+    stream.extend(&bytes[8 + len..]);
+    let indent = &lines[first][..lines[first].len() - lines[first].trim_start().len()];
+    let mut new = String::new();
+    for c in stream.chunks(96) {
+        new.push_str(indent);
+        new.push_str(&rpp::base64_encode(c));
+        new.push_str("\r\n");
+    }
+    format!("{}{new}{}", lines[..first].concat(), lines[end..].concat())
+}
+
+/// The `enth` field the plugin saves with the defaults, and with a `midi` object.
+const ENTH_DEFAULT: &str = r#"{"schema":"enth.plugin-state/1","monitor":{"fx_bypass":false},"ui":{"layout":"lanes","scale_percent":100,"advanced":false}}"#;
+
+fn enth_midi(midi: &str) -> String {
+    format!(
+        r#"{{"schema":"enth.plugin-state/1","monitor":{{"fx_bypass":false}},"ui":{{"layout":"lanes","scale_percent":100,"advanced":false}},"midi":{midi}}}"#
+    )
+}
+
+/// A3 (fourth review, 2026-12-15): the instance's bend range, MPE mode and bypass are part of what the clips played,
+/// so `rpp check` from the saved project calls the clips stale (`instance_changed`) when one of them changed since
+/// the audition, and says which.
+#[test]
+fn check_sees_the_instances_bend_range_mpe_and_bypass() {
+    let s = Scratch::new("rpp-audition-instance");
+    std::fs::create_dir_all(s.path("song")).unwrap();
+    let song = s.path("song/song.rpp");
+    let bass = "{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}";
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/data/reaper-7.82-song.rpp",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let text = with_enth(&text, bass, ENTH_DEFAULT);
+    std::fs::write(&song, &text).unwrap();
+    let template = stand_in(&wav(&s));
+    let out = s.path("clips");
+    let o = run(&[
+        "rpp",
+        "audition",
+        &song,
+        "--fx",
+        bass,
+        "--sources",
+        "mix",
+        "--start",
+        "1.5",
+        "--end",
+        "6",
+        "--reaper-command",
+        &template,
+        "--out",
+        &out,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let check = |project: &str| -> RppCheckOut {
+        let o = run(&["rpp", "check", &out, "--project", project]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        serde_json::from_value(json(&o)).unwrap()
+    };
+    assert!(check(&song).all_fresh);
+    let bypass = "      BYPASS 0 0 0\r\n      <CLAP \"CLAPi: enth (enth)\" dev.enth.synth \"\"\r\n";
+    // The first enth on a track is the bass (FX 0 of track 2).
+    assert!(text.find(bypass).unwrap() < text.find(bass).unwrap());
+    for (what, changed) in [
+        (
+            "a bend range of 12",
+            with_enth(&text, bass, &enth_midi(r#"{"bend_range":12}"#)),
+        ),
+        (
+            "MPE on",
+            with_enth(
+                &text,
+                bass,
+                &enth_midi(r#"{"bend_range":2,"mpe":{"lower":15,"upper":0}}"#),
+            ),
+        ),
+        (
+            "bypassed",
+            text.replacen(
+                bypass,
+                &bypass.replacen("BYPASS 0 0 0", "BYPASS 1 0 0", 1),
+                1,
+            ),
+        ),
+    ] {
+        let moved = s.write("song/moved.rpp", &changed);
+        let c = check(&moved);
+        assert_eq!(c.stale, c.clips.len(), "{what}: {c:?}");
+        assert!(
+            c.clips.iter().all(|x| x.why == ["instance_changed"]),
+            "{what}: {:?}",
+            c.clips
+        );
+        assert!(
+            c.notes
+                .iter()
+                .any(|n| n.contains("changed outside its patch")),
+            "{what}: {:?}",
+            c.notes
+        );
+        let now = c.patch_now.instance.unwrap();
+        match what {
+            "bypassed" => assert!(now.bypassed && now.midi.is_none()),
+            "MPE on" => assert_eq!(now.midi.unwrap().mpe.unwrap().lower, 15),
+            _ => assert_eq!(now.midi.unwrap().bend_range, 12),
+        }
+    }
+    // The list shows the settings, and leaves them out at the defaults.
+    let o = run(&["rpp", "list", &s.path("song/moved.rpp")]);
+    let listed = json(&o);
+    let range_12 = s.write(
+        "song/range.rpp",
+        &with_enth(&text, bass, &enth_midi(r#"{"bend_range":12}"#)),
+    );
+    let o12 = run(&["rpp", "list", &range_12]);
+    let bass_of = |v: &serde_json::Value| -> serde_json::Value {
+        v["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["fx_guid"] == bass)
+            .unwrap()
+            .clone()
+    };
+    assert!(bass_of(&listed).get("midi").is_none());
+    assert_eq!(
+        bass_of(&json(&o12))["midi"],
+        serde_json::json!({"bend_range": 12})
+    );
+    // A version 3 record recorded no MIDI settings: they are not compared (unchecked `midi`), the bypass still is.
+    let record = std::path::Path::new(&out).join("rpp-audition.json");
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+    v["schema"] = "enth.rpp-audition/3".into();
+    std::fs::write(&record, v.to_string()).unwrap();
+    let c = check(&range_12);
+    assert!(c.all_fresh, "{c:?}");
+    assert!(
+        c.clips
+            .iter()
+            .all(|x| x.unchecked.contains(&"midi".to_owned()))
+    );
+    assert!(
+        c.notes
+            .iter()
+            .any(|n| n.contains("did not record the instance's MIDI settings"))
+    );
+}
+
+/// The `enth` field the plugin saves while the stored patch did not load (lane FXA), with `code`.
+fn enth_unloaded(code: &str) -> String {
+    format!(
+        r#"{{"schema":"enth.plugin-state/1","monitor":{{"fx_bypass":false}},"ui":{{"layout":"lanes","scale_percent":100,"advanced":false}},"patch_unloaded":{{"code":"{code}","error":"modules[3].kind: unknown kind","hint":"a newer patch needs a newer enth","engine":"0.9.0","kinds":31}}}}"#
+    )
+}
+
+/// The `enth` string of instance `guid` in `text`.
+fn enth_of(text: &str, guid: &str) -> String {
+    let insts = rpp::instances(text).unwrap();
+    let inst = insts
+        .iter()
+        .find(|i| i.fx_guid.as_deref() == Some(guid))
+        .unwrap();
+    let (first, end) = inst.state_lines();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut bytes = Vec::new();
+    for l in &lines[first..end] {
+        bytes.extend(rpp::base64_decode(l.trim()).unwrap());
+    }
+    let len = usize::try_from(u64::from_le_bytes(bytes[..8].try_into().unwrap())).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&bytes[8..8 + len]).unwrap();
+    v["fields"]["enth"].as_str().unwrap().to_owned()
+}
+
+/// The plugin's flag that the stored patch did not load (lane FXA; lane FXC's `experimental_refused`): `rpp list`
+/// shows it, `rpp check` makes every clip `patch_changed` and says what played, and `rpp apply` drops it from the copy
+/// it writes, the rest of the `enth` field kept byte for byte (lane FXE).
+#[test]
+fn the_unloaded_flag_is_shown_checked_and_dropped_by_apply() {
+    let s = Scratch::new("rpp-audition-unloaded");
+    std::fs::create_dir_all(s.path("song")).unwrap();
+    let song = s.path("song/song.rpp");
+    let bass = "{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}";
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/data/reaper-7.82-song.rpp",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let text = with_enth(&text, bass, ENTH_DEFAULT);
+    std::fs::write(&song, &text).unwrap();
+    let out = s.path("clips");
+    let o = run(&[
+        "rpp",
+        "audition",
+        &song,
+        "--fx",
+        bass,
+        "--sources",
+        "mix",
+        "--start",
+        "1.5",
+        "--end",
+        "6",
+        "--reaper-command",
+        &stand_in(&wav(&s)),
+        "--out",
+        &out,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let bass_of = |v: &serde_json::Value| -> serde_json::Value {
+        v["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["fx_guid"] == bass)
+            .unwrap()
+            .clone()
+    };
+    let o = run(&["rpp", "list", &song]);
+    assert!(bass_of(&json(&o)).get("patch_unloaded").is_none());
+
+    for code in ["unknown_kind", "experimental_refused"] {
+        let flagged_text = with_enth(&text, bass, &enth_unloaded(code));
+        let flagged = s.write("song/flagged.rpp", &flagged_text);
+        // Listed, with a note in words.
+        let o = run(&["rpp", "list", &flagged]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        let flag = &bass_of(&json(&o))["patch_unloaded"];
+        assert_eq!(flag["code"], code);
+        assert_eq!(flag["kinds"], 31);
+        let played = if code == "experimental_refused" {
+            "the round's or the lesson's own patch"
+        } else {
+            "played its init patch"
+        };
+        assert!(o.stderr.contains(played), "{code}: {}", o.stderr);
+        // Checked: no clip is what the instance played.
+        let o = run(&["rpp", "check", &out, "--project", &flagged]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        let c: RppCheckOut = serde_json::from_value(json(&o)).unwrap();
+        assert!(
+            c.clips
+                .iter()
+                .all(|x| x.why == ["patch_changed"] && !x.is_patch_now),
+            "{code}: {:?}",
+            c.clips
+        );
+        let now = c.patch_now.instance.unwrap();
+        assert_eq!(now.patch_unloaded.unwrap().code, code);
+        assert!(
+            c.notes.iter().any(|n| n.contains(played)),
+            "{code}: {:?}",
+            c.notes
+        );
+        // Applied: the copy holds the patch and no flag; the rest of the `enth` field is as it was.
+        let patch = s.path("bass.patch.json");
+        let o = run(&[
+            "rpp",
+            "export",
+            &flagged,
+            "--fx",
+            bass,
+            "--out",
+            &patch,
+            "--overwrite",
+        ]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        let fp = json(&o)["fingerprint"].as_str().unwrap().to_owned();
+        let copy = s.path("song/applied.rpp");
+        let o = run(&[
+            "rpp",
+            "apply",
+            &flagged,
+            &patch,
+            "--fx",
+            bass,
+            "--fingerprint",
+            &fp,
+            "--out",
+            &copy,
+            "--overwrite",
+        ]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        let applied = json(&o);
+        assert!(applied["instance"].get("patch_unloaded").is_none());
+        assert!(
+            applied["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n.as_str().unwrap().contains("drops that flag")),
+            "{applied}"
+        );
+        let written = std::fs::read_to_string(&copy).unwrap();
+        assert_eq!(enth_of(&written, bass), ENTH_DEFAULT);
+        let o = run(&["rpp", "list", &copy]);
+        assert!(bass_of(&json(&o)).get("patch_unloaded").is_none());
+    }
 }

@@ -14,6 +14,10 @@
 //!
 //! A route with a **via** (lane VIA, ADR-0009) adds `((depth / 100) · source) · via`: its swing is the product of the
 //! two sources' swings (the lowest and highest of the four products of their ends), and a bypassed via silences it.
+//! A via that is the route's own source (allowed) adds `depth · s · s`, never below 0: its swing runs from 0 (or the
+//! nearer end's square, when the swing does not cross 0) to the larger end's square, and the combined range takes such
+//! a source at its ends and where the sum turns inside its swing (E1 of the fourth review, lane FXE: the corners alone
+//! gave a bipolar source a -1..1 swing the engine never plays, and missed the sum's lowest point).
 
 use std::collections::BTreeSet;
 
@@ -74,12 +78,32 @@ fn route_on(p: &Patch, r: &Route) -> bool {
     source_on(p, &r.src) && p.via_of(r).is_none_or(|v| source_on(p, v))
 }
 
+/// The lowest and highest of `s · s` for `s` from `lo` to `hi`: 0 when the swing crosses 0, else the nearer end's.
+fn squared(lo: f32, hi: f32) -> (f32, f32) {
+    let (a, b) = (lo * lo, hi * hi);
+    let bottom = if lo < 0.0 && hi > 0.0 { 0.0 } else { a.min(b) };
+    (bottom, a.max(b))
+}
+
 /// The ends of route `r`'s factor (its source, times its via when it has one) and the swing in words.
 fn route_ends(p: &Patch, r: &Route) -> (f32, f32, String) {
     let (lo, hi, swing) = ends(p, &r.src);
     let Some(via) = p.via_of(r) else {
         return (lo, hi, swing);
     };
+    if *via == r.src {
+        // E1: `s · s`, not a product of two independent swings.
+        let (a, b) = squared(lo, hi);
+        return (
+            a,
+            b,
+            format!(
+                "{} ({} {swing} times itself, the via: never below 0)",
+                range_text(a, b),
+                r.src
+            ),
+        );
+    }
     let (c, d, via_swing) = ends(p, via);
     let corners = [lo * c, lo * d, hi * c, hi * d];
     let (a, b) = (
@@ -252,24 +276,87 @@ fn reach<'p>(p: &'p Patch, dst: &ParamAddr) -> Option<Reach<'p, 'p>> {
             (lo, hi)
         })
         .collect();
+    // E1: a source that is its own via in some term (`s · s`) is taken at its ends, at 0 when its swing crosses 0, and
+    // where the sum turns along it (the vertex of the quadratic it makes with the others held); every other source
+    // is linear in each term, so its ends are where the sum is lowest and highest.
+    let squared: Vec<bool> = (0..sources.len())
+        .map(|j| index.iter().any(|&(i, v)| i == j && v == Some(j)))
+        .collect();
+    let sum = |x: &[f32]| {
+        let mut n = n0;
+        for (r, &(i, v)) in terms.iter().zip(&index) {
+            let t = r.depth / 100.0 * x[i];
+            n += match v {
+                Some(v) => t * x[v],
+                None => t,
+            };
+        }
+        n
+    };
+    // Where the sum turns along source `j`, the others at `x`: `a s² + b s` with `a` the depth of its `s · s` terms.
+    let vertex = |x: &[f32], j: usize| -> Option<f32> {
+        let (mut a, mut b) = (0.0f32, 0.0f32);
+        for (r, &(i, v)) in terms.iter().zip(&index) {
+            let d = r.depth / 100.0;
+            match v {
+                Some(v) if i == j && v == j => a += d,
+                Some(v) if i == j => b += d * x[v],
+                Some(v) if v == j => b += d * x[i],
+                None if i == j => b += d,
+                _ => {}
+            }
+        }
+        (a != 0.0).then(|| -b / (2.0 * a))
+    };
+    let picks: Vec<Vec<f32>> = swings
+        .iter()
+        .zip(&squared)
+        .map(|(&(lo, hi), &sq)| {
+            if sq && lo < 0.0 && hi > 0.0 {
+                vec![lo, hi, 0.0]
+            } else {
+                vec![lo, hi]
+            }
+        })
+        .collect();
     let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
     if sources.len() <= MAX_CORNERS {
-        // Every corner: each source at one end, the sum made as the engine makes it.
-        let at = |corner: u32, i: usize| {
-            let (lo, hi) = swings[i];
-            if corner >> i & 1 == 1 { hi } else { lo }
-        };
-        for corner in 0u32..1 << sources.len() {
-            let mut n = n0;
-            for (r, &(i, v)) in terms.iter().zip(&index) {
-                let x = r.depth / 100.0 * at(corner, i);
-                n += match v {
-                    Some(v) => x * at(corner, v),
-                    None => x,
-                };
+        // Every pick of every source, the sum made as the engine makes it.
+        let mut at = vec![0usize; sources.len()];
+        let mut x: Vec<f32> = vec![0.0; sources.len()];
+        loop {
+            for (k, &i) in at.iter().enumerate() {
+                x[k] = picks[k][i];
             }
+            let n = sum(&x);
             low = low.min(n);
             high = high.max(n);
+            for j in (0..sources.len()).filter(|&j| squared[j]) {
+                let (lo, hi) = swings[j];
+                if let Some(s) = vertex(&x, j).filter(|s| *s > lo && *s < hi) {
+                    let mut y = x.clone();
+                    y[j] = s;
+                    let n = sum(&y);
+                    low = low.min(n);
+                    high = high.max(n);
+                }
+            }
+            // The next pick, the first source fastest.
+            let mut k = 0;
+            loop {
+                if k == at.len() {
+                    break;
+                }
+                at[k] += 1;
+                if at[k] < picks[k].len() {
+                    break;
+                }
+                at[k] = 0;
+                k += 1;
+            }
+            if k == at.len() {
+                break;
+            }
         }
     } else {
         let (mut l, mut h) = (n0, n0);
@@ -578,6 +665,74 @@ mod tests {
         let out = route(&off, the_route(&off, "env2 -> formant1.f1"));
         assert_eq!((out.from, out.to), (None, None));
         assert!(out.note.unwrap().contains("formant1 is bypassed"));
+    }
+
+    /// E1 (fourth review, 2026-12-15): a route whose via is its own source adds `depth · s · s`, never negative: its
+    /// swing and its ends are the engine's (a bipolar square LFO at ±1 gives 1 at both ends), and with a second route
+    /// on the destination the combined range holds what the engine plays, its interior minimum included.
+    #[test]
+    fn a_via_that_is_its_own_source_squares_it() {
+        let p = patch(&format!(
+            r#"[{FORMANT}, {{"add": "lfo", "id": "lfo1", "params": {{"shape": "square", "rate": "20Hz"}}}},
+                {{"route": "lfo1 -> formant1.f1", "depth": "-30%", "via": "lfo1"}}]"#
+        ));
+        let r = the_route(&p, "lfo1 -> formant1.f1");
+        let a = alone(&p, r).unwrap();
+        let got = played(&p, "formant1.f1", 60, 1.0, 0.3);
+        // A square LFO at -1 or 1: the engine plays the base less 30 % of the range, never more than the base.
+        assert!(
+            lowest(&got) >= a.from.min(a.to) && highest(&got) <= a.from.max(a.to),
+            "{}..{} outside {}..{}",
+            lowest(&got),
+            highest(&got),
+            a.from,
+            a.to
+        );
+        assert_eq!(lowest(&got).to_bits(), a.to.to_bits(), "the far end");
+        let out = route(&p, r);
+        assert_eq!(
+            out.from.as_deref(),
+            Some("300Hz"),
+            "at lfo1 = 0 it adds nothing"
+        );
+        assert_eq!(
+            out.swing.as_deref(),
+            Some("0..1 (lfo1 -1..1 times itself, the via: never below 0)")
+        );
+        // What the op says it does: never "the other way".
+        let via =
+            wire::resolve_str(&p, r#"[{"via": "lfo1 -> formant1.f1", "to": "lfo1"}]"#).unwrap();
+        let means = super::super::common::changes(&p, &via)[0]
+            .means
+            .clone()
+            .unwrap();
+        assert!(means.starts_with("scaled by lfo1 itself"), "{means}");
+        assert!(!means.contains("the other way"), "{means}");
+        // With a second route on f1 (the envelope): 0.2 s² + 0.1 e is lowest inside the LFO's swing (s = 0), which
+        // no corner (s at -1 or 1) reaches.
+        let q = patch(&format!(
+            r#"[{FORMANT}, {{"add": "lfo", "id": "lfo1", "params": {{"rate": "3Hz"}}}},
+                {{"route": "lfo1 -> formant1.f1", "depth": "20%", "via": "lfo1"}},
+                {{"route": "env2 -> formant1.f1", "depth": "10%"}}]"#
+        ));
+        let dst: ParamAddr = "formant1.f1".parse().unwrap();
+        let reach = reach(&q, &dst).unwrap();
+        let got = played(&q, "formant1.f1", 60, 1.0, 1.0);
+        let (low, high) = (
+            value_at(reach.spec, reach.low),
+            value_at(reach.spec, reach.high),
+        );
+        assert!(
+            got.iter().all(|v| (low..=high).contains(v)),
+            "{low}..{high} misses {}..{}",
+            lowest(&got),
+            highest(&got)
+        );
+        assert_eq!(
+            reach.low.to_bits(),
+            reach.spec.to_norm(reach.base).to_bits(),
+            "the base: the LFO at 0 and the envelope at 0"
+        );
     }
 
     #[test]

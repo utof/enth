@@ -517,7 +517,8 @@ pub struct UnrepresentedOut {
     /// A short code: `fx_before`, `fx_after`, `source_fx`, `take_fx`, `audio_receive`, `audio_send`, `muted_send`,
     /// `midi_bus`, `tempo_change`, `dropped_events`, `slot_automation`, `param_automation`, `inactive_envelope`,
     /// `driven_param`, `macro_renamed`, `macro_changed`, `instance_bypassed`, `instance_offline`, `instance_wet`, `track_muted`,
-    /// `released_before`, `curve_approximated`, `duplicate_route`, `before_item`, `ignores_tempo`, `bend_ignored`.
+    /// `released_before`, `curve_approximated`, `duplicate_route`, `before_item`, `ignores_tempo`, `bend_ignored`,
+    /// `not_chased`.
     pub what: String,
     /// What it is, in words.
     pub detail: String,

@@ -20,7 +20,9 @@
 //!   commands that write refuse such an instance.
 //! - nice-plug's JSON is `{"version":…,"params":{…},"fields":{"enth":"…","patch":"…"}}`; `patch` is exactly
 //!   `Patch::to_json()`, and the patch wins when the plugin loads (docs/session.md), so the host values in `params`
-//!   can stay as they are.
+//!   can stay as they are. `enth` is the plugin's own state (`enth.plugin-state/1`, `enth-session`'s `state.rs`):
+//!   [`Instance::midi`] is read from its `midi` object as the plugin reads it (A3 of the fourth review, lane FXE),
+//!   and [`Instance::patch_unloaded`] from the flag a save writes while the stored patch did not load (lane FXA).
 //!
 //! **The fingerprint** of an instance (scheme 2, lane EXC, 2026-12-15) is `fp2:` and 16 lower-case hex digits: FNV-1a 64
 //! (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`) of the UTF-8 bytes of its `patch` field with the value of
@@ -35,7 +37,8 @@
 //! the whole text; its fingerprints are refused as another scheme ([`fingerprint_scheme`]), never compared.
 //!
 //! **Writing** ([`write_patch`]) replaces only the instance's state lines: inside the state JSON only the `patch`
-//! string (the rest of the JSON byte for byte), the length before it, and for VST3 the size in REAPER's header; the
+//! string (the rest of the JSON byte for byte, but for a `patch_unloaded` flag in the `enth` string, which goes: lane
+//! FXE), the length before it, and for VST3 the size in REAPER's header; the
 //! controller's state, the indentation and the line endings stay. The new lines are 128 characters, as REAPER writes.
 
 use std::fmt;
@@ -100,16 +103,185 @@ pub struct Instance {
     pub driven: Vec<usize>,
     /// The `patch` field: the plugin's `Patch::to_json()`.
     pub patch: String,
+    /// Its MIDI input settings (the `enth` field's `midi`): what a bend means and its MPE layout.
+    pub midi: Midi,
+    /// The `enth` field's `patch_unloaded` flag (lane FXA, review F2): the plugin that saved this state could not
+    /// load the stored patch and played its init patch. `None` when the patch loaded (the flag is absent then).
+    pub patch_unloaded: Option<Unloaded>,
     /// Where its state is in the file.
     span: Span,
     /// Where its block, `FXID` line and envelopes are in the file (lane ENV).
     tail: Tail,
 }
 
+/// An instance's MIDI input settings, from the `enth` field of its state (lane PB's `midi.bend_range`, lane MPE's
+/// `midi.mpe`), read as the plugin reads them (`enth-session`'s `MidiState`): leniently (a `midi` object this cannot
+/// read is the defaults), the range at most 96, the MPE layout normalised as MPE's configuration messages leave it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Midi {
+    /// What a full MIDI bend means, in semitones (0 to 96; 2 when never set).
+    pub bend_range: u8,
+    /// MPE: the lower zone's member channels (0 to 15; 0 and `mpe_upper` 0: off).
+    pub mpe_lower: u8,
+    /// MPE: the upper zone's member channels (0 to 15).
+    pub mpe_upper: u8,
+}
+
+impl Midi {
+    /// The settings of an instance that never set any: ±2 semitones, MPE off.
+    pub const DEFAULT: Midi = Midi {
+        bend_range: 2,
+        mpe_lower: 0,
+        mpe_upper: 0,
+    };
+
+    /// The defaults (the plugin saves no `midi` object then).
+    pub fn is_default(self) -> bool {
+        self == Midi::DEFAULT
+    }
+
+    /// MPE is on (a zone has member channels).
+    pub fn mpe(self) -> bool {
+        self.mpe_lower > 0 || self.mpe_upper > 0
+    }
+
+    /// The settings the `enth` field's text holds.
+    pub fn of_state(enth: &str) -> Midi {
+        #[derive(serde::Deserialize)]
+        #[serde(default)]
+        struct Stored {
+            bend_range: u8,
+            mpe: Option<Zones>,
+        }
+        impl Default for Stored {
+            fn default() -> Self {
+                Stored {
+                    bend_range: Midi::DEFAULT.bend_range,
+                    mpe: None,
+                }
+            }
+        }
+        #[derive(Default, serde::Deserialize)]
+        #[serde(default)]
+        struct Zones {
+            lower: u8,
+            upper: u8,
+        }
+        let stored = serde_json::from_str::<serde_json::Value>(enth)
+            .ok()
+            .and_then(|v| v.get("midi").cloned())
+            .filter(|m| !m.is_null())
+            .and_then(|m| serde_json::from_value::<Stored>(m).ok())
+            .unwrap_or_default();
+        let zones = stored.mpe.unwrap_or_default();
+        let upper = zones.upper.min(15);
+        let mut lower = zones.lower.min(15);
+        if lower + upper > 14 && upper > 0 {
+            lower = 14u8.saturating_sub(upper);
+        }
+        Midi {
+            bend_range: stored.bend_range.min(96),
+            mpe_lower: lower,
+            mpe_upper: upper,
+        }
+    }
+}
+
+/// The plugin's flag that the stored patch did not load (`enth-session`'s `PatchUnloaded`), as saved: why, and
+/// which build could not read it. Mostly the init patch played instead; with the code `experimental_refused` (lane
+/// FXC) a Recreate round or a lesson refused it and its own patch played. Read leniently: a field this cannot read is empty (`kinds`: `None`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unloaded {
+    /// The decode error's code (`unknown_kind`, `bad_json`, …).
+    pub code: String,
+    /// Why, in the plugin's words.
+    pub error: String,
+    /// What to do about it, in the plugin's words.
+    pub hint: String,
+    /// The engine version of the build that saved it.
+    pub engine: String,
+    /// How many module kinds that build knows.
+    pub kinds: Option<usize>,
+}
+
+impl Unloaded {
+    /// A host load refused while a Recreate round or a lesson was open in the instance (lane FXC's
+    /// `experimental_refused`: the patch holds a hidden module kind): the round's or the lesson's own patch played,
+    /// not the init patch.
+    pub fn refused_in_round(&self) -> bool {
+        self.code == "experimental_refused"
+    }
+
+    /// The flag in the `enth` field's text, when it is there.
+    pub fn of_state(enth: &str) -> Option<Unloaded> {
+        let v: serde_json::Value = serde_json::from_str(enth).ok()?;
+        let flag = v.get("patch_unloaded").filter(|f| !f.is_null())?;
+        let text = |k: &str| {
+            flag.get(k)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_owned()
+        };
+        Some(Unloaded {
+            code: text("code"),
+            error: text("error"),
+            hint: text("hint"),
+            engine: text("engine"),
+            kinds: flag
+                .get("kinds")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|k| usize::try_from(k).ok()),
+        })
+    }
+}
+
+/// `text` (a JSON object) without its member `key`, the rest byte for byte; `None` when it has no such member.
+fn without_member(text: &str, key: &str) -> Option<String> {
+    let b = text.as_bytes();
+    let (vs, ve) = Scan::new(b, 0).member(&[key]).ok()??;
+    let ws = |c: u8| c.is_ascii_whitespace();
+    // Back from the value: `:`, the key in quotes, then the `,` or `{` before it.
+    let mut i = vs;
+    while i > 0 && ws(b[i - 1]) {
+        i -= 1;
+    }
+    i = i.checked_sub(1).filter(|&i| b[i] == b':')?;
+    while i > 0 && ws(b[i - 1]) {
+        i -= 1;
+    }
+    let quoted = format!("\"{key}\"");
+    let key_start = i.checked_sub(quoted.len())?;
+    if b[key_start..i] != *quoted.as_bytes() {
+        return None;
+    }
+    let mut j = key_start;
+    while j > 0 && ws(b[j - 1]) {
+        j -= 1;
+    }
+    match b.get(j.checked_sub(1)?)? {
+        // Not the first member: from its comma to the value's end.
+        b',' => Some(format!("{}{}", &text[..j - 1], &text[ve..])),
+        // The first: the member and the comma after it.
+        b'{' => {
+            let mut k = ve;
+            while k < b.len() && ws(b[k]) {
+                k += 1;
+            }
+            if b.get(k) == Some(&b',') {
+                k += 1;
+            }
+            Some(format!("{}{}", &text[..key_start], &text[k..]))
+        }
+        _ => None,
+    }
+}
+
 /// The lines (from 0) of an instance's block close, its `FXID` and its `<PARMENV` blocks (lane ENV, 2026-12-15:
 /// `enth rpp automate` writes envelopes there).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Tail {
+    /// The instance's own block's opening line (`<CLAP` / `<VST`).
+    open: usize,
     /// The `>` that closes the instance's own block (`<CLAP` / `<VST`).
     close: usize,
     /// The `FXID {…}` line after it.
@@ -132,6 +304,11 @@ impl Instance {
     /// The lines (from 0) its state's base64 takes in the file, `[first, end)`.
     pub fn state_lines(&self) -> (usize, usize) {
         (self.span.first, self.span.end)
+    }
+
+    /// The line (from 0) that opens its block (`<CLAP …` or `<VST …`).
+    pub fn block_open(&self) -> usize {
+        self.tail.open
     }
 
     /// The line (from 0) of the `>` that closes its block (`<CLAP …` or `<VST …`).
@@ -440,9 +617,11 @@ struct Pending {
     bypass: (bool, bool),
     /// For a CLAP instance: its `<STATE` lines.
     state_lines: Vec<usize>,
+    /// Its block's opening line.
+    open: usize,
 }
 
-const PLUGIN_TAGS: &[&str] = &[
+pub(crate) const PLUGIN_TAGS: &[&str] = &[
     "VST",
     "CLAP",
     "JS",
@@ -570,6 +749,7 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                                         .unwrap_or_default(),
                                     bypass,
                                     state_lines: Vec::new(),
+                                    open: n,
                                 });
                                 extra.push(Extra::default());
                                 Block::Enth(index, Vec::new())
@@ -797,6 +977,12 @@ fn read_instance(
     let (s, e) = patch_span(json).map_err(|m| err(first, format!("{what}: {m}")))?;
     let patch: String = serde_json::from_slice(&json[s..e])
         .map_err(|e| err(first, format!("{what}: its patch field does not read: {e}")))?;
+    // The plugin's own state (A3): absent or unreadable, it is the defaults, as the plugin takes it.
+    let enth = enth_span(json)
+        .ok()
+        .flatten()
+        .and_then(|(s, e)| serde_json::from_slice::<String>(&json[s..e]).ok())
+        .unwrap_or_default();
     Ok(Instance {
         format: p.format,
         chain: p.chain,
@@ -811,8 +997,11 @@ fn read_instance(
         envelopes: Vec::new(),
         driven: Vec::new(),
         patch,
+        midi: Midi::of_state(&enth),
+        patch_unloaded: Unloaded::of_state(&enth),
         span,
         tail: Tail {
+            open: p.open,
             close,
             ..Tail::default()
         },
@@ -855,6 +1044,16 @@ fn locate_json(format: Format, stream: &[u8]) -> Result<(&[u8], usize), String> 
         return Err("its state is not nice-plug's JSON".to_owned());
     }
     Ok((json, prefix))
+}
+
+/// The byte range of the `fields.enth` string (quotes included) in nice-plug's JSON, or `None` when it has none.
+fn enth_span(json: &[u8]) -> Result<Option<(usize, usize)>, String> {
+    let mut s = Scan { b: json, i: 0 };
+    let (fs, _) = s.member(&["fields"])?.ok_or("its state has no `fields`")?;
+    let mut inner = Scan { b: json, i: fs };
+    Ok(inner
+        .member(&["enth"])?
+        .filter(|(es, _)| json.get(*es) == Some(&b'"')))
 }
 
 /// The byte range of the `fields.patch` string (quotes included) in nice-plug's JSON.
@@ -1022,10 +1221,25 @@ pub fn write_patch(text: &str, inst: &Instance, patch: &str) -> Result<String, R
     let (json, prefix) = locate_json(inst.format, &stream).map_err(|m| at(&m))?;
     let (s, e) = patch_span(json).map_err(|m| at(&m))?;
     let literal = serde_json::to_string(patch).map_err(|e| at(&e.to_string()))?;
-    let mut new_json = Vec::with_capacity(json.len() + literal.len());
-    new_json.extend_from_slice(&json[..s]);
-    new_json.extend_from_slice(literal.as_bytes());
-    new_json.extend_from_slice(&json[e..]);
+    let mut edits = vec![(s, e, literal)];
+    // The plugin's flag that the stored patch did not load (lane FXA) goes: the copy holds a patch the plugin loads
+    // afresh, and a stale flag would tell a script reading the state that the new one failed too.
+    if let Some((es, ee)) = enth_span(json).map_err(|m| at(&m))?
+        && let Ok(enth) = serde_json::from_slice::<String>(&json[es..ee])
+        && let Some(without) = without_member(&enth, "patch_unloaded")
+    {
+        let literal = serde_json::to_string(&without).map_err(|e| at(&e.to_string()))?;
+        edits.push((es, ee, literal));
+    }
+    edits.sort_by_key(|(from, _, _)| *from);
+    let mut new_json = Vec::with_capacity(json.len() + edits[0].2.len());
+    let mut done = 0;
+    for (from, to, literal) in &edits {
+        new_json.extend_from_slice(&json[done..*from]);
+        new_json.extend_from_slice(literal.as_bytes());
+        done = *to;
+    }
+    new_json.extend_from_slice(&json[done..]);
     let rest = &stream[prefix + json.len()..];
     let mut new_stream = Vec::with_capacity(new_json.len() + rest.len() + 8);
     match inst.format {
@@ -1347,5 +1561,58 @@ mod tests {
         assert_eq!(p, r#"{"a":1}"#);
         assert!(patch_span(br#"{"fields":{"enth":"x"}}"#).is_err());
         assert!(patch_span(br#"{"patch":"top level is not it"}"#).is_err());
+    }
+
+    /// The plugin's flag that the stored patch did not load is read, and a member is cut out with the rest kept.
+    #[test]
+    fn the_unloaded_flag_is_read_and_a_member_cut_out() {
+        let flagged = r#"{"schema":"enth.plugin-state/1","ui":{"layout":"lanes"},"patch_unloaded":{"code":"unknown_kind","error":"modules[2].kind: unknown","hint":"a newer patch needs a newer enth","engine":"0.9.0","kinds":31}}"#;
+        let u = Unloaded::of_state(flagged).unwrap();
+        assert_eq!(
+            (u.code.as_str(), u.engine.as_str(), u.kinds),
+            ("unknown_kind", "0.9.0", Some(31))
+        );
+        assert_eq!(
+            Unloaded::of_state(r#"{"schema":"enth.plugin-state/1"}"#),
+            None
+        );
+        assert_eq!(Unloaded::of_state(r#"{"patch_unloaded":null}"#), None);
+        assert_eq!(
+            without_member(flagged, "patch_unloaded").as_deref(),
+            Some(r#"{"schema":"enth.plugin-state/1","ui":{"layout":"lanes"}}"#)
+        );
+        assert_eq!(without_member(r#"{"a":1}"#, "patch_unloaded"), None);
+        assert_eq!(
+            without_member(r#"{ "x" : [1] , "y":2}"#, "x").as_deref(),
+            Some(r#"{  "y":2}"#)
+        );
+        assert_eq!(
+            without_member(r#"{"y":2, "x" : {"z":"}"}}"#, "x").as_deref(),
+            Some(r#"{"y":2}"#)
+        );
+    }
+
+    /// A3 (fourth review): the MIDI settings are read as the plugin reads them (`enth-session`'s `MidiState`).
+    #[test]
+    fn midi_settings_read_as_the_plugin_reads_them() {
+        let m = |enth: &str| {
+            let m = Midi::of_state(enth);
+            (m.bend_range, m.mpe_lower, m.mpe_upper)
+        };
+        // No `midi` object, no state, or one this cannot read: the defaults.
+        assert_eq!(m(r#"{"schema":"enth.plugin-state/1"}"#), (2, 0, 0));
+        assert_eq!(m(""), (2, 0, 0));
+        assert_eq!(m(r#"{"midi":{"bend_range":"twelve"}}"#), (2, 0, 0));
+        assert_eq!(m(r#"{"midi":{"bend_range":300}}"#), (2, 0, 0));
+        assert!(Midi::of_state(r#"{"midi":null}"#).is_default());
+        // A range, at most 96; a missing range is 2.
+        assert_eq!(m(r#"{"midi":{"bend_range":12}}"#), (12, 0, 0));
+        assert_eq!(m(r#"{"midi":{"bend_range":200}}"#), (96, 0, 0));
+        assert_eq!(m(r#"{"midi":{"mpe":{"lower":15}}}"#), (2, 15, 0));
+        // Zones that overlap: the lower one shrinks, as MPE's configuration messages leave it.
+        assert_eq!(m(r#"{"midi":{"mpe":{"lower":15,"upper":2}}}"#), (2, 12, 2));
+        assert_eq!(m(r#"{"midi":{"mpe":{"lower":20,"upper":20}}}"#), (2, 0, 15));
+        let on = Midi::of_state(r#"{"midi":{"mpe":{"lower":15,"upper":0}}}"#);
+        assert!(on.mpe() && !on.is_default());
     }
 }
