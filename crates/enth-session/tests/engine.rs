@@ -174,7 +174,8 @@ fn a_drag_is_one_step_and_the_engine_follows_every_event_of_it() {
     run(&mut engine, 4, &[]);
     assert_eq!(value(&session, CUTOFF), start, "the whole drag is one step");
     assert_in_step(&session, &engine, &[CUTOFF]);
-    assert!(!session.history().can_undo() || value(&session, CUTOFF) == start);
+    assert!(!session.history().can_undo(), "the drag was the only step");
+    assert!(session.history().can_redo());
 }
 
 /// Nothing runs the engine while the editor works: the command ring (shrunk here) fills. The session neither
