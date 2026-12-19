@@ -559,6 +559,7 @@ fn the_generator_exercises_every_op_and_every_patch_feature() {
         "SetVia",
         "SetAsset",
         "UseAsset",
+        "SetBendRange",
     ] {
         assert!(
             ok.get(name).copied().unwrap_or(0) >= 5,

@@ -106,3 +106,12 @@ pub const MACRO_VALUE: ParamSpec =
         .basic("The macro knob's position, 0 to 1; routes from the macro scale it by their depth.");
 
 const _: () = enth_params::check_table("MACRO_VALUE", &[MACRO_VALUE], &[]);
+
+/// The spec of the pitch-bend range a patch proposes (lane BND, ADR-0009 B; `Patch::bend_range`): what a full MIDI
+/// pitch bend means, in whole semitones, 0 to 96, as the plugin instance's own range (`enth-session`'s
+/// `midi.bend_range`, whose default is 2). Not a parameter: no module, route or slot reaches it, no hash covers it,
+/// and no render reads it; the editor's preset load and `enth rpp apply` give it to the instance.
+pub const BEND_RANGE: ParamSpec = ParamSpec::int("bend_range", "Bend range", Unit::Semitones, 0, 96, 2)
+    .basic("What a full MIDI pitch bend means in semitones (2 is the General MIDI default, 12 an octave, 0 ignores pitch bend); the plugin adopts it when a preset is loaded.");
+
+const _: () = enth_params::check_table("BEND_RANGE", &[BEND_RANGE], &[]);

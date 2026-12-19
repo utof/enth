@@ -33,6 +33,8 @@
 //!    that is **enabled** (`in_use_as_amp_env`): a disabled amp envelope would leave voices that never end.
 //! 6. **Slots** point at existing `automatable` parameters (`unknown_module`, `unknown_param`, `not_automatable`);
 //!    macro values are in 0–1.
+//! 7. **The proposed bend range** (lane BND, ADR-0009 B), when there is one, is at most 96 semitones (`out_of_range`
+//!    at `bend_range`).
 //!
 //! `validate` is stricter than [`ParamSpec::is_valid`](enth_params::ParamSpec::is_valid) in one way: that accepts a
 //! phase of 360, this reports it `not_canonical` (ops, `load` and `wire` store it as 0, so a patch made through
@@ -43,7 +45,7 @@ use std::collections::BTreeSet;
 use enth_params::{DEPTH, ParamSpec};
 
 use crate::addr::{ModSource, ModuleId, RouteAddr, SlotIndex, Target};
-use crate::catalogue::{MACRO_VALUE, MASTER_PARAMS, ModuleKind, Rate, VOICE_PARAMS};
+use crate::catalogue::{BEND_RANGE, MACRO_VALUE, MASTER_PARAMS, ModuleKind, Rate, VOICE_PARAMS};
 use crate::error::{Invalid, PatchError, Violation};
 use crate::model::{MAX_ROUTES, Patch, Route, Section};
 use crate::ops::{canonical_value, locate, resolve};
@@ -280,6 +282,12 @@ fn violations_with(p: &Patch, master_kind: ModuleKind) -> Vec<Violation> {
             )),
             Ok(_) => {}
         }
+    }
+    // Lane BND (ADR-0009 B): the proposed bend range, whole semitones 0 to 96.
+    if let Some(r) = p.bend_range
+        && let Err(e) = BEND_RANGE.check(f32::from(r))
+    {
+        out.push(Violation::new("bend_range", e));
     }
     check_assets(p, &mut out);
     out

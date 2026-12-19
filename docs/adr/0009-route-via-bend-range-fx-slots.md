@@ -197,6 +197,57 @@ Built as decided above; what the code does, where:
 - **Not built:** CLAP's per-voice macro offsets reach a macro via exactly as they reach a macro source (the same
   `Src::Macro` read); no test plays one through the plugin.
 
+### B. A bend range the patch proposes (lane BND, 2026-12-19)
+
+Built as decided above; what the code does, where:
+
+- **Patch** (`enth-patch`): `Patch::bend_range: Option<u8>` and the spec `catalogue::BEND_RANGE` (whole semitones 0
+  to 96, default 2). The file's `PatchFile::bend_range` is read as a value against that spec, so its errors are the
+  usual typed ones at `bend_range` (`out_of_range` for 97, `not_integral` for 12.5, `wrong_unit` for "12Hz",
+  `bad_value` for `true`; `"12st"` and `"1oct"` read as 12; `null` as none), and written as a whole number after
+  `slots`, absent when `None`: every fixture under `tests/fixtures/patch/v1` writes the same bytes (tested).
+  `validate` checks the range. `Op::SetBendRange { semitones }` is appended (`NoAudio`; its inverse holds the old
+  value), the wire verb `bend_range` is appended to `VERBS` (`{"bend_range": 12}`, `null`, any other key `bad_op`),
+  and `ops_between` emits it last. **Hashes:** neither `exact_hash` nor `canonical_hash` reads it (tested: a patch
+  with 12 hashes as the one without), `identical` (the full encoding) does, `canonicalise` clears it. The schema
+  version stays 1 (an optional field; an older build refuses a patch that carries it, `unknown field bend_range`, as
+  it does a `via`). The proptest generator emits the op (19 applies in the census).
+- **Adopted** (`enth-session` `presets.rs`): `Session::load_preset` calls `adopt_bend_range` after the load: with a
+  proposal it sets the instance's range (`set_bend_range`: `ShellRequest::BendRange`) and pushes `InstanceEdited` when
+  the range changed; with none it does nothing; the MPE layout is never touched. It adopts also when the patch is
+  already the preset (the load is deliberate; the user may have moved the range since). `load_patch` (every host
+  state load) and an edit that sets the field never adopt it (tested, with the requests counted). **Undo:** the load's
+  undo restores the patch (proposal included) and leaves the instance's range, as documented in
+  [session.md](../session.md#the-bend-range-a-preset-proposes-lane-bnd) and [editor.md](../editor.md#the-midi-menu-lane-plg).
+  Through the plugin (`tests_host.rs`
+  `a_preset_load_adopts_the_patchs_bend_range_and_a_state_load_does_not`): a host state load of a proposing patch
+  plays a full MIDI bend at ±2 (no `midi` object) or at the saved ±5, bit for bit as `enth render` at that range; the
+  editor's preset load plays it at ±12 and saves `"midi":{"bend_range":12}`; after its undo the patch is the old one
+  and bends still play at ±12.
+- **`enth rpp apply`** (the one place it touches lane FXE's rpp code): `rpp.rs` `write_patch_with_range` and
+  `with_bend_range`, which read the instance's MIDI settings with FXE's `Midi::of_state` and write `midi` as the
+  plugin saves it (`Midi::state_json`: left out at 2 and MPE off, the MPE zones kept), and `cmd/rpp.rs` `apply`,
+  whose verification expects the new range and whose note says what changed or why it could not (no `enth` field, or
+  an `enth` field of another schema). `write_patch` (used by `rpp audition`) is that with no range. The fingerprint
+  covers the patch only, so it does not move. Tested in `tests/rpp.rs` on the CLAP and VST3 fixtures.
+- **The CLI:** `get` lists `bend_range` with no address and prints it on request; `explain voice --patch` (and a
+  `voice.*` parameter) says it in words and as `bend_range`; the change row of the verb says nothing audible changes;
+  `render` adds `warnings` (and a stderr note) when a performance with a `bend` curve plays at another range than the
+  patch proposes; `perf from-reaper` keeps the instance's range (what REAPER played) and notes a different proposal.
+  New optional output fields only, bounded at 96 in the schemas, so every schema id stays. `tests/bend_range.rs`.
+- **No render moved:** the same performance renders the same WAV bytes with a patch that proposes a range and with
+  one that does not (`tests/bend_range.rs`, and the starter below: `make_checks.py` rewrote all seven expected hashes
+  unchanged). No golden, render cache or `cli-equal` file changed; the gate's `enth-golden` and `cargo xtask
+  host-render` (the engine's and the starters' `cli-equal` cases through the plugin) pass on them unchanged.
+- **The starter:** `bent-bass` proposes 12 (`make_starters.py`), the one patch made for bends; the other six propose
+  none, their bends being vibrato and small scoops. Its check case carries `bend_range = 12` in the inline patch and
+  keeps its hash (the check plays the case as a host load, so at ±2, and its performance reads bends at 2). Its demo
+  now reads its bends at 12, so the README's `enth render` gives no warning: the -200 cent scoops land at -199.95
+  cents on the ±12 grid, a residual 86 dB under the signal (the largest half second, 68 dB under).
+- **Not built:** a REAPER-hosted check that a preset loaded in a real editor window shows the range in the MIDI menu
+  (the session and the plugin tests cover the path; the menu reads the instance). `enth rpp audition` does not adopt
+  the candidate's range (it writes the patch only), so a candidate that proposes one is heard at the instance's range.
+
 ### C. Eight global effects (lane VIA, 2026-12-15)
 
 `MAX_FX` is 8. What moved is what states the cap, nothing persisted: the catalogue snapshot's `limits.fx`, the

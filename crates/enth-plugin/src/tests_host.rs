@@ -1823,6 +1823,70 @@ fn the_bend_range_comes_from_the_instance_state_and_the_session() {
     ));
 }
 
+/// Lane BND (ADR-0009 B): the bend range a patch proposes reaches `process()` only through a deliberate load, the
+/// editor's preset load; a host state load (a project opening) keeps the instance's own range, and undoing the preset
+/// load restores the patch but keeps the adopted range.
+#[test]
+fn a_preset_load_adopts_the_patchs_bend_range_and_a_state_load_does_not() {
+    let mut patch = golden();
+    enth_patch::apply(
+        &mut patch,
+        enth_patch::Op::SetBendRange {
+            semitones: Some(12),
+        },
+    )
+    .unwrap();
+    let text = patch.to_json();
+    let sr = f64::from(SR);
+    let frames = 9_600;
+    let schedule = [
+        on(0, 57, 0, 1.0),
+        bend(2_400, 0, 16_383),
+        bend(4_800, 0, 0),
+        off(7_200, 57, 0),
+    ];
+    let perf = |range: f32| Performance {
+        notes: vec![Note::new(57, 1.0, 0.0, 0.15)],
+        bends: vec![cli_bend(2_400, 16_383, range), cli_bend(4_800, 0, range)],
+        duration_s: f64::from(frames as u32) / sr,
+        ..Performance::default()
+    };
+    assert!(!same(&cli(&patch, &perf(2.0)), &cli(&patch, &perf(12.0))));
+    // A host state load of the proposing patch: the instance's range stays (2 without a `midi` object, 5 saved).
+    let mut host = Host::new(Some(&text), None);
+    assert!(same(
+        &host.render(frames, 64, &schedule),
+        &cli(&patch, &perf(2.0))
+    ));
+    let enth = r#"{"schema":"enth.plugin-state/1","midi":{"bend_range":5}}"#;
+    let mut host = Host::new(Some(&text), Some(enth));
+    assert!(same(
+        &host.render(frames, 64, &schedule),
+        &cli(&patch, &perf(5.0))
+    ));
+    // The editor's preset load: played at 12, and saved with the instance.
+    let mut host = Host::new(Some(&golden().to_json()), None);
+    let shared = Arc::clone(host.plugin.shared());
+    let (loaded, _) =
+        shared.with_session(|s| enth_session::SessionEdit::load_preset(s, &patch, None));
+    assert!(loaded.unwrap().changed);
+    host.activate();
+    assert!(same(
+        &host.render(frames, 64, &schedule),
+        &cli(&patch, &perf(12.0))
+    ));
+    let saved = shared.with_session(|s| s.save_instance()).0;
+    assert!(saved.contains(r#""midi":{"bend_range":12}"#), "{saved}");
+    // Its undo: the patch without the proposal, the range still 12.
+    let (undone, _) = shared.with_session(enth_session::SessionEdit::undo);
+    assert_eq!(undone, Ok(true));
+    host.activate();
+    assert!(same(
+        &host.render(frames, 64, &schedule),
+        &cli(&golden(), &perf(12.0))
+    ));
+}
+
 #[test]
 fn a_transport_start_and_cc_121_centre_the_bend_and_cc_123_does_not() {
     let patch = golden();

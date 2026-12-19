@@ -833,6 +833,31 @@ impl Perf {
         flag.or(self.seed).unwrap_or(DEFAULT_SEED)
     }
 
+    /// A note for a render of a patch that proposes the pitch-bend range `proposed` (lane BND, ADR-0009 B), when this
+    /// performance bends (a `bend` curve) at another range. A render never reads the patch's range: it plays the
+    /// performance's `bend_range` (2 unless given), what a capture recorded; but a plugin that adopted the patch's
+    /// (a preset load, `enth rpp apply`) plays the same MIDI bend over its own range.
+    pub fn bend_range_note(&self, proposed: Option<u8>) -> Option<String> {
+        let r = proposed?;
+        let played = self.pitch.bend_range();
+        if self.pitch.bend.is_empty() || played == f64::from(r) {
+            return None;
+        }
+        let there = if r == 0 {
+            "ignores pitch bend; to render that, leave the bend out".to_owned()
+        } else {
+            format!(
+                "plays the same MIDI bend over +-{r} semitones; to render that, give the performance \"bend_range\": {r} \
+                 (`enth perf from-midi --bend-range {r}` for a phrase from MIDI)"
+            )
+        };
+        Some(format!(
+            "the patch proposes a pitch-bend range of +-{r} semitones, and this performance reads its bend at +-{played}: \
+             the render plays the performance's range, but a plugin that adopted the patch's (a preset load, `enth rpp \
+             apply`) {there}"
+        ))
+    }
+
     /// This performance as it was played at `bpm` and `seed` (lane PRF): what a WAV's chunk and a clip's manifest
     /// record. A tempo or seed that is the default is left out, so a default render's chunk is what it always was.
     #[must_use]
