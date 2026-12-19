@@ -8,7 +8,8 @@
 //!   added to the project.
 //! - **The source.** [`Source::Mix`]: nothing else changes. [`Source::Track`]: the instance's track is soloed
 //!   (`MUTESOLO`'s second field 1, "solo", not "in place", so its sends to other tracks are not heard) and every other
-//!   track unsoloed; the master's FX are switched off (`MASTER_FX 0`), its fader set to 0 dB and centre
+//!   track unsoloed, its solo defeat cleared too (`MUTESOLO mute solo defeat`'s third field 0: B1 of the fourth review,
+//!   lane FXE; a solo-defeated return, click or guide track kept playing through another track's solo); the master's FX are switched off (`MASTER_FX 0`), its fader set to 0 dB and centre
 //!   (`MASTER_VOLUME`), its mute and solo cleared (`MASTERMUTESOLO 0`) and its volume, pan and width envelopes made
 //!   inactive (`ACT 0`). [`Source::Synth`]: the same, and every FX after the instance in its chain bypassed (the first
 //!   field of its `BYPASS` line set to 1).
@@ -91,6 +92,9 @@ pub struct Prepared {
     pub folder_parent: bool,
     /// Other tracks soloed in the project (`Track`, `Synth`: unsoloed in the copy).
     pub unsoloed: usize,
+    /// Other tracks with solo defeat on in the project (`Track`, `Synth`: cleared in the copy, so they do not play
+    /// through the instance's track's solo).
+    pub undefeated: usize,
 }
 
 fn head(line: &str) -> &str {
@@ -341,6 +345,7 @@ pub fn prepare(text: &str, inst: &Instance, plan: &Plan<'_>) -> Result<Prepared,
                     let mut f = trimmed.split_whitespace().skip(1);
                     let mute = f.next().unwrap_or("0");
                     let solo = f.next().unwrap_or("0");
+                    let defeat = f.next().unwrap_or("0");
                     if tracks == inst.track_index {
                         solo_found = true;
                         p.track_muted = mute != "0";
@@ -349,7 +354,12 @@ pub fn prepare(text: &str, inst: &Instance, plan: &Plan<'_>) -> Result<Prepared,
                         if solo != "0" {
                             p.unsoloed += 1;
                         }
-                        out.push(with_field(raw, 2, "0", ending));
+                        // B1: a solo-defeated track ignores the solo and keeps playing.
+                        if defeat != "0" {
+                            p.undefeated += 1;
+                        }
+                        let unsoloed = with_field(raw, 2, "0", ending);
+                        out.push(with_field(&unsoloed, 3, "0", ending));
                     }
                     continue;
                 }
@@ -794,6 +804,90 @@ mod tests {
         let t = prepare(&with_fx, &insts[0], &plan(Source::Track)).unwrap();
         assert_eq!(t.bypassed, Vec::<String>::new());
         assert_eq!(t.text.matches("BYPASS 1").count(), 0);
+    }
+
+    /// B2 (fourth review, 2026-12-15): with an FX container before the instance, the FX after it are still bypassed
+    /// in the `synth` copy (the container is one plugin of the track's chain, in `rpp::instances` since lane FXB and
+    /// here).
+    #[test]
+    fn a_container_before_the_instance_leaves_the_fx_after_it_bypassed() {
+        let at = "      BYPASS 0 0 0\r\n      <CLAP \"CLAPi: enth (enth)\" dev.enth.synth \"\"\r\n";
+        let first = STARTER.find(at).unwrap();
+        // Track 1: [CONTAINER {JS volume}, enth, JS lowpass].
+        let container = "      BYPASS 0 0 0\r\n      <CONTAINER Container \"\"\r\n        CONTAINER_CFG 2 2 2 0\r\n        SHOW 0\r\n        LASTSEL 0\r\n        DOCKED 0\r\n        BYPASS 0 0 0\r\n        <JS utility/volume \"\"\r\n          -6 0 - - - - - - - - - - - - - - - -\r\n        >\r\n        FLOATPOS 0 0 0 0\r\n        FXID {44444444-4444-4444-4444-444444444444}\r\n        WAK 0 0\r\n      >\r\n      FLOATPOS 0 0 0 0\r\n      FXID {55555555-5555-5555-5555-555555555555}\r\n      WAK 0 0\r\n";
+        let mut project = format!("{}{container}{}", &STARTER[..first], &STARTER[first..]);
+        let wak = "      FXID {BE34D9F4-CB62-E3D0-CD2C-8F9D05D0162F}\r\n      WAK 0 0\r\n";
+        assert_eq!(project.matches(wak).count(), 1);
+        project = project.replace(
+            wak,
+            &format!("{wak}      BYPASS 0 0 0\r\n      <JS \"filters/resonantlowpass\" \"\"\r\n        1000 0.8 - - - - - - - - - - - - - - - -\r\n      >\r\n      FLOATPOS 0 0 0 0\r\n      FXID {{66666666-6666-6666-6666-666666666666}}\r\n      WAK 0 0\r\n"),
+        );
+        let insts = rpp::instances(&project).unwrap();
+        assert_eq!(
+            (insts[0].fx_index, insts[0].container.len()),
+            (1, 0),
+            "enth is FX 1, outside the container"
+        );
+        let p = prepare(&project, &insts[0], &plan(Source::Synth)).unwrap();
+        assert_eq!(p.bypassed, ["filters/resonantlowpass"]);
+        let bypass: Vec<&str> = p
+            .text
+            .lines()
+            .filter(|l| l.trim().starts_with("BYPASS"))
+            .map(str::trim)
+            .collect();
+        // The container, the JS inside it and enth stay on; the JS after enth is bypassed.
+        assert_eq!(
+            bypass[..4],
+            [
+                "BYPASS 0 0 0",
+                "BYPASS 0 0 0",
+                "BYPASS 0 0 0",
+                "BYPASS 1 0 0"
+            ]
+        );
+    }
+
+    /// B1 (fourth review): a `synth` or `track` copy solos the instance's track and clears every other track's solo
+    /// defeat too (`MUTESOLO mute solo defeat`), so a solo-defeated return, click or guide track is not heard in it.
+    #[test]
+    fn an_alone_render_clears_the_other_tracks_solo_defeat() {
+        let mut lines: Vec<String> = STARTER.split_inclusive('\n').map(str::to_owned).collect();
+        let mut track = 0;
+        for l in &mut lines {
+            if l.starts_with("  <TRACK") {
+                track += 1;
+            }
+            if l.starts_with("    MUTESOLO ") && track == 3 {
+                *l = "    MUTESOLO 0 0 1\r\n".to_owned();
+            }
+        }
+        let project = lines.concat();
+        let insts = rpp::instances(&project).unwrap();
+        for source in [Source::Synth, Source::Track] {
+            let p = prepare(&project, &insts[0], &plan(source)).unwrap();
+            let solos: Vec<&str> = p
+                .text
+                .lines()
+                .filter(|l| l.starts_with("    MUTESOLO "))
+                .collect();
+            assert_eq!(
+                solos,
+                [
+                    "    MUTESOLO 0 1 0",
+                    "    MUTESOLO 0 0 0",
+                    "    MUTESOLO 0 0 0",
+                    "    MUTESOLO 0 0 0"
+                ],
+                "{source:?}"
+            );
+        }
+        let p = prepare(&project, &insts[0], &plan(Source::Synth)).unwrap();
+        assert_eq!((p.undefeated, p.unsoloed), (1, 0));
+        // The mix plays the project as it is.
+        let m = prepare(&project, &insts[0], &plan(Source::Mix)).unwrap();
+        assert!(m.text.contains("    MUTESOLO 0 0 1\r\n"));
+        assert_eq!(m.undefeated, 0);
     }
 
     #[test]
