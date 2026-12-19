@@ -89,6 +89,10 @@ export CARGO_TERM_COLOR=never
 # is a bug, .config/nextest.toml), whatever the environment says.
 export NEXTEST_TEST_THREADS=${NEXTEST_TEST_THREADS:-${RUST_TEST_THREADS:-$CARGO_BUILD_JOBS}}
 unset NEXTEST_RETRIES
+# The REAPER scripts' Lua tests (enth-cli's tests/lua_scripts.rs) skip themselves without a Lua 5.4 interpreter unless
+# ENTH_REQUIRE_LUA=1, as CI sets it. The remote build machine had none, so a broken script passed the lane gate there and
+# failed only in CI (the eighth review, 2026-12-20): the gate requires one too, and checks for it before building.
+export ENTH_REQUIRE_LUA=1
 unset DISPLAY WAYLAND_DISPLAY
 
 trap 'rc=$?; echo "GATE FAILED ($mode): the script itself failed at line $LINENO (exit $rc)" >&2' ERR
@@ -145,6 +149,24 @@ test_step() {
   if [ -f "$junit" ]; then cp "$junit" "$logdir/$mode-$count-$name-junit.xml"; fi
 }
 
+# need_lua: the interpreter tests/lua_scripts.rs will pick (ENTH_LUA alone when it is set, else the first of lua5.4,
+# lua54 and lua on the PATH whose `-v` says "Lua 5.4"), or stop now, before the build, with what to do. Called when
+# enth-cli's tests will run.
+need_lua() {
+  local c out
+  for c in ${ENTH_LUA:+"$ENTH_LUA"} lua5.4 lua54 lua; do
+    if out=$("$c" -v 2>&1) && [[ $out == "Lua 5.4"* ]]; then
+      echo "   Lua for enth-cli's REAPER script tests: $c (${out%%$'\n'*})"
+      return 0
+    fi
+    if [ -n "${ENTH_LUA:-}" ]; then break; fi
+  done
+  echo "GATE FAILED ($mode): enth-cli's tests run the REAPER scripts' Lua tests, and the gate requires a Lua 5.4" \
+    "interpreter (ENTH_REQUIRE_LUA=1): ${ENTH_LUA:+ENTH_LUA=$ENTH_LUA is not one; }install lua5.4 (apt-get install" \
+    "lua5.4) or point ENTH_LUA at one, e.g. \`ENTH_LUA=/path/to/lua5.4 scripts/gate.sh $mode .\`" >&2
+  exit 1
+}
+
 # The `test result:` lines of the last step's log, summed. Display only: the step's own status already decided.
 test_totals() {
   awk '/^test result/ { p += $4; f += $6 } END { print "   tests passed:", p + 0, "failed:", f + 0 }' "$logdir/$mode-$count-${1:-test}.log"
@@ -179,6 +201,7 @@ if [ "$mode" = full ] || awk -F'\t' '$1 == "cross-target" { f = 1 } END { exit !
     done
   fi
 fi
+if [ "$mode" = full ] || grep -qx enth-cli <<<"${affected:-}"; then need_lua; fi
 # calls_for <step> <why not>: true when this gate runs <step>, saying why it does or does not.
 calls_for() {
   local why
