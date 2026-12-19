@@ -909,7 +909,8 @@ fn apply_gives_the_instance_the_bend_range_the_patch_proposes() {
         let back = &rpp::instances(&std::fs::read_to_string(&c.out).unwrap()).unwrap()[0];
         assert!(back.midi.is_default(), "{file}: {:?}", back.midi);
         assert!(c.instance.midi.is_none(), "{file}");
-        // The audition's writer writes the patch alone.
+        // `write_patch` writes the patch alone (`enth rpp audition` gives a candidate its range through
+        // `write_patch_with_range`, as apply does: `tests/rpp_audition.rs`).
         let auditioned = rpp::write_patch(&original, before, &inst.patch).unwrap();
         assert!(rpp::instances(&auditioned).unwrap()[0].midi.is_default());
         for f in ["b.rpp", "c.rpp"] {
