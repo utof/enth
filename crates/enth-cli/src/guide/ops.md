@@ -24,7 +24,8 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
   {"macro": 1, "to": 0.5, "name": "Brightness"},
   {"slot": 7, "to": "filter1.cutoff"},
   {"label": "osc1", "to": "Body"},
-  {"meta": {"name": "Soft pluck", "tags": ["pluck"]}}
+  {"meta": {"name": "Soft pluck", "tags": ["pluck"]}},
+  {"bend_range": 12}
 ]
 ```
 
@@ -40,6 +41,7 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
 | `amp_env` | an `adsr` id | choose the amplitude envelope |
 | `macro`, `slot`, `label`, `meta` | see above | knobs, host slots, names |
 | `asset`, `use_asset` | an asset id (8+ digits), `to`: entry or null; a module, `to`: id or null | audio assets of the kinds that play one; `enth asset add` makes them from a sound file |
+| `bend_range` | whole semitones 0-96 (`12`, `"1oct"`), or null | the pitch-bend range the patch proposes: the plugin takes it on a preset load or `enth rpp apply`, never on a project load; renders play the performance's `bend_range` (2 unless given) and warn when it differs |
 
 - Kinds, by section (`enth modules` lists them, `enth params <kind>` their parameters):
   - `generators` (at most 4): `osc`, `noise`, `wt` (wavetable; FM, PM, AM, ring mod, unison).

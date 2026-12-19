@@ -301,7 +301,7 @@ impl Session {
     }
 
     /// The editor changed an instance setting: ask the shell to mark the project dirty, once per drain.
-    fn instance_edited(&mut self) {
+    pub(crate) fn instance_edited(&mut self) {
         if !self.requests.contains(&ShellRequest::InstanceEdited) {
             self.requests.push(ShellRequest::InstanceEdited);
         }
@@ -532,7 +532,8 @@ pub trait SessionEdit: SessionView {
     /// Release every audition note: the editor calls it when it closes; the session calls it on deactivate and load.
     fn audition_all_off(&mut self) -> Result<(), SessionError>;
     /// The editor's preset load ([`Session::load_preset`]): one undo step, delivered like a host state load with no
-    /// host writes, marking the project dirty. `key` is the preset's key when a store gave it. A fake that does not
+    /// host writes, marking the project dirty; the instance takes the bend range the preset proposes (lane BND, not
+    /// an undo step). `key` is the preset's key when a store gave it. A fake that does not
     /// support presets keeps this default (lane PBC; the default keeps older fakes compiling).
     fn load_preset(
         &mut self,

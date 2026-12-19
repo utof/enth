@@ -1301,6 +1301,12 @@ impl Session {
     ///   write storm on a load crashed VST3 hosts (nih-plug #92).
     /// - **Threads.** The GUI thread under the session lock, like any editor edit; never the audio thread, never
     ///   `GuiContext::set_state`.
+    /// - **The bend range** (lane BND, ADR-0009 B). A preset that proposes one ([`Patch::bend_range`]) gives it to the
+    ///   instance ([`Session::set_bend_range`]: [`ShellRequest::BendRange`], and [`ShellRequest::InstanceEdited`] when it
+    ///   changed), even when the patch was already the preset: the load is deliberate. A preset that proposes none
+    ///   leaves the instance's range alone. It is an instance setting, so **undoing the load does not undo it** (the
+    ///   load step's undo restores the patch, proposal included, never the instance's range), and a host state load
+    ///   ([`Session::load_patch`]) never adopts it. RPN 0 and MPE still win at play time.
     pub fn load_preset(
         &mut self,
         preset: &Patch,
@@ -1320,7 +1326,21 @@ impl Session {
         self.pump();
         let loaded = self.load_preset_steps(preset, key)?;
         self.remember_preset(key);
+        self.adopt_bend_range(preset);
         Ok(loaded)
+    }
+
+    /// The instance takes the bend range a preset proposes (lane BND, ADR-0009 B); not an undo step, like every
+    /// instance setting. The project is marked dirty when the range changed.
+    fn adopt_bend_range(&mut self, preset: &Patch) {
+        let Some(range) = preset.bend_range else {
+            return;
+        };
+        let before = self.instance.bend_range();
+        self.set_bend_range(range);
+        if self.instance.bend_range() != before {
+            self.instance_edited();
+        }
     }
 
     fn load_preset_steps(

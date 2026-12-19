@@ -10,7 +10,7 @@ exit: 3
   ],
   "error": "unknown_op",
   "exit": 3,
-  "hint": "the verbs are set, add, remove, move, route, unroute, enable, macro, slot, amp_env, label, meta, asset, use_asset, via",
+  "hint": "the verbs are set, add, remove, move, route, unroute, enable, macro, slot, amp_env, label, meta, asset, use_asset, via, bend_range",
   "message": "no known verb among the keys sett, to",
   "path": "ops[0]",
   "schema": "enth.error/1"

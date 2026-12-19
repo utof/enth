@@ -153,6 +153,23 @@ expression: v
       ],
       "type": "object"
     },
+    "BendRangeOp": {
+      "additionalProperties": false,
+      "description": "`bend_range` (lane BND, ADR-0009 B).",
+      "properties": {
+        "bend_range": {
+          "description": "Whole semitones 0-96 (text such as `\"12st\"` or `\"1oct\"` is read too), or null for no proposal. The plugin\nadopts it on a preset load or `enth rpp apply`; nothing audible changes in a render.",
+          "format": "uint8",
+          "maximum": 96,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "EnableOp": {
       "additionalProperties": false,
       "description": "`enable`.",
@@ -321,6 +338,10 @@ expression: v
         {
           "$ref": "#/$defs/ViaOp",
           "description": "`{\"via\": \"lfo1 -> osc1.fine\", \"to\": \"modwheel\"}`: give a route a second source that scales it, or (with null)\ntake it away (lane VIA)."
+        },
+        {
+          "$ref": "#/$defs/BendRangeOp",
+          "description": "`{\"bend_range\": 12}`: the pitch-bend range the patch proposes, or (with null) none (lane BND)."
         }
       ],
       "description": "One op of the ops JSON (`--ops`). Values are plain numbers in the parameter's unit, unit strings (`\"1.2kHz\"`,\n`\"600ms\"`, `\"-6dB\"`), enum keys or booleans. The verb is the key that names it."

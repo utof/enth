@@ -500,6 +500,24 @@ fn change(p: &Patch, op: &Op) -> ChangeOut {
                 )
             }
         }
+        Op::SetBendRange { semitones } => {
+            let st = |r: Option<u8>| r.map(|r| format!("{r}st"));
+            ChangeOut {
+                means: Some(match semitones {
+                    Some(r) => format!(
+                        "the patch proposes that a full MIDI pitch bend means +-{r} semitones; the plugin adopts it when the patch is loaded as a preset or written by `enth rpp apply` (renders play the performance's bend_range)"
+                    ),
+                    None => "the patch proposes no pitch-bend range: a preset load keeps the instance's own"
+                        .to_owned(),
+                }),
+                ..c(
+                    "bend_range",
+                    "bend_range".to_owned(),
+                    st(p.bend_range),
+                    st(*semitones),
+                )
+            }
+        }
         other => c(other.name(), String::new(), None, None),
     }
 }

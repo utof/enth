@@ -1209,6 +1209,16 @@ pub fn read(
             "pitch bend read at +-{bend_range} semitones, the instance's range ({bend_range_from})"
         ));
     }
+    // Lane BND (ADR-0009 B): the patch may propose another range; the performance keeps the one the instance played.
+    if let Some(r) = patch
+        .as_ref()
+        .and_then(|p| p.bend_range)
+        .filter(|r| f64::from(*r) != bend_range)
+    {
+        notes_out.push(format!(
+            "the instance's patch proposes a pitch-bend range of +-{r} semitones, but the instance plays at +-{bend_range} ({bend_range_from}), and so does the performance: the patch's range takes over only when it is loaded as a preset or written by `enth rpp apply`"
+        ));
+    }
     let perf_fp = perf_fingerprint(&file);
     let inst_name = track_name(inst_track);
     Ok(Captured {
