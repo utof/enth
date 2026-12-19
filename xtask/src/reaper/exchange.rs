@@ -8,6 +8,9 @@
 //!   writes a verified copy.
 //! - Lane EXC: the edit cursor. The build phase saves the instance with the cursor at 0 s and at 3 s, macro 1 and slot
 //!   2 automated: the saved texts differ, and the CLI reads one fingerprint from both, the live one (`cursor_checks`).
+//! - Lane HRN: an apply that a Recreate round open in the instance refuses (`refused`: a starter with experimental
+//!   modules applied over the duel scenario's saved round): the apply action says the round's patch plays on, not the
+//!   init patch; the state and the record carry `experimental_refused`; one undo takes it back, the round stays.
 //! - Then, in a new REAPER process (`reopen`), the live save and the CLI's copy both hold B with the macro 1 envelope and
 //!   the MIDI. The three projects are rendered: A plays A3, and the two B projects play what `enth render` of B plays
 //!   (the CLI's prediction, a fifth up) to within 2 cents; in all three the macro 1 envelope still silences the notes
@@ -61,6 +64,13 @@ pub(super) fn enth(bin: &Path, args: &[&str]) -> (i32, serde_json::Value) {
 
 fn show(p: &Path) -> String {
     p.display().to_string()
+}
+
+/// The duel scenario's saved round (`enth-duel-round.state.json`: a round in play) as a state chunk for this format.
+fn round_chunk(sb: &Sandbox, format: Format) -> Result<String, String> {
+    let fields: serde_json::Value = serde_json::from_str(super::DUEL_ROUND_STATE)
+        .map_err(|e| format!("enth-duel-round.state.json: {e}"))?;
+    super::chunk::write_state_fields(&sb.out, "exchange-round", format, &fields)
 }
 
 pub(super) fn run(
@@ -197,6 +207,25 @@ pub(super) fn run(
         "exchange",
         "container",
         &chunk_env(chunk_a, None),
+    );
+
+    // Lane HRN (FXC's follow-up): the apply a Recreate round refuses (`experimental_refused`), and what the action says.
+    let mut refused = vec![
+        ("ENTH_ROUND_CHUNK_FILE", round_chunk(sb, format)?),
+        (
+            "ENTH_HIDDEN_PATCH",
+            show(&sb.root.join("content/starters/choir-pad.patch.json")),
+        ),
+    ];
+    refused.extend(chunk_env(chunk_a, None));
+    run_script(
+        sb,
+        report,
+        format,
+        "patch-exchange",
+        "exchange",
+        "refused",
+        &refused,
     );
 
     run_script(
