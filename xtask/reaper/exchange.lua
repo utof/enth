@@ -22,6 +22,9 @@
 --           age and performance, and the other; a plan is used once; a plan for a changed patch is refused.
 --   watch (lane FXA, F12): what the apply action's watch costs per edit on the largest patch the plugin takes.
 --   container (lane FXA, for FXB's F3): REAPER's own save of an enth inside an FX container.
+--   refused (lane HRN): an apply that a Recreate round open in the instance refuses (a patch with experimental
+--           modules): the apply action says the round's patch plays on, the state and the record say
+--           `experimental_refused`, one undo takes it back and the round stays.
 --   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
 --           wrote (exchange-<tag>-cli.rpp), with its MIDI.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
@@ -637,5 +640,57 @@ local function container()
   finish()
 end
 
-local phases = { build = build, reopen = reopen, automate = automate, watch = watch, container = container }
+-- Lane HRN (FXC's follow-up): an apply that a Recreate round open in the instance refuses. The instance starts from a
+-- saved round (ENTH_ROUND_CHUNK_FILE, the duel scenario's: its round is playing), the agent's patch is a starter with
+-- experimental modules (ENTH_HIDDEN_PATCH), and the shipped apply action runs. The plugin keeps the round and its
+-- patch and saves the host's text with the flag `experimental_refused`; the action must say that the round's patch
+-- plays on, not the init patch. One Edit > Undo takes the text and the flag back; the round is still there.
+local function refused()
+  local track, fx = new_project_with_fx()
+  if fx < 0 then return finish() end
+  inject_state(track, fx, "ENTH_ROUND_CHUNK_FILE")
+  wait_until(function() return X.read(track, fx).enth:find('"round"', 1, true) ~= nil end, 5, 0.1, function(live)
+    local before = X.read(track, fx)
+    check("refused-round-live", live, before.enth:sub(1, 200))
+    local dir = OUT .. "/exchange-" .. tag .. "-refused"
+    reaper.RecursiveCreateDirectory(dir, 0)
+    reaper.SetExtState("enth", "exchange_dir", dir, false)
+    reaper.SetOnlyTrackSelected(track)
+    run_entry("enth_export_patch.lua")
+    local file = dir .. "/" .. X.id(track, fx) .. ".patch.json"
+    local hidden = slurp(os.getenv("ENTH_HIDDEN_PATCH"))
+    assert(io.open(file, "wb")):write(hidden):close()
+    local said = run_entry("enth_apply_patch.lua")
+    local function words() return (table.concat(said):gsub("\n", " | ")) end
+    wait_until(function()
+      local t = words()
+      return t:find("enth: applied", 1, true) ~= nil or t:find("not applied", 1, true) ~= nil
+        or t:find("did not take", 1, true) ~= nil
+    end, 6, 0.1, function()
+      local st = X.read(track, fx)
+      data("refused-said", words())
+      data("refused-enth-field", st.enth)
+      check("refused-flag-says-experimental", st.enth:find('"code":"experimental_refused"', 1, true) ~= nil, st.enth)
+      check("refused-round-kept", st.enth:find('"round"', 1, true) ~= nil, st.enth:sub(1, 300))
+      -- The action writes the file's text without its trailing newline (enth_exchange.lua trims it).
+      check("refused-text-kept", st.patch == (hidden:gsub("%s+$", "")), st.fingerprint)
+      check("refused-said-round-patch-plays", words():find("the round's or the lesson's own patch plays on", 1, true) ~= nil
+        and words():find("init patch", 1, true) == nil and words():find("enth: applied", 1, true) == nil, words())
+      local rec = slurp(dir .. "/" .. X.id(track, fx) .. ".exchange.json")
+      check("refused-record-not-loaded", rec:find('"event":"not_loaded"', 1, true) ~= nil
+        and rec:find('"code":"experimental_refused"', 1, true) ~= nil, (rec:gsub("\n", "")))
+      reaper.Undo_DoUndo2(0)
+      wait_until(function() return X.read(track, fx).enth:find("patch_unloaded", 1, true) == nil end, 4, 0.1,
+        function(back)
+          local now = X.read(track, fx)
+          check("refused-undo-restores", back and now.patch == before.patch and now.enth:find('"round"', 1, true) ~= nil,
+            now.fingerprint .. " " .. now.enth:sub(1, 200))
+          finish()
+        end)
+    end)
+  end)
+end
+
+local phases = { build = build, reopen = reopen, automate = automate, watch = watch, container = container,
+  refused = refused }
 safe(phases[phase])()

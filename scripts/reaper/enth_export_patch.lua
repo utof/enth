@@ -28,7 +28,14 @@ if not done then
 end
 reaper.ShowConsoleMsg(string.format("enth: exported %s (%s)\n  fingerprint %s\n  edit or replace that file, then run 'enth: apply patch'\n",
   done.patch_file, done.format, done.fingerprint))
-if done.unloaded then
+if done.unloaded and X.refused_in_round(done.unloaded) then
+  -- Lane HRN (FXC's follow-up): a Recreate round or a lesson open in the instance refused this patch; its own patch
+  -- plays, not the init patch.
+  reaper.ShowConsoleMsg(string.format("enth: note: a Recreate round or a lesson open in the instance refused this patch "
+    .. "(%s: %s); the round's or the lesson's own patch plays, not this one; %s (plugin engine %s, %s module kinds)\n",
+    done.unloaded.code, done.unloaded.error, done.unloaded.hint, done.unloaded.engine,
+    tostring(done.unloaded.kinds or "?")))
+elseif done.unloaded then
   -- Lane FXA (review F2): the instance holds a patch its plugin could not load; the record says so (`not_loaded`).
   reaper.ShowConsoleMsg(string.format("enth: note: the plugin could not load this patch (%s: %s) and plays its init "
     .. "patch; %s (plugin engine %s, %s module kinds)\n", done.unloaded.code, done.unloaded.error, done.unloaded.hint,

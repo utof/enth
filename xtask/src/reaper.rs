@@ -30,6 +30,8 @@
 //! | `starter-project` | (CLAP) the project `cargo xtask starter-project` writes opens with the starter patch on each of its four tracks, and `extract-presets` gets it back from REAPER's save, each sound named and typed after its track (not "Init") |
 //! | `song-roundtrip` | (lane DOG) the whole round trip on a song-like project, with the shipped actions and released commands only: capture a bass fed by a MIDI send, judge and rank candidates against the mix, audition them in the song, the musician's last change marks the clips stale, apply to a copy and live with one undo |
 //! | `host-values` | (lane PLG) two starters with non-default macros: what REAPER shows for the 8 macros, what the state saves and what the patch holds after a state load, a small move, the live apply, REAPER's undo and redo of it and an `enth rpp apply` copy reopened; REAPER's renders after the load and the move set against `enth render`; an envelope on macro 1 in touch, latch and write mode while a load arrives |
+//! | `overlap` | (lane HRN, C1 of the fourth review) two overlapping notes of one key in a MIDI item: whether REAPER's note-offs carry note ids, read from the render (a note-off without one ends every held voice of its key; REAPER 7.82 sends none, CLAP and VST3), and `enth render` of the captured passage gives the same level in every stretch |
+//! | `starter-sound` | (lane HRN) a starter from the editor's Starters tab, the "Experimental modules" switch, an `attack` from the Experimental submenu, and a sound file dropped on its card by an XDND drag (`xinput.py dropfile`), all real X events; the project saved and reopened in a new process holds the same patch, the sound and the switch |
 //! | `cross-format` | CLAP and VST3 agree: parameter ids, the saved patch, the rendered audio |
 //!
 //! It runs the product plugin only (`enth-plugin`, the default package). The Phase 0 shell spike's three scenarios went
@@ -50,10 +52,12 @@ mod chunk;
 mod ear;
 mod exchange;
 mod host_values;
+mod overlap;
 mod rpp_audition;
 mod soak;
 mod song;
 mod song_automate;
+mod starter_sound;
 
 /// The state-chunk code `cargo xtask extract-presets` and `starter-project` share with the scenarios (`crate::preset`).
 pub(crate) use chunk::{base64_decode, base64_encode, nice_plug_state};
@@ -135,13 +139,19 @@ enum Scenario {
     /// Lane PLG: what REAPER holds and shows for the macros after each way a patch reaches the plugin, a small move
     /// after it, and automation modes while a load arrives.
     HostValues,
+    /// Lane HRN (C1 of the fourth review): two overlapping notes of one key in a MIDI item, what the plugin plays of
+    /// them (whether REAPER's note-offs carry note ids), and the CLI's render of the captured passage set against it.
+    Overlap,
+    /// Lane HRN: a starter from the browser, the Experimental switch, an `attack` from the Experimental submenu and a
+    /// sound file dropped on its card (real clicks and an XDND drop), the saved state reopened in a new process.
+    StarterSound,
     /// Lane SKE (F2e): not in [`Scenario::PRODUCT`], because it needs a bundle built with the `ear` feature; it joins
     /// the run when `--features` names `ear`, or by name.
     Ear,
 }
 
 impl Scenario {
-    const PRODUCT: [Scenario; 23] = [
+    const PRODUCT: [Scenario; 25] = [
         Scenario::State,
         Scenario::PatchRoundtrip,
         Scenario::SlotAutomation,
@@ -165,6 +175,8 @@ impl Scenario {
         Scenario::RppAudition,
         Scenario::SongRoundtrip,
         Scenario::HostValues,
+        Scenario::Overlap,
+        Scenario::StarterSound,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -191,6 +203,8 @@ impl Scenario {
             Scenario::RppAudition => "rpp-audition",
             Scenario::SongRoundtrip => "song-roundtrip",
             Scenario::HostValues => "host-values",
+            Scenario::Overlap => "overlap",
+            Scenario::StarterSound => "starter-sound",
             Scenario::Ear => "ear",
         }
     }
@@ -394,6 +408,7 @@ struct Chunks {
     rpp_audition: Option<String>,
     song_bass: Option<String>,
     song_lead: Option<String>,
+    overlap: Option<String>,
 }
 
 /// The product plugin's patch for `state-create` (lane SK, F2b): a non-default patch (a label, a route, a named
@@ -450,6 +465,7 @@ impl Chunks {
             rpp_audition: make("rpp-audition", rpp_audition::PATCH)?,
             song_bass: make("song-bass", song::BASS)?,
             song_lead: make("song-lead", song::LEAD)?,
+            overlap: make("overlap", overlap::PATCH)?,
         })
     }
 }
@@ -908,6 +924,8 @@ fn run_scenario(
             chunks.song_lead.as_ref(),
         )?,
         Scenario::HostValues => host_values::run(sb, report, format)?,
+        Scenario::Overlap => overlap::run(sb, report, format, chunks.overlap.as_ref())?,
+        Scenario::StarterSound => starter_sound::run(sb, report, format)?,
         Scenario::Ear => ear::ear(
             sb,
             report,
