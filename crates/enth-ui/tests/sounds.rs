@@ -316,7 +316,7 @@ fn the_card_says_reading_until_the_result_comes_and_a_drop_on_a_grain_stores_it_
     let at = area(&h, "Grain 1", Target::Sound);
     drop_at(&mut h, at, &wav);
     let state = h.state().editor.sounds().file_state(&id("grain1")).unwrap();
-    assert_eq!(state.reading, Some(("tone.wav".to_owned(), Target::Sound)));
+    assert_eq!(state.reading, vec![("tone.wav".to_owned(), Target::Sound)]);
     assert!(h.state().editor.sounds().busy());
     assert_eq!(
         h.state().session.patch().to_json_pretty(),
@@ -488,7 +488,7 @@ fn a_drop_on_a_locked_card_is_refused_and_a_drop_elsewhere_does_nothing() {
         .sounds()
         .file_state(&id("attack1"))
         .unwrap();
-    assert_eq!(state.reading, None, "nothing was read");
+    assert!(state.reading.is_empty(), "nothing was read");
     assert_eq!(
         state.error.map(|e| e.0).as_deref(),
         Some("Locked in this lesson step")
@@ -540,7 +540,7 @@ fn a_drop_in_recreate_mode_is_refused_and_taken_again_after_it() {
         .sounds()
         .file_state(&id("attack1"))
         .unwrap();
-    assert_eq!(state.reading, None, "nothing was read");
+    assert!(state.reading.is_empty(), "nothing was read");
     assert_eq!(
         state.error.map(|e| e.0).as_deref(),
         Some("No sounds are dropped in Recreate or a lesson")
@@ -851,5 +851,236 @@ fn a_profile_that_cannot_be_measured_says_the_clis_line_on_its_card_and_changes_
         &start,
         h.state().session.patch()
     ));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review 6 (lane FXD): results that arrive late
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Hands the editor a reader that holds its jobs ([`Later`]); the switch lets them run.
+fn hold(h: &mut Harness<'_, App>) -> Arc<std::sync::atomic::AtomicBool> {
+    let later = Later::default();
+    let release = Arc::clone(&later.release);
+    h.state_mut()
+        .editor
+        .sounds_mut()
+        .set_reader(Box::new(later));
+    release
+}
+
+/// Review 6, F1 (closed by lane FXC's patch generation): the window closes while a file is read, the host loads
+/// another patch with the same module, and the window opens again before the result comes. The result is not stored
+/// in the loaded patch, and writes no undo step there.
+#[test]
+fn f1_a_file_read_across_a_closed_window_and_a_host_load_is_not_stored_in_the_loaded_patch() {
+    let dir = scratch("fxd-f1-closed");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let mut h = editor(patch());
+    let release = hold(&mut h);
+    h.run_steps(3);
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    assert!(h.state().editor.sounds().busy(), "reading");
+    let mut other = patch();
+    "Other".clone_into(&mut other.meta.name);
+    let app = h.state_mut();
+    app.editor.close();
+    let report = app.session.load_patch(&other.to_json());
+    assert!(report.errors.is_empty(), "{report:?}");
+    let loaded = app.session.patch().to_json();
+    app.editor.open(&app.session, &app.theme);
+    release.store(true, std::sync::atomic::Ordering::Release);
+    h.run_steps(4);
+    let s = &h.state().session;
+    assert_eq!(s.patch().to_json(), loaded, "the loaded patch, as loaded");
+    assert!(!s.history().can_undo(), "no step written into it");
+    assert!(!h.state().editor.sounds().busy());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Review 6, F1's last case: the card a file was dropped on is removed while the file is read, and a card of the same
+/// kind is added, which takes the lowest free id: the removed card's. The result is not stored in the new card.
+#[test]
+fn f1_a_file_read_for_a_removed_card_is_not_stored_in_a_new_card_with_its_id() {
+    use enth_patch::{Op, Position};
+    let dir = scratch("fxd-f1-same-id");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    let mut h = editor(patch());
+    let release = hold(&mut h);
+    h.run_steps(3);
+    let at = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, at, &wav);
+    assert!(h.state().editor.sounds().busy(), "reading");
+    h.state_mut()
+        .session
+        .edit(vec![Op::RemoveModule { id: id("attack1") }], None)
+        .unwrap();
+    h.run_steps(2);
+    let app = h.state_mut();
+    let fresh = app.session.patch().free_id(ModuleKind::Attack);
+    assert_eq!(fresh, id("attack1"), "the removed card's id comes back");
+    app.session
+        .edit(
+            vec![Op::AddModule {
+                at: Position {
+                    section: ModuleKind::Attack.section(),
+                    index: 0,
+                },
+                module: ModuleInstance::new(fresh, ModuleKind::Attack),
+            }],
+            None,
+        )
+        .unwrap();
+    h.run_steps(2);
+    let before = h.state().session.patch().to_json();
+    release.store(true, std::sync::atomic::Ordering::Release);
+    h.run_steps(4);
+    assert_eq!(
+        h.state().session.patch().to_json(),
+        before,
+        "the new attack1 has no sound"
+    );
+    assert!(!h.state().editor.sounds().busy());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A tone of `hz` with its odd harmonics only, at 1/k: another timbre than [`tone`]'s, so the two measure apart.
+fn odd_tone(rate: u32, secs: f64, hz: f64) -> Vec<i16> {
+    let n = (secs * f64::from(rate)) as usize;
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / f64::from(rate);
+            let s: f64 = [1, 3, 5, 7, 9]
+                .iter()
+                .map(|&k| (std::f64::consts::TAU * hz * f64::from(k) * t).sin() / f64::from(k))
+                .sum();
+            (s * 0.5 * 32767.0) as i16
+        })
+        .collect()
+}
+
+/// Review 6, F4: a file dropped on profile A of a `spectrum`, then another on its profile B before the first is read.
+/// Both are measured, each into its own profile.
+#[test]
+fn f4_files_dropped_on_profile_a_then_b_of_one_card_are_both_measured() {
+    use enth_patch::spectra::{self, Which};
+    let dir = scratch("fxd-f4");
+    let first = dir.join("first.wav");
+    let second = dir.join("second.wav");
+    write_wav(&first, 48_000, &tone(48_000, 1.0, 220.0));
+    write_wav(&second, 48_000, &odd_tone(48_000, 1.0, 330.0));
+    let levels = |path: &Path, which: Which| {
+        let enth_import::Read::Harmonics { list, .. } = cli_read(&enth_import::Job::Harmonics {
+            path: path.to_path_buf(),
+            start_s: 0.0,
+        }) else {
+            panic!("harmonics")
+        };
+        spectra::parse(which, &serde_json::Value::String(list))
+            .unwrap()
+            .to_vec()
+    };
+    let want_a = levels(&first, Which::A);
+    let want_b = levels(&second, Which::B);
+    assert_ne!(want_a, want_b, "the two files measure apart");
+    let start = fill_patch();
+    let mut h = editor(start.clone());
+    let release = hold(&mut h);
+    h.run_steps(3);
+    let a = area(&h, "Spectrum 1", Target::Profile(false));
+    drop_at(&mut h, a, &first);
+    let b = area(&h, "Spectrum 1", Target::Profile(true));
+    drop_at(&mut h, b, &second);
+    assert!(h.state().editor.sounds().busy(), "reading");
+    // The card says both, each over its own profile.
+    let state = h
+        .state()
+        .editor
+        .sounds()
+        .file_state(&id("spectrum1"))
+        .unwrap();
+    assert_eq!(
+        state.reading,
+        vec![
+            ("first.wav".to_owned(), Target::Profile(false)),
+            ("second.wav".to_owned(), Target::Profile(true)),
+        ]
+    );
+    for file in ["first.wav", "second.wav"] {
+        let line = enth_ui::editor::sounds::reading_text(file);
+        assert!(h.query_by_label(&line).is_some(), "{line}");
+    }
+    release.store(true, std::sync::atomic::Ordering::Release);
+    h.run_steps(4);
+    let patch = h.state().session.patch().clone();
+    assert_eq!(values(&patch, "spectrum1", 'a', 24), want_a, "profile A");
+    assert_eq!(values(&patch, "spectrum1", 'b', 24), want_b, "profile B");
+    assert!(!h.state().editor.sounds().busy());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Review 6, below its bar: a card removed with a sound no other module plays took only the binding away, and the
+/// entry stayed in the patch, counted against its cap with no way to remove it in the editor ("Remove sound" needs a
+/// module that plays it). The card's Remove now takes such a sound out with it, in the same undo step; a sound another
+/// module still plays stays.
+#[test]
+fn removing_a_card_takes_the_sound_only_it_played_out_of_the_patch_in_one_undo_step() {
+    let dir = scratch("fxd-remove");
+    let wav = dir.join("click.wav");
+    write_wav(&wav, 48_000, &click(4800));
+    // Two attacks alone in the generators' lane, so both cards are inside the window.
+    let mut start = Patch::init();
+    start.generators = vec![
+        ModuleInstance::new(id("attack1"), ModuleKind::Attack),
+        ModuleInstance::new(id("attack2"), ModuleKind::Attack),
+    ];
+    let mut h = editor(start);
+    h.run_steps(3);
+    // The same file on both attacks: one entry, two modules play it.
+    let one = area(&h, "Attack 1", Target::Sound);
+    drop_at(&mut h, one, &wav);
+    let two = area(&h, "Attack 2", Target::Sound);
+    drop_at(&mut h, two, &wav);
+    let sound = *h
+        .state()
+        .session
+        .patch()
+        .assets
+        .uses
+        .get(&id("attack1"))
+        .unwrap();
+    assert_eq!(h.state().session.patch().assets.users(&sound).len(), 2);
+    let remove = |h: &mut Harness<'_, App>, title: &str| {
+        h.get_by_label(&format!("{title} menu")).click();
+        h.run_steps(3);
+        h.get_by_label("Remove").click();
+        h.run_steps(3);
+    };
+    // Attack 1 goes: Attack 2 still plays the sound, which stays.
+    remove(&mut h, "Attack 1");
+    let p = h.state().session.patch().clone();
+    assert!(p.find(&id("attack1")).is_none());
+    assert_eq!(p.assets.entries.len(), 1, "attack2 plays it");
+    assert!(status(&h).ends_with("Removed Attack 1"), "{}", status(&h));
+    // Attack 2 goes: no module plays the sound, which leaves the patch with it.
+    let before = p.clone();
+    remove(&mut h, "Attack 2");
+    let p = h.state().session.patch().clone();
+    assert!(p.find(&id("attack2")).is_none());
+    assert!(p.assets.is_empty(), "{:?}", p.assets);
+    assert!(
+        status(&h).ends_with("Removed Attack 2 and its sound"),
+        "{}",
+        status(&h)
+    );
+    // One undo puts the card and its sound back.
+    h.state_mut().session.undo().unwrap();
+    assert_eq!(
+        h.state().session.patch().to_json_pretty(),
+        before.to_json_pretty()
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
