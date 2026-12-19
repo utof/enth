@@ -140,6 +140,7 @@ fn a_rendered_bank_comes_back_through_spectrum_partials_at_two_pitches() {
         assert_eq!(b.ratios, RATIOS, "{note}");
         assert_eq!(b.levels, LEVELS, "{note}");
         let d = numbers(b.decays.as_deref().unwrap());
+        assert_eq!(d.len(), want_d.len(), "{note}: a decay per partial");
         for (got, want) in d.iter().zip(&want_d) {
             assert!((got / want - 1.0).abs() < 0.005, "{note}: {got} vs {want}");
         }
