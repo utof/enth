@@ -211,7 +211,8 @@ pub struct EarDrillOut {
     pub seed: u64,
     /// How many questions the drill asks.
     pub items: u8,
-    /// How many levels the game's ladder has.
+    /// How many levels the drill climbs: the plugin's drill's (Ear check: its cutoff staircase's rungs), up to the
+    /// last level answered by a choice.
     pub levels: u8,
     /// The level the staircase started at.
     pub start_level: u8,

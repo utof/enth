@@ -33,6 +33,12 @@
 //!   rest: a drill is its spec and its answer log, so each call gives the answers so far and gets them judged, the
 //!   level now, and the open question (or, after the last, the summary with the threshold in levels).
 //!
+//! Lane EAR (2026-12-19, EV4 meeting lane EUF): **a drill is the plugin's drill.** Its levels are
+//! `enth_challenge::ear::drill_levels` and its questions `question::drill_questions_at`, as the plugin's Ear view
+//! plays them, so an Ear check drill climbs the 8 rungs of its cutoff staircase instead of its set's one level; and it
+//! stops at the last level answered by a choice (Frequency finder's level 11 is answered on a slider, which has no
+//! option to name here, so its drill tops out at level 10).
+//!
 //! **A set's keys are computable by anyone who holds its spec**, and `check` prints them: this is practice, never
 //! proof.
 
@@ -691,6 +697,20 @@ fn find(name: &str, level: u8, seed: u64, skill: &str, from: u32, count: u8) -> 
     }))
 }
 
+/// How many levels a drill of `game` climbs (lane EAR): the plugin's drill (`enth_challenge::ear::drill_levels`: Ear
+/// check on the rungs of its cutoff staircase, any other game on its ladder), up to the last level answered by a
+/// choice. A slider level (Frequency finder's 11, lane EUF) has no option to name on a command line.
+fn drill_levels(game: &EarGameOut) -> u8 {
+    let top = enth_challenge::ear::drill_levels(game.id);
+    match Game::from_id(game.id) {
+        Some(music) => (1..=top)
+            .take_while(|l| music.answer_kind(*l) == enth_music::ear::AnswerKind::Choice)
+            .last()
+            .unwrap_or(0),
+        None => top,
+    }
+}
+
 fn drill(
     name: &str,
     seed: u64,
@@ -703,17 +723,15 @@ fn drill(
     let games = games();
     let game = named(&games, name)?.clone();
     playable(&game)?;
-    let spec = DrillSpec::new(game.id, game.levels, items, seed)
+    let levels = drill_levels(&game);
+    let spec = DrillSpec::new(game.id, levels, items, seed)
         .starting_at(start_level)
         .with_generator(game.generator);
     let mut drill = Drill::new(spec).map_err(|e| {
         error::usage(
             "bad_drill",
             format!("{} cannot be drilled like this: {e}", game.title),
-            format!(
-                "--items is 1 to 64, --start-level 1 to {}, --seed below 2^53",
-                game.levels
-            ),
+            format!("--items is 1 to 64, --start-level 1 to {levels}, --seed below 2^53"),
         )
     })?;
     check_out_dir(out, rate)?;
@@ -723,7 +741,13 @@ fn drill(
             return Ok(None);
         };
         let (spec, first) = item.plan();
-        let mut qs = prepare(spec, first, &game)?.questions;
+        let mut qs = question::drill_questions_at(&spec, first).map_err(|e| {
+            error::invalid(
+                e.code(),
+                format!("{} cannot be drilled like this: {e}", game.title),
+                e.hint(),
+            )
+        })?;
         Ok(qs.pop().map(|q| (item.index, item.level, q)))
     };
     let parts: Vec<&str> = match answers.map(str::trim) {
@@ -811,7 +835,7 @@ fn drill(
         generator: game.generator,
         seed,
         items,
-        levels: game.levels,
+        levels,
         start_level,
         right: sum.right,
         level: drill.level(),

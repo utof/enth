@@ -481,11 +481,31 @@ fn play_drill(
     game: &str,
     seed: &str,
     items: u8,
+    answer: impl FnMut(usize, u8, usize) -> String,
+) -> (EarDrillOut, enth_cli::Output) {
+    play_drill_from(game, seed, items, "1", answer)
+}
+
+/// [`play_drill`] from `--start-level start`.
+fn play_drill_from(
+    game: &str,
+    seed: &str,
+    items: u8,
+    start: &str,
     mut answer: impl FnMut(usize, u8, usize) -> String,
 ) -> (EarDrillOut, enth_cli::Output) {
     let n = items.to_string();
     let base = [
-        "ear", "drill", "--game", game, "--seed", seed, "--items", &n,
+        "ear",
+        "drill",
+        "--game",
+        game,
+        "--seed",
+        seed,
+        "--items",
+        &n,
+        "--start-level",
+        start,
     ];
     let mut given: Vec<String> = Vec::new();
     loop {
@@ -580,6 +600,32 @@ fn a_drill_is_a_staircase_over_its_answer_log() {
         assert_eq!(&std::fs::read(file).unwrap()[..4], b"RIFF");
     }
     assert_eq!(out.sample_rate, Some(48_000));
+}
+
+/// Lane EAR (EV4 meeting lane EUF): a drill is the plugin's drill. Ear check climbs the rungs of its cutoff staircase
+/// (a set of Ear check has one level, so before, its drill could not climb), and Frequency finder's drill stops at
+/// level 10: its level 11 is answered on a slider, which has no option to name here.
+#[test]
+fn a_drill_climbs_the_plugins_levels_and_never_reaches_a_slider() {
+    let (check, _) = play_drill("check", "5", 9, |_, key, _| key.to_string());
+    assert_eq!(check.levels, 8);
+    let levels: Vec<u8> = check.answered.iter().map(|a| a.level).collect();
+    assert_eq!(levels, [1, 1, 1, 2, 2, 2, 3, 3, 3]);
+    assert_eq!((check.right, check.level), (9, 4));
+    // One skill, the staircase's control, so the drill's threshold is a size on one control.
+    let skills: std::collections::BTreeSet<_> =
+        check.answered.iter().map(|a| a.skill.clone()).collect();
+    assert_eq!(skills.len(), 1, "{skills:?}");
+    assert!(skills.iter().all(Option::is_some));
+    // Frequency finder: ten levels to drill; at the top, three right answers keep it there.
+    let (band, _) = play_drill_from("band", "2", 4, "10", |_, key, _| key.to_string());
+    assert_eq!(band.levels, 10);
+    assert!(band.answered.iter().all(|a| a.level == 10 && a.right));
+    assert_eq!(band.level, 10);
+    let o = run(&["ear", "drill", "--game", "band", "--start-level", "11"]);
+    let e: ErrorOut = round_trip(&o);
+    assert_eq!((o.code, e.error.as_str()), (2, "bad_drill"), "{}", o.stdout);
+    assert!(e.hint.contains("1 to 10"), "{}", e.hint);
 }
 
 #[test]

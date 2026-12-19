@@ -52,4 +52,6 @@ wrong moves one down. It keeps no state: each call gives **every answer so far**
 call) and returns them judged (`answered`), the `level` now, and the open `question` (with `--out`, its clips as
 `dNN-<label>.wav`). Answer it by calling again with one more answer. After the last answer `done` is true and
 `summary` has `end_level`, `peak_level`, `reversals`, `percent`, and `threshold` (in levels) once the track turned
-often enough. An answer already given cannot be changed without changing the questions after it.
+often enough. An answer already given cannot be changed without changing the questions after it. The levels are the
+plugin's drill's: Ear check climbs the 8 rungs of its cutoff staircase, and Frequency finder stops at level 10 (its
+level 11 is answered on a slider).

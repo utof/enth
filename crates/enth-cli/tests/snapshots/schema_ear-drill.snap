@@ -241,7 +241,7 @@ expression: v
       "type": "integer"
     },
     "levels": {
-      "description": "How many levels the game's ladder has.",
+      "description": "How many levels the drill climbs: the plugin's drill's (Ear check: its cutoff staircase's rungs), up to the\nlast level answered by a choice.",
       "format": "uint8",
       "maximum": 255,
       "minimum": 0,
