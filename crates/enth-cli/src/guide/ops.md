@@ -15,6 +15,7 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
   {"move": "filter2", "to": "voice_fx[0]"},
   {"route": "lfo1 -> filter1.cutoff", "depth": "30%"},
   {"route": "env2 -> filter1.cutoff", "depth": "+2oct"},
+  {"via": "lfo1 -> filter1.cutoff", "to": "modwheel"},
   {"add": "wt", "id": "wt2", "params": {"level": "0%"}},
   {"route": "wt2 -> wt1.pm", "depth": "100%"},
   {"set": "lfo1.sync", "to": true},
@@ -35,7 +36,8 @@ nothing. `apply` and `step` print the `inverse` ops that undo the edit.
 | `add` | kind; `id`, `at` (`section[i]`), `params`, `enabled`, `label` | add a module; no `id` takes the next free one (`osc2`, `filter1`, `env2`, `lfo1`, `wt1`) |
 | `remove` | module id | remove it with its routes and slots |
 | `move` | `to`: `section[i]` | reorder within its section |
-| `route` | `"src -> dst"`, `depth`, `index` | add a route or change its depth |
+| `route` | `"src -> dst"`, `depth`, `index`, `via` | add a route or change its depth; `via` as in the next row |
+| `via` | `"src -> dst"`, `to`: a source (as `src`) or null | scale an existing route by a second source: it adds `depth x src x via` (null takes the via off); a per-voice via only on a per-voice destination, none on an audio route |
 | `unroute` | `"src -> dst"` | remove a route |
 | `enable` | `to` (default true) | bypass or restore a module |
 | `amp_env` | an `adsr` id | choose the amplitude envelope |
