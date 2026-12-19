@@ -177,8 +177,10 @@ pub struct PlayedOut {
     /// points that set its values in the window: the last before it, those inside, the first after, with their bezier
     /// tension; not their selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,
     /// length, loop, mute, offset, rate, takes, events, a pooled item's with its pool's; not selection, editor views or
-    /// GUIDs), those sends and tracks' mutes, and the tempo (the tempo envelope's points with their tension). Audio items, other tracks' effects and envelopes, pooled automation items' contents are
-    /// not in it.
+    /// GUIDs), those sends and tracks' mutes, and the tempo (the tempo envelope's points with their tension); each
+    /// automation item on the instance's envelopes (where it sits and plays, its pool's points), REAPER's parameter
+    /// modulation and MIDI learn on its parameters, and the FX before it in its chain. Audio items and other tracks'
+    /// effects and envelopes are not in it.
     pub fingerprint: String,
     /// The instance's envelopes counted.
     pub envelopes: usize,

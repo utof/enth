@@ -110,6 +110,8 @@ pub struct Instance {
 /// `enth rpp automate` writes envelopes there).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Tail {
+    /// The instance's own block's opening line (`<CLAP` / `<VST`).
+    open: usize,
     /// The `>` that closes the instance's own block (`<CLAP` / `<VST`).
     close: usize,
     /// The `FXID {…}` line after it.
@@ -132,6 +134,11 @@ impl Instance {
     /// The lines (from 0) its state's base64 takes in the file, `[first, end)`.
     pub fn state_lines(&self) -> (usize, usize) {
         (self.span.first, self.span.end)
+    }
+
+    /// The line (from 0) that opens its block (`<CLAP …` or `<VST …`).
+    pub fn block_open(&self) -> usize {
+        self.tail.open
     }
 
     /// The line (from 0) of the `>` that closes its block (`<CLAP …` or `<VST …`).
@@ -440,9 +447,11 @@ struct Pending {
     bypass: (bool, bool),
     /// For a CLAP instance: its `<STATE` lines.
     state_lines: Vec<usize>,
+    /// Its block's opening line.
+    open: usize,
 }
 
-const PLUGIN_TAGS: &[&str] = &[
+pub(crate) const PLUGIN_TAGS: &[&str] = &[
     "VST",
     "CLAP",
     "JS",
@@ -570,6 +579,7 @@ pub fn instances(text: &str) -> Result<Vec<Instance>, RppError> {
                                         .unwrap_or_default(),
                                     bypass,
                                     state_lines: Vec::new(),
+                                    open: n,
                                 });
                                 extra.push(Extra::default());
                                 Block::Enth(index, Vec::new())
@@ -813,6 +823,7 @@ fn read_instance(
         patch,
         span,
         tail: Tail {
+            open: p.open,
             close,
             ..Tail::default()
         },

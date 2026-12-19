@@ -13,7 +13,8 @@
 //!   counted with the parameters automation drives now).
 //! - `performance_changed`: the performance given now (`--performance`) has another fingerprint than the one recorded,
 //!   or the saved project plays the instance something else over the window than at the audition (lane ENV: the
-//!   record's `played`, computed again by `crate::rpp_played`: its envelopes there, the MIDI reaching it, the tempo).
+//!   record's `played`, computed again by `crate::rpp_played`: its envelopes there and their automation items, the
+//!   modulation of its parameters and the FX before it (lane FXE), the MIDI reaching it, the tempo).
 //! - `span_changed`: that performance covers another span than the clips.
 //! - `instance_missing`: the project no longer holds the instance.
 //!
@@ -249,10 +250,10 @@ fn playing_notes(p: &Playing<'_>) -> Vec<String> {
     let mut notes = Vec::new();
     match p.played_changed {
         Some(true) => notes.push(format!(
-            "the project plays the instance something else over {window} than at the audition (its envelopes, the MIDI reaching it or the tempo there): the clips' performance is out of date"
+            "the project plays the instance something else over {window} than at the audition (its envelopes and their automation items, the modulation of its parameters, the FX before it, the MIDI reaching it or the tempo there): the clips' performance is out of date"
         )),
         Some(false) => notes.push(format!(
-            "what the saved project plays the instance over {window} (its envelopes, the MIDI reaching it, the tempo) is what it played at the audition"
+            "of what the saved project plays the instance over {window} that this compares (its envelopes and their automation items, the modulation of its parameters, the FX before it, the MIDI reaching it, the tempo), nothing changed since the audition: it is what it played at the audition"
         )),
         None => {}
     }
