@@ -2,6 +2,9 @@
 # the same file must not conflict: keep the union of both sides.
 **/proptest-regressions/**/*.txt merge=union
 **/proptest-regressions/*.txt merge=union
+# An integration test's file sits beside it (tests/props.rs -> tests/props.proptest-regressions), which the two lines
+# above never matched; nightly.yml says these merge as a union too.
+**/*.proptest-regressions merge=union
 
 # Golden challenge pins are compared as text: keep LF on every platform (lane GC).
 tests/golden/challenges/** text eol=lf
