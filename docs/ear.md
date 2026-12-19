@@ -12,7 +12,7 @@ R4 trains the ear that sound design needs: which knob moved, how far, where a ba
 | The EQ biquad | `enth-dsp/src/biquad.rs` (L0) | BQ | Built ([as built](#the-offline-biquad-as-built-lane-bq); [dsp/biquad.md](dsp/biquad.md)); `Clip::render` applies it |
 | The drill player: staircase, ear skills in Review, `StepKind::Drill`, the `drills` field, the workout composer | `enth-learn` (L5) | DRL | Built (F1e; [learn.md](learn.md#ear-skills-bursts-and-drills-r4-lane-drl)) |
 | Ear sessions | `enth-session/src/ear.rs` (L6) | SE | Planned (F1e) |
-| Ear jobs, examples, the restart flag; `enth ear` | `enth-plugin/src/ear.rs`, `enth-cli/src/cmd/ear.rs` (L8) | SKE, EV4 | SKE built ([as built](#the-ear-skeleton-as-built-lane-ske)); EV4 planned |
+| Ear jobs, examples, the restart flag; `enth ear` | `enth-plugin/src/ear.rs`, `enth-cli/src/cmd/ear.rs` (L8) | SKE, EV4 | SKE built ([as built](#the-ear-skeleton-as-built-lane-ske)); EV4 built (merged 2026-12-19; [agent-cli.md](agent-cli.md#ear-games-on-the-command-line-enth-ear)) |
 | The Ear view | `enth-ui/src/editor/ear/` (L7, feature `ear`) | EUI | Built ([as built](#the-ear-view-as-built-lane-eui); [editor.md](editor.md#the-ear-view-lane-eui)) |
 | Tap input | Fork patch 12 (`vendor/egui-baseview`), the plugin's tap path | FK4, TAP | Planned |
 | `ear-check` | `tools/lesson/src/ear/`, `cargo xtask ear-check`, `ear.yml`, the `scripts/gate.sh lane` hook | ECK | Built ([as built](#ear-check-as-built-lane-eck)) |
@@ -565,7 +565,7 @@ No pair of the shipped levels is unmeasured. These are kept out of the ladder be
 
 ## The Ear view's open items, as built (lane EUF)
 
-**Built 2026-12-05.** Lane EUI left six items open; each is closed below, with what is still open at the end. Where this document was silent the lane chose, and says why. The feature `ear` is still off by default.
+**Built 2026-12-05; merged on 2026-12-19 (lane EAR, with EV4's `enth ear` beside it: an `enth ear drill` is the plugin's drill, so it climbs Ear check's staircase and stops before the slider level).** Lane EUI left six items open; each is closed below, with what is still open at the end. Where this document was silent the lane chose, and says why. The feature `ear` is still off by default.
 
 **1. A generator asks a value question: Frequency finder's level 11.**
 
