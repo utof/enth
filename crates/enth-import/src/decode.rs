@@ -15,8 +15,13 @@
 //! (`enth.create/1`'s `input.audio_sha256`), so a replay can check its clip either way.
 //!
 //! - **Bounded:** at most [`MAX_DECODE_S`] seconds are read (the intake looks at 30 s from a second before the first
-//!   sound), and `stop` is polled between chunks, so a cancel or an unload never waits on a long file.
-//!   [`decode_path_up_to`] reads another limit (lane AUD: `enth audition` reads up to the end of its window).
+//!   sound), and `stop` is polled between chunks **and at every read of the file** ([`Halting`]), so a cancel or an
+//!   unload never waits on a long file, nor on what a decoder reads before it decodes a sample (nanomp3's search for
+//!   a first frame, the frame index a seek builds, a file that never ends). [`decode_path_up_to`] reads another limit
+//!   (lane AUD: `enth audition` reads up to the end of its window).
+//! - **MP3 opens without a scan** (review 6, F2, lane FXD): nanomp3 would read every frame of a stream with no
+//!   Xing/Info tag to learn its length; the decoders read from the start instead, and a window that starts in the
+//!   first [`MP3_NO_SEEK_S`] seconds is decoded from the start rather than sought (a seek builds that same index).
 //! - **192 kHz and above:** the analysis runs at 8,000 to 191,999 Hz (`enth_analysis::intake::SAMPLE_RATES`). A file
 //!   at 192 kHz or more is **decimated exactly 2:1** (again while it is still 192 kHz or more): a fixed 63-tap
 //!   half-band FIR (flat to 40 kHz at 192 kHz, −61 dB at 56 kHz, below −100 dB from 60 kHz), summed in `f64` in a
@@ -205,28 +210,77 @@ pub fn decode_path_up_to(
     stop: &dyn Fn() -> bool,
     max_s: f64,
 ) -> Result<Decoded, DecodeError> {
-    let (reader, size, format, _) = open(path)?;
-    let raw = match format {
-        Format::Wav => wav(reader, stop, max_s)?,
-        Format::Aiff => aiff(reader, stop, max_s)?,
-        Format::Flac => flac(reader, stop, max_s)?,
-        Format::Vorbis => vorbis(reader, stop, max_s)?,
-        Format::Mp3 => mp3(reader, size, stop, max_s)?,
-    };
-    let mut d = finish(raw, format)?;
-    d.limit_s = max_s;
-    Ok(d)
+    let decoded = (|| {
+        let (reader, size, format, head) = open(path, stop)?;
+        let raw = match format {
+            Format::Wav => wav(reader, stop, max_s)?,
+            Format::Aiff => aiff(reader, stop, max_s)?,
+            Format::Flac => flac(reader, stop, max_s)?,
+            Format::Vorbis => vorbis(reader, stop, max_s)?,
+            Format::Mp3 => mp3(reader, size, &head, stop, max_s)?,
+        };
+        let mut d = finish(raw, format)?;
+        d.limit_s = max_s;
+        Ok(d)
+    })();
+    decoded.map_err(|e| halted(e, stop))
 }
 
-/// The file at `path` opened at its start: the reader, the file's size, its format and its first 64 KiB.
-fn open(path: &Path) -> Result<(BufReader<File>, u64, Format, Vec<u8>), DecodeError> {
+/// A read of the file that fails once `stop` says so (review 6, F2, lane FXD). The decoders poll `stop` between their
+/// chunks; under them, every read of the file polls it too, so what no chunk loop covers ends at a stop as well:
+/// nanomp3's search for a first frame (a file with none reads to its end, and `/dev/zero` has no end), the frame index
+/// its first seek builds over the whole stream, the headers lewton and claxon read, the FLAC and Ogg seeks. The error
+/// it makes reaches the caller as `cancelled` ([`halted`]).
+struct Halting<'a, R> {
+    inner: R,
+    stop: &'a dyn Fn() -> bool,
+}
+
+impl<R: Read> Read for Halting<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if (self.stop)() {
+            // Not `Interrupted`, which a reader retries.
+            return Err(std::io::Error::other("decoding was cancelled"));
+        }
+        self.inner.read(buf)
+    }
+}
+
+impl<R: Seek> Seek for Halting<'_, R> {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+/// A decoder's error as the caller sees it: `cancelled` once `stop` says so, whatever a read the stop cut short made
+/// the decoder say.
+fn halted(e: DecodeError, stop: &dyn Fn() -> bool) -> DecodeError {
+    if e.code != "cancelled" && stop() {
+        cancelled()
+    } else {
+        e
+    }
+}
+
+/// The file the decoders read: buffered, over a [`Halting`] read of the file.
+type FileReader<'a> = BufReader<Halting<'a, File>>;
+
+/// The file at `path` opened at its start: the reader (polling `stop` at every read), the file's size, its format and
+/// its first 64 KiB.
+fn open<'a>(
+    path: &Path,
+    stop: &'a dyn Fn() -> bool,
+) -> Result<(FileReader<'a>, u64, Format, Vec<u8>), DecodeError> {
+    if stop() {
+        return Err(cancelled());
+    }
     let file = File::open(path).map_err(|e| DecodeError {
         code: "io",
         message: format!("cannot open {}: {e}", path.display()),
         hint: "check the path and that the file can be read".to_owned(),
     })?;
     let size = file.metadata().map_or(0, |m| m.len());
-    let mut reader = BufReader::new(file);
+    let mut reader = BufReader::new(Halting { inner: file, stop });
     let mut head = vec![0u8; 64 * 1024];
     let mut filled = 0usize;
     while filled < head.len() {
@@ -306,8 +360,10 @@ pub fn decode_window(
     if !(start_s.is_finite() && end_s.is_finite() && start_s >= 0.0 && end_s > start_s) {
         return Ok(None);
     }
-    match window(path, stop, start_s, end_s) {
+    match window(path, stop, start_s, end_s).map_err(|e| halted(e, stop)) {
         Err(e) if e.code != "cancelled" => Ok(None),
+        // A stop that cut a read short may have made the format's window read give up ("not here").
+        Ok(None) if stop() => Err(cancelled()),
         got => got,
     }
 }
@@ -319,13 +375,13 @@ fn window(
     start_s: f64,
     end_s: f64,
 ) -> Result<Option<Window>, DecodeError> {
-    let (reader, size, format, head) = open(path)?;
+    let (reader, size, format, head) = open(path, stop)?;
     let got = match format {
         Format::Wav => wav_window(reader, &head, stop, start_s, end_s)?,
         Format::Aiff => Some(aiff_from(reader, stop, end_s, start_s)?),
         Format::Flac => flac_window(reader, size, stop, start_s, end_s)?,
         Format::Vorbis => vorbis_window(reader, stop, start_s, end_s)?,
-        Format::Mp3 => mp3_window(reader, size, stop, start_s, end_s)?,
+        Format::Mp3 => mp3_window(reader, size, &head, stop, start_s, end_s)?,
     };
     let Some((raw, first)) = got else {
         return Ok(None);
@@ -1212,13 +1268,39 @@ fn vorbis_channels(channels: u8) -> DecodeError {
     }
 }
 
+/// An MP3 stream opened for reading from its start, **without a scan** (review 6, F2, lane FXD): `Reader::new` reads
+/// every frame of a stream with no Xing/Info tag to learn its length (and keeps 16 bytes a frame for its seek index)
+/// before it decodes a sample, which for a large file took seconds and a drop did up to four times. A tag still gives
+/// the length; without one, the first seek builds the index. The samples read from the start are the same.
+fn mp3_open<R: Read + Seek>(reader: R) -> Result<nanomp3::Reader<R, f32>, nanomp3::Error> {
+    nanomp3::Reader::with_options(reader, nanomp3::Options::default().skip_scan(true))
+}
+
+/// An MP3's bitrate hint (kbps). With a VBR tag (LAME and `FFmpeg` write one): the average over the stream from the
+/// length the tag gives, the file's tags included, as before lane FXD. Without one, whose length only a scan of every
+/// frame would give: the mean bitrate of the frames in the file's first 64 KiB (`head`), which is the bitrate of a
+/// constant-bitrate stream.
+fn mp3_kbps<R: Read + Seek>(r: &nanomp3::Reader<R, f32>, size: u64, head: &[u8]) -> Option<u32> {
+    let rate = r.sample_rate();
+    if let Some(n) = r.total_samples().filter(|&n| n > 0 && rate > 0) {
+        let seconds = n as f64 / f64::from(rate);
+        return Some((size as f64 * 8.0 / seconds / 1000.0).round() as u32);
+    }
+    let (sum, count) = nanomp3::frames(head)
+        .map(|f| u64::from(f.bitrate_kbps))
+        .filter(|&b| b > 0)
+        .fold((0u64, 0u64), |(s, c), b| (s + b, c + 1));
+    (count > 0).then(|| ((sum + count / 2) / count) as u32)
+}
+
 fn mp3(
     reader: impl Read + Seek,
     size: u64,
+    head: &[u8],
     stop: &dyn Fn() -> bool,
     max_s: f64,
 ) -> Result<Raw, DecodeError> {
-    let mut r = nanomp3::Reader::<_, f32>::new(reader).map_err(|e| bad(Format::Mp3, e))?;
+    let mut r = mp3_open(reader).map_err(|e| bad(Format::Mp3, e))?;
     let rate = r.sample_rate();
     let Some(ch) = r.channels() else {
         return Err(DecodeError {
@@ -1228,11 +1310,7 @@ fn mp3(
         });
     };
     let channels = u16::from(ch.num());
-    // The average bitrate over the stream, from its length: a hint, tags included.
-    let kbps = r.total_samples().filter(|&n| n > 0 && rate > 0).map(|n| {
-        let seconds = n as f64 / f64::from(rate);
-        (size as f64 * 8.0 / seconds / 1000.0).round() as u32
-    });
+    let kbps = mp3_kbps(&r, size, head);
     let max = limit(channels, rate, max_s);
     let mut out = Vec::new();
     let mut buf = vec![0f32; POLL];
@@ -1486,20 +1564,29 @@ fn vorbis_from<R: Read + Seek>(
     }
 }
 
+/// The window reads of an MP3 that start in its first 2 s decode from the stream's start ([`mp3_window`]).
+pub const MP3_NO_SEEK_S: f64 = 2.0;
+
 /// [`mp3`]'s samples from the frame `start_s` rounds to, through `end_s` ([`decode_window`]), by nanomp3's exact seek.
 /// Its positions count from the first frame (after the encoder delay a LAME tag gives), as a decode from the start
 /// does unless that decode cannot place a frame there (a stream cut from a longer one, whose first frames lean on a bit
 /// reservoir it lacks): so a seek a few frames in is first checked against the decode from the start.
+///
+/// A window that starts in the first [`MP3_NO_SEEK_S`] seconds is decoded from the start instead, and its frames
+/// taken (the samples [`mp3`] gives, by construction): nanomp3's first seek reads every frame of the stream to build
+/// its index, which for a long file costs far more than decoding two seconds; a drop on a card reads windows at 0 and
+/// 0.5 s (review 6, F2, lane FXD).
 fn mp3_window(
     reader: impl Read + Seek,
     size: u64,
+    head: &[u8],
     stop: &dyn Fn() -> bool,
     start_s: f64,
     end_s: f64,
 ) -> Result<Option<(Raw, usize)>, DecodeError> {
     const PROBE: usize = 3000;
     const PROBE_LEN: usize = 2000;
-    let Ok(mut r) = nanomp3::Reader::<_, f32>::new(reader) else {
+    let Ok(mut r) = mp3_open(reader) else {
         return Ok(None);
     };
     let rate = r.sample_rate();
@@ -1528,22 +1615,23 @@ fn mp3_window(
         Some(out)
     };
     // As `mp3` reads it, before a seek builds the frame index.
-    let kbps = r.total_samples().filter(|&n| n > 0 && rate > 0).map(|n| {
-        let seconds = n as f64 / f64::from(rate);
-        (size as f64 * 8.0 / seconds / 1000.0).round() as u32
-    });
-    let Some(from_start) = read_n(&mut r, (PROBE + PROBE_LEN) * ch) else {
-        return Ok(None);
-    };
-    if r.seek(PROBE as u64).is_err()
-        || read_n(&mut r, PROBE_LEN * ch).as_deref() != Some(&from_start[PROBE * ch..])
-    {
-        return Ok(None);
+    let kbps = mp3_kbps(&r, size, head);
+    let seek = first as f64 >= MP3_NO_SEEK_S * f64::from(rate);
+    if seek {
+        let Some(from_start) = read_n(&mut r, (PROBE + PROBE_LEN) * ch) else {
+            return Ok(None);
+        };
+        if r.seek(PROBE as u64).is_err()
+            || read_n(&mut r, PROBE_LEN * ch).as_deref() != Some(&from_start[PROBE * ch..])
+        {
+            return Ok(None);
+        }
+        if r.seek(first as u64).is_err() {
+            return Ok(None);
+        }
     }
-    if r.seek(first as u64).is_err() {
-        return Ok(None);
-    }
-    let want = (end - first) * ch;
+    // The file frame of the next sample read.
+    let mut at = if seek { first } else { 0 };
     let mut out = Vec::new();
     let mut buf = vec![0f32; POLL];
     let mut truncated = false;
@@ -1557,9 +1645,9 @@ fn mp3_window(
         if n == 0 {
             break;
         }
-        out.extend_from_slice(&buf[..n]);
-        if out.len() >= want {
-            out.truncate(want);
+        take_frames(&buf[..n], ch, at as u64, first as u64, end as u64, &mut out);
+        at += n / ch;
+        if at >= end {
             truncated = true;
             break;
         }
@@ -2278,6 +2366,177 @@ mod tests {
             );
             assert!(decode_path(&path, &|| false).is_err(), "{name}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- MP3 (review 6, F2): no scan of the whole stream before `stop` is polled ----
+
+    /// enth-plugin's fixture `tone.mp3` (MPEG-1 Layer III, 48 kHz, mono, 128 kbps: frames of 384 bytes) without its
+    /// `ID3v2` tag and its first frame, the Info frame LAME writes: the audio frames of a stream with no VBR tag, whose
+    /// length `nanomp3` finds by reading every frame when it opens the stream.
+    fn tagless_mp3_frames() -> Vec<u8> {
+        let b = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../enth-plugin/tests/fixtures/create/tone.mp3"
+        ))
+        .unwrap();
+        assert_eq!(&b[..3], b"ID3");
+        let tag = 10
+            + b[6..10]
+                .iter()
+                .fold(0usize, |n, &x| (n << 7) | usize::from(x));
+        assert_eq!(
+            &b[tag..tag + 3],
+            &[0xFF, 0xFB, 0x94],
+            "MPEG-1 Layer III, 128 kbps, 48 kHz"
+        );
+        assert!(b[tag + 4..tag + 384].windows(4).any(|w| w == b"Info"));
+        let frames = b[tag + 384..].to_vec();
+        assert_eq!(frames.len() % 384, 0);
+        frames
+    }
+
+    /// A stream of `len` bytes that repeats `unit`, counting the bytes read from it.
+    struct Endless<'a> {
+        unit: Vec<u8>,
+        len: u64,
+        at: u64,
+        read: &'a std::cell::Cell<u64>,
+    }
+
+    impl Read for Endless<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let u = self.unit.len() as u64;
+            let n = (buf.len() as u64)
+                .min(self.len - self.at.min(self.len))
+                .min(u - self.at % u);
+            let from = (self.at % u) as usize;
+            buf[..n as usize].copy_from_slice(&self.unit[from..from + n as usize]);
+            self.at += n;
+            self.read.set(self.read.get() + n);
+            Ok(n as usize)
+        }
+    }
+
+    impl Seek for Endless<'_> {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            self.at = match pos {
+                SeekFrom::Start(n) => n,
+                SeekFrom::End(d) => self.len.saturating_add_signed(d),
+                SeekFrom::Current(d) => self.at.saturating_add_signed(d),
+            };
+            Ok(self.at)
+        }
+    }
+
+    #[test]
+    fn f2_an_mp3_without_a_vbr_tag_is_not_read_to_its_end_before_stop_is_polled() {
+        let unit = tagless_mp3_frames();
+        let read = std::cell::Cell::new(0u64);
+        let endless = |len: u64| Endless {
+            unit: unit.clone(),
+            len,
+            at: 0,
+            read: &read,
+        };
+        // The stream decodes, to the samples a reader that scans it first gives; its bitrate comes from its frames.
+        let short = unit.len() as u64 * 4;
+        let raw = mp3(endless(short), short, &unit, &|| false, 1.0).unwrap();
+        assert_eq!(
+            (raw.rate, raw.channels, raw.interleaved.len()),
+            (48_000, 1, 48_000)
+        );
+        assert_eq!(raw.codec, CodecHint::lossy(Codec::Mp3, Some(128)));
+        let mut scanned = nanomp3::Reader::<_, f32>::new(endless(short)).unwrap();
+        assert!(!scanned.has_vbr_tag());
+        let mut whole = vec![0f32; 48_000];
+        let mut got = 0;
+        while got < whole.len() {
+            got += scanned.read(&mut whole[got..]).unwrap();
+        }
+        assert_eq!(raw.interleaved, whole);
+        // 64 MiB of it, cancelled before it starts: a drop's read stops before more than a mebibyte is read.
+        let len = 64 << 20;
+        read.set(0);
+        let e = mp3(endless(len), len, &[], &|| true, MAX_DECODE_S).unwrap_err();
+        assert_eq!(e.code, "cancelled");
+        assert!(
+            read.get() <= 1 << 20,
+            "{} bytes read before the stop was seen",
+            read.get()
+        );
+        // The window reads of a drop (at 0 and 0.5 s) too.
+        for start_s in [0.0, 0.5] {
+            read.set(0);
+            let got = mp3_window(endless(len), len, &[], &|| true, start_s, start_s + 0.25);
+            assert!(
+                got.as_ref().is_err_and(|e| e.code == "cancelled"),
+                "{got:?}"
+            );
+            assert!(
+                read.get() <= 1 << 20,
+                "@{start_s}: {} bytes read before the stop was seen",
+                read.get()
+            );
+        }
+        // Not cancelled, they read no more than they decode, and give the samples of the read from the start.
+        let from_start = mp3(endless(len), len, &[], &|| false, 4.0).unwrap();
+        for (start_s, seeks) in [(0.0, false), (0.5, false), (3.0, true)] {
+            read.set(0);
+            let (w, first) = mp3_window(endless(len), len, &[], &|| false, start_s, start_s + 0.25)
+                .unwrap()
+                .expect("a window");
+            assert_eq!(first, (start_s * 48_000.0) as usize);
+            assert_eq!(
+                w.interleaved,
+                from_start.interleaved[first..first + 12_000],
+                "@{start_s}"
+            );
+            // A seek reads every frame of the stream for its index first: the late window only.
+            assert_eq!(
+                read.get() > 8 << 20,
+                seeks,
+                "@{start_s}: {} bytes read",
+                read.get()
+            );
+        }
+        // That index's reading ends at a stop too (a file's reads poll it: `Halting`).
+        read.set(0);
+        let stop = || read.get() > 4 << 20;
+        let halting = Halting {
+            inner: endless(len),
+            stop: &stop,
+        };
+        let got = mp3_window(halting, len, &[], &stop, 3.0, 3.25);
+        assert!(matches!(got, Ok(None)), "{got:?}: the seek failed");
+        assert!(read.get() <= 5 << 20, "{} bytes read", read.get());
+    }
+
+    /// A file that never ends and holds no frame (`/dev/zero` named `.mp3`): the reader looks for a first frame for as
+    /// long as it reads. A stop that comes meanwhile ends the decode.
+    #[cfg(unix)]
+    #[test]
+    fn f2_a_stop_ends_the_read_of_a_file_that_never_ends() {
+        use std::time::{Duration, Instant};
+        let dir = std::env::temp_dir().join(format!("enth-import-f2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let zero = dir.join("zero.mp3");
+        std::os::unix::fs::symlink("/dev/zero", &zero).unwrap();
+        let path = zero.clone();
+        let reading = std::thread::spawn(move || {
+            let start = Instant::now();
+            decode_path(&path, &|| start.elapsed() > Duration::from_millis(50))
+        });
+        let start = Instant::now();
+        while !reading.is_finished() && start.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            reading.is_finished(),
+            "decode_path read /dev/zero for 20 s and never saw the stop that came after 50 ms"
+        );
+        assert_eq!(reading.join().unwrap().unwrap_err().code, "cancelled");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
