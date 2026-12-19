@@ -262,7 +262,7 @@ fn marks(view: &CardView, sound: &Asset) -> SoundMarks {
 /// none, or there is no sound).
 fn state_line(view: &CardView) -> (String, Option<String>) {
     let file = view.file.clone().unwrap_or_default();
-    if let Some((name, _)) = &file.reading {
+    if let Some(name) = file.reading_on(Target::Sound) {
         return (sounds::reading_text(name), None);
     }
     if let Some((line, hint)) = file.error {

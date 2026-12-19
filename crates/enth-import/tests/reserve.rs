@@ -27,6 +27,7 @@ struct Counting;
 thread_local! {
     static MEASURING: Cell<bool> = const { Cell::new(false) };
     static LARGEST: Cell<usize> = const { Cell::new(0) };
+    static TOTAL: Cell<usize> = const { Cell::new(0) };
 }
 
 fn note(size: usize) {
@@ -34,6 +35,7 @@ fn note(size: usize) {
     let measuring = MEASURING.try_with(Cell::get).unwrap_or(false);
     if measuring {
         let _ = LARGEST.try_with(|l| l.set(l.get().max(size)));
+        let _ = TOTAL.try_with(|t| t.set(t.get().saturating_add(size)));
     }
 }
 
@@ -175,4 +177,75 @@ fn an_honest_long_file_grows_its_buffer_past_the_reservation() {
         largest >= samples * 4,
         "{largest} bytes: the decoder's buffer for 1.5 M samples was not seen"
     );
+}
+
+// ---- Review 6, F3: an Ogg Vorbis header's rate never lifts the decode's cap ----
+
+/// The bytes `f` allocates on this thread, all its allocations and reallocations summed.
+fn allocated(f: impl FnOnce()) -> usize {
+    TOTAL.with(|t| t.set(0));
+    let _ = largest_allocation(f);
+    TOTAL.with(Cell::get)
+}
+
+/// The CRC of an Ogg page (polynomial 0x04C11DB7, no reflection, initial value 0), its CRC field read as zeros.
+fn ogg_crc(page: &[u8]) -> u32 {
+    let mut crc = 0u32;
+    for (i, &b) in page.iter().enumerate() {
+        let b = if (22..26).contains(&i) { 0 } else { b };
+        crc ^= u32::from(b) << 24;
+        for _ in 0..8 {
+            crc = if crc & 0x8000_0000 == 0 {
+                crc << 1
+            } else {
+                (crc << 1) ^ 0x04C1_1DB7
+            };
+        }
+    }
+    crc
+}
+
+/// enth-plugin's fixture `tone.ogg` (mono, 48 kHz, 0.6 s) with its identification header claiming `rate`, the first
+/// page's CRC made again.
+fn ogg_claiming(rate: u32) -> Vec<u8> {
+    let mut b = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../enth-plugin/tests/fixtures/create/tone.ogg"
+    ))
+    .unwrap();
+    // The first page: a 27-byte header, one lacing value, the 30-byte identification packet.
+    assert_eq!((&b[..4], b[26], b[27]), (&b"OggS"[..], 1, 30));
+    assert_eq!(ogg_crc(&b[..58]).to_le_bytes(), b[22..26]);
+    b[28 + 12..28 + 16].copy_from_slice(&rate.to_le_bytes());
+    let crc = ogg_crc(&b[..58]);
+    b[22..26].copy_from_slice(&crc.to_le_bytes());
+    b
+}
+
+#[test]
+fn an_ogg_vorbis_header_that_claims_a_rate_no_file_has_does_not_lift_the_decode_cap() {
+    // The file's real 48 kHz, read up to 0.05 s of its 0.6 s.
+    const CAP_S: f64 = 0.05;
+    let honest = file("honest.ogg", &ogg_claiming(48_000));
+    let mut result = None;
+    let capped = allocated(|| result = Some(decode_path_up_to(&honest, &|| false, CAP_S)));
+    let d = result.unwrap().unwrap();
+    assert!(d.truncated);
+    assert_eq!(d.frames(), 2_400, "the cap: 0.05 s at 48 kHz");
+    // A rate no file has: odd, or 8 kHz doubled 19 times (halving takes it down to a rate the analysis takes, so
+    // halving alone bounds nothing). Refused before any packet decodes, so the decode allocates less than the honest
+    // file's capped one. Before lane FXD it decoded the whole stream (the cap is the claimed rate times 0.05 s), and a
+    // stream whose packets expand to more than the machine holds aborted the process (the host, in the plugin).
+    for rate in [u32::MAX, 4_194_304_000] {
+        let lying = file(&format!("lying-{rate}.ogg"), &ogg_claiming(rate));
+        let mut result = None;
+        let total = allocated(|| result = Some(decode_path_up_to(&lying, &|| false, CAP_S)));
+        let e = result.unwrap().unwrap_err();
+        assert_eq!(e.code, "sample_rate", "{rate}");
+        assert!(
+            total < capped,
+            "a header claiming {rate} Hz made the decode allocate {total} bytes, more than the honest file's capped \
+             decode ({capped}): the claimed rate lifted the cap"
+        );
+    }
 }
