@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Scratch, round_trip, round_trip_keeping, run};
-use enth_cli::schema::{AUDITION_EXACT, AuditionOut, GetOut, ParamsOut, Reading};
+use enth_cli::schema::{AUDITION_EXACT, AuditionOut, GetOut, ParamsOut, Reading, RenderOut};
 
 /// `init` with its saw silenced, a breathy-modal `glottis` into a `vocal` [a], `rd` on an MSEG.
 fn voice(s: &Scratch) -> String {
@@ -71,6 +71,10 @@ fn the_hidden_kind_renders_and_auditions() {
         "render", &p, "--note", "G4", "--hold", "1s", "--dur", "1.3s", "--out", &wav,
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
+    // Not silence: the glottis is the only source (osc 1 is at 0 %), so a render that
+    // left it out would read -150 dBFS.
+    let r: RenderOut = round_trip(&o);
+    assert!(r.peak_dbfs > -60.0, "silent: {} dBFS", r.peak_dbfs);
     let dir = s.path("clips");
     let o = run(&[
         "audition", &p, "--note", "C3", "--hold", "1s", "--dur", "1.3s", "--out", &dir,
