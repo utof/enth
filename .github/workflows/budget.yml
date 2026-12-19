@@ -12,8 +12,14 @@ on:
   # started 20 to 24 jobs and the next PR waited up to 10 minutes for runners. This check runs after the merge, on main.
   push:
     branches: [main]
-    paths:  # a docs-only push runs nothing
-      - "crates/**"
+    # enth-engine's benches and what they build on (its dependency cone), not crates/**: on 2026-12-19/20, 4 of 6 merges
+    # touched none of these and still paid 11 to 20 runner-minutes here. `cargo xtask check-layers` fails when this
+    # list and the cone differ (lane GTW, row 10).
+    paths:
+      - "crates/enth-dsp/**"
+      - "crates/enth-params/**"
+      - "crates/enth-patch/**"
+      - "crates/enth-engine/**"
       - "xtask/**"
       - "Cargo.toml"
       - "Cargo.lock"

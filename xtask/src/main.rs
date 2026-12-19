@@ -27,6 +27,7 @@ mod preset_add;
 mod reaper;
 mod rtsan;
 mod validate;
+mod workflow_paths;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -327,8 +328,36 @@ fn check_layers() -> Result<(), String> {
             }
         }
     }
+    // Lane GTW (row 10): the path filters of budget.yml and golden.yml are their crates' dependency cones.
+    let crates: Vec<workflow_paths::Crate> = members
+        .iter()
+        .map(|(&name, pkg)| workflow_paths::Crate {
+            name: name.to_owned(),
+            dir: pkg
+                .manifest_path
+                .parent()
+                .and_then(|dir| dir.strip_prefix(&meta.workspace_root).ok())
+                .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default(),
+            deps: pkg
+                .dependencies
+                .iter()
+                .filter(|d| d.path.is_some() && members.contains_key(d.name.as_str()))
+                .map(|d| (d.name.clone(), d.kind.clone()))
+                .collect(),
+        })
+        .collect();
+    errors.extend(workflow_paths::check(&meta.workspace_root, &crates));
     if errors.is_empty() {
-        println!("check-layers: ok ({} workspace members)", members.len());
+        println!(
+            "check-layers: ok ({} workspace members; the paths of {} are their crates' dependency cones)",
+            members.len(),
+            workflow_paths::CONES
+                .iter()
+                .map(|(file, _)| *file)
+                .collect::<Vec<_>>()
+                .join(" and ")
+        );
         Ok(())
     } else {
         Err(format!("check-layers failed:\n  {}", errors.join("\n  ")))
