@@ -145,6 +145,12 @@ pub struct RppInstanceOut {
     /// within version 2, so no existing output changed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi: Option<RppMidiOut>,
+    /// The plugin's flag in its saved state that the stored patch did not load (lane FXA): when the project was saved,
+    /// the instance played its init patch, not this one; with the code `experimental_refused` (lane FXC), a Recreate
+    /// round or a lesson open in it refused the patch (a hidden module kind) and the round's or lesson's patch played. Left out when absent, which is whenever the patch loaded
+    /// (lane FXE, 2026-12-19, additive within version 2). A load decides afresh, so a newer plugin build may load it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch_unloaded: Option<RppUnloadedOut>,
     /// The parameters its automation envelopes drive, as the project names them (`0:macro_1`, …): they keep
     /// playing over whatever patch is written.
     pub envelopes: Vec<String>,
@@ -179,6 +185,22 @@ pub struct RppMpeOut {
     pub lower: u8,
     /// The upper zone's (master channel 16, members from channel 15 down).
     pub upper: u8,
+}
+
+/// The plugin's flag that the stored patch did not load (`enth.plugin-state/1`'s `patch_unloaded`), as saved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RppUnloadedOut {
+    /// The decode error's code (`unknown_kind`, `bad_json`, …), or `experimental_refused`.
+    pub code: String,
+    /// Why, in the plugin's words.
+    pub error: String,
+    /// What to do about it, in the plugin's words.
+    pub hint: String,
+    /// The engine version of the plugin build that saved it.
+    pub engine: String,
+    /// How many module kinds that build knows (kinds are only ever appended), or null when the flag does not say.
+    pub kinds: Option<usize>,
 }
 
 /// `enth.rpp-list/2`: the enth instances in a REAPER project.

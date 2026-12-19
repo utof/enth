@@ -932,6 +932,17 @@ pub fn run(a: &Args) -> Res {
             if inst.offline { "offline" } else { "bypassed" }
         ));
     }
+    if let Some(u) = &inst.patch_unloaded {
+        notes.push(format!(
+            "{}: {}",
+            super::rpp::unloaded_text(u),
+            if u.refused_in_round() {
+                "REAPER's renders load the saved state with the round or the lesson in it, so expect the same refusal there (the baseline renders the round's or the lesson's patch, and so does a candidate with an experimental module; not measured): end the round or the lesson and save first"
+            } else {
+                "REAPER's renders load each patch afresh, so with that plugin build the baseline renders its init patch (and so does a candidate it cannot load), with a newer one the patch"
+            }
+        ));
+    }
     if !inst.envelopes.is_empty() {
         notes.push(format!(
             "automation on {} plays in every render, over each patch: an envelope sets its parameter whatever the patch says",

@@ -10,7 +10,8 @@
 //!
 //! - `patch_changed`: for the baseline, the instance's patch fingerprint now (the saved project, or the exchange record
 //!   the live actions keep) is not the one rendered; for a candidate, its file's (missing, or another fingerprint,
-//!   counted with the parameters automation drives now).
+//!   counted with the parameters automation drives now). Every clip, when the plugin could not load the patch the
+//!   instance holds (the exchange record's `not_loaded`, lane FXA; the saved state's `patch_unloaded` flag, lane FXE).
 //! - `instance_changed` (lane FXE, A3 of the fourth review): in the saved project the instance is bypassed or offline
 //!   now and was not at the audition, or the reverse (its clips were, or would be, silent), or its MIDI settings
 //!   changed (the bend range or the MPE layout in its state's `enth` field: the same bend plays another pitch).
@@ -71,6 +72,9 @@ struct Now {
     /// The exchange record's `not_loaded` (lane FXA, review F2): the plugin could not load the patch the record
     /// names and plays its init patch, so no clip stands for the instance.
     not_loaded: Option<serde_json::Value>,
+    /// The same from the saved project: the plugin's `patch_unloaded` flag in the instance's state (lane FXE; also a
+    /// load refused in a round or a lesson, lane FXC, when the round's or the lesson's patch played).
+    flag: Option<rpp::Unloaded>,
 }
 
 fn read_audition(path: &Path) -> Result<(PathBuf, RppAuditionOut), CliError> {
@@ -128,6 +132,7 @@ fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
                 bypassed: i.bypassed,
                 offline: i.offline,
                 midi: super::rpp::midi_out(i.midi),
+                patch_unloaded: i.patch_unloaded.as_ref().map(super::rpp::unloaded_out),
             }),
         },
         driven: found.map(|i| i.driven.clone()).unwrap_or_default(),
@@ -144,6 +149,7 @@ fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
             }
         }),
         not_loaded: None,
+        flag: found.and_then(|i| i.patch_unloaded.clone()),
     })
 }
 
@@ -238,6 +244,7 @@ fn from_exchange(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
         driven,
         played: None,
         not_loaded: v.get("not_loaded").filter(|n| n.is_object()).cloned(),
+        flag: None,
     })
 }
 
@@ -387,6 +394,17 @@ pub fn run(args: &Args) -> Res {
             ));
         }
     }
+    if let Some(u) = &now.flag {
+        notes.push(format!(
+            "{}: no clip here is what the instance played then; {}",
+            super::rpp::unloaded_text(u),
+            if u.refused_in_round() {
+                "end the round or the lesson in the instance (or take the experimental modules out of the patch), save, and check again"
+            } else {
+                "a plugin build that knows the patch loads it when the project opens (the flag is never read back), so open the project in REAPER with a newer enth, or write a patch it can load with enth rpp apply"
+            }
+        ));
+    }
     if let Some(n) = &now.not_loaded {
         let text = |k: &str| n.get(k).and_then(serde_json::Value::as_str).unwrap_or("?");
         notes.push(format!(
@@ -426,7 +444,10 @@ pub fn run(args: &Args) -> Res {
         .as_ref()
         .and_then(|n| n.get("kinds"))
         .and_then(serde_json::Value::as_u64)
-        .and_then(|k| usize::try_from(k).ok());
+        .and_then(|k| usize::try_from(k).ok())
+        .or_else(|| now.flag.as_ref().and_then(|u| u.kinds));
+    // The instance plays its init patch, not the one it holds (the exchange record's or the saved state's flag).
+    let unloaded = now.not_loaded.is_some() || now.flag.is_some();
     for p in &a.patches {
         let loaded = p
             .file
@@ -485,7 +506,7 @@ pub fn run(args: &Args) -> Res {
         let mut unchecked = Vec::new();
         if now.out.fingerprint.is_none() {
             why.push("instance_missing".to_owned());
-        } else if now.not_loaded.is_some()
+        } else if unloaded
             || rendered.is_none_or(|p| fp_now.as_deref() != Some(p.fingerprint.as_str()))
         {
             why.push("patch_changed".to_owned());
@@ -525,7 +546,7 @@ pub fn run(args: &Args) -> Res {
             state: if why.is_empty() { "fresh" } else { "stale" }.to_owned(),
             why,
             unchecked,
-            is_patch_now: now.not_loaded.is_none()
+            is_patch_now: !unloaded
                 && rendered.is_some_and(|p| {
                     now.out.fingerprint.as_deref() == Some(p.fingerprint.as_str())
                 }),

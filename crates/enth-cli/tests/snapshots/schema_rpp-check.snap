@@ -79,6 +79,17 @@ expression: v
         "offline": {
           "description": "Offline in REAPER (its clips are silent).",
           "type": "boolean"
+        },
+        "patch_unloaded": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RppUnloadedOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The plugin's flag in the saved state that it could not load the instance's patch (it played its init patch\nwhen the project was saved), or null: with it, every clip is `patch_changed`."
         }
       },
       "required": [
@@ -312,6 +323,44 @@ expression: v
       "required": [
         "lower",
         "upper"
+      ],
+      "type": "object"
+    },
+    "RppUnloadedOut": {
+      "additionalProperties": false,
+      "description": "The plugin's flag that the stored patch did not load (`enth.plugin-state/1`'s `patch_unloaded`), as saved.",
+      "properties": {
+        "code": {
+          "description": "The decode error's code (`unknown_kind`, `bad_json`, …), or `experimental_refused`.",
+          "type": "string"
+        },
+        "engine": {
+          "description": "The engine version of the plugin build that saved it.",
+          "type": "string"
+        },
+        "error": {
+          "description": "Why, in the plugin's words.",
+          "type": "string"
+        },
+        "hint": {
+          "description": "What to do about it, in the plugin's words.",
+          "type": "string"
+        },
+        "kinds": {
+          "description": "How many module kinds that build knows (kinds are only ever appended), or null when the flag does not say.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "error",
+        "hint",
+        "engine"
       ],
       "type": "object"
     }

@@ -42,7 +42,8 @@ use crate::error::{self, CliError};
 use crate::patchio;
 use crate::rpp::{self, Instance};
 use crate::schema::{
-    RppApplyOut, RppExportOut, RppInstanceOut, RppLinesOut, RppListOut, RppMidiOut, RppMpeOut, ids,
+    RppApplyOut, RppExportOut, RppInstanceOut, RppLinesOut, RppListOut, RppMidiOut, RppMpeOut,
+    RppUnloadedOut, ids,
 };
 
 /// `enth rpp`'s arguments.
@@ -208,6 +209,7 @@ pub(super) fn instance_out(index: usize, i: &Instance) -> RppInstanceOut {
         bypassed: i.bypassed,
         offline: i.offline,
         midi: midi_out(i.midi),
+        patch_unloaded: i.patch_unloaded.as_ref().map(unloaded_out),
         envelopes: i.envelopes.clone(),
         host_driven: rpp::describe_driven(&i.patch, &i.driven),
         patch_name,
@@ -224,6 +226,37 @@ pub(super) fn midi_out(m: rpp::Midi) -> Option<RppMidiOut> {
             upper: m.mpe_upper,
         }),
     })
+}
+
+/// The plugin's flag that the stored patch did not load, as the outputs give it.
+pub(super) fn unloaded_out(u: &rpp::Unloaded) -> RppUnloadedOut {
+    RppUnloadedOut {
+        code: u.code.clone(),
+        error: u.error.clone(),
+        hint: u.hint.clone(),
+        engine: u.engine.clone(),
+        kinds: u.kinds,
+    }
+}
+
+/// The flag in words, for a note: what the instance played when the project was saved.
+pub(super) fn unloaded_text(u: &rpp::Unloaded) -> String {
+    let build = format!(
+        "{}: {}; plugin engine {}, {} module kinds",
+        u.code,
+        u.error,
+        if u.engine.is_empty() { "?" } else { &u.engine },
+        u.kinds.map_or_else(|| "?".to_owned(), |k| k.to_string())
+    );
+    if u.refused_in_round() {
+        format!(
+            "the instance's saved state says a Recreate round or a lesson open in it refused the patch it holds ({build}): it played the round's or the lesson's own patch when the project was saved, not this one"
+        )
+    } else {
+        format!(
+            "the instance's saved state says its plugin could not load the patch it holds ({build}) and played its init patch when the project was saved"
+        )
+    }
 }
 
 /// `N` (from 1) or a GUID (braces optional, any case).
@@ -331,12 +364,18 @@ fn list(path: &Path) -> Res {
             p.name
         )
     };
-    Ok(Reply::exact(&RppListOut {
+    let mut reply = Reply::exact(&RppListOut {
         schema: ids::RPP_LIST.to_owned(),
-        project: p.name,
+        project: p.name.clone(),
         instances,
         hint,
-    }))
+    });
+    for (k, i) in p.instances.iter().enumerate() {
+        if let Some(u) = &i.patch_unloaded {
+            reply = reply.note(&format!("note: instance {}: {}", k + 1, unloaded_text(u)));
+        }
+    }
+    Ok(reply)
 }
 
 fn export(path: &Path, fx: Option<&str>, out: Option<&Path>, overwrite: bool) -> Res {
@@ -383,7 +422,7 @@ fn export(path: &Path, fx: Option<&str>, out: Option<&Path>, overwrite: bool) ->
         p.name,
         inst.fx_guid.clone().unwrap_or_else(|| format!("{}", k + 1))
     );
-    Ok(Reply::exact(&RppExportOut {
+    let mut reply = Reply::exact(&RppExportOut {
         schema: ids::RPP_EXPORT.to_owned(),
         project: p.name.clone(),
         instance: instance_out(k, inst),
@@ -391,7 +430,14 @@ fn export(path: &Path, fx: Option<&str>, out: Option<&Path>, overwrite: bool) ->
         out: written,
         patch,
         hint,
-    }))
+    });
+    if let Some(u) = &inst.patch_unloaded {
+        reply = reply.note(&format!(
+            "note: {}: the patch exported is the one it holds, not what it played",
+            unloaded_text(u)
+        ));
+    }
+    Ok(reply)
 }
 
 /// A `--fingerprint` of another scheme, or none at all: refused before anything is compared (scheme 1's
@@ -585,7 +631,13 @@ fn apply(a: &Apply<'_>) -> Res {
     let again = rpp::instances(&written).map_err(|e| verify_failed(e.to_string()))?;
     let new = again
         .get(k)
-        .filter(|n| n.patch == text && n.format == inst.format && n.fx_guid == inst.fx_guid)
+        .filter(|n| {
+            n.patch == text
+                && n.format == inst.format
+                && n.fx_guid == inst.fx_guid
+                && n.midi == inst.midi
+                && n.patch_unloaded.is_none()
+        })
         .ok_or_else(|| verify_failed(format!("instance {} does not hold the new patch", k + 1)))?;
     let (first, end) = inst.state_lines();
     let (_, new_end) = new.state_lines();
@@ -629,6 +681,12 @@ fn apply(a: &Apply<'_>) -> Res {
         notes.push(format!(
             "the instance is {} in REAPER: it will not sound until that is undone",
             if new.offline { "offline" } else { "bypassed" }
+        ));
+    }
+    if let Some(u) = &inst.patch_unloaded {
+        notes.push(format!(
+            "{}; the copy drops that flag, since it holds the new patch, which the plugin decides on afresh when the project opens",
+            unloaded_text(u)
         ));
     }
     // F2: a plugin build that does not know a kind keeps the text it cannot load and plays its init patch, and the

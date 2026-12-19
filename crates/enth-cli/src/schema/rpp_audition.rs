@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::audition::LevelOut;
-use super::handoff::{RppInstanceOut, RppMidiOut};
+use super::handoff::{RppInstanceOut, RppMidiOut, RppUnloadedOut};
 use super::types::ChangeOut;
 
 /// `enth.rpp-audition/4`: the project's patch and candidates, rendered by REAPER over one window, as clips. Version 3
@@ -279,6 +279,9 @@ pub struct CheckInstanceOut {
     pub offline: bool,
     /// Its MIDI input settings when they are not the defaults (a bend of ±2 semitones, MPE off), else null.
     pub midi: Option<RppMidiOut>,
+    /// The plugin's flag in the saved state that it could not load the instance's patch (it played its init patch
+    /// when the project was saved), or null: with it, every clip is `patch_changed`.
+    pub patch_unloaded: Option<RppUnloadedOut>,
 }
 
 /// One clip's verdict.
