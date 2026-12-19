@@ -1,6 +1,5 @@
 ---
 source: crates/enth-cli/tests/schemas.rs
-assertion_line: 36
 expression: v
 ---
 {
@@ -357,7 +356,7 @@ expression: v
           "type": "integer"
         },
         "fingerprint": {
-          "description": "`fnv1a64:` of what plays there: the instance's envelopes (identifier, active, range, automation items, and the\npoints that set its values in the window: the last before it, those inside, the first after; not their\nselection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,\nlength, loop, mute, offset, rate, takes, events; not selection, editor views or GUIDs), those sends and tracks'\nmutes, and the tempo. Audio items, other tracks' effects and envelopes, pooled automation items' contents are\nnot in it.",
+          "description": "`fnv1a64:` of what plays there: the instance's envelopes (identifier, active, range, automation items, and the\npoints that set its values in the window: the last before it, those inside, the first after; not their\nselection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,\nlength, loop, mute, offset, rate, takes, events, a pooled item's with its pool's; not selection, editor views or\nGUIDs), those sends and tracks' mutes, and the tempo. Audio items, other tracks' effects and envelopes, pooled automation items' contents are\nnot in it.",
           "type": "string"
         },
         "from_s": {

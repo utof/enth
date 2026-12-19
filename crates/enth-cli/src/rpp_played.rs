@@ -11,7 +11,9 @@
 //! - the MIDI items that overlap the window on the instance's track and on every track that sends to it (`AUXRECV`):
 //!   each item's position, length, loop, mute, take offset, play rate and take lines, and its MIDI sources' events
 //!   (`E`/`X` lines and their `ENV` shapes, sysex blocks, the ticks per quarter note, the tempo lock); not selection,
-//!   editor views, colours or GUIDs. The sends themselves count by source, mute and MIDI flags; a source track by its
+//!   editor views, colours or GUIDs. A pooled source (`<SOURCE MIDIPOOL`, REAPER's ghost copies; A1 of the fourth
+//!   review, lane FXE) counts with its pool's events, which REAPER writes into the pool's first source in the file
+//!   only, wherever that lies. The sends themselves count by source, mute and MIDI flags; a source track by its
 //!   mute.
 //! - the project tempo (`TEMPO`) and the tempo envelope's points.
 //!
@@ -19,6 +21,7 @@
 //! tracks, pooled automation items' contents, MIDI that reaches the instance by other routes (a folder, a hardware
 //! loop). A take-FX, input-FX or master-FX instance has no track MIDI here: only its envelopes and the tempo count.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::rpp::{self, Instance};
@@ -113,8 +116,126 @@ fn event_line(line: &str) -> Option<String> {
     Some(format!("{kind}{} {}", chars.as_str(), rest.join(" ")))
 }
 
-/// What counts of one MIDI item, or None for an item with no MIDI source or outside `[from, to]`.
-fn item(ls: &[&str], b: Block, from: f64, to: f64) -> Option<String> {
+/// A MIDI source's lines as they count: its events (`E`/`X` lines with their `ENV` shapes, and the bytes of sysex and
+/// text event blocks), and its own settings (`HASDATA`: ticks per quarter note, `IGNTEMPO`, `CHASE_CC_TAKEOFFS`), each
+/// part in file order, with the pool it reads (`POOLEDEVTS {GUID}`). `all` is both parts interleaved as the file has
+/// them (an unpooled source's text, as every enth before lane FXE counted it).
+struct SourceText {
+    all: String,
+    own: String,
+    events: String,
+    pool: Option<String>,
+}
+
+fn source_text(ls: &[&str], s: Block) -> SourceText {
+    let mut t = SourceText {
+        all: String::new(),
+        own: String::new(),
+        events: String::new(),
+        pool: None,
+    };
+    let mut depth = 0usize;
+    for n in s.open + 1..s.close {
+        let line = trimmed(ls, n);
+        let event = |t: &mut SourceText, text: &str| {
+            for part in [&mut t.all, &mut t.events] {
+                part.push_str(text);
+                part.push('\n');
+            }
+        };
+        if line.starts_with('<') {
+            depth += 1;
+            event(&mut t, line);
+        } else if line == ">" {
+            depth = depth.saturating_sub(1);
+            event(&mut t, ">");
+        } else if depth > 0 {
+            // Inside a sysex or text event block: its bytes.
+            event(&mut t, line);
+        } else if let Some(e) = event_line(line) {
+            event(&mut t, &e);
+        } else {
+            match line.split_whitespace().next() {
+                Some("ENV") => event(&mut t, line),
+                Some("HASDATA" | "IGNTEMPO" | "CHASE_CC_TAKEOFFS") => {
+                    for part in [&mut t.all, &mut t.own] {
+                        part.push_str(line);
+                        part.push('\n');
+                    }
+                }
+                Some("POOLEDEVTS") => {
+                    t.pool = line.split_whitespace().nth(1).map(str::to_owned);
+                }
+                _ => {}
+            }
+        }
+    }
+    t
+}
+
+/// A source's type: `MIDI`, or `MIDIPOOL` (a pooled source: REAPER's ghost copies).
+fn source_kind<'a>(ls: &[&'a str], s: Block) -> Option<&'a str> {
+    trimmed(ls, s.open)
+        .split_whitespace()
+        .nth(1)
+        .filter(|k| matches!(*k, "MIDI" | "MIDIPOOL"))
+}
+
+/// The events of every MIDI pool in the project, by its `POOLEDEVTS` GUID (A1 of the fourth review). REAPER writes a
+/// pool's events into its first source in the file only; a later copy holds `POOLEDEVTS` and no event (two public
+/// projects REAPER 6.36 and 7.30 saved, 2026-12-19), so a copy in the window reads its events from wherever the first
+/// one lies, another track or outside the window included.
+fn pools(ls: &[&str]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut n = 0;
+    while n < ls.len() {
+        let line = trimmed(ls, n);
+        let pooled = line.strip_prefix('<').is_some_and(|l| {
+            let mut w = l.split_whitespace();
+            w.next() == Some("SOURCE") && w.next() == Some("MIDIPOOL")
+        });
+        if !pooled {
+            n += 1;
+            continue;
+        }
+        let close = block_close(ls, n);
+        let t = source_text(ls, Block { open: n, close });
+        if let Some(pool) = t.pool
+            && !t.events.is_empty()
+        {
+            out.entry(pool).or_insert(t.events);
+        }
+        n = close + 1;
+    }
+    out
+}
+
+/// The `>` that closes the block opened at line `open` (the last line when none does).
+fn block_close(ls: &[&str], open: usize) -> usize {
+    let mut depth = 0usize;
+    for n in open..ls.len() {
+        let line = trimmed(ls, n);
+        if line.starts_with('<') {
+            depth += 1;
+        } else if line == ">" {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return n;
+            }
+        }
+    }
+    ls.len().saturating_sub(1)
+}
+
+/// What counts of one MIDI item, or None for an item with no MIDI source or outside `[from, to]`. A pooled source
+/// (`<SOURCE MIDIPOOL`) counts its own settings and its pool's events (`pools`).
+fn item(
+    ls: &[&str],
+    b: Block,
+    from: f64,
+    to: f64,
+    pools: &BTreeMap<String, String>,
+) -> Option<String> {
     let mut out = String::new();
     let (mut pos, mut len) = (0.0, 0.0);
     for (_, line) in own_lines(ls, b) {
@@ -135,38 +256,27 @@ fn item(ls: &[&str], b: Block, from: f64, to: f64) -> Option<String> {
     if pos >= to || pos + len <= from {
         return None;
     }
-    let sources: Vec<Block> = children(ls, Some(b), "SOURCE")
+    let sources: Vec<(Block, &str)> = children(ls, Some(b), "SOURCE")
         .into_iter()
-        .filter(|s| trimmed(ls, s.open).split_whitespace().nth(1) == Some("MIDI"))
+        .filter_map(|s| source_kind(ls, s).map(|k| (s, k)))
         .collect();
     if sources.is_empty() {
         return None;
     }
-    for s in sources {
-        out.push_str("<SOURCE MIDI\n");
-        let mut depth = 0usize;
-        for n in s.open + 1..s.close {
-            let line = trimmed(ls, n);
-            if line.starts_with('<') {
-                depth += 1;
-                out.push_str(line);
-                out.push('\n');
-            } else if line == ">" {
-                depth = depth.saturating_sub(1);
-                out.push_str(">\n");
-            } else if depth > 0 {
-                // Inside a sysex or text event block: its bytes.
-                out.push_str(line);
-                out.push('\n');
-            } else if let Some(e) = event_line(line) {
-                out.push_str(&e);
-                out.push('\n');
-            } else if matches!(
-                line.split_whitespace().next(),
-                Some("ENV" | "HASDATA" | "IGNTEMPO" | "CHASE_CC_TAKEOFFS")
-            ) {
-                out.push_str(line);
-                out.push('\n');
+    for (s, kind) in sources {
+        let t = source_text(ls, s);
+        if kind == "MIDI" {
+            out.push_str("<SOURCE MIDI\n");
+            out.push_str(&t.all);
+        } else {
+            out.push_str("<SOURCE MIDIPOOL\n");
+            out.push_str(&t.own);
+            let pool = t.pool.as_deref().unwrap_or("");
+            let _ = writeln!(out, "pool {pool}");
+            match t.pool.as_ref().and_then(|g| pools.get(g)) {
+                Some(events) => out.push_str(events),
+                // No source of the pool holds its events (a damaged file): this copy's own, if any.
+                None => out.push_str(&t.events),
             }
         }
         out.push_str(">\n");
@@ -255,6 +365,7 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
     if inst.chain == "track"
         && let Some(own) = inst.track_index.checked_sub(1).and_then(|i| all.get(i))
     {
+        let pools = pools(&ls);
         let mut feed = vec![inst.track_index];
         for (_, line) in own_lines(&ls, *own) {
             if line.starts_with("AUXRECV ") {
@@ -287,7 +398,7 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
                 }
             }
             for i in children(&ls, Some(*b), "ITEM") {
-                if let Some(text) = item(&ls, i, from, to) {
+                if let Some(text) = item(&ls, i, from, to, &pools) {
                     canon.push_str(&text);
                     items += 1;
                 }
@@ -309,6 +420,8 @@ mod tests {
 
     const SONG: &str = include_str!("../tests/data/reaper-7.82-song.rpp");
     const BASS: &str = "{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}";
+    /// The bass's `played` over 0.5-7.5 s in the saved fixture, before lane FXE.
+    const PINNED: &str = "fnv1a64:3e393484875960c5";
 
     fn bass_played(text: &str) -> Played {
         let insts = rpp::instances(text).unwrap();
@@ -358,6 +471,67 @@ mod tests {
             "EVTFILTER 0 -1 -1 -1 -1 0 0 0 0 -1 -1 -1 -1 0 -1 0 -1 -1\r\n      >\r\n    >\r\n  >\r\n  <TRACK {599CD069",
             "EVTFILTER 1 -1 -1 -1 -1 0 0 0 0 -1 -1 -1 -1 0 -1 0 -1 -1\r\n      >\r\n    >\r\n  >\r\n  <TRACK {599CD069"
         ));
+    }
+
+    /// The saved fixture's fingerprint, as every enth before lane FXE computed it: a project that has none of what
+    /// lane FXE added (pooled MIDI, bezier tension, automation items, parameter modulation, FX before the instance)
+    /// keeps it, so an audition recorded before stays fresh.
+    #[test]
+    fn a_project_without_the_new_inputs_keeps_its_fingerprint() {
+        assert_eq!(bass_played(SONG).fingerprint, PINNED);
+    }
+
+    /// A1 (fourth review, 2026-12-15): a pooled MIDI item (`<SOURCE MIDIPOOL`, REAPER's ghost copies) counts like any
+    /// other, with the pool's events. REAPER writes those only into the pool's first source in the file; a later
+    /// copy holds `POOLEDEVTS {GUID}` and no event (two public projects, REAPER 6.36 and 7.30).
+    #[test]
+    fn a_pooled_midi_item_counts_with_the_pools_events() {
+        let pooled = SONG.replacen("<SOURCE MIDI\r\n", "<SOURCE MIDIPOOL\r\n", 1);
+        let p = bass_played(&pooled);
+        assert_eq!(p.items, 1, "the pooled item is counted");
+        assert_ne!(
+            bass_played(&pooled.replace("E 384 90 2b 60", "E 384 90 2c 60")).fingerprint,
+            p.fingerprint,
+            "an edited note in a pooled item"
+        );
+        // The pool's events in an earlier copy (50 s, outside the window, first in the file), the copy in the
+        // window holding none, as REAPER writes a later copy.
+        let start = pooled.find("    <ITEM\r\n      POSITION 0\r\n").unwrap();
+        let end = start
+            + pooled[start..]
+                .find("    >\r\n  >\r\n  <TRACK {599CD069")
+                .unwrap()
+            + "    >\r\n".len();
+        let item = &pooled[start..end];
+        let first = item.replacen("POSITION 0\r\n", "POSITION 50\r\n", 1);
+        let later: String = item
+            .split_inclusive('\n')
+            .filter(|l| !l.trim_start().starts_with("E ") && !l.trim_start().starts_with("ENV "))
+            .collect();
+        assert!(!later.contains("E 384") && later.contains("POOLEDEVTS"));
+        let ghost = format!("{}{first}{later}{}", &pooled[..start], &pooled[end..]);
+        let g = bass_played(&ghost);
+        assert_eq!(
+            (g.items, g.fingerprint.as_str()),
+            (1, p.fingerprint.as_str())
+        );
+        // An edit in the pool's first copy is an edit of the one in the window.
+        assert_ne!(
+            bass_played(&ghost.replacen("E 384 90 2b 60", "E 384 90 2c 60", 1)).fingerprint,
+            g.fingerprint
+        );
+        // Moving or muting the copy in the window counts; the far copy's own position does not.
+        let window_copy = start + first.len() + later.find("POSITION 0\r\n").unwrap();
+        let moved = format!(
+            "{}POSITION 0.25\r\n{}",
+            &ghost[..window_copy],
+            &ghost[window_copy + "POSITION 0\r\n".len()..]
+        );
+        assert_ne!(bass_played(&moved).fingerprint, g.fingerprint);
+        assert_eq!(
+            bass_played(&ghost.replacen("POSITION 50\r\n", "POSITION 60\r\n", 1)).fingerprint,
+            g.fingerprint
+        );
     }
 
     #[test]
