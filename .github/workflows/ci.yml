@@ -89,6 +89,8 @@ jobs:
 
       # ALSA/JACK/X11/GL for the plugin and the editor (same list as nice-plug's CI), plus Mesa's
       # lavapipe: enth-ui's snapshot tests render on a CPU Vulkan adapter only (.cargo/config.toml).
+      # lua5.4: enth-cli's tests/lua_scripts.rs runs the REAPER scripts' Lua tests (lane HRN); the partition can deal
+      # them to either half, so both install it.
       - name: System libraries for plugin, GUI and audio crates
         run: |
           sudo apt-get update
@@ -96,7 +98,7 @@ jobs:
             libasound2-dev libgl-dev libjack-jackd2-dev \
             libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev \
             libxcursor-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            mesa-vulkan-drivers
+            mesa-vulkan-drivers lua5.4
 
       - uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
         with:
@@ -109,6 +111,8 @@ jobs:
       # Profile `ci` (.config/nextest.toml): a quiet log, a ten-minute limit per test, junit.xml with each test's time.
       - name: Tests, half ${{ matrix.partition }} of 2
         run: cargo nextest run --workspace --locked --profile ci --partition slice:${{ matrix.partition }}/2
+        env:
+          ENTH_REQUIRE_LUA: "1"   # a missing Lua 5.4 fails the REAPER scripts' tests instead of skipping them
       - name: Doctests
         if: matrix.partition == 1 && !cancelled()   # also when a test failed, as `cargo test` reported them before
         run: cargo test --workspace --doc --locked
