@@ -167,6 +167,27 @@ need_lua() {
   exit 1
 }
 
+# feature_targets <crate dir>: the cargo target flags of the crate's tests whose own code names a feature (lane GTW,
+# row 7 of the 2026-12-20 workflow report), one per line: `--lib` when src/ does (the plugin's `tests_ear` and
+# `tests_create`, enth-ui's feature-gated modules), `--test <name>` for each tests/<name>.rs that does (a whole-file
+# `#![cfg(feature = ...)]`, a `#[cfg(not(feature = ...))]` site, a `cfg!`), and `--tests` when a shared module under
+# tests/ does. Found by grep for `feature = "`, so a new gated file is picked up with no list to keep. The other test
+# targets compile the same code either way, and the `test` step ran them: `test-features` used to run all 46 enth-ui and
+# enth-plugin test binaries again, the 116 s starters test included, to reach these. CI's editor-features job still runs
+# every test of both crates with every feature on, after the merge.
+feature_targets() {
+  local dir=$1 file name
+  if grep -rqE 'feature *= *"' "$dir/src"; then echo --lib; fi
+  for file in "$dir"/tests/*.rs; do
+    [ -e "$file" ] || continue
+    if grep -qE 'feature *= *"' "$file"; then
+      name=${file##*/}
+      printf '%s\n' --test "${name%.rs}"
+    fi
+  done
+  if grep -rqE --include='*.rs' 'feature *= *"' "$dir"/tests/*/ 2>/dev/null; then echo --tests; fi
+}
+
 # The `test result:` lines of the last step's log, summed. Display only: the step's own status already decided.
 test_totals() {
   awk '/^test result/ { p += $4; f += $6 } END { print "   tests passed:", p + 0, "failed:", f + 0 }' "$logdir/$mode-$count-${1:-test}.log"
@@ -248,15 +269,19 @@ if [ "$mode" = lane ]; then
       step doctests cargo test --doc --locked "${doc_packages[@]}"
       test_totals doctests
     fi
-    # Lane GFX: the crates with feature-gated tests, of those affected, once more with every feature on.
-    feature_packages=()
+    # Lane GFX: the crates with feature-gated tests, of those affected, once more with every feature on; since lane GTW
+    # only their targets whose code names a feature (`feature_targets`), as the `test` step ran the rest.
+    feature_args=()
     for name in "${names[@]}"; do
       case "$name" in
-        enth-ui | enth-plugin) feature_packages+=(-p "$name") ;;
+        enth-ui | enth-plugin)
+          mapfile -t targets < <(feature_targets "crates/$name")
+          if [ "${#targets[@]}" -gt 0 ]; then feature_args+=(-p "$name" "${targets[@]}"); fi
+          ;;
       esac
     done
-    if [ "${#feature_packages[@]}" -gt 0 ]; then
-      test_step test-features "${feature_packages[@]}" --all-features
+    if [ "${#feature_args[@]}" -gt 0 ]; then
+      test_step test-features --all-features "${feature_args[@]}"
     fi
     # Lane VAL (2026-12-15): when `enth-plugin` is affected (a change to it, to `enth-session` or to anything they
     # build on), the pinned clap-validator on the debug bundle, as CI's `validate` job runs it. Lane PLG's change passed
