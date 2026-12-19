@@ -68,6 +68,28 @@ struct Package {
     name: String,
     manifest_path: PathBuf,
     dependencies: Vec<Dependency>,
+    #[serde(default)]
+    targets: Vec<Target>,
+}
+
+#[derive(Deserialize)]
+struct Target {
+    kind: Vec<String>,
+}
+
+impl Package {
+    /// Whether the package has a library target, the only kind with doctests (`cargo test --doc` refuses a selection
+    /// with none).
+    fn has_lib(&self) -> bool {
+        self.targets.iter().any(|t| {
+            t.kind.iter().any(|k| {
+                matches!(
+                    k.as_str(),
+                    "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro"
+                )
+            })
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -104,12 +126,13 @@ impl LayersFile {
 const USAGE: &str = "usage: cargo xtask <command>
   check-layers                      workspace members only depend on lower layers
   wasm-check                        core crates build for wasm32-unknown-unknown
-  affected [--base <rev>] [--touched | --steps | --not-run lane|full]
+  affected [--base <rev>] [--touched] [--libs] | [--base <rev>] --steps | --not-run lane|full
                                     the workspace crates a change touches, plus their dependants (one per line;
                                     the change is the working tree against the merge base with main; used by
                                     `scripts/gate.sh lane`); --touched: without the dependants (`gate.sh
-                                    preflight`); --steps: the lane gate's conditional steps the change calls for;
-                                    --not-run: the promised checks that gate does not run
+                                    preflight`); --libs: only those with a library (the doctests); --steps: the
+                                    lane gate's conditional steps the change calls for; --not-run: the promised
+                                    checks that gate does not run
   bundle [<pkg>|--package <pkg>]... [--release] [--universal] [...]
                                     build plugins and create .clap / .vst3 bundles in target/bundled
                                     (--universal, macOS only: both Apple targets merged with lipo; release.yml)

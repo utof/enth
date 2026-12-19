@@ -36,6 +36,8 @@ struct Member {
     dir: String,
     /// Names of the workspace members this one depends on.
     deps: Vec<String>,
+    /// Whether it has a library target (`--libs`).
+    lib: bool,
 }
 
 /// Pages (files or directory prefixes) that some crates' tests read, and those crates: a change selects them (and not
@@ -133,8 +135,8 @@ const INERT: &[&str] = &[
     ".gitattributes",
 ];
 
-const USAGE: &str =
-    "usage: cargo xtask affected [--base <rev>] [--not-run lane|full | --steps | --touched]";
+const USAGE: &str = "usage: cargo xtask affected [--base <rev>] [--touched] [--libs] | [--base <rev>] --steps | \
+                     [--base <rev>] --not-run lane|full";
 
 /// What `cargo xtask affected` prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,11 +154,16 @@ enum Output {
 pub fn affected(args: &[String]) -> Result<(), String> {
     let mut base = None;
     let mut output = Output::Affected;
+    let mut libs_only = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let next = match arg.as_str() {
             "--base" => {
                 base = Some(rest.next().ok_or(USAGE)?.clone());
+                continue;
+            }
+            "--libs" => {
+                libs_only = true;
                 continue;
             }
             "--not-run" => Output::NotRun(match rest.next().map(String::as_str) {
@@ -172,6 +179,9 @@ pub fn affected(args: &[String]) -> Result<(), String> {
             return Err(USAGE.to_owned());
         }
         output = next;
+    }
+    if libs_only && !matches!(output, Output::Affected | Output::Touched) {
+        return Err(USAGE.to_owned());
     }
     let meta = crate::metadata()?;
     let names: BTreeSet<&str> = meta
@@ -198,6 +208,7 @@ pub fn affected(args: &[String]) -> Result<(), String> {
                 .filter(|d| d.path.is_some() && names.contains(d.name.as_str()))
                 .map(|d| d.name.clone())
                 .collect(),
+            lib: p.has_lib(),
         })
         .collect();
     let changed = changed_files(&meta.workspace_root, base.as_deref())?;
@@ -216,11 +227,18 @@ pub fn affected(args: &[String]) -> Result<(), String> {
             steps(&changed, &selection, &core)
         }
         Output::Affected | Output::Touched => {
-            let names = if output == Output::Touched {
+            let mut names = if output == Output::Touched {
                 selection.touched_and_read()
             } else {
                 result
             };
+            if libs_only {
+                names.retain(|n| members.iter().any(|m| m.lib && m.name == *n));
+                for name in names {
+                    println!("{name}");
+                }
+                return Ok(());
+            }
             eprintln!(
                 "affected: {} changed file(s) touch {} of {} crates{}",
                 changed.len(),
@@ -545,6 +563,7 @@ mod tests {
             name: name.to_owned(),
             dir: dir.to_owned(),
             deps: deps.iter().map(|d| (*d).to_owned()).collect(),
+            lib: true,
         }
     }
 

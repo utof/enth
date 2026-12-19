@@ -84,6 +84,11 @@ fi
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3}
 export CARGO_BUILD_WARNINGS=deny
 export CARGO_TERM_COLOR=never
+# nextest runs as many tests at once as the gate has build jobs (10 on the remote build machine, which shares its CPUs
+# with another project's work; 2 or 3 on the laptop), unless told otherwise; retries stay the profile's 0 (a flaky test
+# is a bug, .config/nextest.toml), whatever the environment says.
+export NEXTEST_TEST_THREADS=${NEXTEST_TEST_THREADS:-${RUST_TEST_THREADS:-$CARGO_BUILD_JOBS}}
+unset NEXTEST_RETRIES
 unset DISPLAY WAYLAND_DISPLAY
 
 trap 'rc=$?; echo "GATE FAILED ($mode): the script itself failed at line $LINENO (exit $rc)" >&2' ERR
@@ -92,6 +97,15 @@ sha=$(git rev-parse --short=12 HEAD)
 dirty=""
 if [ -n "$(git status --porcelain)" ]; then dirty="+dirty"; fi
 echo "gate $mode: $root @ $sha$dirty ($(git rev-parse --abbrev-ref HEAD))"
+
+# The tests run under cargo-nextest (lane GTW): without it the gate stops here, in a second, and says what to install.
+if ! nextest_version=$(cargo nextest --version 2>/dev/null); then
+  echo "GATE FAILED ($mode): cargo-nextest is missing, and the gate's tests run under it: install it once with" \
+    "\`cargo install --locked cargo-nextest\`, or its prebuilt binary (https://get.nexte.st; CI pins the version in" \
+    ".github/workflows/ci.yml)" >&2
+  exit 127
+fi
+echo "   ${nextest_version%%$'\n'*}, $NEXTEST_TEST_THREADS tests at a time"
 
 logdir=$root/target/gate-logs
 mkdir -p "$logdir"
@@ -114,6 +128,21 @@ step() {
     echo "GATE FAILED ($mode): $name (exit $rc) @ $sha$dirty" >&2
     exit "$rc"
   fi
+}
+
+# test_step <name> <cargo nextest run arguments...>: the tests under nextest's `gate` profile (.config/nextest.toml: a
+# process per test, ten minutes at most per test, no retries) as step <name>; then its summary line, and its junit.xml
+# (each test's time) beside the step logs, where the remote runner fetches them. Doctests are not run by nextest: every
+# caller runs `cargo test --doc` on the same crates.
+test_step() {
+  local name=$1
+  local junit=${CARGO_TARGET_DIR:-$root/target}/nextest/gate/junit.xml
+  shift
+  rm -f "$junit"
+  step "$name" cargo nextest run --locked --profile gate --no-tests=warn "$@"
+  awk '/^ *Summary \[/ { sub(/^ +/, ""); s = $0 } END { print "   " (s == "" ? "(no nextest summary)" : s) }' \
+    "$logdir/$mode-$count-$name.log"
+  if [ -f "$junit" ]; then cp "$junit" "$logdir/$mode-$count-$name-junit.xml"; fi
 }
 
 # The `test result:` lines of the last step's log, summed. Display only: the step's own status already decided.
@@ -188,8 +217,14 @@ if [ "$mode" = lane ]; then
       packages+=(-p "$name")
     done
     echo "== crates to test: ${names[*]}"
-    step test cargo test --locked "${packages[@]}"
-    test_totals
+    test_step test "${packages[@]}"
+    # The doctests of those with a library (nextest does not run doctests; cargo refuses `--doc` on a binary alone).
+    doc_packages=()
+    for name in $(cargo xtask affected "${base_args[@]}" --libs); do doc_packages+=(-p "$name"); done
+    if [ "${#doc_packages[@]}" -gt 0 ]; then
+      step doctests cargo test --doc --locked "${doc_packages[@]}"
+      test_totals doctests
+    fi
     # Lane GFX: the crates with feature-gated tests, of those affected, once more with every feature on.
     feature_packages=()
     for name in "${names[@]}"; do
@@ -198,8 +233,7 @@ if [ "$mode" = lane ]; then
       esac
     done
     if [ "${#feature_packages[@]}" -gt 0 ]; then
-      step test-features cargo test --locked "${feature_packages[@]}" --all-features
-      test_totals test-features
+      test_step test-features "${feature_packages[@]}" --all-features
     fi
     # Lane VAL (2026-12-15): when `enth-plugin` is affected (a change to it, to `enth-session` or to anything they
     # build on), the pinned clap-validator on the debug bundle, as CI's `validate` job runs it. Lane PLG's change passed
@@ -240,10 +274,10 @@ if [ "$mode" = lane ]; then
 else
   step deny cargo deny --locked check bans licenses sources
   step golden cargo xtask golden
-  step test cargo test --workspace --locked
-  test_totals
-  step test-features cargo test --locked -p enth-ui -p enth-plugin --all-features
-  test_totals test-features
+  test_step test --workspace
+  step doctests cargo test --workspace --doc --locked
+  test_totals doctests
+  test_step test-features -p enth-ui -p enth-plugin --all-features
   step host-render cargo xtask host-render
   step validate cargo xtask validate
 fi
