@@ -284,6 +284,17 @@ impl Sounds {
         self.changed |= self.errors.remove(module).is_some();
     }
 
+    /// Forgets the files being read and the results waiting (lane FXC, review 2 F9): the patch they were dropped on
+    /// was replaced, so a later result is ignored rather than stored in a card of the new patch. Returns whether a
+    /// file was being read.
+    pub(crate) fn forget_reading(&mut self) -> bool {
+        let reading = !self.pending.is_empty() || !self.ready.is_empty();
+        self.pending.clear();
+        self.ready.clear();
+        self.changed |= reading;
+        reading
+    }
+
     /// At the top of a frame: the jobs that ended, applied to `session` (unless `hold`: a drag's gesture is open, and
     /// they wait for its end). Returns what to say on the status line (what was measured).
     pub(crate) fn poll(&mut self, session: &mut dyn SessionEdit, hold: bool) -> Option<String> {

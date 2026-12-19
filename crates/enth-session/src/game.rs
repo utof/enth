@@ -2299,10 +2299,14 @@ impl Session {
     /// notes, send the plan (pumped at once), ask for a rename when the host would see other names, and mark the
     /// project dirty. The caller has already set the history. A lesson's step loads and its end's restore seat their
     /// patches the same way (lane SL).
-    pub(crate) fn seat_patch(&mut self, patch: Patch, unloaded: Option<String>) {
+    ///
+    /// `unloaded`: the stored text the init `patch` stands in for, and why it did not load, kept together (the reason
+    /// is what the saved `patch_unloaded` flag and the editor say, and what tells a stand-in from a refused host load,
+    /// [`crate::frozen`]); `None` forgets both.
+    pub(crate) fn seat_patch(&mut self, patch: Patch, unloaded: Option<(String, StateError)>) {
         let renamed = host_layout_changed(&self.patch, &patch);
         self.patch = patch;
-        self.unloaded_patch = unloaded;
+        (self.unloaded_patch, self.unloaded_why) = unloaded.unzip();
         self.reset_host_baseline();
         let _ = self.audition_all_off();
         if let Some(port) = &mut self.port {
@@ -2872,8 +2876,8 @@ impl GameEdit for Session {
             Err(e) => {
                 // The same fallback as a load: the init patch plays and a readable-elsewhere text is kept.
                 let keep = !matches!(e, StateError::TooLarge { .. });
-                self.last_error = Some(crate::model::SessionError::State(e));
-                (Patch::init(), keep.then_some(text))
+                self.last_error = Some(crate::model::SessionError::State(e.clone()));
+                (Patch::init(), keep.then_some((text, e)))
             }
         };
         self.close_drag();

@@ -523,6 +523,12 @@ fn rename_id() -> Id {
     Id::unique("enth.rename")
 }
 
+/// Closes the "Rename…" field, if one is open, with nothing applied: the patch it was opened on was replaced (lane
+/// FXC, review 2 F9).
+pub(crate) fn close_rename(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<Renaming>(rename_id()));
+}
+
 fn start_rename(ctx: &egui::Context, id: &ModuleId, view: &CardView) {
     let renaming = Renaming {
         id: id.clone(),
