@@ -2,7 +2,9 @@
 #
 #   cargo nextest run -p <crate>       a lane's inner loop (add --no-tests=pass for a crate that has no tests yet)
 #   cargo nextest run --workspace      everything but doctests: nextest does not run them, so `cargo test --workspace`
-#                                      stays the Done-means gate and CI runs it
+#                                      stays the Done-means gate (scripts/gate.sh)
+#   --profile ci                       CI's tests (.github/workflows/ci.yml, job `check`): the workspace in two halves
+#                                      (`--partition slice:N/2`) and `cargo test --doc` for the doctests (lane CIS)
 #   --profile explore                  the nightly proptest exploration (.github/workflows/nightly.yml)
 #
 # Process per test: nextest runs every test in its own process. That is its design and not a setting, and it is the
@@ -28,9 +30,24 @@ slow-timeout = { period = "60s", terminate-after = 3 }  # unit, property and gol
 failure-output = "immediate-final"                      # the failure, then again in the summary
 
 [profile.ci]
-# GitHub Actions: the same rules, with a quiet log (only failures, and anything slow).
+# GitHub Actions: the same rules, with a quiet log (only failures, and anything slow), and each test's time in
+# target/nextest/ci/junit.xml (ci.yml keeps it as an artifact). Four tests from different binaries run side by side
+# on the 4-CPU runner, so the heaviest take longer than alone: enth-datagen's v2 bank test took 150 s alone on a fast
+# runner and passed the default three minutes beside other work on a loaded laptop. `cargo test`, which CI ran before,
+# had no limit per test; ten minutes still names a hang long before the job's own limit.
 status-level = "fail"
 final-status-level = "slow"
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+[profile.ci.junit]
+path = "junit.xml"
+
+[[profile.ci.overrides]]
+# The binaries with the longest tests start first, so those tests do not run alone at the end of a half. On a whole-
+# workspace run's times (4,806 tests, lane CIS on the remote build machine, 4 at a time) the slower half packs into
+# 337 s instead of 372 s; starting every test longest-first would give 333 s.
+filter = 'binary_id(enth-ui::starters) | binary_id(enth-lesson-tool::bin/enth-lesson-tool) | binary_id(enth-lesson-tool::check) | binary_id(enth-datagen::bank) | binary_id(enth-datagen::bin/enth-datagen)'
+priority = 50
 
 [profile.explore]
 # Nightly proptest exploration: ten times the cases means longer tests.
