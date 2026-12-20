@@ -311,6 +311,9 @@ pub struct Ear {
     records: Mutex<Vec<EarRecord>>,
     /// The Match-it round the session runs for the view (lane EUF): what to turn and what to say once submitted.
     matching: Mutex<Option<Matching>>,
+    /// [`confusable`], built once (lane EAR, review F7): it reads the parameter generator's base patch, too much to
+    /// rebuild every frame under the session lock.
+    confusable: std::sync::OnceLock<Vec<(String, String)>>,
     /// The shell could not play a clip: the next frame stops it in the session.
     stop_play: AtomicBool,
     log: Mutex<Option<PathBuf>>,
@@ -333,6 +336,7 @@ impl Default for Ear {
             progress: Mutex::new(None),
             records: Mutex::new(Vec::new()),
             matching: Mutex::new(None),
+            confusable: std::sync::OnceLock::new(),
             stop_play: AtomicBool::new(false),
             log: Mutex::new(
                 std::env::var_os("ENTH_EAR_LOG")
@@ -822,7 +826,7 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
             progress,
             today: crate::learn::today(),
             matched,
-            confusable: confusable(),
+            confusable: ear.confusable.get_or_init(confusable).clone(),
         },
     );
 }
