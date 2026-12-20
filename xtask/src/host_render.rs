@@ -490,6 +490,8 @@ fn rewrite_hashes(text: &str, hashes: &[(String, String)]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
     use super::*;
 
     fn root() -> PathBuf {
@@ -559,6 +561,217 @@ mod tests {
                 "[differs] {name}: say what was measured and that it is under investigation"
             );
         }
+    }
+
+    fn case_file(name: &str) -> Option<toml::Value> {
+        let path = root().join(format!("tests/golden/cases/{name}.toml"));
+        let text = std::fs::read_to_string(&path).ok()?;
+        Some(toml::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+    }
+
+    fn expected_hash(name: &str) -> Option<String> {
+        let path = root().join(format!("tests/golden/expected/{name}.toml"));
+        let expected: toml::Value = toml::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        expected["hash"].as_str().map(str::to_owned)
+    }
+
+    /// A TOML number (a float, or an integer such as an enum's index) as the `f64` the case readers take.
+    fn number(v: &toml::Value) -> f64 {
+        v.as_float()
+            .or_else(|| v.as_integer().map(|i| i as f64))
+            .unwrap_or(f64::NAN)
+    }
+
+    /// The host's normalised value for one point of slot automation, and the plain value the engine sets for it
+    /// (`resolve` is the engine's `SlotTarget::resolve`): the `f32` nearest `start` (`to_norm` of the point's value)
+    /// whose plain value is `value` bit for bit, else the one whose plain value is nearest. `from_norm` rounds once
+    /// to `f32` from a curve whose slope can exceed one `f32` step per normalised step, so not every plain value is
+    /// reachable.
+    fn slot_norm(start: f32, resolve: &dyn Fn(f32) -> f32, value: f32) -> (f32, f32) {
+        let gap = |plain: f32| (f64::from(plain) - f64::from(value)).abs();
+        let mut best = (start, resolve(start));
+        let (mut up, mut down) = (start, start);
+        for _ in 0..4096 {
+            if best.1.to_bits() == value.to_bits() {
+                return best;
+            }
+            up = up.next_up();
+            down = down.next_down();
+            for n in [down, up] {
+                if (0.0..=1.0).contains(&n) {
+                    let plain = resolve(n);
+                    if plain.to_bits() == value.to_bits() || gap(plain) < gap(best.1) {
+                        best = (n, plain);
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// Lane AUT: the cases that automate an engine address stay excluded (they are the engine's own checks), and each
+    /// has a **slot twin** `<case>-slot` that CLI = plugin plays: the same case file with every automated address
+    /// bound to a host automation slot (the patch's `slots`) and the same automation, which the profile's
+    /// `[automation]` entry gives the plugin as the host's `Slot N` moves. This test is what makes that entry the
+    /// case's automation and not a hand-written guess: per point the same time, a slot bound to the point's address,
+    /// and a normalised value (exactly an `f32`, as nice-plug reads the host's `f64`) for which the engine sets exactly
+    /// the twin's plain value. Where no normalised value gives the original's plain value, the twin automates to the
+    /// nearest one a slot reaches (the failure message says which); where every value is the original's, the twin
+    /// must render the original's bits, so the slot binding itself changes nothing the engine plays. On a failure
+    /// the message gives the entries and values to write.
+    #[test]
+    fn every_engine_address_exclusion_has_a_slot_twin_the_plugin_plays() {
+        let profile = profile();
+        let mut wrong = Vec::new();
+        let mut twins = BTreeSet::new();
+        for (name, reason) in &profile.exclude {
+            if !reason.starts_with("engine-address automation") {
+                continue;
+            }
+            let twin = format!("{name}-slot");
+            twins.insert(twin.clone());
+            let original = case_file(name).unwrap();
+            let Some(copy) = case_file(&twin) else {
+                let mut addrs: Vec<&str> = Vec::new();
+                for point in original["source"]["automation"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    let addr = point["addr"].as_str().unwrap_or("?");
+                    if !addrs.contains(&addr) {
+                        addrs.push(addr);
+                    }
+                }
+                let slots: Vec<String> = addrs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, addr)| format!("{} = \"{addr}\"", i + 1))
+                    .collect();
+                wrong.push(format!(
+                    "{name} automates an engine address: write its slot twin tests/golden/cases/{twin}.toml, a copy \
+                     with its own description and `slots = {{ {} }}` at the end of [source.patch], then run this test \
+                     again for its [automation] entry and any value to move",
+                    slots.join(", ")
+                ));
+                continue;
+            };
+            // Everything but the description, the automation values and the slots is the original's.
+            let strip = |case: &toml::Value| {
+                let mut case = case.clone();
+                let table = case.as_table_mut().unwrap();
+                table.remove("description");
+                let source = table["source"].as_table_mut().unwrap();
+                source.remove("automation");
+                source["patch"].as_table_mut().unwrap().remove("slots");
+                case
+            };
+            if strip(&original) != strip(&copy) {
+                wrong.push(format!(
+                    "{twin}: differs from {name} in more than its description, its slots and its automation values"
+                ));
+                continue;
+            }
+            let points =
+                |case: &toml::Value| case["source"]["automation"].as_array().unwrap().clone();
+            let (old, new) = (points(&original), points(&copy));
+            let slots: BTreeMap<String, String> = copy["source"]["patch"]
+                .get("slots")
+                .and_then(toml::Value::as_table)
+                .map(|t| {
+                    t.iter()
+                        .map(|(slot, addr)| (addr.as_str().unwrap_or("?").to_owned(), slot.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let automated: BTreeSet<&str> = old.iter().filter_map(|p| p["addr"].as_str()).collect();
+            if slots.keys().map(String::as_str).collect::<BTreeSet<_>>() != automated {
+                wrong.push(format!(
+                    "{twin}: `slots` must bind each automated address once, and nothing else: {automated:?}"
+                ));
+                continue;
+            }
+            // Through JSON, as the plugin reads it: a `toml::Value` table does not give its keys as the slot numbers
+            // `PatchFile` wants (the golden harness reads the case text, which does).
+            let patch = serde_json::to_value(&copy["source"]["patch"])
+                .and_then(serde_json::from_value::<enth_patch::file::PatchFile>)
+                .map_err(|e| e.to_string())
+                .and_then(|f| f.to_patch().map_err(|e| e.to_string()))
+                .unwrap_or_else(|e| panic!("{twin}: {e}"));
+            let mut entries = Vec::new();
+            let mut values = Vec::new();
+            let mut moved = false;
+            for (i, (o, t)) in old.iter().zip(&new).enumerate() {
+                let time = number(&o["time_s"]);
+                let addr_text = o["addr"].as_str().unwrap_or("?");
+                if number(&t["time_s"]).to_bits() != time.to_bits()
+                    || t["addr"].as_str() != Some(addr_text)
+                {
+                    wrong.push(format!(
+                        "{twin}: automation point {i} must keep {name}'s time and address"
+                    ));
+                }
+                let addr: enth_patch::ParamAddr = addr_text.parse().unwrap();
+                let spec = patch.spec(&addr).unwrap();
+                let base = patch.value(&addr).unwrap();
+                let base_norm = spec.to_norm(base);
+                let resolve = |n: f32| {
+                    if n.to_bits() == base_norm.to_bits() {
+                        base
+                    } else {
+                        spec.from_norm(n)
+                    }
+                };
+                let value = number(&o["value"]) as f32;
+                let (norm, plain) = slot_norm(spec.to_norm(value), &resolve, value);
+                moved |= plain.to_bits() != value.to_bits();
+                if (number(&t["value"]) as f32).to_bits() != plain.to_bits() {
+                    values.push(format!("\"{i}\": {plain}"));
+                }
+                entries.push(format!(
+                    "Slot {}={}@{time}",
+                    slots[addr_text],
+                    f64::from(norm)
+                ));
+            }
+            if old.len() != new.len() {
+                wrong.push(format!(
+                    "{twin}: {name} has {} automation points",
+                    old.len()
+                ));
+            }
+            if !values.is_empty() {
+                wrong.push(format!(
+                    "{twin}: no slot reaches every one of {name}'s values exactly; automate to the nearest it reaches: \
+                     {{\"{twin}\": {{{}}}}}",
+                    values.join(", ")
+                ));
+            }
+            let line = entries.join(", ");
+            match profile.automation.get(&twin) {
+                Some(given) if *given == line => {}
+                _ => wrong.push(format!("[automation]\n{twin} = \"{line}\"")),
+            }
+            match (moved, expected_hash(name), expected_hash(&twin)) {
+                (_, _, None) => wrong.push(format!(
+                    "{twin}: no tests/golden/expected/{twin}.toml (cargo xtask golden --update writes it)"
+                )),
+                (false, Some(a), Some(b)) if a != b => wrong.push(format!(
+                    "{twin}: plays {name}'s automation with {name}'s values, so it must render {name}'s bits ({a}), \
+                     not {b}: binding a slot changed what the engine plays"
+                )),
+                _ => {}
+            }
+        }
+        for name in profile.automation.keys() {
+            if !twins.contains(name) {
+                wrong.push(format!(
+                    "[automation] {name}: only the slot twin of an excluded case belongs here (this test checks it)"
+                ));
+            }
+        }
+        assert!(twins.len() >= 20, "{} twins", twins.len());
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]

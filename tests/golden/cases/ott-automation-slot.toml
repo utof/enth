@@ -1,0 +1,27 @@
+description = "Lane AUT: the slot twin of `ott-automation`, which CLI = plugin cannot play (it automates an engine address). The same patch with `ott1.depth` to slot 1, `ott1.input` to slot 2, `ott1.low_gain` to slot 3, `ott1.upward` to slot 4, `ott1.mix` to slot 5 (`slots`), the same notes and the same automation; the plugin plays it as the host's moves of those slots (`[automation]` in `crates/enth-plugin/tests/cli-equal.profile.toml`, whose normalised values give these plain values exactly; xtask's host_render test checks both files against `ott-automation`). No host value gives every original value exactly, so the twin automates to the nearest plain value a slot reaches: ott1.upward at 0.35 s is 30.000002 (the original's 30.0); ott1.mix at 0.4 s is 60.000004 (the original's 60.0). What the automation exercises is in `ott-automation`'s description."
+sample_rate = 48000
+seconds = 0.8
+
+[source]
+kind = "patch"
+notes = [
+    { key = 45, velocity = 1.0, on_s = 0.0, off_s = 0.7 },
+    { key = 57, velocity = 1.0, on_s = 0.0171, off_s = 0.7 },
+    { key = 64, velocity = 1.0, on_s = 0.1, off_s = 0.7 },
+]
+automation = [
+    { time_s = 0.15, addr = "ott1.depth", value = 100.0 },
+    { time_s = 0.25, addr = "ott1.input", value = 9.0 },
+    { time_s = 0.3, addr = "ott1.low_gain", value = -6.0 },
+    { time_s = 0.35, addr = "ott1.upward", value = 30.000002 },
+    { time_s = 0.4, addr = "ott1.mix", value = 60.000004 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1", polyphony = 4 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset", level = 80 } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]
+fx = [{ id = "ott1", kind = "ott", params = { depth = 20 } }]
+slots = { 1 = "ott1.depth", 2 = "ott1.input", 3 = "ott1.low_gain", 4 = "ott1.upward", 5 = "ott1.mix" }

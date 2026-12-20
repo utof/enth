@@ -151,7 +151,7 @@ Outcome per case: **equal** (all block sizes agree and match the engine), **bloc
 What cannot go through a plugin is skipped, never silently:
 
 - sources that are not a patch (the harness's `sine`), and render seeds other than the default `0x0E17_5EED` (the plugin has no seed input);
-- automation of engine addresses (`osc1.level`, `filter1.cutoff`, ...). The plugin's host parameters are macros and slots, so `--profile FILE` can supply host parameter events for a case instead.
+- automation of engine addresses (`osc1.level`, `filter1.cutoff`, ...). The plugin's host parameters are macros and slots, so `--profile FILE` can supply host parameter events for a case instead, for a case whose patch binds a slot to each automated address. Since lane AUT (2026-12-20) every such golden case has a slot twin `<case>-slot` that does, and `crates/enth-plugin/tests/cli-equal.profile.toml` plays each twin's automation as `Slot N` moves (`xtask`'s host_render test checks that each normalised value gives the twin's plain value exactly, at its time).
 
 The profile is TOML (the host reads it with its own small parser, see Limits); every key is optional:
 
@@ -160,7 +160,7 @@ state_field = "patch"                 # the persisted field the patch goes in
 blocks = [1, 64, 100, 4096]           # host block sizes
 cases = ["osc-saw-440", "adsr-pad"]   # only these cases
 [automation]                          # host events standing in for a case's engine-address automation
-svf-cutoff-jump = "Slot 1=0.3@0.4003, Slot 2=0.9@0.5"
+svf-cutoff-jump-slot = "Slot 1=0.8257070779800415@0.2503, Slot 1=0.29168710112571716@0.5001"   # the twin binds slot 1 to filter1.cutoff
 ```
 
 `--write-expected DIR` writes the plugin's own hashes in the engine's `expected/*.toml` shape; `--no-expected` checks block independence only.

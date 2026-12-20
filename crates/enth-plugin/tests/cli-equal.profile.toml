@@ -15,8 +15,8 @@
 
 # Not rendered: what a plugin cannot be given. The test host would skip each of these by its own rule; listing them is
 # what lets `--every-case` fail on any other skip. The reason names the rule (`xtask`'s test checks it against the case
-# file). Engine-address automation could come in through an `[automation]` table of host slot events, where the slot is
-# bound to that address and the normalised value gives the plain one exactly; none is written yet.
+# file). A case that automates an engine address stays excluded (it is the engine's own check) and has a slot twin,
+# compared below.
 [exclude]
 attack-retrigger = "engine-address automation (attack1.level): the plugin's host parameters are macros and slots"
 chorus-manual-flange = "engine-address automation (chorus1.depth): the plugin's host parameters are macros and slots"
@@ -43,3 +43,35 @@ wt-automation = "engine-address automation (wt1.pm_index): the plugin's host par
 wt-unison-full = "engine-address automation (wt1.position): the plugin's host parameters are macros and slots"
 wt-unison-reese = "engine-address automation (wt1.detune): the plugin's host parameters are macros and slots"
 wt-unison-reese-wide = "engine-address automation (wt1.detune): the plugin's host parameters are macros and slots"
+
+# Lane AUT (2026-12-20): the automation of each excluded case above that automates an engine address, played through
+# its slot twin `<case>-slot` (`tests/golden/cases`): the same case with each automated address bound to a host
+# automation slot (the patch's `slots`) and the same automation, here as the host's moves of those slots
+# (`Slot N=normalised@seconds`, the parameter named "Slot N"). Each normalised value is exactly an `f32` and the engine
+# sets exactly the twin's plain value for it (`SlotTarget::resolve`: `from_norm`, or the patch value when the value is
+# its `to_norm`), at the twin's time. Where no normalised value gives the original's value (60 % on a 0–100 % range,
+# 250 ms on a log range), the twin automates to the nearest one a slot reaches. `xtask`'s host_render test
+# (`every_engine_address_exclusion_has_a_slot_twin_the_plugin_plays`) checks every line against both case files and
+# prints the line to write; nothing else belongs in this table.
+[automation]
+attack-retrigger-slot = "Slot 1=0.6000000238418579@0.25"
+chorus-manual-flange-slot = "Slot 1=0.6000000238418579@0.6"
+comp-steps-slot = "Slot 1=0.8996566534042358@0.5003, Slot 2=0.3381751775741577@1.0003"
+delay-beats-auto-slot = "Slot 1=0.6470588445663452@0.45"
+delay-feedback-auto-slot = "Slot 1=0.8999999761581421@0.2003, Slot 2=0.4000000059604645@1.5003"
+delay-send-duck-slot = "Slot 1=0@1.2"
+delay-time-auto-slot = "Slot 1=0.7264217734336853@0.25"
+lag-global-random-slot = "Slot 1=0.3252575099468231@0.8"
+mod-routes-slot = "Slot 1=0.6000000238418579@0.4, Slot 2=0.5@0.6"
+mseg-edit-automation-slot = "Slot 1=0.4000000059604645@0.4, Slot 2=0.05000000074505806@0.8"
+osc-wave-switch-slot = "Slot 1=0.25@0.1503, Slot 1=0.5@0.3007, Slot 1=0.75@0.4511, Slot 1=1@0.6013"
+ott-automation-slot = "Slot 1=1@0.15, Slot 2=0.6875@0.25, Slot 3=0.375@0.3, Slot 4=0.30000001192092896@0.35, Slot 5=0.6000000238418579@0.4"
+phaser-lfo-center-slot = "Slot 1=0.6000000238418579@0.7"
+reverb-params-slot = "Slot 1=0.2631579041481018@0.7003, Slot 2=0.47478145360946655@1.2, Slot 3=0.8636363744735718@1.5011, Slot 4=0.3914867639541626@1.7, Slot 5=0.800000011920929@1.9"
+reverb-wake-slot = "Slot 1=0.5789473652839661@1.7, Slot 2=0.8636363744735718@1.7, Slot 3=0.8228161931037903@1.71, Slot 4=0.5981040000915527@1.72"
+svf-cutoff-jump-slot = "Slot 1=0.8257070779800415@0.2503, Slot 1=0.29168710112571716@0.5001, Slot 1=0.9260504245758057@0.7"
+width-stereoize-sweep-slot = "Slot 1=0.8413031101226807@0.8"
+wt-automation-slot = "Slot 1=0.6000000238418579@0.15, Slot 2=0.800000011920929@0.25, Slot 3=0.75@0.3, Slot 4=0.4000000059604645@0.35"
+wt-unison-full-slot = "Slot 1=0.800000011920929@0.25, Slot 2=0.20000000298023224@0.35"
+wt-unison-reese-slot = "Slot 1=0.30000001192092896@0.4"
+wt-unison-reese-wide-slot = "Slot 1=0.30000001192092896@0.4, Slot 2=0@0.5"

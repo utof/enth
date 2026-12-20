@@ -1,0 +1,29 @@
+description = "Lane AUT: the slot twin of `delay-send-duck`, which CLI = plugin cannot play (it automates an engine address). The same patch with `delay_send1.pre_sync` to slot 1 (`slots`), the same notes and the same automation; the plugin plays it as the host's moves of those slots (`[automation]` in `crates/enth-plugin/tests/cli-equal.profile.toml`, whose normalised values give these plain values exactly; xtask's host_render test checks both files against `delay-send-duck`). What the automation exercises is in `delay-send-duck`'s description."
+sample_rate = 48000
+seconds = 4.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 57, velocity = 0.9, on_s = 0.0, off_s = 0.1 },
+    { key = 60, velocity = 0.9, on_s = 0.15, off_s = 0.25 },
+    { key = 64, velocity = 0.9, on_s = 0.3, off_s = 0.4 },
+    { key = 67, velocity = 0.9, on_s = 0.45, off_s = 0.55 },
+    { key = 64, velocity = 0.9, on_s = 0.6, off_s = 0.7 },
+    { key = 60, velocity = 0.9, on_s = 0.75, off_s = 0.85 },
+]
+automation = [
+    { time_s = 1.2, addr = "delay_send1.pre_sync", value = 0.0 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1", polyphony = 8 }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 60, sustain = 0, release = 0 } }]
+fx = [
+    { id = "delay_send1", kind = "delay_send", params = { feedback = 60, ping_pong = true, pre_sync = true, pre_beats = "sixteenth", pre_delay = 50, duck = 12, duck_release = 200, duck_feedback = true } },
+]
+slots = { 1 = "delay_send1.pre_sync" }
