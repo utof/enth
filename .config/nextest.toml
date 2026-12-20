@@ -65,6 +65,21 @@ inherits = "ci"
 [profile.gate.junit]
 path = "junit.xml"
 
+[[profile.gate.overrides]]
+# The single longest tests start first of all. Within CI's priority 50 above, tests run in binary-name order, so on the
+# first gate (2026-12-20, 10 at a time, whole workspace) enth-ui's starters test, the longest, began after every
+# datagen and lesson-tool test of that group and finished last, at 482 s of 482. These are the tests over 60 s there.
+filter = """
+test(=every_module_and_parameter_of_every_starter_can_be_scrolled_into_view)
+| test(=a_v2_bank_builds_and_passes_its_check)
+| test(=ear::tests::the_shipped_games_hold_every_hard_check)
+| test(=ear::tests::the_committed_items_digest_is_current)
+| test(=bank::v2::tests::the_entries_do_not_depend_on_threads_and_the_assertion_refuses_what_it_must)
+| test(=ds2::sampler::tests::rule_am_balance)
+| test(=every_pack_in_content_lessons_passes)
+"""
+priority = 100
+
 [profile.explore]
 # Nightly proptest exploration: ten times the cases means longer tests.
 status-level = "fail"
