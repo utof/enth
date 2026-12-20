@@ -39,7 +39,7 @@ a bipolar LFO swings both ways).
 ## Performance
 Patches store no performance. Without flags a command plays C3, velocity 100, held 1.5 s, in a 3 s clip. Pass the
 goal's performance on every `step` and `check` (`--perf note=A3,vel=100,hold=1.5s,dur=2.5s`): the judge uses it,
-so changing the note or the length never counts.
+so a changed note or length never counts.
 
 ## Expectations
 Comma-separated `<feature> <op> <value>`; ops `< <= > >= = ~ in [a, b] == null != null`; values take units:
@@ -81,7 +81,7 @@ Comma-separated `<feature> <op> <value>`; ops `< <= > >= = ~ in [a, b] == null !
 - `envelope.beat_corrected: false` (a beat slower than the hold) leaves sustain a few dB uncertain.
 
 ## Budget
-One `step` is one render. Change 2 to 6 parameters per step. Stop when every item passes and none is `thin`.
+One `step` is one render. Change 2 to 6 parameters per step.
 
 ## Exit codes
 0 ok; 1 `check` failed; 2 usage; 3 validation (unknown name, out of range); 4 render, analysis or write; 5 file

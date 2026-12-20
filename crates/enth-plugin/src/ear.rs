@@ -24,7 +24,7 @@
 //!
 //! | Request ([`Ear::act`], after unlocking) | What the shell does |
 //! | --- | --- |
-//! | `Prepare` | a task on the game worker: `enth_challenge::ear::question::questions_at` (the frozen generators), the first question's clips rendered at the host's rate, then [`EarPost::Ready`] (or `Failed`, with the generator's own code) to a queue the GUI thread hands to the session at the top of a frame |
+//! | `Prepare` | a task on the game worker: `enth_challenge::ear::question::drill_questions_at` (the frozen generators; an Ear check drill on its staircase, lane EUF), the first question's clips rendered at the host's rate, then [`EarPost::Ready`] (or `Failed`, with the generator's own code) to a queue the GUI thread hands to the session at the top of a frame |
 //! | `Play` | a fresh set id; [`EarShared::play`](crate::game::EarShared::play) names it and the clip; a task publishes the question's clips as a from-the-top set ([`TargetLoop::from_the_top`]) and renders the next question's clips ahead. Refused, and stopped in the session, while a round's target or a lesson's examples hold the slot |
 //! | `Stop` | [`EarShared::stop`](crate::game::EarShared::stop): the clip fades out |
 //! | `Cancel` | the queued preparation is skipped |
