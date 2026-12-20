@@ -157,7 +157,9 @@ step() {
 # caller runs `cargo test --doc` on the same crates.
 test_step() {
   local name=$1
-  local junit=${CARGO_TARGET_DIR:-$root/target}/nextest/gate/junit.xml
+  # nextest keeps its store under the workspace's target/nextest whatever CARGO_TARGET_DIR says (checked: a run with
+  # CARGO_TARGET_DIR elsewhere wrote <workspace>/target/nextest/<profile>/junit.xml).
+  local junit=$root/target/nextest/gate/junit.xml
   shift
   rm -f "$junit"
   step "$name" cargo nextest run --locked --profile gate --no-tests=warn "$@"
