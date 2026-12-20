@@ -11,8 +11,11 @@
 use std::time::{Duration, Instant};
 
 use enth_patch::addr::ModuleId;
+use enth_patch::asset::MAX_ASSETS;
 use enth_patch::catalogue::ModuleKind;
-use enth_patch::model::{ModuleInstance, Patch, Route};
+use enth_patch::error::PatchError;
+use enth_patch::file::SHAPE_LIMIT;
+use enth_patch::model::{MAX_GENERATORS, ModuleInstance, Patch, Route};
 use enth_patch::validate::violations;
 
 /// What a test may take, unoptimised: the files below cost seconds to minutes before the fixes and milliseconds
@@ -90,4 +93,79 @@ fn a_params_object_with_many_keys_is_read_quickly() {
     let err = enth_patch::file::load(&text).unwrap_err();
     assert!(t.elapsed() < QUICK, "{:?}", t.elapsed());
     assert_eq!(err.codes(), ["bad_file"]);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// F1: every unknown asset binding copied the whole asset list
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `modules` `osc` generators that each name asset `x` (no entry has that id) and `entries` asset references.
+fn bindings_file(modules: usize, entries: usize) -> String {
+    let entries: Vec<String> = (0..entries)
+        .map(|i| format!(r#"{{"id":"{i:064x}","rate":8000,"frames":1}}"#))
+        .collect();
+    let modules = vec![r#"{"id":"a","kind":"osc","asset":"x"}"#; modules].join(",");
+    format!(
+        r#"{{"schema":1,"generators":[{modules}],"modulators":[{{"id":"env1","kind":"adsr"}}],"assets":[{}]}}"#,
+        entries.join(",")
+    )
+}
+
+/// RVB F1 (the review's test): about 14,000 bindings and 5,400 entries fit in 1 MiB and made 7.9 GB of id strings.
+/// A file this far over the caps is refused on its shape, before any binding is resolved.
+#[test]
+fn unknown_asset_bindings_never_list_more_than_the_cap() {
+    let err = enth_patch::file::load(&bindings_file(64, 64)).unwrap_err();
+    assert!(err.codes().contains(&"too_many"), "{:?}", err.codes());
+    for v in &err.0 {
+        if let PatchError::UnknownAsset { existing, .. } = &v.error {
+            assert!(
+                existing.len() <= MAX_ASSETS,
+                "{} ids listed at {}",
+                existing.len(),
+                v.path
+            );
+        }
+    }
+}
+
+/// RVB F1: a file just inside the shape limit (`SHAPE_LIMIT` times each cap) is still read in full, and each unknown
+/// binding lists at most `MAX_ASSETS` of the entries.
+#[test]
+fn a_file_inside_the_shape_limit_lists_at_most_the_cap_of_entries() {
+    let modules = SHAPE_LIMIT * MAX_GENERATORS;
+    let err =
+        enth_patch::file::load(&bindings_file(modules, SHAPE_LIMIT * MAX_ASSETS)).unwrap_err();
+    let unknown: Vec<usize> = err
+        .0
+        .iter()
+        .filter_map(|v| match &v.error {
+            PatchError::UnknownAsset { existing, .. } => Some(existing.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(unknown, vec![MAX_ASSETS; modules], "{:?}", err.codes());
+}
+
+/// A file a little over its caps still gets every problem: the sections' `too_many` and the route checks, a loop
+/// between generators included (the shape limit is four times each cap; only past it is a file refused at once).
+#[test]
+fn a_file_slightly_over_the_caps_reports_every_problem() {
+    let gens: Vec<String> = (0..5)
+        .map(|i| format!(r#"{{"id":"g{i}","kind":"wt"}}"#))
+        .collect();
+    let text = format!(
+        r#"{{"schema":1,"generators":[{}],"modulators":[{{"id":"env1","kind":"adsr"}}],"routes":[{{"src":"g1","dst":"g0.pm","depth":1}},{{"src":"g0","dst":"g1.pm","depth":1}}]}}"#,
+        gens.join(",")
+    );
+    let err = enth_patch::file::load(&text).unwrap_err();
+    let found: Vec<(&str, &str)> = err
+        .0
+        .iter()
+        .map(|v| (v.path.as_str(), v.error.code()))
+        .collect();
+    assert_eq!(
+        found,
+        [("generators", "too_many"), ("routes[1]", "audio_cycle")]
+    );
 }

@@ -417,6 +417,16 @@ impl Assets {
             .collect()
     }
 
+    /// The ids of the entries as hex, in id order, at most [`MAX_ASSETS`] of them: what an `unknown_asset` error lists.
+    /// Capped so that a file far over the cap cannot make every such error copy all its entries (RVB F1, 2026-12-20).
+    pub(crate) fn listed_ids(&self) -> Vec<String> {
+        self.entries
+            .keys()
+            .take(MAX_ASSETS)
+            .map(AssetId::to_hex)
+            .collect()
+    }
+
     /// Frames of data held, all entries together (references count 0).
     #[must_use]
     pub fn embedded_frames(&self) -> u64 {

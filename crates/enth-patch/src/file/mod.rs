@@ -41,7 +41,9 @@
 //!   catalogue grows). Toggles take `true`/`false`, `on`/`off` or `0`/`1`. A phase of 360 is read as 0 and `-0.0` as
 //!   0 (see `validate`).
 //! - **Errors are collected**: reading reports every problem it finds with a path (`generators[1].params.cutoff`),
-//!   a code and a hint, and `did_you_mean` where a near miss exists.
+//!   a code and a hint, and `did_you_mean` where a near miss exists. A file with more than [`SHAPE_LIMIT`] times a
+//!   cap's modules in a section, routes, macros or assets is refused with only those `too_many`s, before anything is
+//!   resolved (RVB F1, F2, 2026-12-20: such a file of under 1 MiB could make the reader allocate gigabytes).
 //! - Duplicate keys: parameters, fields and sections of a current-schema file are rejected when repeated; a file that
 //!   needs migration is read through `serde_json::Value`, where the last duplicate wins (`migrate` notes nothing).
 //!   A parameter object holds at most [`MAX_PARAM_KEYS`] keys, about four times the largest table, or the file fails
@@ -67,7 +69,7 @@ use crate::model::PatchMeta;
 mod convert;
 mod load;
 
-pub use convert::resolve_value;
+pub use convert::{SHAPE_LIMIT, resolve_value};
 pub(crate) use convert::{asset_file, module_values};
 pub use load::{Loaded, load, load_value};
 

@@ -333,12 +333,7 @@ fn check_assets(p: &Patch, out: &mut Vec<Violation>) {
                 at,
                 PatchError::UnknownAsset {
                     id: id.to_hex(),
-                    existing: p
-                        .assets
-                        .entries
-                        .keys()
-                        .map(crate::asset::AssetId::to_hex)
-                        .collect(),
+                    existing: p.assets.listed_ids(),
                 },
             ));
         }
