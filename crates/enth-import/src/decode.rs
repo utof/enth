@@ -35,6 +35,9 @@
 //!   of constant subframes or a stream of tiny Ogg Vorbis packets holds in a few kilobytes, and a WAV's 65,535 channels
 //!   were bounded only by the file's size. Buffers grow by doubling up to the cap and never past it, through
 //!   `try_reserve_exact`, so a growth the allocator refuses is an error rather than an abort.
+//! - **Ogg Vorbis headers are checked before lewton reads them** (lane IMP, [`crate::vorbis_headers`]): lewton sizes
+//!   allocations from the comment header's counts and a codebook's entries and dimensions before it reads what they
+//!   count, and a failed allocation aborts the process; a few dozen bytes of header asked for 206 GB or 4.4 TB.
 //! - **The codec hint:** each decode reports a [`CodecHint`] (lossy or not, and the bitrate when the stream says),
 //!   which the shell passes to the intake (`IntakeCfg::codec`): a lossy file's cut-off is found on sparser spectra.
 
@@ -1404,14 +1407,33 @@ fn flac_window(
     Ok(Some((raw, first)))
 }
 
+/// The comment and setup headers of the Ogg Vorbis stream `reader` reads from its start, checked before lewton reads
+/// them ([`crate::vorbis_headers`], lane IMP), and `reader` back at the start.
+fn vorbis_headers(reader: &mut (impl Read + Seek)) -> Result<(), DecodeError> {
+    use crate::vorbis_headers::{Refused, check};
+    check(reader).map_err(|e| match e {
+        Refused::Io(e) => bad(Format::Vorbis, e),
+        Refused::Headers(why) => DecodeError {
+            code: "bad_file",
+            message: format!("the Ogg Vorbis file's headers are refused: {why}"),
+            hint: "check the file plays elsewhere, or export it again as WAV".to_owned(),
+        },
+    })?;
+    reader
+        .seek(SeekFrom::Start(0))
+        .map_err(|e| bad(Format::Vorbis, e))?;
+    Ok(())
+}
+
 fn vorbis(
-    reader: impl Read + Seek,
+    mut reader: impl Read + Seek,
     stop: &dyn Fn() -> bool,
     max_s: f64,
     max_bytes: usize,
 ) -> Result<Raw, DecodeError> {
     use lewton::inside_ogg::OggStreamReader;
     use lewton::samples::InterleavedSamples;
+    vorbis_headers(&mut reader)?;
     let mut r = OggStreamReader::new(reader).map_err(|e| DecodeError {
         hint: "only Ogg Vorbis is read (not Ogg Opus or FLAC in Ogg): export the file as WAV"
             .to_owned(),
@@ -1605,7 +1627,7 @@ impl Blocks {
 
 /// [`vorbis`]'s samples from the frame `start_s` rounds to, through `end_s` ([`decode_window`]).
 fn vorbis_window(
-    reader: impl Read + Seek,
+    mut reader: impl Read + Seek,
     stop: &dyn Fn() -> bool,
     start_s: f64,
     end_s: f64,
@@ -1613,6 +1635,7 @@ fn vorbis_window(
 ) -> Result<Option<(Raw, usize)>, DecodeError> {
     use lewton::inside_ogg::OggStreamReader;
     use lewton::samples::InterleavedSamples;
+    vorbis_headers(&mut reader)?;
     let Ok(mut r) = OggStreamReader::new(reader) else {
         return Ok(None);
     };

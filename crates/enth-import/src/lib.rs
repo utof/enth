@@ -30,6 +30,7 @@ pub mod bank;
 pub mod error;
 pub mod harmonics;
 pub mod job;
+mod vorbis_headers;
 pub mod window;
 
 pub use error::{ImportError, Kind};

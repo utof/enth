@@ -12,7 +12,7 @@
 )]
 #![allow(
     clippy::disallowed_methods,
-    reason = "the test writes the files it decodes, as a drop on a card hands the decoder a path"
+    reason = "the test writes the files it decodes, as a drop on a card hands the decoder a path, and decodes some in a child process it starts"
 )]
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -450,4 +450,196 @@ fn an_aiff_rate_no_file_has_is_refused_before_its_samples_are_read() {
             "a header claiming {rate} Hz made the decode allocate {total} bytes before refusing the rate"
         );
     }
+}
+// ---- Ogg Vorbis: lewton sizes allocations from header counts before it reads what they count ----
+
+/// An Ogg page holding `packets`, each ending on it.
+fn ogg_page(flags: u8, granule: u64, serial: u32, seq: u32, packets: &[&[u8]]) -> Vec<u8> {
+    let mut lacing = Vec::new();
+    for p in packets {
+        lacing.extend(std::iter::repeat_n(255u8, p.len() / 255));
+        lacing.push((p.len() % 255) as u8);
+    }
+    assert!(lacing.len() <= 255, "{} segments", lacing.len());
+    let mut b = b"OggS\x00".to_vec();
+    b.push(flags);
+    b.extend_from_slice(&granule.to_le_bytes());
+    b.extend_from_slice(&serial.to_le_bytes());
+    b.extend_from_slice(&seq.to_le_bytes());
+    b.extend_from_slice(&[0u8; 4]);
+    b.push(lacing.len() as u8);
+    b.extend_from_slice(&lacing);
+    for p in packets {
+        b.extend_from_slice(p);
+    }
+    let crc = ogg_crc(&b);
+    b[22..26].copy_from_slice(&crc.to_le_bytes());
+    b
+}
+
+/// enth-plugin's `tone.ogg` as its three pages' bytes: the identification header (58 bytes), the comment and setup
+/// headers (64 and 3,189 bytes, on one page), and the audio (one page, the stream's last).
+fn tone_ogg() -> Vec<u8> {
+    std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../enth-plugin/tests/fixtures/create/tone.ogg"
+    ))
+    .unwrap()
+}
+
+/// `tone.ogg` with its comment and setup headers replaced by `comment` and `setup` (on one page, as before).
+fn ogg_with_headers(comment: &[u8], setup: &[u8]) -> Vec<u8> {
+    let b = tone_ogg();
+    assert_eq!(b.len(), 5_720);
+    let serial = u32::from_le_bytes([b[14], b[15], b[16], b[17]]);
+    let mut out = b[..58].to_vec();
+    out.extend_from_slice(&ogg_page(0, 0, serial, 1, &[comment, setup]));
+    out.extend_from_slice(&b[3_352..]);
+    out
+}
+
+/// The original comment and setup headers of `tone.ogg`.
+fn tone_headers() -> (Vec<u8>, Vec<u8>) {
+    let b = tone_ogg();
+    let body = 58 + 27 + 14;
+    (
+        b[body..body + 64].to_vec(),
+        b[body + 64..body + 64 + 3_189].to_vec(),
+    )
+}
+
+/// Bits written least significant first, as Vorbis packs them.
+#[derive(Default)]
+struct Bits {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl Bits {
+    fn put(&mut self, value: u64, n: u32) {
+        for k in 0..n {
+            if self.at.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            if (value >> k) & 1 == 1 {
+                *self.bytes.last_mut().unwrap() |= 1 << (self.at % 8);
+            }
+            self.at += 1;
+        }
+    }
+}
+
+/// A setup header of one codebook: `dims`, `entries`, all of one codeword length `length` (an ordered list: a few
+/// bits for any number of entries), then a lookup of `lookup` type (1: one multiplicand of one bit). Nothing follows
+/// the codebook, so a decoder that gets past it fails at the time-domain count.
+fn one_codebook_setup(dims: u16, entries: u32, length: u32, lookup: u64) -> Vec<u8> {
+    let mut bits = Bits::default();
+    bits.put(0, 8); // one codebook
+    bits.put(0x56_4342, 24);
+    bits.put(u64::from(dims), 16);
+    bits.put(u64::from(entries), 24);
+    bits.put(1, 1); // ordered
+    bits.put(u64::from(length - 1), 5);
+    bits.put(u64::from(entries), 32 - entries.leading_zeros()); // every entry at that length
+    bits.put(lookup, 4);
+    if lookup == 1 {
+        bits.put(0, 32); // minimum
+        bits.put(0, 32); // delta
+        bits.put(0, 4); // one bit a value
+        bits.put(0, 1); // no sequence
+        bits.put(0, 1); // the one multiplicand
+    }
+    let mut p = b"\x05vorbis".to_vec();
+    p.extend_from_slice(&bits.bytes);
+    p
+}
+
+/// A comment header claiming `count` comments and holding none.
+fn comment_claiming(count: u32) -> Vec<u8> {
+    let mut p = b"\x03vorbis".to_vec();
+    p.extend_from_slice(&0u32.to_le_bytes());
+    p.extend_from_slice(&count.to_le_bytes());
+    p.push(1);
+    p
+}
+
+const CHILD: &str = "ENTH_IMPORT_DECODE_IN_A_CHILD";
+
+/// Decodes the file the parent named in a child process (this test binary, this test alone) and prints its outcome:
+/// lewton aborts the whole process when an allocation it sizes from a header count fails, which would end every
+/// other test of the run with it.
+fn decoded_in_a_child(test: &str, path: &std::path::Path) -> (bool, String, String) {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([test, "--exact", "--nocapture", "--test-threads", "1"])
+        .env(CHILD, path)
+        .output()
+        .unwrap();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// lewton (0.10.2) makes `Vec::with_capacity(count)` of a comment header's comment count (24 bytes each: 103 GB for
+/// 2^32 - 1) and a vector of a codebook's entries times its dimensions (4 bytes each: 4.4 TB for 2^24 - 1 entries of
+/// 65,535 dimensions) before it reads what they count, and a failed allocation aborts the process (in the plugin,
+/// the host). A few dozen bytes in a file's headers did it. The headers are now checked first, as libvorbis checks
+/// them, and refused as `bad_file`.
+#[test]
+fn ogg_vorbis_header_counts_never_size_an_allocation() {
+    const NAME: &str = "ogg_vorbis_header_counts_never_size_an_allocation";
+    if let Ok(path) = std::env::var(CHILD) {
+        match decode_path(std::path::Path::new(&path), &|| false) {
+            Ok(d) => println!("outcome: decoded {} frames", d.frames()),
+            Err(e) => println!("outcome: {}: {}", e.code, e.message),
+        }
+        return;
+    }
+    let (comment, setup) = tone_headers();
+    for (name, bytes) in [
+        (
+            "comments.ogg",
+            ogg_with_headers(&comment_claiming(u32::MAX), &setup),
+        ),
+        (
+            "codebook.ogg",
+            ogg_with_headers(&comment, &one_codebook_setup(u16::MAX, (1 << 24) - 1, 1, 1)),
+        ),
+    ] {
+        let path = file(name, &bytes);
+        let (ok, stdout, stderr) = decoded_in_a_child(NAME, &path);
+        assert!(
+            ok,
+            "{name}: the decode ended the process\n{stdout}\n{stderr}"
+        );
+        assert!(stdout.contains("outcome: bad_file"), "{name}: {stdout}");
+    }
+    // The honest headers, rebuilt the same way, still decode, to the fixture's samples.
+    let path = file("rebuilt.ogg", &ogg_with_headers(&comment, &setup));
+    let fixture = file("tone.ogg", &tone_ogg());
+    assert_eq!(
+        decode_path(&path, &|| false).unwrap().interleaved,
+        decode_path(&fixture, &|| false).unwrap().interleaved
+    );
+}
+
+/// A codebook that passes libvorbis's own size rule (the bits of its dimensions and of its entries sum to at most 24)
+/// can still make lewton build a Huffman tree of 2^21 leaves (tens of bytes each); 255 more like it would hold
+/// gigabytes. A setup header whose tables would take more than a budget is refused before lewton builds any.
+#[test]
+fn an_ogg_vorbis_setup_whose_tables_would_be_huge_is_refused_before_they_are_built() {
+    let (comment, _) = tone_headers();
+    let path = file(
+        "huge-tree.ogg",
+        &ogg_with_headers(&comment, &one_codebook_setup(1, 1 << 21, 21, 0)),
+    );
+    let mut result = None;
+    let total = allocated(|| result = Some(decode_path(&path, &|| false)));
+    let e = result.unwrap().unwrap_err();
+    assert_eq!(e.code, "bad_file", "{e:?}");
+    assert!(
+        total < 8 << 20,
+        "{total} bytes allocated: lewton built the codebook's tables before the setup was refused"
+    );
 }
