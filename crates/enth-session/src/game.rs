@@ -248,6 +248,11 @@ pub enum RoundOrigin {
     /// lesson browser (`crate::review`). It stashes like a game round, gives no hint before its first submit, and
     /// `gr1-report` leaves it out (its origin is not `game`).
     Review,
+    /// A Dial it in round of the ear games (lane EUF, R4; additive): a Match-it item the Ear view asked for
+    /// (`Session::ear_match_start`). It stashes like a game round and ends with Restore, gives no hint before its first
+    /// submit (as Review; lane EAR, review F1: that submit is the drill's answer), and `gr1-report` leaves it out (its
+    /// origin is not `game`). A build without it reads the origin as [`RoundOrigin::Other`].
+    Ear,
     /// An origin from a newer build: not a game round either.
     #[serde(other)]
     Other,
@@ -1402,7 +1407,11 @@ pub enum GameError {
     LessonLive,
     /// The round belongs to the live lesson (lane SL, R2): the lesson's Next, Back and End move it.
     LessonRound,
-    /// A Review round gives no hint before its first submit (lane REV, R2; report 01 §3: "no hints on the first try").
+    /// A round of the player's own is live (lane EUF, R4): a Match-it round of the ear games would end it, so it is the
+    /// player's to end first.
+    RoundLive,
+    /// A Review round gives no hint before its first submit (lane REV, R2; report 01 §3: "no hints on the first try"),
+    /// and nor does a Dial it in round of the ear games (lane EAR, review F1).
     FirstTry,
 }
 
@@ -1429,6 +1438,7 @@ impl GameError {
             GameError::BadRating(_) => "bad_rating",
             GameError::AlreadyScored => "already_scored",
             GameError::LessonLive => "lesson_live",
+            GameError::RoundLive => "round_live",
             GameError::LessonRound => "lesson_round",
             GameError::FirstTry => "first_try",
         }
@@ -1474,11 +1484,15 @@ impl GameError {
             GameError::LessonLive => {
                 "a lesson is in progress: end it first (Restore brings your own patch back)".to_owned()
             }
+            GameError::RoundLive => {
+                "end your round first (the Recreate bar's End menu: End and restore my patch), then start Dial it in again"
+                    .to_owned()
+            }
             GameError::LessonRound => {
                 "this round is the lesson's step: use Next, Back or End lesson".to_owned()
             }
             GameError::FirstTry => {
-                "Review gives no hint on the first try: submit your answer, then hints open".to_owned()
+                "this round gives no hint on the first try: submit your answer, then hints open".to_owned()
             }
         }
     }
@@ -1519,8 +1533,9 @@ impl std::fmt::Display for GameError {
             GameError::BadRating(r) => write!(f, "rating {r} is not 1 to {RATING_MAX}"),
             GameError::AlreadyScored => f.write_str("the first score is already recorded"),
             GameError::LessonLive => f.write_str("a lesson is live"),
+            GameError::RoundLive => f.write_str("a round of your own is live"),
             GameError::LessonRound => f.write_str("the round belongs to the live lesson"),
-            GameError::FirstTry => f.write_str("no hint before the first submit in Review"),
+            GameError::FirstTry => f.write_str("no hint before this round's first submit"),
         }
     }
 }
@@ -2725,7 +2740,7 @@ impl GameEdit for Session {
     fn game_hint(&mut self) -> Result<u8, GameError> {
         let (record, challenge, target) = self.open_round()?;
         if crate::review::refuses_hint(record) {
-            return Err(GameError::FirstTry); // lane REV: no hint on a Review round's first try
+            return Err(GameError::FirstTry); // lanes REV, EAR: no hint on a Review or Dial it in round's first try
         }
         if self.game.jobs.hint.is_some() {
             return Err(GameError::Busy { what: "hint" });

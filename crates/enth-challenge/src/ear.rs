@@ -120,6 +120,17 @@ pub fn find_item(spec: &EarSpec, skill: &str, from: u32) -> Option<u32> {
     }
 }
 
+/// **How many levels a drill of `game` has** (lane EUF): the game's ladder in this build, except for Ear check, whose
+/// drill is a staircase on the rungs of its control's measured ladder ([`ladder::check_staircase`]; rung 1 is the
+/// set's one level). 0 for a game this build does not have. [`question::drill_questions_at`] asks them.
+pub fn drill_levels(game: u8) -> u8 {
+    match game {
+        params::EAR_CHECK => ladder::check_staircase().rungs(),
+        g if params::is_params_game(g) => params::top_level(g),
+        g => enth_music::ear::Game::from_id(g).map_or(0, enth_music::ear::Game::max_level),
+    }
+}
+
 /// The answer `spec`'s game asks for at its level, after checking that this build has the game, the generator and the
 /// level (`code_too_new` otherwise). The fields' own ranges are [`validate`]'s, which calls this.
 pub fn answer_kind(spec: &EarSpec) -> Result<AnswerKind, EarError> {
@@ -146,6 +157,7 @@ pub mod music {
         Ok(match game.answer_kind(spec.level) {
             music::AnswerKind::Choice => AnswerKind::Choice,
             music::AnswerKind::Taps => AnswerKind::Taps,
+            music::AnswerKind::Value => AnswerKind::Value,
         })
     }
 
