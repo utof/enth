@@ -510,7 +510,7 @@ fn use_asset(p: &mut Patch, module: &ModuleId, asset: Option<AssetId>) -> Result
 pub(crate) fn unknown_asset(p: &Patch, text: &str) -> PatchError {
     PatchError::UnknownAsset {
         id: text.to_owned(),
-        existing: p.assets.entries.keys().map(AssetId::to_hex).collect(),
+        existing: p.assets.listed_ids(),
     }
 }
 

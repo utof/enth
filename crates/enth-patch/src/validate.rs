@@ -24,7 +24,9 @@
 //!    itself included (`audio_cycle`, reported on the route that closes it), and none makes a generator after the
 //!    hard-sync master feed it (`audio_into_sync_master`, F1m S4: the rule `plan::compile` applies to the enabled
 //!    generators' routes of nonzero depth, through the same [`sync_master_blocked`]; unreachable while no `osc`
-//!    parameter is an audio input). The depth of an audio route is the same −100..100 %.
+//!    parameter is an audio input). The depth of an audio route is the same −100..100 %. **Past 64 routes** the
+//!    loop and sync checks are left out (the `too_many` refuses the patch anyway): over a hostile file's thousands of
+//!    routes they cost the square of its routes or more (RVB F2, 2026-12-20).
 //!    **Vias** (lane VIA, ADR-0009), reported at `routes[i].via`: the via source exists and is a modulator or a
 //!    built-in (`unknown_module`, `not_a_source`), the route is a control route (`via_on_audio_route`), and a per-voice
 //!    via scales only a route into a per-voice destination (`route_rate_mismatch`). A via entry whose route is gone is
@@ -40,7 +42,7 @@
 //! phase of 360, this reports it `not_canonical` (ops, `load` and `wire` store it as 0, so a patch made through
 //! them never trips it).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use enth_params::{DEPTH, ParamSpec};
 
@@ -168,6 +170,9 @@ fn violations_with(p: &Patch, master_kind: ModuleKind) -> Vec<Violation> {
     // for a loop, so a file with several loops reports each route that closes one.
     let mut audio: Vec<(&ModuleId, &ModuleId)> = Vec::new();
     let mut sync = SyncRule::new(p, master_kind);
+    // The route graph is walked only within the cap (RVB F2): past it the patch is refused just above, and walking
+    // a hostile file's thousands of routes once per route costs at least the square of their number.
+    let walk_graph = p.routes.len() <= MAX_ROUTES;
     for (i, r) in p.routes.iter().enumerate() {
         let at = format!("routes[{i}]");
         let check = check_route_ends(p, r);
@@ -181,6 +186,7 @@ fn violations_with(p: &Patch, master_kind: ModuleKind) -> Vec<Violation> {
             Some(e) => out.push(Violation::new(format!("{at}.dst"), e)),
         }
         if ok
+            && walk_graph
             && check.kind == Some(RouteKind::Audio)
             && let (ModSource::Module(src), Some(dst)) = (&r.src, r.dst.module_id())
         {
@@ -327,12 +333,7 @@ fn check_assets(p: &Patch, out: &mut Vec<Violation>) {
                 at,
                 PatchError::UnknownAsset {
                     id: id.to_hex(),
-                    existing: p
-                        .assets
-                        .entries
-                        .keys()
-                        .map(crate::asset::AssetId::to_hex)
-                        .collect(),
+                    existing: p.assets.listed_ids(),
                 },
             ));
         }
@@ -586,18 +587,26 @@ fn audio_edges(p: &Patch) -> Vec<(&ModuleId, &ModuleId)> {
         .collect()
 }
 
-/// Whether `to` can be reached from `from` along `edges` (a module reaches itself).
+/// Whether `to` can be reached from `from` along `edges` (a module reaches itself). The edges are grouped by source
+/// once and each module is visited once, so a call costs about the number of edges (RVB F2: each visited module
+/// scanned every edge, and the visited list was searched for each, so a chain of routes cost their cube).
 fn reaches(edges: &[(&ModuleId, &ModuleId)], from: &ModuleId, to: &ModuleId) -> bool {
-    let mut seen: Vec<&ModuleId> = vec![from];
-    let mut next = 0;
-    while let Some(&at) = seen.get(next) {
-        if at == to {
-            return true;
-        }
-        next += 1;
-        for &(src, dst) in edges {
-            if src == at && !seen.contains(&dst) {
-                seen.push(dst);
+    if from == to {
+        return true;
+    }
+    let mut next: BTreeMap<&ModuleId, Vec<&ModuleId>> = BTreeMap::new();
+    for &(src, dst) in edges {
+        next.entry(src).or_default().push(dst);
+    }
+    let mut seen: BTreeSet<&ModuleId> = BTreeSet::from([from]);
+    let mut stack = vec![from];
+    while let Some(at) = stack.pop() {
+        for &dst in next.get(at).into_iter().flatten() {
+            if dst == to {
+                return true;
+            }
+            if seen.insert(dst) {
+                stack.push(dst);
             }
         }
     }
@@ -801,6 +810,22 @@ mod tests {
         assert!(is_audio_route(&p, &r));
         assert!(!is_audio_route(&p, &route("osc1", "wt1.level", 10.0)));
         assert!(!is_audio_route(&p, &route("lfo1", "wt1.pm", 10.0)));
+    }
+
+    /// RVB F2: the loop check's walk on the shapes it must get right: a module reaches itself, a chain, a diamond, a
+    /// loop it must not follow for ever, a module with no edges.
+    #[test]
+    fn reaches_follows_the_edges_and_nothing_else() {
+        let (a, b, c, d, e) = (id("a"), id("b"), id("c"), id("d"), id("e"));
+        let edges = [(&a, &b), (&a, &c), (&b, &d), (&c, &d), (&d, &b)];
+        assert!(reaches(&edges, &a, &a));
+        assert!(reaches(&edges, &a, &d));
+        assert!(reaches(&edges, &c, &b), "through d");
+        assert!(reaches(&edges, &d, &b));
+        assert!(!reaches(&edges, &d, &a), "edges have a direction");
+        assert!(!reaches(&edges, &b, &c), "the loop b, d ends");
+        assert!(!reaches(&edges, &e, &a));
+        assert!(reaches(&[], &e, &e));
     }
 
     #[test]

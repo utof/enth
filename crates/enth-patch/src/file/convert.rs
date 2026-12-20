@@ -11,14 +11,14 @@ use super::{
     RouteFile, SCHEMA,
 };
 use crate::addr::{AddrError, ModSource, ModuleId, ParamAddr, RouteAddr, SlotIndex};
-use crate::asset::{Asset, AssetId, Assets};
+use crate::asset::{Asset, AssetId, Assets, MAX_ASSETS};
 use crate::catalogue::{
     BEND_RANGE, MACRO_VALUE, MASTER_PARAMS, MasterParam, ModuleKind, ModuleSpec, VOICE_PARAMS,
     VoiceParam,
 };
 use crate::error::{Invalid, PatchError, Violation};
 use crate::model::{
-    MACROS, Macro, ModuleInstance, Patch, PatchMeta, Route, Section, VoiceSettings,
+    MACROS, MAX_ROUTES, Macro, ModuleInstance, Patch, PatchMeta, Route, Section, VoiceSettings,
 };
 use crate::ops::canonical_value;
 use crate::validate::violations;
@@ -259,11 +259,44 @@ pub(crate) fn module_values(
 // PatchFile -> Patch (sparse in)
 // ---------------------------------------------------------------------------------------------------------------
 
+/// How far past its cap a part of a file may go and still be read in full (RVB F1, F2, 2026-12-20). A file a few
+/// modules or routes over a cap gets every problem reported, as before; one with more than this many times a cap's
+/// entries in a section, its routes, macros or assets is refused on its shape alone, before anything is resolved. A
+/// file of under 1 MiB (what the plugin's state takes) could otherwise make the reader allocate gigabytes (each unknown
+/// asset binding listed every entry) or work for an hour (the audio-loop check walked every route for every route).
+pub const SHAPE_LIMIT: usize = 4;
+
 impl PatchFile {
+    /// The parts of the file with more than [`SHAPE_LIMIT`] times their cap's entries, each a `too_many` at the part
+    /// with the cap itself, as `validate` reports a part over its cap.
+    fn over_shape_limit(&self) -> Vec<Violation> {
+        let parts = Section::ALL
+            .map(|section| {
+                let files = match section {
+                    Section::Generators => &self.generators,
+                    Section::VoiceFx => &self.voice_fx,
+                    Section::Fx => &self.fx,
+                    Section::Modulators => &self.modulators,
+                };
+                (section.key(), files.len(), section.max_len())
+            })
+            .into_iter()
+            .chain([
+                ("routes", self.routes.len(), MAX_ROUTES),
+                ("macros", self.macros.len(), MACROS),
+                ("assets", self.assets.len(), MAX_ASSETS),
+            ]);
+        parts
+            .filter(|&(_, len, max)| len > max.saturating_mul(SHAPE_LIMIT))
+            .map(|(what, _, max)| Violation::new(what, PatchError::TooMany { what, max }))
+            .collect()
+    }
+
     /// Resolve into a [`Patch`]: ids, kinds, addresses and sources parsed, parameters parsed against their specs
     /// with defaults filling the gaps, then [`validate`](crate::validate::validate)d. Reports **every** problem it
-    /// finds, in document order, each with a path, a code and a hint. Expects the current [`SCHEMA`]; [`load`](super::load)
-    /// migrates older files first.
+    /// finds, in document order, each with a path, a code and a hint, except in a file far over a cap: one with more
+    /// than [`SHAPE_LIMIT`] times a cap's modules in a section, routes, macros or assets is refused with only those
+    /// `too_many`s (RVB F1, F2). Expects the current [`SCHEMA`]; [`load`](super::load) migrates older files first.
     pub fn to_patch(&self) -> Result<Patch, Invalid> {
         let mut errs: Vec<Violation> = Vec::new();
         if self.schema != SCHEMA {
@@ -281,6 +314,10 @@ impl PatchFile {
                 }
             };
             return Err(Invalid::one("schema", e));
+        }
+        let over = self.over_shape_limit();
+        if !over.is_empty() {
+            return Err(Invalid(over));
         }
 
         // Problems are collected per part and reported in the order of a file: voice, master, the sections, routes,
@@ -499,6 +536,8 @@ fn resolve_assets(
             Err(e) => errs.push(Violation::new(path, PatchError::BadAsset { message: e.0 })),
         }
     }
+    // Listed once, at most `MAX_ASSETS` of them (RVB F1: each unknown binding listed every entry).
+    let existing = assets.listed_ids();
     for (module, text, path) in bindings {
         match assets.resolve(text) {
             Ok(id) if assets.entries.contains_key(&id) => {
@@ -508,7 +547,7 @@ fn resolve_assets(
                 path.clone(),
                 PatchError::UnknownAsset {
                     id: (*text).to_owned(),
-                    existing: assets.entries.keys().map(AssetId::to_hex).collect(),
+                    existing: existing.clone(),
                 },
             )),
         }

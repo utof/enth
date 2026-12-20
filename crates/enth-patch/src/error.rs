@@ -282,7 +282,8 @@ pub enum PatchError {
     UnknownAsset {
         /// The id or prefix as written.
         id: String,
-        /// The ids of the entries the patch has.
+        /// The ids of the entries the patch has, at most [`MAX_ASSETS`](crate::asset::MAX_ASSETS) of them (the first
+        /// in id order; RVB F1).
         existing: Vec<String>,
     },
     /// Removing an asset entry that a module still plays (lane TEX). Code `asset_in_use`.
