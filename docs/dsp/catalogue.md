@@ -233,6 +233,16 @@ Appended after lane TEX's `grain` (30) and **hidden** the same way, until a list
 
 A slew (lag) modulator: its output follows its own `input` parameter, which any route may move (a macro, the wheel, pressure, velocity, another modulator, a host lane), upward at `rise` and downward at `fall` (1 ms to 10 s, log, 100 ms at the knob's middle), so a jump reaches its destinations as a movement with its own timing. `linear` is a rate (`rise` is a full-range rise's time); `exponential` a one-pole whose `rise` is the 60 dB time of any step. `start` `zero` makes each fresh voice glide in; a mono or legato retrigger keeps it moving. `scope` is structural, as `lfo.scope`: a global lag follows global sources only and may move effects. `input`, `rise` and `fall` are modulatable; `input` has no smoothing (the lag is the smoother).
 
+## Lane MRF's hidden kind (2026-12-20)
+
+Appended after lane LAG's `lag` (31) and **hidden** the same way, until a listener has judged its comparison kit (`content/mrf/`) and a listing lane gives it an answer-code row, a lesson and a guide page. Its discriminant is 32 on lane MRF's branch; lane V3F's kind was promised 32 first, so whichever merges second takes 33 (a discriminant is taken when a lane merges). The editor's "Experimental modules" switch offers it under Sources. Not yet tested or measured: lane MRF ran no tests (its VERIFY.md lists them).
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `harmonics` | 32 (33 if merged after V3F) | generators | 55: `morph`, `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`; 12 levels of spectrum A (`a1` … `a12`), 12 of B (`b1` … `b12`), 12 detunes (`t1` … `t12`), 12 decays (`d1` … `d12`) | Spectrum A, a saw's 12 harmonics, at morph 0; B a square's; no detune; every harmonic held; free phases | [harmonics.md](harmonics.md) (lane MRF, 2026-12-20) |
+
+Twelve harmonic sine partials per voice (`partials`' complex rotators) with two sets of levels and one routable `morph` between them on `spectrum`'s equal-power law, $\sqrt{(1 - m)A_k^2 + m B_k^2}$ with each spectrum at unit power, evaluated per voice and segment; each harmonic also has a detune of up to ±50 cents and a 60 dB decay from the note's start, shared by both spectra. Nothing is structural (the 48 per-harmonic values are automatable and change at the next segment); `morph`, `semi`, `fine` and `level` are modulatable. Its values are set and read as lists in the CLI (`harmonics1.a`, `.b`, `.detunes`, `.decays`). Its 55 parameters leave 8 of the answer code's 63 free.
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.
