@@ -23,11 +23,11 @@ It needs valgrind and a `gungraun-runner` of the pinned version, like `cargo xta
 
 ## The regression check: in CI, not in the gate
 
-The cost cases are an ordinary gungraun bench with hard limits, so **CI's `budget` workflow runs them** (`cargo xtask bench`, on every push and pull request that touches `crates/**`), and a module that grows by more than 10 % fails it, named. They are **not** in `scripts/gate.sh`:
+The cost cases are an ordinary gungraun bench with hard limits, so **CI's `budget` workflow runs them** (`cargo xtask bench`, on every push to main that touches enth-engine or a crate it builds on, the cone `cargo xtask check-layers` keeps budget.yml's paths to; since 2026-12-20 pull requests run only `ci.yml`), and a module that grows by more than 10 % fails it, named. They are **not** in `scripts/gate.sh`:
 
 - the run takes about 3.5 minutes under callgrind (217 s for its 29 cases on the dev laptop, 2026-12-15), against the one minute the lane gate may grow by;
 - the gate machines need valgrind and the pinned runner, which the gate does not install;
-- `scripts/gate.sh` already leaves every bench out for the same reasons, and CI catches the same regression on the pull request.
+- `scripts/gate.sh` already leaves every bench out for the same reasons, and CI catches the same regression on main, after the merge (pull requests run only `ci.yml` since 2026-12-20).
 
 A deliberate change (a new feature that costs more) re-bases a case: run `cargo xtask cost --write`, set the case's limit to the new count + 10 %, and say why in the commit.
 

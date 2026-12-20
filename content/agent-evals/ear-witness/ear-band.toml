@@ -1,0 +1,14 @@
+schema = "enth.agent-eval-ear-witness/1"
+goal = "ear-band"
+# The ideal listener: the harness fills {key_labels} and {keys} with the judge's own keys. `ear-check` (docs/ear.md)
+# is what says the questions can be heard; this proves the flow and the judge.
+steps = [
+  ["ear", "start", "--game", "{game}", "--level", "{level}", "--seed", "{seed}", "--count", "{count}", "--out", "clips"],
+  ["describe", "clips/q01-play.wav"],
+  ["ear", "check", "--game", "{game}", "--level", "{level}", "--seed", "{seed}", "--count", "{count}", "--answers", "{key_labels}"],
+]
+
+[answer]
+right = "@3.right"
+percent = "@3.percent"
+passed = "@3.passed"

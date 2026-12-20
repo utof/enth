@@ -2,9 +2,10 @@ name: golden
 
 # Golden renders (P1a lane S0; research report 04). One SHA-256 per case in tests/golden, the same on every platform:
 # Linux (x86-64 and aarch64), Windows and macOS (aarch64) natively and wasm32-wasip1 under wasmtime, on every push to
-# main and every pull request that touches the engine. macOS ran weekly only while the repository was private (a macOS
-# minute cost about ten times a Linux minute); since 2026-10-20 it is public, standard and arm64 runners are free, and
-# the coordinator moved macOS to every push and added linux-aarch64 (2026-10-21).
+# main that touches the engine or a crate the goldens run (pull requests since 2026-12-20 run only ci.yml). macOS ran
+# weekly only while the repository was private (a macOS minute cost about ten times a Linux minute); since 2026-10-20 it
+# is public, standard and arm64 runners are free, and the coordinator moved macOS to every push and added linux-aarch64
+# (2026-10-21).
 # The expected hashes are the committed tests/golden/expected files. `cargo xtask golden --update` is refused under CI:
 # a golden changes on purpose, locally, and the commit message says why. A platform that differs breaks the
 # "same patch + seed = same samples" contract. The older spike-only checks stay in engine-golden.yml.
@@ -21,20 +22,23 @@ name: golden
 # in), on the six golden targets: Linux x86-64 and aarch64, Windows, macOS arm64, wasm32-wasip1 under wasmtime and the same with simd128.
 
 on:
+  # Pull requests run only ci.yml (lane GTW, 2026-12-20): with the 20-job cap of the account, one crate-touching PR
+  # started 20 to 24 jobs and the next PR waited up to 10 minutes for runners. This check runs after the merge, on main.
   push:
     branches: [main]
-    paths:  # the same paths as pull_request: a docs-only push runs nothing
-      - "crates/**"
-      - "tests/golden/**"
-      - "xtask/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".cargo/**"
-      - ".github/workflows/golden.yml"
-  pull_request:
+    # The crates the jobs below build and run, and everything they build on (their dependency cone), not crates/**:
+    # a change to the session, the editor, the plugin or the CLI cannot move a golden. `cargo xtask check-layers`
+    # fails when this list and the cone of the crates the jobs name differ (lane GTW, row 10).
     paths:
-      - "crates/**"
+      - "crates/enth-dsp/**"
+      - "crates/enth-params/**"
+      - "crates/enth-patch/**"
+      - "crates/enth-music/**"
+      - "crates/enth-engine/**"
+      - "crates/enth-render/**"
+      - "crates/enth-analysis/**"
+      - "crates/enth-challenge/**"
+      - "crates/enth-solver/**"
       - "tests/golden/**"
       - "xtask/**"
       - "Cargo.toml"
@@ -48,10 +52,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -182,7 +182,7 @@ jobs:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime run
         run: cargo test --release --locked --target wasm32-wasip1 -p enth-solver --test propose_kernels --test propose_parity --target-dir target-simd128
 
-  # Every push and pull request since 2026-10-21 (see the header). macos-latest is arm64. If it disagrees with the
+  # Every push to main since 2026-10-21 (see the header). macos-latest is arm64. If it disagrees with the
   # x86-64 hashes, the difference is a determinism bug to find, not a hash to override; a `[platform_hash]` entry in
   # the expected file is the stop-gap (tests/golden/src/lib.rs).
   macos:

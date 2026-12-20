@@ -264,6 +264,24 @@ pub struct PatchUnloaded {
     /// How many module kinds this build knows ([`enth_patch::ModuleKind::ALL`]: kinds are only ever appended, so a
     /// build with fewer cannot load a patch that uses a later one).
     pub kinds: usize,
+    /// For a host load refused during a round or a lesson (`experimental_refused`, [`crate::frozen`]): which text was
+    /// refused, as `fnv1a64:` and the 16 hex digits of FNV-1a 64 over its bytes (review 8, F1, 2026-12-20). Its
+    /// presence also says the state's `patch` field holds the patch that played (the round's or the step's): a flag
+    /// with the same code but no `refused`, written by a build from lane FXC to before review 8, sat beside the refused
+    /// text instead. "enth: apply patch" compares it with the text it wrote. Absent for every other code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
+
+/// `fnv1a64:` and the 16 lower-case hex digits of FNV-1a 64 over `text`'s bytes (the CLI's and the REAPER scripts'
+/// `fnv1a64`).
+fn fnv1a64(text: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in text.as_bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("fnv1a64:{h:016x}")
 }
 
 impl PatchUnloaded {
@@ -291,6 +309,16 @@ impl PatchUnloaded {
             hint,
             engine: enth_patch::file::ENGINE_VERSION,
             kinds: enth_patch::ModuleKind::ALL.len(),
+            refused: None,
+        }
+    }
+
+    /// The flag for a host load refused during a round or a lesson ([`StateError::Experimental`]): `text` is the
+    /// host's text, named by [`PatchUnloaded::refused`].
+    pub fn refused(why: &StateError, text: &str) -> PatchUnloaded {
+        PatchUnloaded {
+            refused: Some(fnv1a64(text)),
+            ..PatchUnloaded::new(Some(why))
         }
     }
 }
@@ -654,14 +682,19 @@ impl Session {
     /// since), it returns the stored text unchanged instead, so a save never destroys a patch this build could not
     /// read (a newer schema, a damaged field). Also pumps (collects returned plans, sends a pending compile): a host
     /// save is one of the session's entries.
+    ///
+    /// A host load refused during a round or a lesson ([`crate::frozen`]) is not such a text: the patch that plays is
+    /// the round's or the step's own, and it is what a save writes (review 8, F1). Writing the host's text there
+    /// instead lost the player's patch: a reopen resumed the round, refused that text again and played the fresh
+    /// instance's patch. The flag in the `enth` field ([`Session::save_instance`]) says what was refused.
     pub fn save_patch(&mut self, host: Option<&crate::bridge::HostValues>) -> String {
         self.pump();
         if let Some(h) = host {
             self.fold_host(h);
         }
         match &self.unloaded_patch {
-            Some(text) => text.clone(),
-            None => encode_patch(&self.patch),
+            Some(text) if self.plays_stand_in() => text.clone(),
+            _ => encode_patch(&self.patch),
         }
     }
 
@@ -671,15 +704,20 @@ impl Session {
     ///
     /// While the stored patch did not load ([`SessionStatus::patch_unloaded`](crate::SessionStatus)), the field
     /// carries a [`PatchUnloaded`] object after the state (lane FXA, review F2), so the saved state says the
-    /// instance plays its init patch and why. The stored text of a newer build's field is not touched, so that one
-    /// case goes without the flag.
+    /// instance plays its init patch and why; for a host load refused during a round or a lesson, the round's or the
+    /// step's patch, with [`PatchUnloaded::refused`] naming the refused text (review 8, F1). The stored text of a
+    /// newer build's field is not touched, so that one case goes without the flag.
     pub fn save_instance(&self) -> String {
+        let flag = match (&self.unloaded_patch, &self.unloaded_why) {
+            (Some(text), Some(why)) if self.holds_refused_load() => {
+                Some(PatchUnloaded::refused(why, text))
+            }
+            (Some(_), why) => Some(PatchUnloaded::new(why.as_ref())),
+            (None, _) => None,
+        };
         match &self.unloaded_instance {
             Some(text) => text.clone(),
-            None if self.unloaded_patch.is_some() => self
-                .instance
-                .to_json_with(Some(&PatchUnloaded::new(self.unloaded_why.as_ref()))),
-            None => self.instance.to_json(),
+            None => self.instance.to_json_with(flag.as_ref()),
         }
     }
 

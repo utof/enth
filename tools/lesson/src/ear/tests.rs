@@ -566,7 +566,11 @@ fn the_items_file_reads_back_as_what_was_written() {
     assert_eq!(golden::compare_items(&text, &moved).len(), 2);
 }
 
+/// Out of the gate (lane TSH): `cargo xtask ear-check` recomputes the same digests and compares them with the same
+/// file (`golden_checks` in `ear.rs`), so this is run by ear.yml, beside it, and by the nightly (`--run-ignored`);
+/// `tests/check.rs`'s `the_tests_the_gate_skips_run_in_their_workflows` keeps them listed there.
 #[test]
+#[ignore = "duplicates cargo xtask ear-check (the gate's ear-check step); run by ear.yml and nightly.yml"]
 fn the_committed_items_digest_is_current() {
     let games = golden::cells();
     let computed: Vec<(u8, u8, String)> = games
@@ -641,7 +645,11 @@ fn a_music_clip_renders_as_the_session_renders_it() {
 // ---------------------------------------------------------------------------------------------------------------
 // The shipped games
 
+/// Out of the gate (lane TSH): `cargo xtask ear-check` runs the same `check_games` on the same shipped games and fails
+/// on the same hard checks, with four times the bot items, five times the staircase runs and the audibility renders
+/// this plan skips (another seed); so this is run by ear.yml, beside it, and by the nightly (`--run-ignored`).
 #[test]
+#[ignore = "duplicates cargo xtask ear-check (the gate's ear-check step); run by ear.yml and nightly.yml"]
 fn the_shipped_games_hold_every_hard_check() {
     let games = shipped();
     let refs: Vec<&dyn EarGame> = games.iter().map(|g| g as &dyn EarGame).collect();
@@ -661,7 +669,10 @@ fn every_option_of_a_music_question_has_a_clip_and_the_right_one_is_the_question
             for index in 0..40 {
                 let item = g.item(level, 0x5EED, index).unwrap();
                 if item.options == 0 {
-                    assert_eq!(item.states.len(), 0);
+                    // A tap item has no clip of an option; a value item (a slider question, lane EUF) has its one
+                    // sound, which the items golden pins.
+                    let value = matches!(item.ekey, enth_challenge::ear::scorers::EarKey::Value(_));
+                    assert_eq!(item.states.len(), usize::from(value));
                     continue;
                 }
                 assert_eq!(item.states.len(), item.options, "{}", game.title());
