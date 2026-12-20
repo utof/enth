@@ -211,6 +211,10 @@ fn reference(p: common::Prepared) -> f32 {
 #[bench::grain(args = (ModuleKind::Grain,), setup = grain, config = common::budget(276_875_000))]
 #[bench::grain_full(args = (ModuleKind::Grain,), setup = grain_full, config = common::budget(1_109_787_000))]
 #[bench::lag(args = (ModuleKind::Lag,), setup = kind, config = common::budget(43_820_000))]
+// Lane V3F's hidden `tract`: NOT YET MEASURED (a low-compute lane). The limit is a deliberately generous estimate (the
+// base's 37.5 M plus about 160 instructions per voice-sample, twice the estimated defaults' cost, docs/dsp/tract.md
+// "Cost"); re-base it to the measured count + 10 % with `cargo xtask cost` before the kind is listed.
+#[bench::tract(args = (ModuleKind::Tract,), setup = kind, config = common::budget(160_000_000))]
 fn module_kind(p: common::Prepared) -> f32 {
     common::render(p)
 }

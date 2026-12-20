@@ -14,7 +14,8 @@
 //!   (lane PAD, 2026-12-15) is the same: a `pad` is a stereo generator, and its left channel equals the mono reference
 //!   bit for bit. A case with a `grain` (lane TEX, 2026-12-15) is one too: `grain-scan` centres every grain
 //!   (`stereo_spread` 0), so its two channels equal the mono reference bit for bit; `grain-cloud` spreads them.
-//! - **A case whose voice effect makes its own noise** (lane VOX's `vocal` with `breath` or `consonant`): the right
+//! - **A case whose voice effect makes its own noise** (lane VOX's `vocal` with `breath` or `consonant`; lane V3F's
+//!   `tract` likewise): the right
 //!   instance's seed is the right channel's (docs/dsp/engine.md, "Stereo voice path"), so its noise is another
 //!   stream and only the left channel of the forced render equals the mono path; the right one must differ.
 
@@ -36,15 +37,22 @@ fn has_unison_wt(name: &str) -> bool {
         || name.starts_with("grain-")
 }
 
-/// Whether a voice effect of the patch draws on its seed in its audio path: an enabled `vocal` whose `breath` or
-/// `consonant` is above 0 or is a route's destination.
+/// Whether a voice effect of the patch draws on its seed in its audio path: an enabled `vocal` or `tract` (lane V3F)
+/// whose `breath` or `consonant` is above 0 or is a route's destination.
 fn has_seeded_voice_fx(patch: &enth_patch::Patch) -> bool {
-    use enth_patch::catalogue::VocalParam;
+    use enth_patch::catalogue::{TractParam, VocalParam};
     patch.voice_fx.iter().any(|m| {
+        let noise = match m.kind {
+            enth_patch::ModuleKind::Vocal => {
+                [VocalParam::Breath.index(), VocalParam::Consonant.index()]
+            }
+            enth_patch::ModuleKind::Tract => {
+                [TractParam::Breath.index(), TractParam::Consonant.index()]
+            }
+            _ => return false,
+        };
         m.enabled
-            && m.kind == enth_patch::ModuleKind::Vocal
-            && (m.values[VocalParam::Breath.index()] > 0.0
-                || m.values[VocalParam::Consonant.index()] > 0.0
+            && (noise.iter().any(|&i| m.values[i] > 0.0)
                 || patch.routes.iter().any(|r| {
                     r.dst.module_id() == Some(&m.id)
                         && matches!(r.dst.param(), "breath" | "consonant")
@@ -131,7 +139,10 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
             assert_eq!(bits(&forced.right), bits(&auto.right), "{name}: right");
         }
     }
-    assert_eq!(seeded, 4, "vocal-you, -th, -levels and -cascade");
+    assert_eq!(
+        seeded, 6,
+        "vocal-you, -th, -levels and -cascade; tract-you and tract-bands (lane V3F)"
+    );
     assert!(cases >= 73, "{cases} case files");
     assert!(patches >= 70, "{patches} patch cases");
     assert_eq!(
