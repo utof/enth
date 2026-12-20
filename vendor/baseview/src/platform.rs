@@ -4,6 +4,10 @@ mod macos;
 // on every platform.
 #[cfg(any(target_os = "macos", test))]
 mod view_position;
+// enth fork (patch 16): Windows's drag point to client pixels (upstream's PR #368), the order of its
+// Win32 steps kept apart so that its tests run on every platform.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) mod drag_point;
 #[cfg(target_os = "macos")]
 pub use macos::*;
 
