@@ -15,9 +15,14 @@
 //! tested this form in Ableton (auto-scale on and off), Bitwig, Cubase, FL Studio, REAPER and an
 //! unparented window; what the two conversions do with no window is not documented.
 //!
-//! The three calls stay Win32's ([`ScreenToClientSteps`]); what is ours is their order, the gate
-//! and the error path, which compile on every platform so that the tests below run on Linux,
-//! against a model of Windows's coordinate spaces.
+//! One difference from upstream: where either conversion fails, the plain `ScreenToClient`
+//! decides, as in 0.4.1, where upstream gives up and the drag keeps its last position. Wine fails
+//! both for a null window (it looks the window up first: `get_window_rect` in
+//! `dlls/win32u/sysparams.c`), and Windows plugins also run under Wine.
+//!
+//! The three calls stay Win32's ([`ScreenToClientSteps`]); what is ours is their order, the gate,
+//! the fallback and the error path, which compile on every platform so that the tests below run on
+//! Linux, against a model of Windows's coordinate spaces.
 
 use crate::dpi::PhysicalPosition;
 
@@ -48,19 +53,26 @@ pub(crate) trait ScreenToClientSteps {
 /// OLE's drag point (screen coordinates) in the window's client pixels, the space of a
 /// `WM_MOUSEMOVE`'s position. A DPI-aware window takes the point through logical coordinates
 /// (`physical_to_logical`, `screen_to_client`, `logical_to_physical`); a window that assumes
-/// 96 dpi takes `screen_to_client` alone. The first step that fails ends the conversion with its
-/// error, and the steps after it are not called.
+/// 96 dpi takes `screen_to_client` alone. A `screen_to_client` that fails ends the conversion with
+/// its error.
+///
+/// Not upstream: where either conversion fails, `screen_to_client` alone decides, on the original
+/// point, as in baseview 0.4.1 (upstream ends the conversion there, and the drop target keeps its
+/// last position). Wine refuses both conversions for a null window, since it looks the window up
+/// first, so under Wine upstream's form would never report a drag's position.
 pub(crate) fn drag_point_to_client<S: ScreenToClientSteps>(
     steps: &S, screen: PhysicalPosition<i32>, dpi_aware: bool,
 ) -> Result<PhysicalPosition<i32>, S::Error> {
     let point = Point { x: screen.x, y: screen.y };
-    let client = if dpi_aware {
-        let logical = steps.physical_to_logical(point)?;
-        let client = steps.screen_to_client(logical)?;
-        steps.logical_to_physical(client)?
-    } else {
-        steps.screen_to_client(point)?
-    };
+    if dpi_aware {
+        if let Ok(logical) = steps.physical_to_logical(point) {
+            let client = steps.screen_to_client(logical)?;
+            if let Ok(physical) = steps.logical_to_physical(client) {
+                return Ok(PhysicalPosition::new(physical.x, physical.y));
+            }
+        }
+    }
+    let client = steps.screen_to_client(point)?;
     Ok(PhysicalPosition::new(client.x, client.y))
 }
 
@@ -88,24 +100,38 @@ mod tests {
     /// - `ScreenToClient` works in the thread's coordinates: the point minus the client area's top
     ///   left in those coordinates.
     /// - With no window, the two conversions convert between physical pixels and the thread's
-    ///   coordinates.
+    ///   coordinates, or, with `conversions_refused`, fail as Wine's do: Wine looks the window up
+    ///   first (`get_window_rect` in `NtUserPerMonitorDPIPhysicalToLogicalPoint` and
+    ///   `NtUserLogicalToPerMonitorDPIPhysicalPoint`, `dlls/win32u/sysparams.c`), and a null handle
+    ///   is no window.
     struct ModelThread {
         thread_scale: f64,
         /// The client area's top left, in physical screen pixels.
         client_origin: Point,
         /// The step that fails, if any.
         fails_at: Option<Step>,
+        /// Both conversions fail (Wine with a null window).
+        conversions_refused: bool,
         calls: RefCell<Vec<Step>>,
     }
 
     impl ModelThread {
         fn new(thread_scale: f64, client_origin: Point) -> Self {
-            Self { thread_scale, client_origin, fails_at: None, calls: RefCell::new(Vec::new()) }
+            Self {
+                thread_scale,
+                client_origin,
+                fails_at: None,
+                conversions_refused: false,
+                calls: RefCell::new(Vec::new()),
+            }
         }
 
         fn call(&self, step: Step) -> Result<(), Step> {
             self.calls.borrow_mut().push(step);
             if self.fails_at == Some(step) {
+                return Err(step);
+            }
+            if self.conversions_refused && step != Step::ScreenToClient {
                 return Err(step);
             }
             Ok(())
@@ -222,28 +248,84 @@ mod tests {
         }
     }
 
-    /// The steps run in order, and the first one that fails ends the conversion with its error.
+    /// The steps run in order. A conversion that fails leaves the plain call to decide, on the
+    /// original point; a `ScreenToClient` that fails ends the conversion with its error.
     #[test]
-    fn the_first_failing_step_ends_the_conversion() {
-        let all = vec![Step::PhysicalToLogical, Step::ScreenToClient, Step::LogicalToPhysical];
+    fn a_failing_conversion_falls_back_to_the_plain_call() {
+        let screen = at(600, 450);
         let model = ModelThread::new(1.5, ORIGIN);
-        assert!(drag_point_to_client(&model, at(600, 450), true).is_ok());
-        assert_eq!(model.calls(), all);
+        assert!(drag_point_to_client(&model, screen, true).is_ok());
+        assert_eq!(
+            model.calls(),
+            vec![Step::PhysicalToLogical, Step::ScreenToClient, Step::LogicalToPhysical]
+        );
+        let plain =
+            model.screen_to_client(Point { x: screen.x, y: screen.y }).map(|p| at(p.x, p.y));
 
-        for (failing, called) in
-            [(Step::PhysicalToLogical, 1), (Step::ScreenToClient, 2), (Step::LogicalToPhysical, 3)]
-        {
-            let mut model = ModelThread::new(1.5, ORIGIN);
-            model.fails_at = Some(failing);
-            assert_eq!(drag_point_to_client(&model, at(600, 450), true), Err(failing));
-            let expected: Vec<Step> = all.iter().copied().take(called).collect();
-            assert_eq!(model.calls(), expected, "{failing:?}");
-        }
+        let mut model = ModelThread::new(1.5, ORIGIN);
+        model.fails_at = Some(Step::PhysicalToLogical);
+        assert_eq!(drag_point_to_client(&model, screen, true), plain);
+        assert_eq!(model.calls(), vec![Step::PhysicalToLogical, Step::ScreenToClient]);
+
+        let mut model = ModelThread::new(1.5, ORIGIN);
+        model.fails_at = Some(Step::LogicalToPhysical);
+        assert_eq!(drag_point_to_client(&model, screen, true), plain);
+        assert_eq!(
+            model.calls(),
+            vec![
+                Step::PhysicalToLogical,
+                Step::ScreenToClient,
+                Step::LogicalToPhysical,
+                Step::ScreenToClient
+            ]
+        );
 
         let mut model = ModelThread::new(1.5, ORIGIN);
         model.fails_at = Some(Step::ScreenToClient);
-        assert_eq!(drag_point_to_client(&model, at(600, 450), false), Err(Step::ScreenToClient));
+        assert_eq!(drag_point_to_client(&model, screen, true), Err(Step::ScreenToClient));
+        assert_eq!(model.calls(), vec![Step::PhysicalToLogical, Step::ScreenToClient]);
+
+        let mut model = ModelThread::new(1.5, ORIGIN);
+        model.fails_at = Some(Step::ScreenToClient);
+        assert_eq!(drag_point_to_client(&model, screen, false), Err(Step::ScreenToClient));
         assert_eq!(model.calls(), vec![Step::ScreenToClient]);
+    }
+
+    /// Upstream's form, written out: any failing step ends the conversion, and the drop target
+    /// then keeps its last position.
+    fn upstream_form(
+        model: &ModelThread, screen: PhysicalPosition<i32>, dpi_aware: bool,
+    ) -> Result<PhysicalPosition<i32>, Step> {
+        let point = Point { x: screen.x, y: screen.y };
+        let client = if dpi_aware {
+            let logical = model.physical_to_logical(point)?;
+            let client = model.screen_to_client(logical)?;
+            model.logical_to_physical(client)?
+        } else {
+            model.screen_to_client(point)?
+        };
+        Ok(at(client.x, client.y))
+    }
+
+    /// Under Wine both conversions fail for a null window, so upstream's form never yields a
+    /// position there (the drop target keeps the one it started with, the window's top left);
+    /// the fork's answers what baseview 0.4.1 answered, which at 100 % is the pointer.
+    #[test]
+    fn where_both_conversions_are_refused_the_plain_call_decides() {
+        for (scale, at_100_percent) in [(1.0, true), (1.5, false)] {
+            let mut model = ModelThread::new(scale, ORIGIN);
+            model.conversions_refused = true;
+            for screen in [at(300, 150), at(451, 302), at(777, 433)] {
+                let plain = model.screen_to_client(Point { x: screen.x, y: screen.y });
+                let plain = plain.map(|p| at(p.x, p.y));
+                assert!(plain.is_ok());
+                assert_eq!(drag_point_to_client(&model, screen, true), plain, "{screen:?}");
+                assert_eq!(upstream_form(&model, screen, true), Err(Step::PhysicalToLogical));
+                if at_100_percent {
+                    assert_eq!(plain, Ok(truth(&model, screen)), "{screen:?}");
+                }
+            }
+        }
     }
 
     /// Where the steps round (scales of 125, 150, 175 and 200 %, every point of a grid over and

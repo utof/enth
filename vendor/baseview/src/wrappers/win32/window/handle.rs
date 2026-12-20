@@ -316,8 +316,10 @@ impl HWnd {
     /// For DPI-aware windows, OLE screen points can disagree with what [`ScreenToClient`] expects,
     /// so we convert to logical space first and then back to physical.
     ///
-    /// enth fork (patch 16): upstream's PR #368. The order of the steps, the gate and the error
-    /// path are in `platform::drag_point`, with their tests; the calls are in `OleDragPointSteps`.
+    /// enth fork (patch 16): upstream's PR #368, except that where a conversion fails (as both do
+    /// under Wine) the plain `ScreenToClient` decides. The order of the steps, the gate, that
+    /// fallback and the error path are in `platform::drag_point`, with their tests; the calls are
+    /// in `OleDragPointSteps`.
     pub fn screen_to_client(
         &self, pt: PhysicalPosition<i32>, dpi_aware: bool,
     ) -> Result<PhysicalPosition<i32>> {
