@@ -26,7 +26,18 @@
 //!   at 192 kHz or more is **decimated exactly 2:1** (again while it is still 192 kHz or more): a fixed 63-tap
 //!   half-band FIR (flat to 40 kHz at 192 kHz, −61 dB at 56 kHz, below −100 dB from 60 kHz), summed in `f64` in a
 //!   fixed order, so the same file gives the same bits everywhere. Other rates outside the range, and any above
-//!   [`MAX_FILE_RATE`], are refused with a hint that says so; WAV, FLAC and Ogg Vorbis refuse them before reading.
+//!   [`MAX_FILE_RATE`], are refused with a hint that says so; WAV, AIFF, FLAC and Ogg Vorbis refuse them before reading
+//!   (AIFF since lane IMP).
+//! - **Bounded in bytes too** (lane IMP, FXD's open items): a read holds at most [`MAX_DECODE_BYTES`] of samples, or
+//!   the cap its caller gives ([`decode_path_capped`], [`decode_window_capped`]; the editor's reads hold
+//!   `crate::job::DROP_MAX_BYTES`), and is refused (`bad_file`) once it would hold more. Seconds alone bound nothing
+//!   when a header says enough channels or a high enough rate: 60 s at 768 kHz on 8 channels is 1.47 GB, which a FLAC
+//!   of constant subframes or a stream of tiny Ogg Vorbis packets holds in a few kilobytes, and a WAV's 65,535 channels
+//!   were bounded only by the file's size. Buffers grow by doubling up to the cap and never past it, through
+//!   `try_reserve_exact`, so a growth the allocator refuses is an error rather than an abort.
+//! - **Ogg Vorbis headers are checked before lewton reads them** (lane IMP, [`crate::vorbis_headers`]): lewton sizes
+//!   allocations from the comment header's counts and a codebook's entries and dimensions before it reads what they
+//!   count, and a failed allocation aborts the process; a few dozen bytes of header asked for 206 GB or 4.4 TB.
 //! - **The codec hint:** each decode reports a [`CodecHint`] (lossy or not, and the bitrate when the stream says),
 //!   which the shell passes to the intake (`IntakeCfg::codec`): a lossy file's cut-off is found on sparser spectra.
 
@@ -210,14 +221,29 @@ pub fn decode_path_up_to(
     stop: &dyn Fn() -> bool,
     max_s: f64,
 ) -> Result<Decoded, DecodeError> {
+    decode_path_capped(path, stop, max_s, MAX_DECODE_BYTES)
+}
+
+/// [`decode_path_up_to`] holding at most `max_bytes` of samples instead of [`MAX_DECODE_BYTES`] (lane IMP: the
+/// editor's reads hold less, `crate::job::DROP_MAX_BYTES`).
+///
+/// # Errors
+/// As [`decode_path`], and `bad_file` for a read that would hold more than `max_bytes` before its end or its
+/// `max_s` (the message says how much, the channels and the rate), or whose buffer the allocator refuses.
+pub fn decode_path_capped(
+    path: &Path,
+    stop: &dyn Fn() -> bool,
+    max_s: f64,
+    max_bytes: usize,
+) -> Result<Decoded, DecodeError> {
     let decoded = (|| {
         let (reader, size, format, head) = open(path, stop)?;
         let raw = match format {
-            Format::Wav => wav(reader, stop, max_s)?,
-            Format::Aiff => aiff(reader, stop, max_s)?,
-            Format::Flac => flac(reader, stop, max_s)?,
-            Format::Vorbis => vorbis(reader, stop, max_s)?,
-            Format::Mp3 => mp3(reader, size, &head, stop, max_s)?,
+            Format::Wav => wav(reader, stop, max_s, max_bytes)?,
+            Format::Aiff => aiff(reader, stop, max_s, max_bytes)?,
+            Format::Flac => flac(reader, stop, max_s, max_bytes)?,
+            Format::Vorbis => vorbis(reader, stop, max_s, max_bytes)?,
+            Format::Mp3 => mp3(reader, size, &head, stop, max_s, max_bytes)?,
         };
         let mut d = finish(raw, format)?;
         d.limit_s = max_s;
@@ -357,10 +383,26 @@ pub fn decode_window(
     start_s: f64,
     end_s: f64,
 ) -> Result<Option<Window>, DecodeError> {
+    decode_window_capped(path, stop, start_s, end_s, MAX_DECODE_BYTES)
+}
+
+/// [`decode_window`] holding at most `max_bytes` of samples instead of [`MAX_DECODE_BYTES`] (lane IMP). A window
+/// that would hold more is "not here" (`Ok(None)`), like any other error but a stop: the caller's
+/// [`decode_path_capped`] with the same cap then reads from the start and refuses it with the message.
+///
+/// # Errors
+/// As [`decode_window`].
+pub fn decode_window_capped(
+    path: &Path,
+    stop: &dyn Fn() -> bool,
+    start_s: f64,
+    end_s: f64,
+    max_bytes: usize,
+) -> Result<Option<Window>, DecodeError> {
     if !(start_s.is_finite() && end_s.is_finite() && start_s >= 0.0 && end_s > start_s) {
         return Ok(None);
     }
-    match window(path, stop, start_s, end_s).map_err(|e| halted(e, stop)) {
+    match window(path, stop, start_s, end_s, max_bytes).map_err(|e| halted(e, stop)) {
         Err(e) if e.code != "cancelled" => Ok(None),
         // A stop that cut a read short may have made the format's window read give up ("not here").
         Ok(None) if stop() => Err(cancelled()),
@@ -374,14 +416,15 @@ fn window(
     stop: &dyn Fn() -> bool,
     start_s: f64,
     end_s: f64,
+    max_bytes: usize,
 ) -> Result<Option<Window>, DecodeError> {
     let (reader, size, format, head) = open(path, stop)?;
     let got = match format {
-        Format::Wav => wav_window(reader, &head, stop, start_s, end_s)?,
-        Format::Aiff => Some(aiff_from(reader, stop, end_s, start_s)?),
-        Format::Flac => flac_window(reader, size, stop, start_s, end_s)?,
-        Format::Vorbis => vorbis_window(reader, stop, start_s, end_s)?,
-        Format::Mp3 => mp3_window(reader, size, &head, stop, start_s, end_s)?,
+        Format::Wav => wav_window(reader, &head, stop, start_s, end_s, max_bytes)?,
+        Format::Aiff => Some(aiff_from(reader, stop, end_s, start_s, max_bytes)?),
+        Format::Flac => flac_window(reader, size, stop, start_s, end_s, max_bytes)?,
+        Format::Vorbis => vorbis_window(reader, stop, start_s, end_s, max_bytes)?,
+        Format::Mp3 => mp3_window(reader, size, &head, stop, start_s, end_s, max_bytes)?,
     };
     let Some((raw, first)) = got else {
         return Ok(None);
@@ -451,6 +494,137 @@ fn reserve(max: usize, claimed: usize) -> Vec<f32> {
     Vec::with_capacity(max.min(claimed).min(RESERVE))
 }
 
+/// The most bytes of decoded samples one read holds when its caller gives no cap of its own (lane IMP, FXD's open
+/// items): 512 MiB, 134,217,728 samples. It holds 60 s ([`decode_path`]) of any file up to 192 kHz on 8 channels or up
+/// to 768 kHz in stereo, and 23 minutes of a 48 kHz stereo song, 11 at 96 kHz (`enth phrase judge`, `enth audition`
+/// when it reads a file from its start). Decimation holds half as much again while it runs. A read that would hold
+/// more is refused (`bad_file`).
+pub const MAX_DECODE_BYTES: usize = 512 << 20;
+
+/// The bytes of one decoded sample.
+const SAMPLE_BYTES: usize = size_of::<f32>();
+
+/// `bytes` in a message: "64 MiB" for whole mebibytes, else the bytes.
+fn size(bytes: usize) -> String {
+    if bytes >= 1 << 20 && bytes.is_multiple_of(1 << 20) {
+        format!("{} MiB", bytes >> 20)
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
+/// What one read may hold (lane IMP): its time cap in samples (the read stops there, `truncated`) and its byte cap
+/// in samples (the read is refused past it). A buffer grows by doubling up to the lower of the two and never past it,
+/// through `try_reserve_exact`, so it never outgrows the cap and a growth the allocator refuses is an error, not an
+/// abort.
+#[derive(Clone, Copy, Debug)]
+struct Budget {
+    /// The samples of the read's seconds ([`limit`]), or of its window; `usize::MAX` for none.
+    time: usize,
+    /// The byte cap's samples.
+    held: usize,
+    /// The byte cap, and the stream's channels and rate, for the message.
+    max_bytes: usize,
+    channels: u16,
+    rate: u32,
+}
+
+impl Budget {
+    fn new(time: usize, max_bytes: usize, channels: u16, rate: u32) -> Self {
+        Budget {
+            time,
+            held: max_bytes / SAMPLE_BYTES,
+            max_bytes,
+            channels,
+            rate,
+        }
+    }
+
+    /// The most samples a buffer of the read holds.
+    fn hold(&self) -> usize {
+        self.time.min(self.held)
+    }
+
+    /// The refusal of a read that would hold more than its cap.
+    fn refused(&self) -> DecodeError {
+        let per_s = f64::from(self.rate) * f64::from(self.channels.max(1)) * SAMPLE_BYTES as f64;
+        DecodeError {
+            code: "bad_file",
+            message: format!(
+                "the file decodes to more than {}, the most this read holds: {} channels at {} Hz fill that in {:.3} s",
+                size(self.max_bytes),
+                self.channels,
+                self.rate,
+                self.max_bytes as f64 / per_s.max(1.0)
+            ),
+            hint: "read a shorter part of it, or export it again in stereo at 48 kHz".to_owned(),
+        }
+    }
+
+    /// Capacity in `out` for `want` samples: doubled, but never past [`hold`](Self::hold) (or `want`, when more).
+    fn room(&self, out: &mut Vec<f32>, want: usize) -> Result<(), DecodeError> {
+        if want > out.capacity() {
+            let to = out
+                .capacity()
+                .saturating_mul(2)
+                .clamp(want, self.hold().max(want));
+            out.try_reserve_exact(to - out.len())
+                .map_err(|_| DecodeError {
+                    code: "bad_file",
+                    message: format!(
+                        "decoding the file needs {} at once, which this machine did not give",
+                        size(to.saturating_mul(SAMPLE_BYTES))
+                    ),
+                    hint: "close other programs, or read a shorter part of it".to_owned(),
+                })?;
+        }
+        Ok(())
+    }
+
+    /// Before sample `i` of a read that pushes one sample at a time into `out` (`i` is `out.len()`, under the time
+    /// cap): refused at the byte cap; every [`POLL`] samples `stop` is polled and room made for the next ones.
+    fn before(
+        &self,
+        i: usize,
+        out: &mut Vec<f32>,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(), DecodeError> {
+        if i >= self.held {
+            return Err(self.refused());
+        }
+        if i.is_multiple_of(POLL) {
+            if stop() {
+                return Err(cancelled());
+            }
+            self.room(out, i.saturating_add(POLL).min(self.hold()))?;
+        }
+        Ok(())
+    }
+
+    /// Room in `out` for `n` more samples: refused when it would then hold more than the byte cap.
+    fn fit(&self, out: &mut Vec<f32>, n: usize) -> Result<(), DecodeError> {
+        let want = out.len().saturating_add(n);
+        if want > self.held {
+            return Err(self.refused());
+        }
+        self.room(out, want)
+    }
+
+    /// Appends `samples` to `out` ([`fit`](Self::fit)).
+    fn put(&self, out: &mut Vec<f32>, samples: &[f32]) -> Result<(), DecodeError> {
+        self.fit(out, samples.len())?;
+        out.extend_from_slice(samples);
+        Ok(())
+    }
+
+    /// Appends what of `samples` the time cap leaves room for ([`put`](Self::put)); whether it reached the time cap.
+    fn take(&self, out: &mut Vec<f32>, samples: &[f32]) -> Result<bool, DecodeError> {
+        let room = self.time.saturating_sub(out.len());
+        self.put(out, &samples[..samples.len().min(room)])?;
+        Ok(out.len() >= self.time)
+    }
+}
+
 /// The highest file rate read: 768 kHz, the highest PCM rate in use (decimated three times, to 96 kHz). Without a
 /// bound, halving alone takes any rate of the form $r \times 2^k$ down into the analysis's range (8 kHz doubled 19
 /// times is 4,194,304,000 Hz), and the decode's cap, [`MAX_DECODE_S`] times the claimed rate, would hold nothing back
@@ -485,14 +659,20 @@ fn rate_refused(rate: u32) -> DecodeError {
     }
 }
 
-fn wav(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, DecodeError> {
+fn wav(
+    reader: impl Read,
+    stop: &dyn Fn() -> bool,
+    max_s: f64,
+    max_bytes: usize,
+) -> Result<Raw, DecodeError> {
     let mut r = hound::WavReader::new(reader).map_err(|e| bad(Format::Wav, e))?;
     let spec = r.spec();
     if !rate_taken(spec.sample_rate) {
         return Err(rate_refused(spec.sample_rate));
     }
     let max = limit(spec.channels, spec.sample_rate, max_s);
-    let mut out = reserve(max, r.len() as usize);
+    let budget = Budget::new(max, max_bytes, spec.channels, spec.sample_rate);
+    let mut out = reserve(budget.hold(), r.len() as usize);
     let mut truncated = false;
     match spec.sample_format {
         hound::SampleFormat::Float => {
@@ -501,9 +681,7 @@ fn wav(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, De
                     truncated = true;
                     break;
                 }
-                if i % POLL == 0 && stop() {
-                    return Err(cancelled());
-                }
+                budget.before(i, &mut out, stop)?;
                 out.push(s.map_err(|e| bad(Format::Wav, e))?);
             }
         }
@@ -514,9 +692,7 @@ fn wav(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, De
                     truncated = true;
                     break;
                 }
-                if i % POLL == 0 && stop() {
-                    return Err(cancelled());
-                }
+                budget.before(i, &mut out, stop)?;
                 let v = s.map_err(|e| bad(Format::Wav, e))?;
                 out.push((f64::from(v) * scale) as f32);
             }
@@ -561,6 +737,7 @@ fn wav_window(
     stop: &dyn Fn() -> bool,
     start_s: f64,
     end_s: f64,
+    max_bytes: usize,
 ) -> Result<Option<(Raw, usize)>, DecodeError> {
     let mut r = hound::WavReader::new(reader).map_err(|e| bad(Format::Wav, e))?;
     let spec = r.spec();
@@ -586,22 +763,19 @@ fn wav_window(
     }
     r.seek(at).map_err(|e| bad(Format::Wav, e))?;
     let want = (end - first).saturating_mul(channels);
-    let mut out = reserve(want, want);
+    let budget = Budget::new(want, max_bytes, spec.channels, spec.sample_rate);
+    let mut out = reserve(budget.hold(), want);
     match spec.sample_format {
         hound::SampleFormat::Float => {
             for (i, s) in r.samples::<f32>().take(want).enumerate() {
-                if i % POLL == 0 && stop() {
-                    return Err(cancelled());
-                }
+                budget.before(i, &mut out, stop)?;
                 out.push(s.map_err(|e| bad(Format::Wav, e))?);
             }
         }
         hound::SampleFormat::Int => {
             let scale = 1.0 / f64::from(1u32 << (spec.bits_per_sample.clamp(1, 32) - 1));
             for (i, s) in r.samples::<i32>().take(want).enumerate() {
-                if i % POLL == 0 && stop() {
-                    return Err(cancelled());
-                }
+                budget.before(i, &mut out, stop)?;
                 let v = s.map_err(|e| bad(Format::Wav, e))?;
                 out.push((f64::from(v) * scale) as f32);
             }
@@ -790,8 +964,13 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 /// floats (`fl32`, `fl64`); any other compression is refused as `unknown_format` with a hint. Other chunks (markers,
 /// instruments, comments, `FVER`) are skipped. A file that ends inside its `SSND` keeps the whole frames it holds,
 /// and an `SSND` size a writer never filled in reads to the end.
-fn aiff(reader: impl Read + Seek, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, DecodeError> {
-    aiff_from(reader, stop, max_s, 0.0).map(|(raw, _)| raw)
+fn aiff(
+    reader: impl Read + Seek,
+    stop: &dyn Fn() -> bool,
+    max_s: f64,
+    max_bytes: usize,
+) -> Result<Raw, DecodeError> {
+    aiff_from(reader, stop, max_s, 0.0, max_bytes).map(|(raw, _)| raw)
 }
 
 /// [`aiff`] from the frame `start_s` rounds to (lane CLQ, [`decode_window`]; 0 is the whole file): the samples of
@@ -801,6 +980,7 @@ fn aiff_from(
     stop: &dyn Fn() -> bool,
     max_s: f64,
     start_s: f64,
+    max_bytes: usize,
 ) -> Result<(Raw, usize), DecodeError> {
     let io = |e: std::io::Error| bad(Format::Aiff, e);
     let mut form = [0u8; 12];
@@ -844,6 +1024,12 @@ fn aiff_from(
         }
         return Err(bad(Format::Aiff, "it has no SSND chunk"));
     };
+    // The rate before the samples, as WAV, FLAC and Ogg Vorbis check theirs (lane IMP): the read's cap is seconds
+    // times the rate, so a rate no file has read the whole `SSND` into memory, four bytes a byte, before `finish`
+    // refused it.
+    if !rate_taken(comm.rate) {
+        return Err(rate_refused(comm.rate));
+    }
     reader.seek(SeekFrom::Start(body)).map_err(io)?;
     let mut offset = [0u8; 8];
     reader.read_exact(&mut offset).map_err(io)?;
@@ -866,8 +1052,9 @@ fn aiff_from(
         .seek(SeekFrom::Start(body + 8 + offset + (skip * bps) as u64))
         .map_err(io)?;
     let want = total.min(max) - skip;
+    let budget = Budget::new(want, max_bytes, comm.channels, comm.rate);
     // Grown as read, never sized from the header alone: a damaged header cannot ask for gigabytes.
-    let mut out = reserve(want, want);
+    let mut out = reserve(budget.hold(), want);
     let mut buf = vec![0u8; POLL * bps];
     while out.len() < want {
         if stop() {
@@ -875,6 +1062,7 @@ fn aiff_from(
         }
         let n = (want - out.len()).min(POLL) * bps;
         let got = read_full(&mut reader, &mut buf[..n]).map_err(io)?;
+        budget.fit(&mut out, got / bps)?;
         out.extend(
             buf[..got - got % bps]
                 .chunks_exact(bps)
@@ -895,7 +1083,12 @@ fn aiff_from(
     Ok((raw, first))
 }
 
-fn flac(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, DecodeError> {
+fn flac(
+    reader: impl Read,
+    stop: &dyn Fn() -> bool,
+    max_s: f64,
+    max_bytes: usize,
+) -> Result<Raw, DecodeError> {
     let mut r = claxon::FlacReader::new(reader).map_err(|e| bad(Format::Flac, e))?;
     let info = r.streaminfo();
     let channels = u16::try_from(info.channels).unwrap_or(u16::MAX);
@@ -909,16 +1102,15 @@ fn flac(reader: impl Read, stop: &dyn Fn() -> bool, max_s: f64) -> Result<Raw, D
             .unwrap_or(usize::MAX)
             .saturating_mul(usize::from(channels))
     });
-    let mut out = reserve(max, claimed);
+    let budget = Budget::new(max, max_bytes, channels, info.sample_rate);
+    let mut out = reserve(budget.hold(), claimed);
     let mut truncated = false;
     for (i, s) in r.samples().enumerate() {
         if i >= max {
             truncated = true;
             break;
         }
-        if i % POLL == 0 && stop() {
-            return Err(cancelled());
-        }
+        budget.before(i, &mut out, stop)?;
         let v = s.map_err(|e| bad(Format::Flac, e))?;
         out.push((f64::from(v) * scale) as f32);
     }
@@ -1110,6 +1302,7 @@ fn flac_window(
     stop: &dyn Fn() -> bool,
     start_s: f64,
     end_s: f64,
+    max_bytes: usize,
 ) -> Result<Option<(Raw, usize)>, DecodeError> {
     let io = |e: std::io::Error| bad(Format::Flac, e);
     let info = claxon::FlacReader::new(&mut reader)
@@ -1156,6 +1349,13 @@ fn flac_window(
     let scale = 1.0 / f64::from(1u32 << (info.bits_per_sample.clamp(1, 32) - 1));
     let nominal = u64::from(info.max_block_size);
     let end = cap as u64;
+    let ch = info.channels as usize;
+    let budget = Budget::new(
+        (cap - first).saturating_mul(ch),
+        max_bytes,
+        u16::try_from(info.channels).unwrap_or(u16::MAX),
+        rate,
+    );
     let mut out = Vec::new();
     let mut at = lo_first;
     let mut buffer = Vec::new();
@@ -1179,7 +1379,12 @@ fn flac_window(
         if !placed || block.channels() != info.channels {
             return Ok(None);
         }
-        for i in target.max(at)..(at + dur).min(end) {
+        let span = target.max(at)..(at + dur).min(end);
+        budget.fit(
+            &mut out,
+            (span.end.saturating_sub(span.start) as usize).saturating_mul(ch),
+        )?;
+        for i in span {
             let j = (i - at) as u32;
             for c in 0..info.channels {
                 out.push((f64::from(block.sample(c, j)) * scale) as f32);
@@ -1202,13 +1407,33 @@ fn flac_window(
     Ok(Some((raw, first)))
 }
 
+/// The comment and setup headers of the Ogg Vorbis stream `reader` reads from its start, checked before lewton reads
+/// them ([`crate::vorbis_headers`], lane IMP), and `reader` back at the start.
+fn vorbis_headers(reader: &mut (impl Read + Seek)) -> Result<(), DecodeError> {
+    use crate::vorbis_headers::{Refused, check};
+    check(reader).map_err(|e| match e {
+        Refused::Io(e) => bad(Format::Vorbis, e),
+        Refused::Headers(why) => DecodeError {
+            code: "bad_file",
+            message: format!("the Ogg Vorbis file's headers are refused: {why}"),
+            hint: "check the file plays elsewhere, or export it again as WAV".to_owned(),
+        },
+    })?;
+    reader
+        .seek(SeekFrom::Start(0))
+        .map_err(|e| bad(Format::Vorbis, e))?;
+    Ok(())
+}
+
 fn vorbis(
-    reader: impl Read + Seek,
+    mut reader: impl Read + Seek,
     stop: &dyn Fn() -> bool,
     max_s: f64,
+    max_bytes: usize,
 ) -> Result<Raw, DecodeError> {
     use lewton::inside_ogg::OggStreamReader;
     use lewton::samples::InterleavedSamples;
+    vorbis_headers(&mut reader)?;
     let mut r = OggStreamReader::new(reader).map_err(|e| DecodeError {
         hint: "only Ogg Vorbis is read (not Ogg Opus or FLAC in Ogg): export the file as WAV"
             .to_owned(),
@@ -1225,7 +1450,7 @@ fn vorbis(
     if r.ident_hdr.audio_channels > MAX_VORBIS_CHANNELS {
         return Err(vorbis_channels(r.ident_hdr.audio_channels));
     }
-    let max = limit(channels, rate, max_s);
+    let budget = Budget::new(limit(channels, rate, max_s), max_bytes, channels, rate);
     let mut out = Vec::new();
     let mut truncated = false;
     loop {
@@ -1236,9 +1461,32 @@ fn vorbis(
             .read_dec_packet_generic::<InterleavedSamples<f32>>()
             .map_err(|e| bad(Format::Vorbis, e))?;
         let Some(p) = packet else { break };
-        out.extend_from_slice(&p.samples);
-        if out.len() >= max {
-            out.truncate(max);
+        // A chained stream: lewton read its headers when it reached it and goes on at its rate and channel count, so
+        // its samples would come out as the first stream's (lane IMP). One like the first reads on.
+        let now = (
+            u16::from(r.ident_hdr.audio_channels),
+            r.ident_hdr.audio_sample_rate,
+        );
+        if now != (channels, rate) {
+            let on = |c: u16| {
+                if c == 1 {
+                    "1 channel".to_owned()
+                } else {
+                    format!("{c} channels")
+                }
+            };
+            return Err(DecodeError {
+                code: "bad_file",
+                message: format!(
+                    "the Ogg Vorbis file chains a stream at {} Hz on {} to one at {rate} Hz on {}",
+                    now.1,
+                    on(now.0),
+                    on(channels)
+                ),
+                hint: "export it again as one stream (WAV, or Ogg Vorbis)".to_owned(),
+            });
+        }
+        if budget.take(&mut out, &p.samples)? {
             truncated = true;
             break;
         }
@@ -1299,6 +1547,7 @@ fn mp3(
     head: &[u8],
     stop: &dyn Fn() -> bool,
     max_s: f64,
+    max_bytes: usize,
 ) -> Result<Raw, DecodeError> {
     let mut r = mp3_open(reader).map_err(|e| bad(Format::Mp3, e))?;
     let rate = r.sample_rate();
@@ -1311,7 +1560,7 @@ fn mp3(
     };
     let channels = u16::from(ch.num());
     let kbps = mp3_kbps(&r, size, head);
-    let max = limit(channels, rate, max_s);
+    let budget = Budget::new(limit(channels, rate, max_s), max_bytes, channels, rate);
     let mut out = Vec::new();
     let mut buf = vec![0f32; POLL];
     let mut truncated = false;
@@ -1323,9 +1572,7 @@ fn mp3(
         if n == 0 {
             break;
         }
-        out.extend_from_slice(&buf[..n]);
-        if out.len() >= max {
-            out.truncate(max);
+        if budget.take(&mut out, &buf[..n])? {
             truncated = true;
             break;
         }
@@ -1341,12 +1588,21 @@ fn mp3(
 }
 
 /// Append the frames of `chunk` (interleaved, `ch` per frame, its first frame at file frame `at`) that fall in
-/// `first..end`.
-fn take_frames(chunk: &[f32], ch: usize, at: u64, first: u64, end: u64, out: &mut Vec<f32>) {
+/// `first..end`, within `budget` ([`Budget::put`]).
+fn take_frames(
+    chunk: &[f32],
+    ch: usize,
+    (at, first, end): (u64, u64, u64),
+    out: &mut Vec<f32>,
+    budget: &Budget,
+) -> Result<(), DecodeError> {
     let len = (chunk.len() / ch) as u64;
     let from = first.max(at).min(at + len);
     let to = end.min(at + len).max(from);
-    out.extend_from_slice(&chunk[((from - at) as usize) * ch..((to - at) as usize) * ch]);
+    budget.put(
+        out,
+        &chunk[((from - at) as usize) * ch..((to - at) as usize) * ch],
+    )
 }
 
 /// Where one Ogg page seek of [`vorbis_window`] landed.
@@ -1394,15 +1650,33 @@ impl Blocks {
     }
 }
 
+/// What a window read of an Ogg Vorbis stream relies on staying the same: its channels, rate and block sizes. A
+/// chained stream may change them (lane IMP).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Ident(u8, u32, u8, u8);
+
+impl Ident {
+    fn of(h: &lewton::header::IdentHeader) -> Self {
+        Ident(
+            h.audio_channels,
+            h.audio_sample_rate,
+            h.blocksize_0,
+            h.blocksize_1,
+        )
+    }
+}
+
 /// [`vorbis`]'s samples from the frame `start_s` rounds to, through `end_s` ([`decode_window`]).
 fn vorbis_window(
-    reader: impl Read + Seek,
+    mut reader: impl Read + Seek,
     stop: &dyn Fn() -> bool,
     start_s: f64,
     end_s: f64,
+    max_bytes: usize,
 ) -> Result<Option<(Raw, usize)>, DecodeError> {
     use lewton::inside_ogg::OggStreamReader;
     use lewton::samples::InterleavedSamples;
+    vorbis_headers(&mut reader)?;
     let Ok(mut r) = OggStreamReader::new(reader) else {
         return Ok(None);
     };
@@ -1420,16 +1694,25 @@ fn vorbis_window(
     if first >= end {
         return Ok(None);
     }
+    let budget = Budget::new(
+        ((end - first) as usize).saturating_mul(ch),
+        max_bytes,
+        channels,
+        rate,
+    );
     // Granule positions count what decodes from the stream's start only when the first page that ends a packet says
     // so: a stream cut from a longer one starts past 0, and a decode from the start (which trims nothing) would not
     // line up with them.
+    let ident = Ident::of(&r.ident_hdr);
     let packet = |r: &mut OggStreamReader<_>| -> Result<Option<u64>, DecodeError> {
         if stop() {
             return Err(cancelled());
         }
         Ok(
             match r.read_dec_packet_generic::<InterleavedSamples<f32>>() {
-                Ok(Some(p)) => Some((p.samples.len() / ch) as u64),
+                Ok(Some(p)) if Ident::of(&r.ident_hdr) == ident => {
+                    Some((p.samples.len() / ch) as u64)
+                }
                 _ => None,
             },
         )
@@ -1456,7 +1739,14 @@ fn vorbis_window(
         if goal <= head {
             return Ok(None);
         }
-        let (out, truncated) = match vorbis_from(&mut r, &blocks, ch, goal, first, end, stop)? {
+        let (out, truncated) = match vorbis_from(
+            &mut r,
+            (&blocks, ident),
+            ch,
+            (goal, first, end),
+            &budget,
+            stop,
+        )? {
             Landed::Got(out, truncated) => (out, truncated),
             Landed::Late => {
                 preroll *= 4;
@@ -1488,17 +1778,22 @@ fn vorbis_window(
 /// granule position, so its length says nothing of its block).
 fn vorbis_from<R: Read + Seek>(
     r: &mut lewton::inside_ogg::OggStreamReader<R>,
-    blocks: &Blocks,
+    (blocks, ident): (&Blocks, Ident),
     ch: usize,
-    goal: u64,
-    first: u64,
-    end: u64,
+    (goal, first, end): (u64, u64, u64),
+    budget: &Budget,
     stop: &dyn Fn() -> bool,
 ) -> Result<Landed, DecodeError> {
     use lewton::samples::InterleavedSamples;
     if r.seek_absgp_pg(goal).is_err() {
         return Ok(Landed::Lost);
     }
+    // What decodes before the first page end places it: held within the byte cap too (lane IMP), since a stream
+    // whose pages never end a packet would grow it to the stream's end.
+    let pending_budget = Budget {
+        time: usize::MAX,
+        ..*budget
+    };
     let mut pending = Vec::new();
     // The position after the last packet, in lewton's count from the stream's start, once placed.
     let mut at: Option<u64> = None;
@@ -1524,6 +1819,10 @@ fn vorbis_from<R: Read + Seek>(
             }
             Err(_) => return Ok(Landed::Lost),
         };
+        // A chained stream at another rate, channel count or block size: its positions are not this one's.
+        if Ident::of(&r.ident_hdr) != ident {
+            return Ok(Landed::Lost);
+        }
         placed_by_last = false;
         let n = (p.len() / ch) as u64;
         if let Some((g, before)) = page_end.take() {
@@ -1538,7 +1837,8 @@ fn vorbis_from<R: Read + Seek>(
                     if start > first {
                         return Ok(Landed::Late);
                     }
-                    take_frames(&pending, ch, start, first, end, &mut out);
+                    take_frames(&pending, ch, (start, first, end), &mut out, budget)?;
+                    pending = Vec::new();
                     at = Some(g + lead);
                     placed_by_last = true;
                 }
@@ -1548,10 +1848,10 @@ fn vorbis_from<R: Read + Seek>(
         }
         match at {
             Some(a) => {
-                take_frames(&p, ch, a, first, end, &mut out);
+                take_frames(&p, ch, (a, first, end), &mut out, budget)?;
                 at = Some(a + n);
             }
-            None => pending.extend_from_slice(&p),
+            None => pending_budget.put(&mut pending, &p)?,
         }
         // lewton adds each packet's samples to its count, and sets it to the granule position at a page end.
         let now = r.get_last_absgp();
@@ -1583,6 +1883,7 @@ fn mp3_window(
     stop: &dyn Fn() -> bool,
     start_s: f64,
     end_s: f64,
+    max_bytes: usize,
 ) -> Result<Option<(Raw, usize)>, DecodeError> {
     const PROBE: usize = 3000;
     const PROBE_LEN: usize = 2000;
@@ -1632,6 +1933,7 @@ fn mp3_window(
     }
     // The file frame of the next sample read.
     let mut at = if seek { first } else { 0 };
+    let budget = Budget::new((end - first).saturating_mul(ch), max_bytes, channels, rate);
     let mut out = Vec::new();
     let mut buf = vec![0f32; POLL];
     let mut truncated = false;
@@ -1645,7 +1947,13 @@ fn mp3_window(
         if n == 0 {
             break;
         }
-        take_frames(&buf[..n], ch, at as u64, first as u64, end as u64, &mut out);
+        take_frames(
+            &buf[..n],
+            ch,
+            (at as u64, first as u64, end as u64),
+            &mut out,
+            &budget,
+        )?;
         at += n / ch;
         if at >= end {
             truncated = true;
@@ -1800,12 +2108,24 @@ mod tests {
         // A cap under the claim still sizes the buffer as before (valid files decode as they did).
         assert_eq!(reserve(1000, 5000).capacity(), 1000);
         // The FLAC returns: refused for its rate, before any sample is read.
-        let e = flac(std::io::Cursor::new(lying_flac()), &|| false, MAX_DECODE_S).unwrap_err();
+        let e = flac(
+            std::io::Cursor::new(lying_flac()),
+            &|| false,
+            MAX_DECODE_S,
+            MAX_DECODE_BYTES,
+        )
+        .unwrap_err();
         assert_eq!(e.code, "sample_rate");
         assert_eq!(e.message, "the file is at 655350 Hz");
         // The WAV returns: its 100 samples, then the end of the file where the header promised more (the decoder's
         // error, as for any file cut short), with nothing like the claim reserved on the way.
-        let e = wav(std::io::Cursor::new(lying_wav()), &|| false, MAX_DECODE_S).unwrap_err();
+        let e = wav(
+            std::io::Cursor::new(lying_wav()),
+            &|| false,
+            MAX_DECODE_S,
+            MAX_DECODE_BYTES,
+        )
+        .unwrap_err();
         assert_eq!(e.code, "bad_file");
         // Through the public reads, as a drop on a card reaches them: errors, no abort.
         let dir = std::env::temp_dir().join(format!("enth-import-reserve-{}", std::process::id()));
@@ -1824,6 +2144,185 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- The byte cap (lane IMP, FXD's open items): a read holds at most its cap, and is refused past it ----
+
+    /// enth-plugin's decoder fixture `name`.
+    fn fixture(name: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../enth-plugin/tests/fixtures/create")
+            .join(name)
+    }
+
+    #[test]
+    fn the_default_cap_holds_what_the_reads_were_made_for_and_says_why_it_refuses() {
+        let bytes = |seconds: f64, rate: f64, channels: f64| seconds * rate * channels * 4.0;
+        let cap = MAX_DECODE_BYTES as f64;
+        // 60 s (`decode_path`) up to 192 kHz on 8 channels or 768 kHz in stereo; 23 minutes of a 48 kHz stereo song, 11
+        // at 96 kHz.
+        assert!(bytes(MAX_DECODE_S, 192_000.0, 8.0) <= cap);
+        assert!(bytes(MAX_DECODE_S, 768_000.0, 2.0) <= cap);
+        assert!(bytes(23.0 * 60.0, 48_000.0, 2.0) <= cap);
+        assert!(bytes(11.0 * 60.0, 96_000.0, 2.0) <= cap);
+        assert!(bytes(12.0 * 60.0, 96_000.0, 2.0) > cap);
+        // FXD's case: 60 s at 768 kHz on 8 channels is refused.
+        assert!(bytes(MAX_DECODE_S, 768_000.0, 8.0) > cap);
+        assert_eq!(size(64 << 20), "64 MiB");
+        assert_eq!(size(4000), "4000 bytes");
+        let b = Budget::new(usize::MAX, 64 << 20, u16::MAX, 48_000);
+        let e = b.refused();
+        assert_eq!(e.code, "bad_file");
+        assert_eq!(
+            e.message,
+            "the file decodes to more than 64 MiB, the most this read holds: 65535 channels at 48000 Hz fill that in \
+             0.005 s"
+        );
+        // A buffer is refused past the cap, and grows within it.
+        let b = Budget::new(10, 4 * 6, 1, 48_000);
+        let mut out = Vec::new();
+        assert!(!b.take(&mut out, &[0.5; 4]).unwrap());
+        assert_eq!(b.put(&mut out, &[0.25; 3]).unwrap_err().code, "bad_file");
+        assert_eq!(out, [0.5; 4]);
+        b.put(&mut out, &[0.25; 2]).unwrap();
+        assert_eq!(out.len(), 6);
+        assert!(out.capacity() <= 6, "{}", out.capacity());
+        // The time cap cuts before the byte cap refuses.
+        let b = Budget::new(5, 4 * 6, 1, 48_000);
+        let mut out = Vec::new();
+        assert!(b.take(&mut out, &[1.0; 8]).unwrap());
+        assert_eq!(out.len(), 5);
+    }
+
+    /// The samples `decode_path` gives, and the same read holding just enough (the same samples) or one sample less
+    /// (refused).
+    fn holds_exactly_what_it_reads(path: &std::path::Path) {
+        let d = decode_path(path, &|| false).unwrap();
+        let n = d.interleaved.len() * d.decimation as usize;
+        let exact = decode_path_capped(path, &|| false, MAX_DECODE_S, n * SAMPLE_BYTES).unwrap();
+        assert_eq!(exact, d, "{}", path.display());
+        let e =
+            decode_path_capped(path, &|| false, MAX_DECODE_S, (n - 1) * SAMPLE_BYTES).unwrap_err();
+        assert_eq!(e.code, "bad_file", "{}: {e:?}", path.display());
+        assert!(
+            e.message.contains("the most this read holds"),
+            "{}: {e:?}",
+            path.display()
+        );
+    }
+
+    #[test]
+    fn every_format_reads_as_before_within_its_cap_and_is_refused_past_it() {
+        for name in ["tone.wav", "tone.flac", "tone.ogg", "tone.mp3"] {
+            holds_exactly_what_it_reads(&fixture(name));
+        }
+        // AIFF, built here: 1,000 frames of 16-bit stereo at 8 kHz.
+        let data = encode(&values(16, 2_000), 16, false);
+        let file = form(
+            false,
+            &[
+                chunk(b"COMM", &comm(None, 2, 1_000, 16, ext(8_000))),
+                chunk(b"SSND", &ssnd(0, &data)),
+            ],
+        );
+        let all = aiff(
+            std::io::Cursor::new(file.clone()),
+            &|| false,
+            MAX_DECODE_S,
+            2_000 * SAMPLE_BYTES,
+        )
+        .unwrap();
+        assert_eq!(all.interleaved.len(), 2_000);
+        let e = aiff(
+            std::io::Cursor::new(file),
+            &|| false,
+            MAX_DECODE_S,
+            1_999 * SAMPLE_BYTES,
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "bad_file");
+        assert!(e.message.contains("2 channels at 8000 Hz"), "{e:?}");
+        // A window holds its own samples only: within the cap it reads as before, past it it is "not here" and the
+        // read from the start (with the same cap) says why.
+        for name in ["tone.wav", "tone.flac", "tone.mp3"] {
+            let path = fixture(name);
+            let w = decode_window(&path, &|| false, 0.1, 0.35).unwrap().unwrap();
+            let n = w.decoded.interleaved.len();
+            let capped = decode_window_capped(&path, &|| false, 0.1, 0.35, n * SAMPLE_BYTES)
+                .unwrap()
+                .unwrap();
+            assert_eq!(capped, w, "{name}");
+            assert_eq!(
+                decode_window_capped(&path, &|| false, 0.1, 0.35, (n - 1) * SAMPLE_BYTES),
+                Ok(None),
+                "{name}"
+            );
+        }
+    }
+
+    /// FXD's open item: a WAV (65,535 channels at most) or an AIFF (32,767) with a huge channel count was bounded only by
+    /// the file's size, since the time cap is seconds times the rate times the channels. The byte cap bounds it like
+    /// any other read, and the message names the channels.
+    #[test]
+    fn a_huge_channel_count_is_held_to_the_byte_cap() {
+        let frames = 4usize;
+        let channels = u16::MAX;
+        let data = vec![0x80u8; frames * usize::from(channels)];
+        let mut w = b"RIFF".to_vec();
+        w.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&channels.to_le_bytes());
+        w.extend_from_slice(&8_000u32.to_le_bytes());
+        w.extend_from_slice(&(8_000 * u32::from(channels)).to_le_bytes());
+        w.extend_from_slice(&channels.to_le_bytes());
+        w.extend_from_slice(&8u16.to_le_bytes());
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        w.extend_from_slice(&data);
+        let all = frames * usize::from(channels) * SAMPLE_BYTES;
+        let read = |w: &[u8], cap: usize| {
+            wav(
+                std::io::Cursor::new(w.to_vec()),
+                &|| false,
+                MAX_DECODE_S,
+                cap,
+            )
+        };
+        assert_eq!(
+            read(&w, all).unwrap().interleaved.len(),
+            frames * usize::from(channels)
+        );
+        let e = read(&w, all - SAMPLE_BYTES).unwrap_err();
+        assert_eq!(e.code, "bad_file");
+        assert!(e.message.contains("65535 channels at 8000 Hz"), "{e:?}");
+        // AIFF: 32,767 channels of 8 bits.
+        let channels = i16::MAX;
+        let data = vec![0u8; frames * channels as usize];
+        let file = form(
+            false,
+            &[
+                chunk(b"COMM", &comm(None, channels, frames as u32, 8, ext(8_000))),
+                chunk(b"SSND", &ssnd(0, &data)),
+            ],
+        );
+        let all = frames * channels as usize * SAMPLE_BYTES;
+        let read = |cap: usize| {
+            aiff(
+                std::io::Cursor::new(file.clone()),
+                &|| false,
+                MAX_DECODE_S,
+                cap,
+            )
+        };
+        assert_eq!(
+            read(all).unwrap().interleaved.len(),
+            frames * channels as usize
+        );
+        let e = read(all / 2).unwrap_err();
+        assert_eq!(e.code, "bad_file");
+        assert!(e.message.contains("32767 channels at 8000 Hz"), "{e:?}");
     }
 
     #[test]
@@ -1950,6 +2449,7 @@ mod tests {
             std::io::Cursor::new(bytes.to_vec()),
             &|| false,
             MAX_DECODE_S,
+            MAX_DECODE_BYTES,
         )
     }
 
@@ -2143,10 +2643,16 @@ mod tests {
         assert!(raw.truncated);
         assert_eq!(raw.interleaved.len(), 8_000 * 60);
         // Lane AUD: a caller may read further (`decode_path_up_to`), or less.
-        let all = aiff(std::io::Cursor::new(file.clone()), &|| false, 90.0).unwrap();
+        let all = aiff(
+            std::io::Cursor::new(file.clone()),
+            &|| false,
+            90.0,
+            MAX_DECODE_BYTES,
+        )
+        .unwrap();
         assert!(!all.truncated);
         assert_eq!(all.interleaved.len(), 8_000 * 61);
-        let less = aiff(std::io::Cursor::new(file), &|| false, 2.5).unwrap();
+        let less = aiff(std::io::Cursor::new(file), &|| false, 2.5, MAX_DECODE_BYTES).unwrap();
         assert!(less.truncated);
         assert_eq!(less.interleaved.len(), 20_000);
     }
@@ -2213,6 +2719,7 @@ mod tests {
             std::io::Cursor::new(with(comm(None, 1, 8, 16, ext(8_000)), false)),
             &|| true,
             MAX_DECODE_S,
+            MAX_DECODE_BYTES,
         )
         .unwrap_err();
         assert_eq!(e.code, "cancelled");
@@ -2317,6 +2824,7 @@ mod tests {
             std::io::Cursor::new(ogg_claiming(48_000, 1)),
             &count,
             MAX_DECODE_S,
+            MAX_DECODE_BYTES,
         )
         .unwrap();
         assert_eq!((raw.rate, raw.channels), (48_000, 1));
@@ -2330,6 +2838,7 @@ mod tests {
                 std::io::Cursor::new(ogg_claiming(rate, 1)),
                 &count,
                 MAX_DECODE_S,
+                MAX_DECODE_BYTES,
             )
             .unwrap_err();
             assert_eq!(e.code, "sample_rate", "{rate}");
@@ -2343,6 +2852,7 @@ mod tests {
             std::io::Cursor::new(ogg_claiming(48_000, 9)),
             &count,
             MAX_DECODE_S,
+            MAX_DECODE_BYTES,
         )
         .unwrap_err();
         assert_eq!(e.code, "bad_file");
@@ -2441,7 +2951,15 @@ mod tests {
         };
         // The stream decodes, to the samples a reader that scans it first gives; its bitrate comes from its frames.
         let short = unit.len() as u64 * 4;
-        let raw = mp3(endless(short), short, &unit, &|| false, 1.0).unwrap();
+        let raw = mp3(
+            endless(short),
+            short,
+            &unit,
+            &|| false,
+            1.0,
+            MAX_DECODE_BYTES,
+        )
+        .unwrap();
         assert_eq!(
             (raw.rate, raw.channels, raw.interleaved.len()),
             (48_000, 1, 48_000)
@@ -2458,7 +2976,15 @@ mod tests {
         // 64 MiB of it, cancelled before it starts: a drop's read stops before more than a mebibyte is read.
         let len = 64 << 20;
         read.set(0);
-        let e = mp3(endless(len), len, &[], &|| true, MAX_DECODE_S).unwrap_err();
+        let e = mp3(
+            endless(len),
+            len,
+            &[],
+            &|| true,
+            MAX_DECODE_S,
+            MAX_DECODE_BYTES,
+        )
+        .unwrap_err();
         assert_eq!(e.code, "cancelled");
         assert!(
             read.get() <= 1 << 20,
@@ -2468,7 +2994,15 @@ mod tests {
         // The window reads of a drop (at 0 and 0.5 s) too.
         for start_s in [0.0, 0.5] {
             read.set(0);
-            let got = mp3_window(endless(len), len, &[], &|| true, start_s, start_s + 0.25);
+            let got = mp3_window(
+                endless(len),
+                len,
+                &[],
+                &|| true,
+                start_s,
+                start_s + 0.25,
+                MAX_DECODE_BYTES,
+            );
             assert!(
                 got.as_ref().is_err_and(|e| e.code == "cancelled"),
                 "{got:?}"
@@ -2480,12 +3014,20 @@ mod tests {
             );
         }
         // Not cancelled, they read no more than they decode, and give the samples of the read from the start.
-        let from_start = mp3(endless(len), len, &[], &|| false, 4.0).unwrap();
+        let from_start = mp3(endless(len), len, &[], &|| false, 4.0, MAX_DECODE_BYTES).unwrap();
         for (start_s, seeks) in [(0.0, false), (0.5, false), (3.0, true)] {
             read.set(0);
-            let (w, first) = mp3_window(endless(len), len, &[], &|| false, start_s, start_s + 0.25)
-                .unwrap()
-                .expect("a window");
+            let (w, first) = mp3_window(
+                endless(len),
+                len,
+                &[],
+                &|| false,
+                start_s,
+                start_s + 0.25,
+                MAX_DECODE_BYTES,
+            )
+            .unwrap()
+            .expect("a window");
             assert_eq!(first, (start_s * 48_000.0) as usize);
             assert_eq!(
                 w.interleaved,
@@ -2507,7 +3049,7 @@ mod tests {
             inner: endless(len),
             stop: &stop,
         };
-        let got = mp3_window(halting, len, &[], &stop, 3.0, 3.25);
+        let got = mp3_window(halting, len, &[], &stop, 3.0, 3.25, MAX_DECODE_BYTES);
         assert!(matches!(got, Ok(None)), "{got:?}: the seek failed");
         assert!(read.get() <= 5 << 20, "{} bytes read", read.get());
     }

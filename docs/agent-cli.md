@@ -569,7 +569,7 @@ Errors (all `enth.error/1` with a `hint`; every flag is checked before the file 
 | 2 | `dur_fixed` | `--dur`: the clip's length is the file's |
 | 2 | `bad_out` | `--out` is the `--target` file (it would overwrite the sound), or `--out` and `--record` are one file, or `--listen` is a file |
 | 3 | `unknown_format` | Not a sound this build reads. A JSON file (a patch, say) gets its own hint: to match a patch use `enth match --target PATCH` |
-| 3 | `bad_file`, `sample_rate`, `no_audio` | The decoder reads the format but the file is damaged, at a rate the analysis refuses, or has no samples |
+| 3 | `bad_file`, `sample_rate`, `no_audio` | The decoder reads the format but the file is damaged, at a rate the analysis refuses, or has no samples; `bad_file` also for a file that would decode to more than 512 MiB of samples (`MAX_DECODE_BYTES`, lane IMP) |
 | 3 | `intake` | The file holds no sound the analysis can use: it is silent, not finite, or at a rate it refuses |
 | 3 | `not_a_bank` and the bank's other codes | `--bank` is not a k-NN bank, is a newer format, or was built for another embedding; the hint says `cargo xtask bank` |
 | 4 | `time_cap` | The `--seconds` cap passed before the first candidate was made (while decoding or in the first round) |
@@ -704,7 +704,7 @@ Then hand each clip to the listener as audio (`data_uri`, or `data:audio/wav;bas
 | 2 | `usage` | A flag clap refuses (`--gap` without `--concat`, say) |
 | 2 | `no_output`, `too_many_sources` | Neither `--out` nor `--embed`; more than 16 sources |
 | 2 | `bad_start`, `bad_dur`, `bad_rate`, `bad_gain`, `bad_band`, `bad_labels`, `bad_signals`, `bad_gap`, `bad_perf`, `bad_bpm`, `bad_workers` | A flag or a start that is not a value in range (the message names the range; `bad_start` also when a patch's start plus the window passes 120 s) |
-| 3 | `unknown_format`, `bad_file`, `sample_rate`, `no_audio` | A source that is neither a patch nor a sound the decoder reads, or a damaged one |
+| 3 | `unknown_format`, `bad_file`, `sample_rate`, `no_audio` | A source that is neither a patch nor a sound the decoder reads, or a damaged one, or one that would decode to more than 512 MiB of samples |
 | 3 | `past_the_end` | A start at or past the file's end (the message gives its length) |
 | 3 | the patch codes | A patch that does not load (`bad_json`, `unknown_param`, …) |
 | 4 | `render_failed`, `write_failed` | A render or a clip or the manifest cannot be made or written |

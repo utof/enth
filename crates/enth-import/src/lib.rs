@@ -30,7 +30,8 @@ pub mod bank;
 pub mod error;
 pub mod harmonics;
 pub mod job;
+mod vorbis_headers;
 pub mod window;
 
 pub use error::{ImportError, Kind};
-pub use job::{Job, Moment, Read, run};
+pub use job::{DROP_MAX_BYTES, Job, Moment, Read, run, run_capped};
