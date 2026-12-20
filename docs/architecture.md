@@ -124,7 +124,7 @@ enth/
 ├── spikes/                 # Phase 0 throwaway code (spike-* packages, exempt from layers). Members: spike-metric (tools/listen uses it), spike-engine
 │                           # (`cargo xtask wasm-hash`, the engine-golden workflow), spike-agent (the probe CLI). spike-shell, spike-ui and spike-ui-plugin
 │                           # left the workspace in P1b lane INT: their source stays as the evidence docs/spikes/ links to, frozen, and no longer builds
-├── scripts/                # gate.sh lane|full: the two merge gates, judged by exit status only
+├── scripts/                # gate.sh lane|full: the two merge gates, judged by exit status only; gate.sh preflight: a lane's own check before it queues
 ├── tools/
 │   ├── test-host/          # enth-test-host: tiny CLAP host (clack-host): scripted editor open/close, timings; P1b adds --state loading, cli-equal, instance churn, event bursts, NOTE_END checks, process-stats and knob-to-sound latency
 │   ├── listen/             # enth-listen: the owner's listening tests (metric pairs, ABX, real-engine pairs); gr3 (R3 clause 2, friend kits; a hidden stub by S0s, lane LT builds it)
@@ -136,7 +136,7 @@ enth/
 │                           # in no cargo or CI build (the root manifest excludes it, ci.yml ignores it); LGPL/GPL tools (LAME, ffmpeg) only as subprocesses here; MIT or Apache code only
 └── xtask/                  # layers.toml; commands: check-layers, wasm-check, bundle, install, reaper-test, host-render, wasm-hash;
                             # P1a adds golden, bench and agent-eval; P1b adds validate (the pinned clap-validator 0.4.1), affected (the crates a change
-                            # touches plus their dependants, which gate.sh lane tests) and a --package option for bundle, install, validate, host-render and reaper-test;
+                            # touches plus their dependants, which gate.sh lane tests; lane GTW adds --steps, --touched and --libs) and a --package option for bundle, install, validate, host-render and reaper-test;
                             # lane INT adds leak-test (editor-cycles and instance churn under Xvfb), extract-presets and starter-project, and host-render runs cli-equal;
                             # R2 (S0l) pre-declares lesson-check and friends, thin drivers of tools/lesson; R3 (S0s) gr3-run and gr3-report (EVK) and bank (TP, a driver of tools/datagen);
                             # R4 (S0e) ear-check (ECK, a placeholder that passes and later a driver of tools/lesson) and gr4-report (INT4, refuses to run)
