@@ -1060,6 +1060,19 @@ mod panel {
         assert_eq!(h.state().session.ear().unwrap().plan.spec.game, 9);
     }
 
+    /// Review F5 (lane EAR): an opt-in game is never in a workout because it is opt-in, whatever its id (note
+    /// naming's id 9 is also left out by the composer itself, so the test above cannot tell the two apart).
+    #[test]
+    fn an_opt_in_game_is_never_in_a_workout_whatever_its_id() {
+        let mut a = app(true);
+        a.games = skilled();
+        a.games[1].opt_in = true; // Interval stacks, id 5
+        let h = opened(a);
+        let workout = h.state().editor.ear().workout().unwrap().clone();
+        assert_ne!(workout.segments.len(), 0, "{workout:?}");
+        assert!(workout.segments.iter().all(|s| s.game != 5), "{workout:?}");
+    }
+
     /// **Item 6.** The shell's confusable pairs reach the composer: m3 and M3 are met alone before they mix.
     #[test]
     fn confusable_skills_from_the_shell_are_met_alone_first() {

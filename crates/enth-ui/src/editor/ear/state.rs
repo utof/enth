@@ -316,12 +316,14 @@ impl Ear {
         }
     }
 
-    /// The workout composer's catalogue, from the games the shell lists (a Match-it game joins it too).
+    /// The workout composer's catalogue, from the games the shell lists (a Match-it game joins it too), **an opt-in game
+    /// left out** (note naming; lane EAR, review F5): it is never in a workout because it is opt-in, whatever its id.
     fn catalog(&self) -> Catalog {
         let catalog = Catalog::new(
             self.shell
                 .games
                 .iter()
+                .filter(|g| !g.opt_in)
                 .map(|g| {
                     let skills = g.skills.iter().filter_map(|s| Skill::parse(s)).collect();
                     GameInfo::new(g.id, &g.title, g.levels, g.items, skills)
