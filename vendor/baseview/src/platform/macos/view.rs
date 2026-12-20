@@ -2,10 +2,11 @@
 
 use super::keyboard::{make_modifiers, KeyboardState};
 use super::window::WindowSharedState;
-use crate::dpi::{LogicalPosition, LogicalSize};
+use crate::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
 use crate::host::Host;
 use crate::platform::macos::cursor::CursorManager;
 use crate::platform::macos::timer::TimerManager;
+use crate::platform::view_position::{cursor_position, drag_position, WindowPoint, WindowToView};
 use crate::platform::*;
 use crate::tracing::warn;
 use crate::utils::SizingStrategy;
@@ -520,14 +521,17 @@ impl ViewImpl for BaseviewView {
     }
 
     fn mouse_moved(this: ViewRef<Self>, event: &NSEvent) {
-        let point = this.view.convertPoint_fromView(event.locationInWindow(), None);
-
-        let position = LogicalPosition { x: point.x, y: point.y };
+        // enth fork (patch 15): the conversion a drag shares (`view_position`), unchanged.
+        let position = cursor_position(
+            &**this.view,
+            window_point(event.locationInWindow()),
+            this.state.scale_factor.get(),
+        );
 
         Self::trigger_event(
             this,
             Event::Mouse(MouseEvent::CursorMoved {
-                position: position.to_physical(this.state.scale_factor.get()),
+                position,
                 modifiers: make_modifiers(event.modifierFlags()),
             }),
         );
@@ -562,7 +566,7 @@ impl ViewImpl for BaseviewView {
         let drop_data = get_drop_data(sender);
 
         let event = MouseEvent::DragEntered {
-            position: get_drag_position(sender).to_physical(this.view.backing_scale_factor()),
+            position: get_drag_position(this, sender),
             modifiers: make_modifiers(modifiers),
             data: drop_data,
         };
@@ -577,7 +581,7 @@ impl ViewImpl for BaseviewView {
         let drop_data = get_drop_data(sender);
 
         let event = MouseEvent::DragMoved {
-            position: get_drag_position(sender).to_physical(this.view.backing_scale_factor()),
+            position: get_drag_position(this, sender),
             modifiers: make_modifiers(modifiers),
             data: drop_data,
         };
@@ -601,7 +605,7 @@ impl ViewImpl for BaseviewView {
         let drop_data = get_drop_data(sender);
 
         let event = MouseEvent::DragDropped {
-            position: get_drag_position(sender).to_physical(this.view.backing_scale_factor()),
+            position: get_drag_position(this, sender),
             modifiers: make_modifiers(modifiers),
             data: drop_data,
         };
@@ -796,13 +800,33 @@ fn new_tracking_area(this: &NSView) -> Retained<NSTrackingArea> {
     }
 }
 
-fn get_drag_position(sender: Option<&ProtocolObject<dyn NSDraggingInfo>>) -> LogicalPosition<f64> {
-    let point = match sender {
-        Some(sender) => sender.draggingLocation(),
-        None => NSPoint::ZERO,
-    };
+/// enth fork (patch 15): `draggingLocation()` is in the window's base coordinate system, as a
+/// cursor event's `locationInWindow()` is, so a drag goes through the cursor's conversion into the
+/// flipped view and the state's scale factor (`view_position`). Upstream sent the window's point
+/// times the backing scale factor: mirrored about the window's height and off by the view's offset
+/// in the window.
+fn get_drag_position(
+    this: ViewRef<BaseviewView>, sender: Option<&ProtocolObject<dyn NSDraggingInfo>>,
+) -> PhysicalPosition<f64> {
+    drag_position(
+        &**this.view,
+        sender.map(|sender| window_point(sender.draggingLocation())),
+        this.state.scale_factor.get(),
+    )
+}
 
-    LogicalPosition::new(point.x, point.y)
+/// enth fork (patch 15): an AppKit point in a window's base coordinate system.
+fn window_point(point: NSPoint) -> WindowPoint {
+    WindowPoint { x: point.x, y: point.y }
+}
+
+/// enth fork (patch 15): AppKit's own conversion from the window's base coordinates into the
+/// view's.
+impl WindowToView for NSView {
+    fn window_to_view(&self, point: WindowPoint) -> LogicalPosition<f64> {
+        let point = self.convertPoint_fromView(NSPoint::new(point.x, point.y), None);
+        LogicalPosition::new(point.x, point.y)
+    }
 }
 
 fn get_drop_data(sender: Option<&ProtocolObject<dyn NSDraggingInfo>>) -> DropData {

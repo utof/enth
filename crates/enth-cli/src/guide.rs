@@ -6,7 +6,15 @@ use std::fmt::Write as _;
 use enth_analysis::Feature;
 
 /// The topics `--topic` takes.
-pub const TOPICS: &[&str] = &["main", "expect", "ops", "descriptors", "duel", "listen"];
+pub const TOPICS: &[&str] = &[
+    "main",
+    "expect",
+    "ops",
+    "descriptors",
+    "duel",
+    "listen",
+    "ear",
+];
 
 const MAIN: &str = include_str!("guide/main.md");
 const EXPECT: &str = include_str!("guide/expect.md");
@@ -15,6 +23,8 @@ const OPS: &str = include_str!("guide/ops.md");
 const DUEL: &str = include_str!("guide/duel.md");
 /// Listening, for agents whose client takes audio (2026-12-14, after GPT-6.3-Astra heard clips in Codex).
 const LISTEN: &str = include_str!("guide/listen.md");
+/// Ear games on the command line (lane EV4): the calls the agent ear track asks for.
+const EAR: &str = include_str!("guide/ear.md");
 
 /// The page for a topic, or `None` for an unknown topic.
 pub fn page(topic: &str) -> Option<String> {
@@ -25,6 +35,7 @@ pub fn page(topic: &str) -> Option<String> {
         "descriptors" => Some(descriptors()),
         "duel" => Some(DUEL.to_owned()),
         "listen" => Some(LISTEN.to_owned()),
+        "ear" => Some(EAR.to_owned()),
         _ => None,
     }
 }

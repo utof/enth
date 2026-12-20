@@ -242,6 +242,7 @@ pub(super) fn unloaded_out(u: &rpp::Unloaded) -> RppUnloadedOut {
         hint: u.hint.clone(),
         engine: u.engine.clone(),
         kinds: u.kinds,
+        refused: u.refused.clone(),
     }
 }
 
@@ -254,7 +255,11 @@ pub(super) fn unloaded_text(u: &rpp::Unloaded) -> String {
         if u.engine.is_empty() { "?" } else { &u.engine },
         u.kinds.map_or_else(|| "?".to_owned(), |k| k.to_string())
     );
-    if u.refused_in_round() {
+    if u.played_this() {
+        format!(
+            "the instance's saved state says a Recreate round or a lesson open in it refused a patch written into it ({build}): the patch it holds is the round's or the lesson's own, which it played when the project was saved"
+        )
+    } else if u.refused_in_round() {
         format!(
             "the instance's saved state says a Recreate round or a lesson open in it refused the patch it holds ({build}): it played the round's or the lesson's own patch when the project was saved, not this one"
         )
@@ -438,10 +443,14 @@ fn export(path: &Path, fx: Option<&str>, out: Option<&Path>, overwrite: bool) ->
         hint,
     });
     if let Some(u) = &inst.patch_unloaded {
-        reply = reply.note(&format!(
-            "note: {}: the patch exported is the one it holds, not what it played",
-            unloaded_text(u)
-        ));
+        reply = reply.note(&if u.played_this() {
+            format!("note: {}", unloaded_text(u))
+        } else {
+            format!(
+                "note: {}: the patch exported is the one it holds, not what it played",
+                unloaded_text(u)
+            )
+        });
     }
     Ok(reply)
 }
@@ -485,6 +494,65 @@ fn default_copy(project: &Path) -> PathBuf {
         .extension()
         .map_or_else(|| "rpp".into(), |s| s.to_string_lossy().into_owned());
     project.with_file_name(format!("{stem}.enth.{ext}"))
+}
+
+/// `bytes` written to `out`. A file that is there (and not a link) is replaced through a temporary file beside it
+/// and a rename, so a write that fails (a full disk) leaves the old project whole instead of a truncated one; a link
+/// or a new file is written directly. A failure names the backup when there is one (`--in-place`).
+fn write_project(out: &Path, bytes: &[u8], backup: Option<&Path>) -> Result<(), CliError> {
+    let replace = std::fs::symlink_metadata(out).is_ok_and(|m| m.file_type().is_file());
+    let result = if replace {
+        write_through_temp(out, bytes)
+    } else {
+        std::fs::write(out, bytes)
+    };
+    result.map_err(|e| {
+        let shown = patchio::show(out);
+        let Some(backup) = backup else {
+            return error::write_failed(&shown, &e);
+        };
+        let kept = if replace {
+            format!("{shown} is as it was")
+        } else {
+            format!("{shown} may be incomplete")
+        };
+        error::failed(
+            "write_failed",
+            format!(
+                "cannot write {shown}: {e}; {kept}, and its old bytes are in the backup {}",
+                patchio::show(backup)
+            ),
+            format!(
+                "check the disk and try again, or copy {} back over the project",
+                patchio::show(backup)
+            ),
+        )
+        .in_file(shown)
+    })
+}
+
+/// `bytes` written to a new file beside `out` (same permissions as `out`), flushed, then renamed over it. The
+/// temporary file is removed when anything fails.
+fn write_through_temp(out: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut name = out.as_os_str().to_owned();
+    name.push(".enth-tmp");
+    let temp = PathBuf::from(name);
+    let written = (|| {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        f.write_all(bytes)?;
+        f.flush()?;
+        f.set_permissions(std::fs::metadata(out)?.permissions())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&temp, out)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }
 
 /// The most numbered backups looked for before giving up.
@@ -673,8 +741,7 @@ fn apply(a: &Apply<'_>) -> Res {
     } else {
         None
     };
-    std::fs::write(&out, written.as_bytes())
-        .map_err(|e| error::write_failed(&patchio::show(&out), &e))?;
+    write_project(&out, written.as_bytes(), backup.as_deref())?;
     // And from the disk.
     let on_disk =
         std::fs::read_to_string(&out).map_err(|e| error::write_failed(&patchio::show(&out), &e))?;
@@ -765,4 +832,40 @@ fn apply(a: &Apply<'_>) -> Res {
         notes,
         hint,
     }))
+}
+
+#[cfg(test)]
+mod write_project_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_in_place_write_names_the_backup_and_leaves_the_project() {
+        let dir = std::env::temp_dir().join(format!("enth-wp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("a.rpp");
+        std::fs::write(&project, b"old").unwrap();
+        // A directory in the way of the temporary file makes the write fail.
+        std::fs::create_dir(dir.join("a.rpp.enth-tmp")).unwrap();
+        let err =
+            write_project(&project, b"new", Some(&dir.join("a.rpp.enth-backup"))).unwrap_err();
+        assert!(
+            err.0.message.contains("a.rpp.enth-backup"),
+            "{}",
+            err.0.message
+        );
+        assert_eq!(std::fs::read(&project).unwrap(), b"old");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_good_write_replaces_the_project_and_leaves_no_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("enth-wp-ok-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("b.rpp");
+        std::fs::write(&project, b"old").unwrap();
+        write_project(&project, b"new", None).unwrap();
+        assert_eq!(std::fs::read(&project).unwrap(), b"new");
+        assert!(!dir.join("b.rpp.enth-tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

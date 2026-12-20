@@ -133,6 +133,12 @@ expression: v
   "additionalProperties": false,
   "description": "`enth.ear-check/1`: a set's answers judged by the game's scorer, with the keys.",
   "properties": {
+    "first": {
+      "description": "The item of the set's keyed streams its first question is (`--first`, a burst's start); absent at 0.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
     "items": {
       "description": "Each question, in order.",
       "items": {

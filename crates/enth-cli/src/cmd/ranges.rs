@@ -708,6 +708,18 @@ mod tests {
             .unwrap();
         assert!(means.starts_with("scaled by lfo1 itself"), "{means}");
         assert!(!means.contains("the other way"), "{means}");
+        // Review 8, F4: the tail is the squared swing, one way (300 Hz down to 150.4 Hz at s² = 1), never the
+        // source's own two-way swing (it said "swings 598.6Hz..150.4Hz … as lfo1 swings -1 to 1").
+        assert!(!means.contains("swings"), "{means}");
+        assert!(!means.contains("598.6Hz"), "{means}");
+        assert!(
+            means.contains("formant1.f1 goes 300Hz -> 150.4Hz"),
+            "{means}"
+        );
+        assert!(
+            means.contains("at either end of lfo1's swing (lfo1 squared is 1)"),
+            "{means}"
+        );
         // With a second route on f1 (the envelope): 0.2 s² + 0.1 e is lowest inside the LFO's swing (s = 0), which
         // no corner (s at -1 or 1) reaches.
         let q = patch(&format!(

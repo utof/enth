@@ -22,9 +22,11 @@
 --           age and performance, and the other; a plan is used once; a plan for a changed patch is refused.
 --   watch (lane FXA, F12): what the apply action's watch costs per edit on the largest patch the plugin takes.
 --   container (lane FXA, for FXB's F3): REAPER's own save of an enth inside an FX container.
---   refused (lane HRN): an apply that a Recreate round open in the instance refuses (a patch with experimental
---           modules): the apply action says the round's patch plays on, the state and the record say
---           `experimental_refused`, one undo takes it back and the round stays.
+--   refused (lane HRN; review 8, F1): an apply that a Recreate round open in the instance refuses (a patch with
+--           experimental modules): the apply action says the round's patch plays on, the state keeps the round's
+--           patch, the state and the record say `experimental_refused` and name the refused text, the patch file
+--           keeps the agent's patch; the project saved then (exchange-<tag>-refused.rpp) reopens with the round and
+--           its patch; one undo takes the flag back and the round stays.
 --   reopen: exchange-<tag>-live.rpp in a new process holds B with its envelope; so does the copy `enth rpp apply`
 --           wrote (exchange-<tag>-cli.rpp), with its MIDI.
 dofile(os.getenv("ENTH_LUA_DIR") .. "/common.lua")
@@ -643,8 +645,10 @@ end
 -- Lane HRN (FXC's follow-up): an apply that a Recreate round open in the instance refuses. The instance starts from a
 -- saved round (ENTH_ROUND_CHUNK_FILE, the duel scenario's: its round is playing), the agent's patch is a starter with
 -- experimental modules (ENTH_HIDDEN_PATCH), and the shipped apply action runs. The plugin keeps the round and its
--- patch and saves the host's text with the flag `experimental_refused`; the action must say that the round's patch
--- plays on, not the init patch. One Edit > Undo takes the text and the flag back; the round is still there.
+-- patch, and (review 8, F1) saves that patch with the flag `experimental_refused` naming the refused text; the
+-- action must say that the round's patch plays on, not the init patch. The project saved then reopens with the round
+-- and its patch (before review 8 the save held the refused text, and the reopened round played the init patch). One
+-- Edit > Undo takes the flag back; the round is still there.
 local function refused()
   local track, fx = new_project_with_fx()
   if fx < 0 then return finish() end
@@ -672,20 +676,44 @@ local function refused()
       data("refused-enth-field", st.enth)
       check("refused-flag-says-experimental", st.enth:find('"code":"experimental_refused"', 1, true) ~= nil, st.enth)
       check("refused-round-kept", st.enth:find('"round"', 1, true) ~= nil, st.enth:sub(1, 300))
-      -- The action writes the file's text without its trailing newline (enth_exchange.lua trims it).
-      check("refused-text-kept", st.patch == (hidden:gsub("%s+$", "")), st.fingerprint)
+      -- Review 8, F1: the state keeps the round's patch, and the flag names the text the action wrote (it trims the
+      -- file's text); the patch file keeps the agent's patch.
+      check("refused-round-patch-saved", st.patch == before.patch, st.fingerprint .. " (round " .. before.fingerprint .. ")")
+      local written = hidden:gsub("^%s+", ""):gsub("%s+$", "")
+      check("refused-flag-names-text", st.unloaded ~= nil and st.unloaded.refused == X.fnv1a64(written),
+        st.unloaded and tostring(st.unloaded.refused) or "no flag")
+      check("refused-file-keeps-agents-patch", slurp(file) == hidden)
       check("refused-said-round-patch-plays", words():find("the round's or the lesson's own patch plays on", 1, true) ~= nil
         and words():find("init patch", 1, true) == nil and words():find("enth: applied", 1, true) == nil, words())
       local rec = slurp(dir .. "/" .. X.id(track, fx) .. ".exchange.json")
       check("refused-record-not-loaded", rec:find('"event":"not_loaded"', 1, true) ~= nil
         and rec:find('"code":"experimental_refused"', 1, true) ~= nil, (rec:gsub("\n", "")))
+      -- The project saved now (the CLI half reads it: `refused_checks`), then reopened below.
+      local saved = OUT .. "/exchange-" .. tag .. "-refused.rpp"
+      reaper.Main_SaveProjectEx(0, saved, 0)
+      data("refused-round-fingerprint", before.fingerprint)
       reaper.Undo_DoUndo2(0)
       wait_until(function() return X.read(track, fx).enth:find("patch_unloaded", 1, true) == nil end, 4, 0.1,
         function(back)
           local now = X.read(track, fx)
           check("refused-undo-restores", back and now.patch == before.patch and now.enth:find('"round"', 1, true) ~= nil,
             now.fingerprint .. " " .. now.enth:sub(1, 200))
-          finish()
+          -- Review 8, F1: the project saved after the refusal reopens with the round and the round's patch.
+          reaper.Main_openProject("noprompt:" .. saved)
+          local function reopened()
+            local t = reaper.GetTrack(0, 0)
+            return t and X.read(t, 0)
+          end
+          wait_until(function()
+            local r = reopened()
+            return r ~= nil and r.enth:find('"round"', 1, true) ~= nil
+          end, 6, 0.1, function(open)
+            local r = reopened()
+            check("refused-reopen-round-and-its-patch", open and r ~= nil and r.patch == before.patch
+              and r.enth:find('"round"', 1, true) ~= nil and r.unloaded == nil,
+              r and (r.fingerprint .. " " .. r.enth:sub(1, 200)) or "no instance")
+            finish()
+          end)
         end)
     end)
   end)

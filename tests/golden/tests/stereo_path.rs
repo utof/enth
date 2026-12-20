@@ -106,9 +106,13 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
                 // A `pad`'s left channel is what the mono plan plays (lane PAD).
                 assert_eq!(bits(&auto.left), bits(&off.left), "{name}: left = mono");
             }
-            if name == "wt-unison-reese" || name == "grain-scan" {
-                // Spread 0 throughout (`grain-scan`: stereo_spread 0, every grain centred at unity on both sides):
-                // stereo equals mono on both channels.
+            if matches!(
+                name.as_str(),
+                "wt-unison-reese" | "wt-unison-reese-slot" | "grain-scan"
+            ) {
+                // Spread 0 throughout (`grain-scan`: stereo_spread 0, every grain centred at unity on both sides;
+                // `wt-unison-reese-slot` is lane AUT's slot twin of `wt-unison-reese`): stereo equals mono on both
+                // channels.
                 assert_eq!(bits(&auto.left), bits(&off.left), "{name}: left = mono");
                 assert_eq!(bits(&auto.right), bits(&off.left), "{name}: right = mono");
             } else {
@@ -135,8 +139,9 @@ fn every_golden_patch_runs_mono_or_the_unison_stereo_path_and_forcing_the_flag_c
     assert!(cases >= 73, "{cases} case files");
     assert!(patches >= 70, "{patches} patch cases");
     assert_eq!(
-        flagged, 14,
-        "the eight wt-unison-* cases (lane WID's wt-unison-width-pad among them), g2-growl, lane PAD's three pad-* and \
-         lane TEX's two grain-*"
+        flagged, 17,
+        "the eight wt-unison-* cases (lane WID's wt-unison-width-pad among them), lane AUT's slot twins of three of \
+         them (wt-unison-full-slot, wt-unison-reese-slot, wt-unison-reese-wide-slot), g2-growl, lane PAD's three pad-* \
+         and lane TEX's two grain-*"
     );
 }

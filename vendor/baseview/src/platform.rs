@@ -1,5 +1,9 @@
 #[cfg(target_os = "macos")]
 mod macos;
+// enth fork (patch 15): macOS's cursor and drag positions, plain arithmetic so that its tests run
+// on every platform.
+#[cfg(any(target_os = "macos", test))]
+mod view_position;
 #[cfg(target_os = "macos")]
 pub use macos::*;
 

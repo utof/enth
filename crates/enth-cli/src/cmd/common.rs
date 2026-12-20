@@ -178,9 +178,33 @@ fn source_swing(p: &Patch, src: &ModSource) -> (f64, String) {
 }
 
 /// A route's `means` with its via (lane VIA): what the route does at full via, and how the via scales it.
-fn scaled_by(p: &Patch, src: &ModSource, via: Option<&ModSource>, means: String) -> String {
+///
+/// A via that is the route's own source (E1 of the fourth review) squares it: the route adds depth times `s²`, which
+/// runs 0 to 1 whatever way the source swings, so the tail is the one-way form ("goes 300Hz -> 150.4Hz") at `s²` = 1,
+/// never the source's own two-way swing (review 8, F4: it said "swings 598.6Hz..150.4Hz … as lfo1 swings -1 to 1",
+/// a rise the engine never plays).
+fn scaled_by(
+    p: &Patch,
+    src: &ModSource,
+    dst: &ParamAddr,
+    depth: f32,
+    via: Option<&ModSource>,
+) -> Option<String> {
     let Some(via) = via else {
-        return means;
+        return route_means(p, src, dst, depth);
+    };
+    let means = if via == src && !p.spec(dst)?.flags.audio {
+        route_means_as(
+            p,
+            dst,
+            depth,
+            (
+                0.0,
+                format!("at either end of {src}'s swing ({src} squared is 1)"),
+            ),
+        )?
+    } else {
+        route_means(p, src, dst, depth)?
     };
     let (lo, _) = source_swing(p, via);
     let scale = match via {
@@ -198,7 +222,7 @@ fn scaled_by(p: &Patch, src: &ModSource, via: Option<&ModSource>, means: String)
         ),
         _ => format!("scaled by {via} (0 to 1): at 0 the route adds nothing"),
     };
-    format!("{scale}; at full {via}: {means}")
+    Some(format!("{scale}; at full {via}: {means}"))
 }
 
 /// The change from `a` to `b` of a parameter, as a musical interval where that is what it is.
@@ -222,17 +246,23 @@ fn interval(spec: &ParamSpec, a: f32, b: f32) -> String {
 /// the source's full swing, as an interval, and the range the percentage is of. Routes move the destination's
 /// normalised position by depth/100 times the source, clamped to the range (design.md §1).
 pub fn route_means(p: &Patch, src: &ModSource, dst: &ParamAddr, depth: f32) -> Option<String> {
-    let spec = p.spec(dst)?;
-    if spec.flags.audio {
+    if p.spec(dst)?.flags.audio {
         return audio_route_means(p, src, dst, depth);
     }
+    route_means_as(p, dst, depth, source_swing(p, src))
+}
+
+/// [`route_means`] of a modulation (not audio) route whose source swings from `swing.0` (-1 or 0) to 1, said as
+/// `swing.1`.
+fn route_means_as(p: &Patch, dst: &ParamAddr, depth: f32, swing: (f64, String)) -> Option<String> {
+    let spec = p.spec(dst)?;
     let base = p.value(dst)?;
     let (min, max) = (spec.min(), spec.max());
     let n0 = f64::from(spec.to_norm(base));
     let d = f64::from(depth) / 100.0;
     let at = |s: f64| spec.from_norm((n0 + d * s) as f32);
     let clamped = |s: f64| !(0.0..=1.0).contains(&(n0 + d * s));
-    let (lo_src, how) = source_swing(p, src);
+    let (lo_src, how) = swing;
     let hi = at(1.0);
     let range = format!(
         "{}% of {dst}'s {}..{} {} range",
@@ -382,8 +412,13 @@ fn change(p: &Patch, op: &Op) -> ChangeOut {
             None,
         ),
         Op::SetDepth { route, depth } => ChangeOut {
-            means: route_means(p, &route.src, &route.dst, *depth)
-                .map(|m| scaled_by(p, &route.src, p.via(&route.src, &route.dst), m)),
+            means: scaled_by(
+                p,
+                &route.src,
+                &route.dst,
+                *depth,
+                p.via(&route.src, &route.dst),
+            ),
             ..c(
                 "route",
                 route.to_string(),
@@ -489,9 +524,7 @@ fn change(p: &Patch, op: &Op) -> ChangeOut {
                 .find(|r| r.src == route.src && r.dst == route.dst)
                 .map(|r| r.depth);
             ChangeOut {
-                means: depth
-                    .and_then(|d| route_means(p, &route.src, &route.dst, d))
-                    .map(|m| scaled_by(p, &route.src, via.as_ref(), m)),
+                means: depth.and_then(|d| scaled_by(p, &route.src, &route.dst, d, via.as_ref())),
                 ..c(
                     "via",
                     route.to_string(),

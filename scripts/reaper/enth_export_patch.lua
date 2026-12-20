@@ -28,9 +28,16 @@ if not done then
 end
 reaper.ShowConsoleMsg(string.format("enth: exported %s (%s)\n  fingerprint %s\n  edit or replace that file, then run 'enth: apply patch'\n",
   done.patch_file, done.format, done.fingerprint))
-if done.unloaded and X.refused_in_round(done.unloaded) then
+if done.unloaded and X.kept_own(done.unloaded) then
+  -- Review 8, F1: a plugin built since then keeps the round's or the lesson's patch in its state when it refuses one:
+  -- that is what was exported, and it plays.
+  reaper.ShowConsoleMsg(string.format("enth: note: a Recreate round or a lesson open in the instance refused a patch "
+    .. "written into it (%s: %s); the patch exported is the round's or the lesson's own, which plays; %s (plugin engine "
+    .. "%s, %s module kinds)\n", done.unloaded.code, done.unloaded.error, done.unloaded.hint, done.unloaded.engine,
+    tostring(done.unloaded.kinds or "?")))
+elseif done.unloaded and X.refused_in_round(done.unloaded) then
   -- Lane HRN (FXC's follow-up): a Recreate round or a lesson open in the instance refused this patch; its own patch
-  -- plays, not the init patch.
+  -- plays, not the init patch (a plugin built before review 8 kept the refused text in its state).
   reaper.ShowConsoleMsg(string.format("enth: note: a Recreate round or a lesson open in the instance refused this patch "
     .. "(%s: %s); the round's or the lesson's own patch plays, not this one; %s (plugin engine %s, %s module kinds)\n",
     done.unloaded.code, done.unloaded.error, done.unloaded.hint, done.unloaded.engine,
