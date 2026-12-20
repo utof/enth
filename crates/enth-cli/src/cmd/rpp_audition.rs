@@ -940,8 +940,10 @@ pub fn run(a: &Args) -> Res {
         notes.push(format!(
             "{}: {}",
             super::rpp::unloaded_text(u),
-            if u.refused_in_round() {
-                "REAPER's renders load the saved state with the round or the lesson in it, so expect the same refusal there (the baseline renders the round's or the lesson's patch, and so does a candidate with an experimental module; not measured): end the round or the lesson and save first"
+            if u.played_this() {
+                "REAPER's renders load the saved state with the round or the lesson in it: the baseline is the patch it played, and a candidate with an experimental module is refused there too, so its render plays the plugin's init patch (not measured): end the round or the lesson and save first to hear one"
+            } else if u.refused_in_round() {
+                "REAPER's renders load the saved state with the round or the lesson in it, so expect the same refusal there (the baseline holds the refused patch, and a refused patch's render plays the plugin's init patch, not the round's or the lesson's; not measured): end the round or the lesson and save first"
             } else {
                 "REAPER's renders load each patch afresh, so with that plugin build the baseline renders its init patch (and so does a candidate it cannot load), with a newer one the patch"
             }

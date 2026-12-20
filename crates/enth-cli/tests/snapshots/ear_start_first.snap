@@ -1,0 +1,88 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 0
+--- stdout
+{
+  "code": "F321-0108-0000-000W-2GT",
+  "first": 3,
+  "next": "add --out DIR to get the clips as WAVs; then `enth ear check --game band --level 2 --seed 7 --count 5 --first 3 --answers ...`: one option index (from 0) or label per question, `-` for none",
+  "questions": [
+    {
+      "clips": [
+        {
+          "label": "Play"
+        }
+      ],
+      "item": 0,
+      "options": [
+        "250 Hz",
+        "1 kHz",
+        "4 kHz"
+      ]
+    },
+    {
+      "clips": [
+        {
+          "label": "Play"
+        }
+      ],
+      "item": 1,
+      "options": [
+        "125 Hz",
+        "1 kHz",
+        "4 kHz"
+      ]
+    },
+    {
+      "clips": [
+        {
+          "label": "Play"
+        }
+      ],
+      "item": 2,
+      "options": [
+        "250 Hz",
+        "2 kHz",
+        "8 kHz"
+      ]
+    },
+    {
+      "clips": [
+        {
+          "label": "Play"
+        }
+      ],
+      "item": 3,
+      "options": [
+        "500 Hz",
+        "2 kHz",
+        "8 kHz"
+      ]
+    },
+    {
+      "clips": [
+        {
+          "label": "Play"
+        }
+      ],
+      "item": 4,
+      "options": [
+        "250 Hz",
+        "1 kHz",
+        "4 kHz"
+      ]
+    }
+  ],
+  "schema": "enth.ear/1",
+  "spec": {
+    "count": 5,
+    "game": 4,
+    "generator": 1,
+    "level": 2,
+    "seed": 7
+  },
+  "title": "Frequency finder"
+}
+--- stderr

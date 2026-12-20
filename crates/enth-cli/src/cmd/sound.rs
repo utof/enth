@@ -158,7 +158,7 @@ fn load_wav(bytes: &[u8], name: &str, flag: Option<Perf>) -> Result<WavInput, Cl
         error::failed(
             "unsupported_wav",
             format!("cannot read {name}: {why}"),
-            "describe and check read 8-32 bit integer or 32-bit float WAVs at 8-192 kHz",
+            "describe and check read 8-32 bit integer or 32-bit float WAVs from 8 kHz up to (not including) 192 kHz",
         )
         .in_file(name)
     })?;
@@ -166,7 +166,7 @@ fn load_wav(bytes: &[u8], name: &str, flag: Option<Perf>) -> Result<WavInput, Cl
         return Err(error::failed(
             "unsupported_wav",
             format!(
-                "{name} is at {} Hz; the analysis runs at 8 to 192 kHz",
+                "{name} is at {} Hz; the analysis runs from 8 kHz up to (not including) 192 kHz",
                 d.sample_rate
             ),
             "resample the file",

@@ -11,6 +11,8 @@
 //! - Lane HRN: an apply that a Recreate round open in the instance refuses (`refused`: a starter with experimental
 //!   modules applied over the duel scenario's saved round): the apply action says the round's patch plays on, not the
 //!   init patch; the state and the record carry `experimental_refused`; one undo takes it back, the round stays.
+//!   Review 8 (F1): the state keeps the round's patch and the flag names the refused text; the project saved then
+//!   reopens with the round and its patch, and the CLI reads that patch from it with the flag.
 //! - Then, in a new REAPER process (`reopen`), the live save and the CLI's copy both hold B with the macro 1 envelope and
 //!   the MIDI. The three projects are rendered: A plays A3, and the two B projects play what `enth render` of B plays
 //!   (the CLI's prediction, a fifth up) to within 2 cents; in all three the macro 1 envelope still silences the notes
@@ -218,7 +220,7 @@ pub(super) fn run(
         ),
     ];
     refused.extend(chunk_env(chunk_a, None));
-    run_script(
+    let refused_log = run_script(
         sb,
         report,
         format,
@@ -226,6 +228,30 @@ pub(super) fn run(
         "exchange",
         "refused",
         &refused,
+    );
+    // Review 8, F1: the project saved after the refusal holds the round's patch, with the flag naming the text.
+    let saved = sb.out.join(format!("exchange-{tag}-refused.rpp"));
+    let (code, v) = enth(&bin, &["rpp", "list", &show(&saved)]);
+    let inst = &v["instances"][0];
+    let round = refused_log
+        .data
+        .get("refused-round-fingerprint")
+        .cloned()
+        .unwrap_or_default();
+    report.add(
+        &scope,
+        "cli-refused-project-holds-the-rounds-patch",
+        code == 0
+            && !round.is_empty()
+            && inst["fingerprint"] == round.as_str()
+            && inst["patch_unloaded"]["code"] == "experimental_refused"
+            && inst["patch_unloaded"]["refused"]
+                .as_str()
+                .is_some_and(|r| r.starts_with("fnv1a64:")),
+        format!(
+            "exit {code}, {} (round {round}), flag {}",
+            inst["fingerprint"], inst["patch_unloaded"]
+        ),
     );
 
     run_script(

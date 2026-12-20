@@ -661,7 +661,10 @@ fn every_option_of_a_music_question_has_a_clip_and_the_right_one_is_the_question
             for index in 0..40 {
                 let item = g.item(level, 0x5EED, index).unwrap();
                 if item.options == 0 {
-                    assert_eq!(item.states.len(), 0);
+                    // A tap item has no clip of an option; a value item (a slider question, lane EUF) has its one
+                    // sound, which the items golden pins.
+                    let value = matches!(item.ekey, enth_challenge::ear::scorers::EarKey::Value(_));
+                    assert_eq!(item.states.len(), usize::from(value));
                     continue;
                 }
                 assert_eq!(item.states.len(), item.options, "{}", game.title());

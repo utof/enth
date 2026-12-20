@@ -27,8 +27,12 @@
 //! `question` that its builder has not followed fails `cargo test -p enth-music` (`tests/with_answer.rs`), so change the
 //! builder in the same commit. Tap back has no options and no builder.
 
+//! **A sixth, [`facts`]** (lane EUF): what the ladders say about themselves for a shell: each game's physical axis
+//! (semitones, octaves), the confusable skill pairs and words about a question's sound, all read from the rows here.
+
 pub mod bands;
 pub mod chords;
+pub mod facts;
 pub mod intervals;
 pub mod pitch;
 pub mod progressions;

@@ -8,8 +8,8 @@ exit: 2
   "did_you_mean": [],
   "error": "bad_answers",
   "exit": 2,
-  "hint": "an answer is the index of an option, from 0, as `enth ear start` lists them; `-` for none",
-  "message": "--answers: `9` is not an option of question 1 (it has options 0 to 1)",
+  "hint": "an answer is the index of an option, from 0, or its label, as `enth ear start` lists them; `-` for none",
+  "message": "--answers: `9` is not an option of question 1 (it has options 0 to 1: Cutoff, Wave)",
   "schema": "enth.error/1"
 }
 --- stderr

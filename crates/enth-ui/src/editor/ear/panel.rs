@@ -11,8 +11,9 @@
 //! 2. the pages, **Practice** and **Progress** ([`progress`](super::progress));
 //! 3. on Practice, one of:
 //!    - **home:** "Today's workout" and **Start workout**, or "Done for today" and **One more**, in one row; a line
-//!      of what it holds ("2 games, 36 questions (…)", cut short when long); one button per game the shell lists;
-//!      the warm-up's line after a break;
+//!      of what it holds ("2 games, 36 questions (…)", cut short when long); one button per game the shell lists,
+//!      the opt-in ones last under their own line, each with its note (note naming's honest copy; lane EUF); the
+//!      warm-up's line after a break;
 //!    - **a game:** where it stands ("Question 3 of 16, level 2") and **Close game**; the game and its place in the
 //!      workout; the round ([`rounds`](super::rounds)); **Next** (**Finish** after the last), in its row from the
 //!      start and enabled by the answer; then the replay ([`replay`](super::replay));
@@ -36,6 +37,9 @@ use super::{progress, replay, rounds};
 use crate::Theme;
 use crate::editor::cards::{Intent, Intents};
 use crate::theme::glyph;
+
+/// The heading over the opt-in games on the home page.
+pub const OPT_IN: &str = "Optional, never in a workout";
 
 /// Names a widget for screen readers and tests with `role`.
 pub(super) fn labeled(response: &Response, role: Role, label: &str) {
@@ -241,7 +245,7 @@ fn home(ear: &Ear, ui: &mut Ui, t: &Theme, out: &mut Intents) {
     });
     short_line(ui, t, &details, t.color.text.label);
     line(ui, t, "Games", t.color.text.label);
-    for game in &ear.shell().games {
+    let start = |ui: &mut Ui, game: &super::state::EarGame, out: &mut Intents| {
         button(
             ui,
             t,
@@ -255,6 +259,21 @@ fn home(ear: &Ear, ui: &mut Ui, t: &Theme, out: &mut Intents) {
             "{} questions; it starts where you left its {} levels",
             game.items, game.levels
         ));
+    };
+    let games = &ear.shell().games;
+    for game in games.iter().filter(|g| !g.opt_in) {
+        start(ui, game, out);
+    }
+    // The opt-in games (note naming; lane EUF), under the others so their rows never move: each with what it says
+    // about itself, and never in a workout.
+    if games.iter().any(|g| g.opt_in) {
+        line(ui, t, OPT_IN, t.color.text.label);
+        for game in games.iter().filter(|g| g.opt_in) {
+            start(ui, game, out);
+            if !game.note.is_empty() {
+                line(ui, t, &game.note, t.color.text.label);
+            }
+        }
     }
     if workout.is_some_and(|w| w.warm_up) {
         line(ui, t, WARM_UP, t.color.text.label);

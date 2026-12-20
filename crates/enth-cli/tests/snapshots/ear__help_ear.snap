@@ -1,0 +1,9 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "subs.join(\"\\n\")"
+---
+  list   The ear games this build has, their levels, and which this command plays
+  start  A set's questions: what to listen to and the options, without the keys
+  check  Judge your answers to a set: the keys, what was right, the percentage
+  find   Where the next burst on one skill starts: the item to give `start` and `check` as `--first`
+  drill  A drill: one game on a 3-down/1-up staircase. Give the answers so far; get them judged and the next question
