@@ -58,7 +58,8 @@ pub struct Sound {
 }
 
 /// Reads the file at `path` (shown as `shown` in messages) as an asset: from `start_s` seconds, `length` seconds of it
-/// or to its end, which must then fit an asset. `stop` is polled between the decoder's chunks.
+/// or to its end, which must then fit an asset. `stop` is polled between the decoder's chunks. The decode holds at
+/// most [`decode::MAX_DECODE_BYTES`] of samples ([`read_capped`] names another cap).
 ///
 /// # Errors
 /// The decoder's (`file_not_found`, `unknown_format`, `bad_file`, `sample_rate`, `no_audio`, `cancelled`),
@@ -70,12 +71,29 @@ pub fn read(
     length: Option<f64>,
     stop: &dyn Fn() -> bool,
 ) -> Result<Sound, ImportError> {
+    read_capped(path, shown, start_s, length, decode::MAX_DECODE_BYTES, stop)
+}
+
+/// [`read`] whose decode holds at most `max_bytes` of samples (lane IMP: a drop on a card reads with
+/// [`crate::job::DROP_MAX_BYTES`]); a file that would need more is refused (`bad_file`,
+/// [`decode::decode_path_capped`]).
+///
+/// # Errors
+/// As [`read`].
+pub fn read_capped(
+    path: &Path,
+    shown: &str,
+    start_s: f64,
+    length: Option<f64>,
+    max_bytes: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<Sound, ImportError> {
     // Read a frame's worth past what an asset holds at 8 kHz, so "too long" is seen rather than cut.
     let limit = match length {
         Some(l) => start_s + l,
         None => start_s + f64::from(MAX_FRAMES + 1) / 8_000.0,
     };
-    let d = decode::decode_path_up_to(path, stop, limit.min(decode::MAX_DECODE_S))
+    let d = decode::decode_path_capped(path, stop, limit.min(decode::MAX_DECODE_S), max_bytes)
         .map_err(|e| ImportError::from_decode(shown, &e))?;
     let rate = d.sample_rate;
     let ch = usize::from(d.channels.max(1));

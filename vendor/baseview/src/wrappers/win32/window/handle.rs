@@ -1,4 +1,5 @@
 ﻿use crate::dpi::{PhysicalPosition, PhysicalSize};
+use crate::platform::drag_point::{drag_point_to_client, Point, ScreenToClientSteps};
 use crate::wrappers::win32::dpi::{Dpi, DpiAwarenessGuard};
 use crate::wrappers::win32::style::WindowStyle;
 use crate::wrappers::win32::user32::ExtendedUser32;
@@ -15,7 +16,10 @@ use windows_sys::Win32::Graphics::Gdi::{
     MONITOR_DEFAULTTOPRIMARY,
 };
 use windows_sys::Win32::System::Ole::{RegisterDragDrop, RevokeDragDrop};
-use windows_sys::Win32::UI::HiDpi::{DPI_HOSTING_BEHAVIOR_MIXED, MDT_DEFAULT};
+use windows_sys::Win32::UI::HiDpi::{
+    LogicalToPhysicalPointForPerMonitorDPI, PhysicalToLogicalPointForPerMonitorDPI,
+    DPI_HOSTING_BEHAVIOR_MIXED, MDT_DEFAULT,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
@@ -307,15 +311,19 @@ impl HWnd {
         }
     }
 
-    pub fn screen_to_client(&self, pt: PhysicalPosition<i32>) -> Result<PhysicalPosition<i32>> {
-        let mut pt = POINT { x: pt.x, y: pt.y };
-        let result = unsafe { ScreenToClient(self.as_raw(), &mut pt as *mut POINT) };
-
-        if result == 0 {
-            return Err(Error::from_thread());
-        }
-
-        Ok(PhysicalPosition::new(pt.x, pt.y))
+    /// Converts screen coordinates to client coordinates.
+    ///
+    /// For DPI-aware windows, OLE screen points can disagree with what [`ScreenToClient`] expects,
+    /// so we convert to logical space first and then back to physical.
+    ///
+    /// enth fork (patch 16): upstream's PR #368, except that where a conversion fails (as both do
+    /// under Wine) the plain `ScreenToClient` decides. The order of the steps, the gate, that
+    /// fallback and the error path are in `platform::drag_point`, with their tests; the calls are
+    /// in `OleDragPointSteps`.
+    pub fn screen_to_client(
+        &self, pt: PhysicalPosition<i32>, dpi_aware: bool,
+    ) -> Result<PhysicalPosition<i32>> {
+        drag_point_to_client(&OleDragPointSteps(self.as_raw()), pt, dpi_aware)
     }
 
     pub fn get_update_rect(&self) -> Option<Rect> {
@@ -438,5 +446,42 @@ impl PostMessageExt for SyncHwnd {
     #[inline]
     unsafe fn post_message(&self, message: u32, wparam: WPARAM, lparam: LPARAM) {
         self.0.post_message(message, wparam, lparam)
+    }
+}
+
+/// enth fork (patch 16): the three Win32 calls of [`HWnd::screen_to_client`] (upstream's PR #368),
+/// for `platform::drag_point`, which orders them. Each call converts the point in place and returns
+/// zero on failure, with the reason in the thread's last error.
+struct OleDragPointSteps(HWND);
+
+impl ScreenToClientSteps for OleDragPointSteps {
+    type Error = Error;
+
+    fn physical_to_logical(&self, point: Point) -> Result<Point> {
+        let mut pt = POINT { x: point.x, y: point.y };
+        // SAFETY: `pt` is a valid, writable POINT for the duration of the call.
+        if unsafe { PhysicalToLogicalPointForPerMonitorDPI(null_mut(), &mut pt) } == 0 {
+            return Err(Error::from_thread());
+        }
+        Ok(Point { x: pt.x, y: pt.y })
+    }
+
+    fn screen_to_client(&self, point: Point) -> Result<Point> {
+        let mut pt = POINT { x: point.x, y: point.y };
+        // SAFETY: the HWND comes from an `HWnd`, and `pt` is a valid, writable POINT for the
+        // duration of the call.
+        if unsafe { ScreenToClient(self.0, &mut pt) } == 0 {
+            return Err(Error::from_thread());
+        }
+        Ok(Point { x: pt.x, y: pt.y })
+    }
+
+    fn logical_to_physical(&self, point: Point) -> Result<Point> {
+        let mut pt = POINT { x: point.x, y: point.y };
+        // SAFETY: `pt` is a valid, writable POINT for the duration of the call.
+        if unsafe { LogicalToPhysicalPointForPerMonitorDPI(null_mut(), &mut pt) } == 0 {
+            return Err(Error::from_thread());
+        }
+        Ok(Point { x: pt.x, y: pt.y })
     }
 }

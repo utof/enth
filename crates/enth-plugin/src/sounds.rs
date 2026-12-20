@@ -10,7 +10,9 @@
 //!   (`MAX_DECODE_S`); the decoder polls the worker's stop flag between chunks and at every read of the file, so a
 //!   drop never waits for a long file. The unload (the editor app's drop, on the host's thread) waits at most
 //!   [`JOIN_WAIT`] for the thread: one still running then waits in the file system (a file on a stalled network
-//!   mount, a pipe nobody writes), and is left to end by itself when that wait does (review 6, F2, lane FXD).
+//!   mount, a pipe nobody writes), and is left to end by itself when that wait does (review 6, F2, lane FXD). The
+//!   thread holds its own reference to the plugin's library ([`PinnedThread`], lane PIN), so a host that unloads the
+//!   library meanwhile does not pull the code from under it.
 //! - **A panicking job** is posted as an error (the crash hook, where installed, writes its file) and the thread goes
 //!   on.
 
@@ -18,12 +20,13 @@ use std::collections::VecDeque;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use enth_import::{ImportError, Job, Read};
 use enth_ui::editor::sounds::{SoundReader, Ticket};
 use parking_lot::{Condvar, Mutex};
+
+use crate::library_pin::PinnedThread;
 
 type Done = (Ticket, Result<Read, ImportError>);
 
@@ -47,7 +50,7 @@ pub const JOIN_WAIT: Duration = Duration::from_millis(500);
 #[derive(Clone)]
 pub struct SoundWorker {
     inner: Arc<Inner>,
-    thread: Arc<Mutex<Option<JoinHandle<()>>>>,
+    thread: Arc<Mutex<Option<PinnedThread>>>,
 }
 
 impl std::fmt::Debug for SoundWorker {
@@ -101,11 +104,12 @@ impl SoundWorker {
     /// block the host's thread for as long (review 6, F2): it is left to end by itself, which it does as soon as that
     /// call returns (it holds only its `Arc` of the queues and the flag, which is set).
     ///
-    /// Such a thread runs the plugin library's code. With glibc the library is never unmapped once a Rust thread has
-    /// run in it: glibc keeps a library whose threads registered thread-local destructors (every std thread does) for
-    /// the rest of the process (measured by lane FXD, glibc 2.39 and Rust 1.99.1: a cdylib stays mapped after
-    /// `dlclose` once it spawned a thread, and is unmapped when it spawned none). On Windows and macOS this is not
-    /// verified: a host that unloads the library while such a thread still waits would crash when the wait ends.
+    /// Such a thread runs the plugin library's code, so it holds a reference to the library of its own
+    /// ([`PinnedThread`], lane PIN): a host that unloads the library meanwhile only counts down, and the code stays
+    /// mapped until the thread lets go. On Windows it lets go as it ends (`FreeLibraryAndExitThread`); on Linux and
+    /// macOS it keeps the reference, so the library stays loaded for the rest of the process (POSIX has no call that
+    /// closes a library without returning into it; with glibc that was already so: lane FXD measured that glibc never
+    /// unmaps a library a Rust thread ran in).
     pub fn stop(&self) {
         self.inner.quit.store(true, Ordering::Release);
         {
@@ -115,14 +119,7 @@ impl SoundWorker {
         let Some(thread) = self.thread.lock().take() else {
             return;
         };
-        let start = Instant::now();
-        while !thread.is_finished() {
-            if start.elapsed() >= JOIN_WAIT {
-                return; // dropping the handle detaches the thread
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        let _ = thread.join();
+        thread.join_within(JOIN_WAIT);
     }
 }
 
@@ -135,10 +132,11 @@ impl SoundReader for SoundWorker {
             let inner = Arc::clone(&self.inner);
             // A thread that cannot start leaves the job queued: the card keeps saying "Reading" rather than the host
             // crashing.
-            *thread = std::thread::Builder::new()
-                .name("enth-sounds".to_owned())
-                .spawn(move || work(&inner))
-                .ok();
+            *thread = PinnedThread::spawn(
+                std::thread::Builder::new().name("enth-sounds".to_owned()),
+                move || work(&inner),
+            )
+            .ok();
         }
     }
 

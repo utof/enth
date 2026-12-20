@@ -21,7 +21,8 @@ pub const DEFAULT_DECAY_GAP_S: f64 = 0.5;
 
 /// The second window, as long as `first`, at `at` seconds into the file at `path` (shown as `shown`), and the notes
 /// on it. Without one (the file ends first) the bank has no decays: a note says so when the start was the default
-/// (`given` false), an error when it was given.
+/// (`given` false), an error when it was given. The decode holds at most [`crate::decode::MAX_DECODE_BYTES`]
+/// ([`second_capped`] names another cap).
 ///
 /// # Errors
 /// `past_the_end` for a given start whose window the file does not hold; the decoder's.
@@ -33,8 +34,33 @@ pub fn second(
     given: bool,
     stop: &dyn Fn() -> bool,
 ) -> Result<(Option<Window>, Vec<String>), ImportError> {
+    second_capped(
+        path,
+        shown,
+        first,
+        at,
+        given,
+        crate::decode::MAX_DECODE_BYTES,
+        stop,
+    )
+}
+
+/// [`second`] whose decode holds at most `max_bytes` of samples (lane IMP: [`crate::job::DROP_MAX_BYTES`] for a
+/// drop).
+///
+/// # Errors
+/// As [`second`].
+pub fn second_capped(
+    path: &Path,
+    shown: &str,
+    first: &Window,
+    at: f64,
+    given: bool,
+    max_bytes: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<(Option<Window>, Vec<String>), ImportError> {
     let mut notes = Vec::new();
-    let second = match window::read(path, shown, at, first.window_s, stop) {
+    let second = match window::read_capped(path, shown, at, first.window_s, max_bytes, stop) {
         Ok(r) if r.mono.len() == first.mono.len() => Some(r),
         Ok(_) | Err(_) if !given => {
             notes.push(format!(
