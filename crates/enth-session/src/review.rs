@@ -5,7 +5,7 @@
 //! | The session | How |
 //! | --- | --- |
 //! | **Starts a Review item** | [`LearnEdit::review_start`](crate::learn::LearnEdit::review_start) plays the item's seeded sibling challenge as a round of origin [`RoundOrigin::Review`] (`RoundSource::Challenge`). It stashes your patch like a game round (End's Restore brings it back; the next item takes over a live Review round's stash). It is refused while a lesson is live, whose stash is the only one, and over a game round of your own |
-//! | **No hint on the first try** | A Review round refuses a hint before its first submit ([`GameError::FirstTry`]); after it the coach's levels open as in any round (report 01 §3) |
+//! | **No hint on the first try** | A Review round refuses a hint before its first submit ([`GameError::FirstTry`]); after it the coach's levels open as in any round (report 01 §3). A Dial it in round of the ear games does the same (lane EAR, review F1) |
 //! | **Feeds the rings back** | When any played round ends (the game's, a lesson's, a Review item's), its first submit's rings on its target ([`round_rings`]) go to the shell as [`LearnRequest::Rings`], which applies them to the progress file's boxes with today's day. A round a host load ended is skipped: the host may close and reopen the same round (REAPER's undo), which must not move a box twice |
 //!
 //! **Which rings.** The first submit's structure rows, from the round's saved `first_report` (`enth.score-report/1`
@@ -43,9 +43,11 @@ pub fn assisted(record: &RoundRecord) -> bool {
     record.hints >= HINT_LEVELS || record.revealed || record.closest
 }
 
-/// Whether the round refuses a hint now: a Review round before its first submit.
+/// Whether the round refuses a hint now: a Review round, or a Dial it in round of the ear games (lane EAR, review F1:
+/// its first submit is the drill's answer, which a hint at the coach's last level would give away), before its first
+/// submit.
 pub(crate) fn refuses_hint(record: &RoundRecord) -> bool {
-    record.origin == RoundOrigin::Review && record.submits.is_empty()
+    matches!(record.origin, RoundOrigin::Review | RoundOrigin::Ear) && record.submits.is_empty()
 }
 
 impl Session {

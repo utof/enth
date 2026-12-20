@@ -295,7 +295,7 @@ fn put_played(out: &mut Vec<u8>, p: &Played) {
 /// An item's canonical bytes: the question (its key and options) and every option's clip.
 #[must_use]
 pub fn item_bytes(item: &Item) -> Vec<u8> {
-    use enth_challenge::ear::scorers::EarKey;
+    use enth_challenge::ear::scorers::{EarKey, ValueScale};
     let mut out = vec![item.game, item.level];
     put_u32(&mut out, item.index);
     put_u32(&mut out, item.options as u32);
@@ -315,7 +315,18 @@ pub fn item_bytes(item: &Item) -> Vec<u8> {
             }
             out.extend_from_slice(&t.window_ms.to_be_bytes());
         }
-        EarKey::Value(_) => out.push(2),
+        EarKey::Value(v) => {
+            out.push(2);
+            out.push(match v.scale {
+                ValueScale::Octaves => 0,
+                ValueScale::LogMs => 1,
+                ValueScale::Linear => 2,
+                // A scale this tool does not know yet: its own byte, so the golden moves when one is added.
+                _ => 255,
+            });
+            out.extend_from_slice(&v.target_bits.to_be_bytes());
+            out.extend_from_slice(&v.tolerance_milli.to_be_bytes());
+        }
     }
     let skill = item.skill.as_deref().unwrap_or("");
     put_u32(&mut out, skill.len() as u32);

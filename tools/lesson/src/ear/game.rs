@@ -239,7 +239,7 @@ fn music_item(game: Music, level: u8, seed: u64, index: u32) -> Result<Item, Str
     let n = q.options.ids.len();
     let key = match &q.answer {
         Answer::Choice(i) => usize::from(*i),
-        Answer::Taps { .. } => 0,
+        Answer::Taps { .. } | Answer::Value { .. } => 0,
     };
     let mut states = Vec::with_capacity(n);
     let mut cues = Vec::with_capacity(n);
@@ -261,6 +261,10 @@ fn music_item(game: Music, level: u8, seed: u64, index: u32) -> Result<Item, Str
              (`ladder::with_answer`'s identity contract)",
             game.title()
         ));
+    }
+    // A value question has no option to render: its one clip is the item's sound (the items golden pins it).
+    if matches!(q.answer, Answer::Value { .. }) {
+        states.push(eq.clips[0].clone());
     }
     Ok(Item {
         game: game.id(),
