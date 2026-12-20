@@ -10,14 +10,15 @@ exit: 3
   ],
   "error": "unknown_topic",
   "exit": 3,
-  "hint": "topics are main, expect, ops, descriptors, duel, listen",
+  "hint": "topics are main, expect, ops, descriptors, duel, listen, ear",
   "known": [
     "main",
     "expect",
     "ops",
     "descriptors",
     "duel",
-    "listen"
+    "listen",
+    "ear"
   ],
   "message": "no guide topic 'op'",
   "schema": "enth.error/1"

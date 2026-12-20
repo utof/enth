@@ -1,0 +1,20 @@
+schema = "enth.agent-eval-ear/1"
+id = "ear-spot-fine"
+added = "2026-12-05"
+difficulty = 4
+tags = ["ear", "spot", "listen", "fine"]
+brief = """
+Play a set of {title}: game `{game}`, level {level}, seed {seed}, {count} questions. Write its clips as WAV files, listen to each with `enth describe`, then check your answers once: the first check of the set is the one that counts. Pass it.
+
+Answer keys: `right`, how many answers the check found right; `percent`, its percentage; `passed`, whether it passed (true or false)."""
+needs = ["ear start --game --level --seed --count --out", "ear check --answers", "describe"]
+answer = ["right", "percent", "passed"]
+judge = ["first_check_passes", "result_read"]
+rationale = "Spot the change at level 4: five options and a 4-JND step. The same flow as ear-spot; what changes is how fine the difference is and how many knobs it could be."
+budget = { calls = 40, turns = 80, usd = 1.0 }
+
+[set]
+game = "spot"
+level = 4
+seed = 9
+count = 8

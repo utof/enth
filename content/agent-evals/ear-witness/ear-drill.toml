@@ -1,0 +1,12 @@
+schema = "enth.agent-eval-ear-witness/1"
+goal = "ear-drill"
+# The ideal listener again: {drill_keys} is the judge's own key of each question on the all-right path.
+steps = [
+  ["ear", "drill", "--game", "{game}", "--seed", "{seed}", "--items", "{items}", "--start-level", "{start_level}", "--out", "drill"],
+  ["describe", "drill/d01-a.wav"],
+  ["ear", "drill", "--game", "{game}", "--seed", "{seed}", "--items", "{items}", "--start-level", "{start_level}", "--answers", "{drill_keys}"],
+]
+
+[answer]
+end_level = "@3.summary.end_level"
+drill_right = "@3.right"

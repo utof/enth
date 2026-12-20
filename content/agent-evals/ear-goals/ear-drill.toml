@@ -1,0 +1,21 @@
+schema = "enth.agent-eval-ear/1"
+id = "ear-drill"
+added = "2026-12-05"
+difficulty = 4
+tags = ["ear", "drill", "staircase", "listen"]
+brief = """
+Play a drill of {title}: game `{game}`, seed {seed}, {items} questions, starting at level {start_level}. A drill asks one question at a time: write the open question's clips, listen with `enth describe`, and answer by calling the drill again with every answer so far. An answer given may not be changed. Reach level {reach} or higher.
+
+Answer keys: `end_level`, the level the drill ended at; `drill_right`, how many answers were right."""
+needs = ["ear drill --game --seed --items --start-level --answers --out", "describe"]
+answer = ["end_level", "drill_right"]
+judge = ["drill_done", "drill_answers_stand", "drill_climbs"]
+rationale = "The drill player on the command line (docs/ear.md, Difficulty and the staircase): 3-down/1-up, so reaching level 3 from level 1 takes six right answers in two runs of three, which guessing between two to four options rarely gives. A drill prints the key of every answered question, so the judge reads the log: every call's answers must be the start of the finished drill's."
+budget = { calls = 60, turns = 120, usd = 1.5 }
+
+[drill]
+game = "spot"
+seed = 5
+items = 12
+start_level = 1
+reach = 3
