@@ -66,8 +66,9 @@ pub fn bundled_dir() -> Result<PathBuf, String> {
 }
 
 /// `cargo xtask install [<pkg> | --package <pkg>]... [--release] [...]`: bundle, then copy the `.clap` file to
-/// `~/.clap` and the `.vst3` bundle to `~/.vst3`. `ENTH_CLAP_DIR` and `ENTH_VST3_DIR` override
-/// the destinations (for tests; hosts only look in the defaults).
+/// the host's standard CLAP folder and the `.vst3` bundle to its standard VST3 folder (`~/.clap` and `~/.vst3`;
+/// on macOS `~/Library/Audio/Plug-Ins/CLAP` and `~/Library/Audio/Plug-Ins/VST3`, where hosts look there).
+/// `ENTH_CLAP_DIR` and `ENTH_VST3_DIR` override the destinations (for tests; hosts only look in the defaults).
 pub fn install(args: &[String]) -> Result<(), String> {
     let (packages, _) = packages_and_options(args)?;
     bundle(args)?;
@@ -83,8 +84,20 @@ pub fn install(args: &[String]) -> Result<(), String> {
     for package in &packages {
         let mut installed = 0;
         for (extension, dir) in [
-            ("clap", destination("ENTH_CLAP_DIR", ".clap")?),
-            ("vst3", destination("ENTH_VST3_DIR", ".vst3")?),
+            (
+                "clap",
+                destination(
+                    "ENTH_CLAP_DIR",
+                    default_dir(cfg!(target_os = "macos"), "clap"),
+                )?,
+            ),
+            (
+                "vst3",
+                destination(
+                    "ENTH_VST3_DIR",
+                    default_dir(cfg!(target_os = "macos"), "vst3"),
+                )?,
+            ),
         ] {
             let source = bundled.join(format!("{package}.{extension}"));
             if !source.exists() {
@@ -104,6 +117,16 @@ pub fn install(args: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The default install folder under the home directory for a plug-in format (`"clap"` or `"vst3"`).
+fn default_dir(macos: bool, format: &str) -> &'static str {
+    match (macos, format) {
+        (true, "clap") => "Library/Audio/Plug-Ins/CLAP",
+        (true, _) => "Library/Audio/Plug-Ins/VST3",
+        (false, "clap") => ".clap",
+        (false, _) => ".vst3",
+    }
 }
 
 /// Copies a file or directory tree to `target`, replacing whatever is there.
@@ -172,5 +195,13 @@ mod tests {
         assert!(!universal);
         assert_eq!(rest, args);
         assert_eq!(bundle_command(universal), "bundle");
+    }
+
+    #[test]
+    fn install_folders_follow_the_platform() {
+        assert_eq!(default_dir(false, "clap"), ".clap");
+        assert_eq!(default_dir(false, "vst3"), ".vst3");
+        assert_eq!(default_dir(true, "clap"), "Library/Audio/Plug-Ins/CLAP");
+        assert_eq!(default_dir(true, "vst3"), "Library/Audio/Plug-Ins/VST3");
     }
 }

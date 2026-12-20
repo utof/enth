@@ -23,10 +23,11 @@
 //!
 //! **The drop's position.** During an OS drag the window gets no cursor moves (on X11 the drag's source holds the
 //! pointer), so egui knows the pointer only if the integration says where the drag is. egui-baseview's patch 14 does on
-//! X11 and Windows: the drag's position is egui's pointer while the files hover and in the frame of the drop, and a
-//! drag that leaves takes it away, so [`target`] lights the area under the file and the drop lands there. Where a drop
-//! still comes with no position (macOS, where patch 14 forwards none) it waits up to [`WAIT_S`] for the pointer's first
-//! position (the window's next cursor move), then is let go with [`LOST`] on the status line.
+//! X11, Windows and macOS (there with baseview's patch 15, which converts the drag's point into the view): the drag's
+//! position is egui's pointer while the files hover and in the frame of the drop, and a drag that leaves takes it away,
+//! so [`target`] lights the area under the file and the drop lands there. Where a drop still comes with no position
+//! (the dev window: eframe's egui-winit forwards none) it waits up to [`WAIT_S`] for the pointer's first position (the
+//! window's next cursor move), then is let go with [`LOST`] on the status line.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -531,7 +532,7 @@ pub(crate) fn target(
             out.hovered = Some(Hovered {
                 path: view.title.clone(),
                 value: what(target).to_owned(),
-                modulation: format!("Drop to {}", what(target).to_lowercase()),
+                modulation: format!("Drop to {}", lower_first(what(target))),
             });
         } else {
             painter.rect_stroke(
@@ -631,6 +632,16 @@ pub fn what(target: Target) -> &'static str {
     }
 }
 
+/// `text` with only its first letter in lower case ("Measure profile A …" becomes "measure profile A …": the
+/// profile letter keeps its case, which a whole-string `to_lowercase` lost).
+fn lower_first(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 /// The reading line a card shows while its job runs: "Reading piano.wav…".
 pub fn reading_text(file: &str) -> String {
     format!("Reading {file}{}", crate::theme::glyph::MENU)
@@ -684,4 +695,23 @@ pub(crate) fn refusal(
                 .to_owned(),
         )
     })
+}
+
+#[cfg(test)]
+mod lower_first_tests {
+    use super::*;
+
+    #[test]
+    fn the_status_line_keeps_the_profile_letter() {
+        assert_eq!(
+            lower_first(what(Target::Profile(false))),
+            "measure profile A from this sound"
+        );
+        assert_eq!(
+            lower_first(what(Target::Profile(true))),
+            "measure profile B from this sound"
+        );
+        assert_eq!(lower_first(what(Target::Sound)), "store this sound");
+        assert_eq!(lower_first(""), "");
+    }
 }

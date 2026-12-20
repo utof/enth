@@ -1,10 +1,11 @@
 //! Sound files dropped on cards (lane UIC, `editor::sounds`): through the real editor and session, with egui's input
-//! frame by frame as egui-baseview hands an X11 or a Windows drag over (fork patches 11 and 14: the hovered files, and
-//! the pointer at the drag's position; [`enter`], [`drag_to`], [`release`], [`leave`]). The areas under a hovering file
-//! light up and the status line says what a drop does; a drop on an `attack` or a `grain` stores the sound as `enth
-//! asset add PATCH FILE --to <module>` stores it (the same patch bytes), in one undo step; a second drop replaces it;
-//! "Remove sound" takes it away; the errors are the CLI's lines; a lesson's lock refuses a drop; a drop elsewhere does
-//! nothing. A host that gives no position (macOS, where patch 14 forwards none) has its own test, the fallback's.
+//! frame by frame as egui-baseview hands a drag over on X11, Windows and macOS (fork patches 11, 14 and 15: the hovered
+//! files, and the pointer at the drag's position; [`enter`], [`drag_to`], [`release`], [`leave`]). The areas under a
+//! hovering file light up and the status line says what a drop does; a drop on an `attack` or a `grain` stores the
+//! sound as `enth asset add PATCH FILE --to <module>` stores it (the same patch bytes), in one undo step; a second drop
+//! replaces it; "Remove sound" takes it away; the errors are the CLI's lines; a lesson's lock refuses a drop; a drop
+//! elsewhere does nothing. A window that gives no position (the dev window: eframe's egui-winit forwards none) has its
+//! own test, the fallback's.
 //! The sounds are synthesised here and written to Cargo's scratch folder (no recording is committed). The reader is
 //! synchronous ([`ReadNow`]): the plugin's runs the same `enth_import::run` on its own thread.
 #![allow(
@@ -619,8 +620,8 @@ fn a_hovering_file_lights_the_area_under_it_and_lands_where_it_is_released() {
     );
 }
 
-/// The fallback, for a host that hands over a drop with no position (macOS, where fork patch 14 forwards none): the drop
-/// waits for the pointer's first position, then is let go.
+/// The fallback, for a window that hands over a drop with no position (the dev window: eframe's egui-winit forwards
+/// none): the drop waits for the pointer's first position, then is let go.
 #[test]
 fn a_drop_without_a_pointer_position_waits_for_one_then_is_let_go() {
     let dir = scratch("no_position");
