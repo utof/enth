@@ -1,0 +1,26 @@
+description = "Lane AUT: the slot twin of `reverb-params`, which CLI = plugin cannot play (it automates an engine address). The same patch with `reverb1.room` to slot 1, `reverb1.decay` to slot 2, `reverb1.wet` to slot 3, `reverb1.detune` to slot 4, `reverb1.early` to slot 5 (`slots`), the same notes and the same automation; the plugin plays it as the host's moves of those slots (`[automation]` in `crates/enth-plugin/tests/cli-equal.profile.toml`, whose normalised values give these plain values exactly; xtask's host_render test checks both files against `reverb-params`). No host value gives every original value exactly, so the twin automates to the nearest plain value a slot reaches: reverb1.decay at 1.2 s is 1499.9999 (the original's 1500.0); reverb1.wet at 1.5011 s is -2.9999993 (the original's -3.0). What the automation exercises is in `reverb-params`'s description."
+sample_rate = 48000
+seconds = 3.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 52, velocity = 0.9, on_s = 0.0, off_s = 0.45 },
+    { key = 59, velocity = 0.9, on_s = 0.0137, off_s = 0.45 },
+]
+automation = [
+    { time_s = 0.7003, addr = "reverb1.room", value = 60.0 },
+    { time_s = 1.2, addr = "reverb1.decay", value = 1499.9999 },
+    { time_s = 1.5011, addr = "reverb1.wet", value = -2.9999993 },
+    { time_s = 1.7, addr = "reverb1.detune", value = 3.0 },
+    { time_s = 1.9, addr = "reverb1.early", value = 200.0 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.1.0"
+voice = { amp_env = "env1" }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]
+fx = [{ id = "reverb1", kind = "reverb", params = { dry = -3, wet = -9, room = 150, decay = 6000, early = 80, detune = 12, low_cut = 200, high_cut = 5000, low_damp = 3, high_damp = 5 } }]
+slots = { 1 = "reverb1.room", 2 = "reverb1.decay", 3 = "reverb1.wet", 4 = "reverb1.detune", 5 = "reverb1.early" }
