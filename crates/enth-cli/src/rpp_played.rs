@@ -22,11 +22,20 @@
 //!   offset, rate, baseline, amplitude, loop and mute (not whether it is selected), and its pool's points; REAPER's
 //!   parameter modulation (`<PROGRAMENV`) and MIDI learn (`PARMLEARN`) on the instance's parameters; and everything
 //!   before the instance in its chain (a MIDI effect: its plugin, state, bypass, envelopes and modulation), not the
-//!   lines that only place or show a window. A project with none of these keeps the fingerprint it had.
+//!   lines that only place or show a window. A project with none of these hashes the text scheme 1 hashed.
 //!
 //! **What does not:** audio items, the instance's patch (its own fingerprint), the instance's own bypass and MIDI
 //! settings (`enth rpp check` compares those itself), the effects and envelopes of other tracks (the FX of a track that
 //! sends MIDI to the instance included), MIDI that reaches the instance by other routes (a folder, a hardware loop). A take-FX, input-FX or master-FX instance has no track MIDI here: only its envelopes and the tempo count.
+//!
+//! **Schemes** (review 8, F3, 2026-12-20). What counts has changed, and a record is checked against what it
+//! fingerprinted, never against more ([`Scheme`]): scheme 1 is lane ENV's (`enth.rpp-audition/3` records), scheme 2
+//! adds lane FXE's inputs (`/4` records), each written `fnv1a64:` and 16 hex digits, the record's version telling them
+//! apart. From review 8 on the fingerprint names its scheme (`played2:` and the 16 hex digits), so the next change of
+//! what counts is a new scheme and a new name, and a build that does not know a record's scheme says so instead of
+//! calling its clips stale (`enth rpp check`: `played` unchecked). Before, FXE's inputs (and its tempo point text,
+//! `PT 2 100 1 0 1` read `PT 2 100 1` where ENV read `PT 2 100 1 0`) were compared with `/3` records that never had
+//! them, so every clip of a project with a tempo change or a MIDI effect before the instance read stale.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -34,10 +43,56 @@ use std::fmt::Write as _;
 use crate::rpp::{self, Instance};
 use crate::rpp_env;
 
+/// What a `played` fingerprint hashes (review 8, F3; the [module docs](self)): one per change of what counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Scheme {
+    /// Lane ENV's (2026-12-15; `enth.rpp-audition/3` records, `fnv1a64:`): the instance's envelopes (each point's
+    /// time, value, shape and fourth token), the MIDI items of an unpooled source, the sends and mutes, the tempo
+    /// (`TEMPO`, and the first five tokens of the tempo envelope's `ACT` and `PT` lines).
+    Env,
+    /// Lane FXE's (2026-12-19): scheme 1 and a point's bezier tension, pooled MIDI with its pool's events, the tempo
+    /// points' flags and tension (their selection left out), automation items, parameter modulation, MIDI learn and
+    /// the FX before the instance. `enth.rpp-audition/4` records before review 8 wrote it `fnv1a64:`, since then
+    /// `played2:`.
+    Fxe,
+}
+
+impl Scheme {
+    /// What `enth rpp audition` records now.
+    pub const CURRENT: Scheme = Scheme::Fxe;
+
+    /// The prefix that names it in a fingerprint (scheme 1 has none of its own: `fnv1a64:`).
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Scheme::Env => "fnv1a64:",
+            Scheme::Fxe => "played2:",
+        }
+    }
+
+    /// The scheme of a recorded fingerprint: by its name (`played2:`), else, for `fnv1a64:`, by the record's version
+    /// (`schema`: `enth.rpp-audition/3` scheme 1, `/4` scheme 2). `None`: a name this build does not know (a newer
+    /// enth's), or no fingerprint it can read.
+    pub fn of_record(schema: &str, fingerprint: &str) -> Option<Scheme> {
+        let hex = |rest: &str| rest.len() == 16 && rest.bytes().all(|b| b.is_ascii_hexdigit());
+        if let Some(rest) = fingerprint.strip_prefix("fnv1a64:") {
+            return match schema {
+                _ if !hex(rest) => None,
+                "enth.rpp-audition/3" => Some(Scheme::Env),
+                "enth.rpp-audition/4" => Some(Scheme::Fxe),
+                _ => None,
+            };
+        }
+        // The named schemes (scheme 1 never had a name of its own).
+        [Scheme::Fxe]
+            .into_iter()
+            .find(|s| fingerprint.strip_prefix(s.prefix()).is_some_and(hex))
+    }
+}
+
 /// The fingerprint and what it covered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Played {
-    /// `fnv1a64:` of the canonical text below.
+    /// The scheme's prefix ([`Scheme::prefix`]) and FNV-1a 64 of the canonical text below, 16 hex digits.
     pub fingerprint: String,
     /// The instance's envelopes counted, and their points.
     pub envelopes: usize,
@@ -242,6 +297,7 @@ fn item(
     from: f64,
     to: f64,
     pools: &BTreeMap<String, String>,
+    scheme: Scheme,
 ) -> Option<String> {
     let mut out = String::new();
     let (mut pos, mut len) = (0.0, 0.0);
@@ -263,9 +319,11 @@ fn item(
     if pos >= to || pos + len <= from {
         return None;
     }
+    // Scheme 1 read unpooled sources only.
     let sources: Vec<(Block, &str)> = children(ls, Some(b), "SOURCE")
         .into_iter()
         .filter_map(|s| source_kind(ls, s).map(|k| (s, k)))
+        .filter(|(_, k)| scheme >= Scheme::Fxe || *k == "MIDI")
         .collect();
     if sources.is_empty() {
         return None;
@@ -475,7 +533,7 @@ fn nonzero<'a>(token: Option<&&'a str>) -> Option<&'a str> {
 /// flags tension …]` (SWS's `BR_EnvelopePoint::ReadLine`; the `ReaTeam/Doc` state chunk notes): the time signature counts when
 /// one is set, the flags (set tempo, partial measure, metronome) and the bezier tension when not 0; whether the point
 /// is selected does not (REAPER writes a selected point's `0 1` after its shape). A point with none of them counts as
-/// its first four tokens, as before.
+/// its first four tokens. (Scheme 2's text: scheme 1 kept the first five tokens verbatim, [`Scheme::Env`].)
 fn tempo_point(line: &str) -> String {
     let w: Vec<&str> = line.split_whitespace().collect();
     let mut out = w[..w.len().min(4)].join(" ");
@@ -491,8 +549,37 @@ fn tempo_point(line: &str) -> String {
     out
 }
 
-/// What `text` (the project [`rpp::instances`] read `inst` from) plays `inst` over `[from, to]` (project seconds).
+/// What `text` (the project [`rpp::instances`] read `inst` from) plays `inst` over `[from, to]` (project seconds), as
+/// `enth rpp audition` records it now ([`Scheme::CURRENT`]).
 pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
+    played_in(text, inst, from, to, Scheme::CURRENT)
+}
+
+/// [`played`] again for a record that holds `recorded` (its `played.fingerprint`) and has the version `schema`: in
+/// the record's own scheme, spelled as the record spells it, so the two compare. `None` when this build does not know
+/// the record's scheme ([`Scheme::of_record`]).
+pub fn played_as_recorded(
+    text: &str,
+    inst: &Instance,
+    from: f64,
+    to: f64,
+    schema: &str,
+    recorded: &str,
+) -> Option<Played> {
+    let scheme = Scheme::of_record(schema, recorded)?;
+    let mut p = played_in(text, inst, from, to, scheme);
+    if let (Some(hex), true) = (
+        p.fingerprint.strip_prefix(scheme.prefix()),
+        recorded.starts_with("fnv1a64:"),
+    ) {
+        p.fingerprint = format!("fnv1a64:{hex}");
+    }
+    Some(p)
+}
+
+/// [`played`] in `scheme`.
+pub fn played_in(text: &str, inst: &Instance, from: f64, to: f64, scheme: Scheme) -> Played {
+    let new = scheme >= Scheme::Fxe;
     let ls = rpp::lines(text);
     let mut canon = String::new();
     let mut points = 0;
@@ -500,7 +587,11 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
     // The instance's envelopes: the PT tokens (time, value, shape, sig; tension) of the points that matter.
     let envs = rpp_env::envelopes(text, inst);
     let root = children(&ls, None, "REAPER_PROJECT").first().copied();
-    let ai_pools = automation_pools(&ls, root);
+    let ai_pools = if new {
+        automation_pools(&ls, root)
+    } else {
+        BTreeMap::new()
+    };
     for e in &envs {
         if !e.active {
             let _ = writeln!(canon, "env {} inactive", e.ident);
@@ -524,7 +615,7 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
                     w.get(3).unwrap_or(&"0")
                 );
                 // A2 (fourth review): the bezier tension, when there is one.
-                if let Some(tension) = nonzero(w.get(6)) {
+                if let Some(tension) = nonzero(w.get(6)).filter(|_| new) {
                     let _ = write!(canon, " {tension}");
                 }
                 canon.push('\n');
@@ -532,13 +623,15 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
             }
         }
         // A4 (fourth review): where each automation item sits and plays, and what its pool holds.
-        if e.automation_items > 0 {
+        if new && e.automation_items > 0 {
             automation_items(&mut canon, &ls, e, &ai_pools);
         }
     }
     // A4: REAPER's parameter modulation and MIDI learn on the instance's parameters, and the FX before it.
-    modulation(&mut canon, &ls, inst);
-    fx_before(&mut canon, &ls, inst);
+    if new {
+        modulation(&mut canon, &ls, inst);
+        fx_before(&mut canon, &ls, inst);
+    }
 
     // The tempo.
     if let Some(r) = root {
@@ -550,7 +643,9 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
         }
         for t in children(&ls, Some(r), "TEMPOENVEX") {
             for (_, line) in own_lines(&ls, t) {
-                if line.starts_with("ACT ") {
+                // Scheme 1 kept the first five tokens of a point too (its selection among them when it has no time
+                // signature: `PT 2 100 1 0 1` read `PT 2 100 1 0`).
+                if line.starts_with("ACT ") || (!new && line.starts_with("PT ")) {
                     let w: Vec<&str> = line.split_whitespace().take(5).collect();
                     canon.push_str(&w.join(" "));
                     canon.push('\n');
@@ -571,7 +666,7 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
     if inst.chain == "track"
         && let Some(own) = inst.track_index.checked_sub(1).and_then(|i| all.get(i))
     {
-        let pools = pools(&ls);
+        let pools = if new { pools(&ls) } else { BTreeMap::new() };
         let mut feed = vec![inst.track_index];
         for (_, line) in own_lines(&ls, *own) {
             if line.starts_with("AUXRECV ") {
@@ -604,7 +699,7 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
                 }
             }
             for i in children(&ls, Some(*b), "ITEM") {
-                if let Some(text) = item(&ls, i, from, to, &pools) {
+                if let Some(text) = item(&ls, i, from, to, &pools, scheme) {
                     canon.push_str(&text);
                     items += 1;
                 }
@@ -612,7 +707,11 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
         }
     }
     Played {
-        fingerprint: rpp::fnv1a64(&canon),
+        fingerprint: format!(
+            "{}{:016x}",
+            scheme.prefix(),
+            rpp::fnv1a64_of(canon.as_bytes())
+        ),
         envelopes: envs.len(),
         points,
         items,
@@ -641,7 +740,7 @@ mod tests {
     #[test]
     fn it_counts_the_envelopes_the_midi_and_the_tempo_of_the_window() {
         let p = bass_played(SONG);
-        assert!(p.fingerprint.starts_with("fnv1a64:"));
+        assert!(p.fingerprint.starts_with("played2:"));
         assert_eq!(
             (p.envelopes, p.points, p.items, p.tracks.clone()),
             (2, 7, 1, vec![1, 2])
@@ -679,12 +778,19 @@ mod tests {
         ));
     }
 
-    /// The saved fixture's fingerprint, as every enth before lane FXE computed it: a project that has none of what
-    /// lane FXE added (pooled MIDI, bezier tension, automation items, parameter modulation, FX before the instance)
-    /// keeps it, so an audition recorded before stays fresh.
+    /// The saved fixture's fingerprint, as every enth before lane FXE computed it (scheme 1), and lane FXE's scheme 2
+    /// of it: the fixture has none of what lane FXE added (pooled MIDI, bezier tension, tempo points, automation
+    /// items, parameter modulation, FX before the instance), so the two hash one text.
     #[test]
-    fn a_project_without_the_new_inputs_keeps_its_fingerprint() {
-        assert_eq!(bass_played(SONG).fingerprint, PINNED);
+    fn a_project_without_the_new_inputs_hashes_one_text_in_both_schemes() {
+        assert_eq!(
+            bass_played_in(SONG, 0.5, 7.5, Scheme::Env).fingerprint,
+            PINNED
+        );
+        assert_eq!(
+            bass_played(SONG).fingerprint,
+            PINNED.replace("fnv1a64:", "played2:")
+        );
     }
 
     /// A1 (fourth review, 2026-12-15): a pooled MIDI item (`<SOURCE MIDIPOOL`, REAPER's ghost copies) counts like any
@@ -903,6 +1009,126 @@ mod tests {
         assert_ne!(
             played(&moved, bass2, 2.5, 7.0).fingerprint,
             played(SONG, bass, 2.5, 7.0).fingerprint
+        );
+    }
+
+    /// The project with two tempo points of the kinds the review named: a selected change (`PT 2 100 1 0 1`) and a
+    /// time-signature marker with its flags (`PT 0 120 1 262148 0 1`).
+    fn with_tempo_points() -> String {
+        let t = SONG.replace(
+            "    DEFSHAPE 1 -1 -1\r\n  >\r\n  RULERHEIGHT",
+            "    DEFSHAPE 1 -1 -1\r\n    PT 0 120 1 262148 0 1\r\n    PT 2 100 1 0 1\r\n  >\r\n  RULERHEIGHT",
+        );
+        assert_ne!(t, SONG);
+        t
+    }
+
+    fn bass_played_in(text: &str, from: f64, to: f64, scheme: Scheme) -> Played {
+        let insts = rpp::instances(text).unwrap();
+        let bass = insts
+            .iter()
+            .find(|i| i.fx_guid.as_deref() == Some(BASS))
+            .unwrap();
+        played_in(text, bass, from, to, scheme)
+    }
+
+    /// Review 8, F3: scheme 1 hashes what lane ENV's code hashed, tempo points included. The pinned value is what
+    /// that code (`rpp_played.rs` at 6c2525ce^) gave for the fixture with two tempo points; while fixing F3, scheme 1
+    /// gave that code's fingerprint, counts and tracks for eight projects (these points, a selected one, a bezier
+    /// tension, a pooled item, an FX before the instance, an automation item, parameter modulation) over four windows
+    /// each. Scheme 2's is lane FXE's value (review 8 recorded it as `fnv1a64:43ee3e76c7e37826`).
+    #[test]
+    fn scheme_1_hashes_tempo_points_as_lane_env_did() {
+        let tempo = with_tempo_points();
+        assert_eq!(
+            bass_played_in(&tempo, 0.5, 7.5, Scheme::Env).fingerprint,
+            "fnv1a64:3bb55ff53020053e"
+        );
+        assert_eq!(
+            bass_played_in(&tempo, 0.5, 7.5, Scheme::Fxe).fingerprint,
+            "played2:43ee3e76c7e37826"
+        );
+        // What lane FXE added does not count in scheme 1: an FX before the instance, a point's tension.
+        let at = "      BYPASS 0 0 0\r\n      <CLAP \"CLAPi: enth (enth)\" dev.enth.synth \"\"\r\n";
+        let first = SONG.find(at).unwrap();
+        let before = format!(
+            "{}      BYPASS 0 0 0\r\n      <JS \"midi/midi_transpose\" \"\"\r\n        12 0 - - - - - - - - - - - - - - - -\r\n      >\r\n{}",
+            &SONG[..first],
+            &SONG[first..]
+        );
+        let tension = SONG.replace("PT 4 0.7 0\r\n", "PT 4 0.7 0 0 0 0 0.3\r\n");
+        for text in [before, tension] {
+            assert_eq!(
+                bass_played_in(&text, 0.5, 7.5, Scheme::Env).fingerprint,
+                PINNED
+            );
+            assert_ne!(
+                bass_played_in(&text, 0.5, 7.5, Scheme::Fxe).fingerprint,
+                bass_played(SONG).fingerprint
+            );
+        }
+    }
+
+    /// A record is checked in its own scheme, spelled as it spells it.
+    #[test]
+    fn a_record_is_played_again_in_its_own_scheme() {
+        let tempo = with_tempo_points();
+        let insts = rpp::instances(&tempo).unwrap();
+        let bass = insts
+            .iter()
+            .find(|i| i.fx_guid.as_deref() == Some(BASS))
+            .unwrap();
+        let again = |schema: &str, recorded: &str| {
+            played_as_recorded(&tempo, bass, 0.5, 7.5, schema, recorded).map(|p| p.fingerprint)
+        };
+        let any = "fnv1a64:0000000000000000";
+        assert_eq!(
+            again("enth.rpp-audition/3", any).as_deref(),
+            Some("fnv1a64:3bb55ff53020053e")
+        );
+        assert_eq!(
+            again("enth.rpp-audition/4", any).as_deref(),
+            Some("fnv1a64:43ee3e76c7e37826"),
+            "a /4 record before review 8: scheme 2, unnamed"
+        );
+        assert_eq!(
+            again("enth.rpp-audition/4", "played2:0000000000000000").as_deref(),
+            Some("played2:43ee3e76c7e37826")
+        );
+        assert_eq!(
+            again("enth.rpp-audition/4", "played9:0000000000000000"),
+            None
+        );
+    }
+
+    /// Review 8, F3: the scheme of a recorded fingerprint, by its name or, for `fnv1a64:`, by the record's version.
+    #[test]
+    fn a_records_scheme_is_its_name_or_its_version() {
+        let hex = "3e393484875960c5";
+        let of = Scheme::of_record;
+        assert_eq!(
+            of("enth.rpp-audition/3", &format!("fnv1a64:{hex}")),
+            Some(Scheme::Env)
+        );
+        assert_eq!(
+            of("enth.rpp-audition/4", &format!("fnv1a64:{hex}")),
+            Some(Scheme::Fxe)
+        );
+        assert_eq!(
+            of("enth.rpp-audition/4", &format!("played2:{hex}")),
+            Some(Scheme::Fxe)
+        );
+        assert_eq!(
+            of("enth.rpp-audition/4", &format!("played9:{hex}")),
+            None,
+            "a newer enth's"
+        );
+        assert_eq!(of("enth.rpp-audition/4", "played2:xyz"), None);
+        assert_eq!(of("enth.rpp-audition/5", &format!("fnv1a64:{hex}")), None);
+        assert!(
+            played(SONG, &rpp::instances(SONG).unwrap()[0], 0.0, 1.0)
+                .fingerprint
+                .starts_with("played2:")
         );
     }
 }

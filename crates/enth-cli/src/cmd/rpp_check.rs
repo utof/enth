@@ -18,12 +18,14 @@
 //! - `performance_changed`: the performance given now (`--performance`) has another fingerprint than the one recorded,
 //!   or the saved project plays the instance something else over the window than at the audition (lane ENV: the
 //!   record's `played`, computed again by `crate::rpp_played`: its envelopes there and their automation items, the
-//!   modulation of its parameters and the FX before it (lane FXE), the MIDI reaching it, the tempo).
+//!   modulation of its parameters and the FX before it (lane FXE), the MIDI reaching it, the tempo; in the record's
+//!   own scheme, review 8 F3, so a record is never stale for what it did not fingerprint).
 //! - `span_changed`: that performance covers another span than the clips.
 //! - `instance_missing`: the project no longer holds the instance.
 //!
 //! What cannot be checked is said per clip (`unchecked`): the performance, when the audition recorded none or none is
-//! given now; the span, for a performance file (it has none); `played`, for a version 2 record or with `--exchange`;
+//! given now; the span, for a performance file (it has none); `played`, for a version 2 record, with `--exchange`, or
+//! for a fingerprint of a scheme this build does not know (a newer enth's);
 //! `instance` (bypass and MIDI settings) with `--exchange`; `midi`, for a record before `enth.rpp-audition/4` (it did
 //! not record them). Everything else about the project (other tracks, their effects, the master) is not compared: a
 //! `mix` clip can be out of date for reasons this does not see.
@@ -145,9 +147,17 @@ fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
             }),
         },
         driven: found.map(|i| i.driven.clone()).unwrap_or_default(),
-        played: a.played.as_ref().zip(found).map(|(was, i)| {
-            let now = rpp_played::played(&p.text, i, was.from_s, was.to_s);
-            PlayedOut {
+        // In the record's own scheme (review 8, F3): `None` when this build does not know it.
+        played: a.played.as_ref().zip(found).and_then(|(was, i)| {
+            let now = rpp_played::played_as_recorded(
+                &p.text,
+                i,
+                was.from_s,
+                was.to_s,
+                &a.schema,
+                &was.fingerprint,
+            )?;
+            Some(PlayedOut {
                 from_s: was.from_s,
                 to_s: was.to_s,
                 fingerprint: now.fingerprint,
@@ -155,7 +165,7 @@ fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
                 points: now.points,
                 items: now.items,
                 tracks: now.tracks,
-            }
+            })
         }),
         not_loaded: None,
         flag: found.and_then(|i| i.patch_unloaded.clone()),
@@ -314,6 +324,9 @@ struct Playing<'a> {
     given_now: bool,
     /// What the saved project plays the instance changed (`None`: not compared).
     played_changed: Option<bool>,
+    /// The record's `played` fingerprint when its scheme is one this build does not know (review 8, F3: a newer
+    /// enth's), so it was not compared.
+    unknown_scheme: Option<&'a str>,
 }
 
 /// The notes about the playing (lane FIX, 2026-12-15): one true statement per case. The playing is checked from the
@@ -344,8 +357,14 @@ fn playing_notes(p: &Playing<'_>) -> Vec<String> {
     if p.instance_gone {
         return notes;
     }
+    let unknown;
     let why = if p.exchange {
         "with --exchange what the saved project plays is not compared (the patch comes from the running REAPER, the project from its last save)"
+    } else if let Some(fp) = p.unknown_scheme {
+        unknown = format!(
+            "the audition's played fingerprint ({fp}) is of a scheme this enth does not know (a newer enth recorded it), so what the project plays is not compared"
+        );
+        &unknown
     } else {
         "the audition recorded nothing of what the project plays (an enth.rpp-audition/2 record)"
     };
@@ -515,6 +534,11 @@ pub fn run(args: &Args) -> Res {
         instance_gone: now.out.fingerprint.is_none(),
         given_now: performance_now.is_some(),
         played_changed,
+        unknown_scheme: a
+            .played
+            .as_ref()
+            .map(|p| p.fingerprint.as_str())
+            .filter(|fp| rpp_played::Scheme::of_record(&a.schema, fp).is_none()),
     }));
     let span_changed = performance_now
         .as_ref()

@@ -175,7 +175,9 @@ pub struct PlayedOut {
     pub from_s: f64,
     /// Its end.
     pub to_s: f64,
-    /// `fnv1a64:` of what plays there: the instance's envelopes (identifier, active, range, automation items, and the
+    /// The scheme's name and FNV-1a 64 of what plays there, 16 hex digits (review 8, F3, 2026-12-20: `played2:` for
+    /// scheme 2; records before wrote `fnv1a64:`, scheme 1 in a version 3 record, scheme 2 in a version 4 one; `enth
+    /// rpp check` computes it again in the record's own scheme): the instance's envelopes (identifier, active, range, automation items, and the
     /// points that set its values in the window: the last before it, those inside, the first after, with their bezier
     /// tension; not their selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,
     /// length, loop, mute, offset, rate, takes, events, a pooled item's with its pool's; not selection, editor views or
