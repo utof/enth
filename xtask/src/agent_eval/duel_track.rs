@@ -174,7 +174,7 @@ impl DuelSet {
     }
 }
 
-fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
+pub(super) fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -323,7 +323,7 @@ pub struct Call {
 }
 
 /// Run the real `enth` in `cwd`: its exit code and its stdout parsed as JSON (`Null` when it is not).
-fn enth(bin: &Path, cwd: &Path, args: &[&str]) -> Result<(i32, Value), String> {
+pub(super) fn enth(bin: &Path, cwd: &Path, args: &[&str]) -> Result<(i32, Value), String> {
     let out = Command::new(bin)
         .current_dir(cwd)
         .args(args)
@@ -336,7 +336,7 @@ fn enth(bin: &Path, cwd: &Path, args: &[&str]) -> Result<(i32, Value), String> {
 }
 
 /// `enth` that must exit 0, for the harness's own calls.
-fn enth_ok(bin: &Path, cwd: &Path, args: &[&str]) -> Result<Value, String> {
+pub(super) fn enth_ok(bin: &Path, cwd: &Path, args: &[&str]) -> Result<Value, String> {
     let (code, v) = enth(bin, cwd, args)?;
     if code == 0 {
         Ok(v)
@@ -366,7 +366,7 @@ struct Help {
     guide_duel: String,
 }
 
-fn help_text(bin: &Path, cwd: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) fn help_text(bin: &Path, cwd: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new(bin)
         .current_dir(cwd)
         .args(args)
@@ -675,7 +675,7 @@ pub fn sealed_until_submit(calls: &[Call]) -> Result<(), String> {
 }
 
 /// A path the answer names, inside the trial's directory.
-fn inside(work: &Path, answer: &Value, key: &str) -> Result<PathBuf, String> {
+pub(super) fn inside(work: &Path, answer: &Value, key: &str) -> Result<PathBuf, String> {
     let p = answer[key]
         .as_str()
         .ok_or_else(|| format!("`{key}` is not a path"))?;
@@ -695,13 +695,13 @@ fn inside(work: &Path, answer: &Value, key: &str) -> Result<PathBuf, String> {
     }
 }
 
-fn number(answer: &Value, key: &str) -> Result<f64, String> {
+pub(super) fn number(answer: &Value, key: &str) -> Result<f64, String> {
     answer[key]
         .as_f64()
         .ok_or_else(|| format!("`{key}` is not a number"))
 }
 
-fn boolean(answer: &Value, key: &str) -> Result<bool, String> {
+pub(super) fn boolean(answer: &Value, key: &str) -> Result<bool, String> {
     answer[key]
         .as_bool()
         .ok_or_else(|| format!("`{key}` is not true or false"))
@@ -943,7 +943,7 @@ fn judge(cx: &JudgeCx<'_>, goal: &DuelGoal, answer: &Value, calls: &[Call]) -> V
     out
 }
 
-fn passed(checks: &[Value]) -> bool {
+pub(super) fn passed(checks: &[Value]) -> bool {
     checks.iter().all(|c| c["pass"] == true)
 }
 
@@ -1073,7 +1073,7 @@ fn goals(o: &DuelOpts) -> Result<(), String> {
     }
 }
 
-fn mkdir(dir: &Path) -> Result<(), String> {
+pub(super) fn mkdir(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
