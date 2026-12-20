@@ -50,6 +50,7 @@
 //! | `attack` | `attack.rs` | voice processor (generator), plays an asset | built (2026-12-15), hidden | TEX |
 //! | `grain` | `grain.rs` | voice processor (generator, stereo), plays an asset | built (2026-12-15), hidden | TEX |
 //! | `lag` | `lag.rs` | voice or global modulator (`scope`) | built (2026-12-15), hidden | LAG |
+//! | `tract` | `tract.rs` | voice processor (per-voice effect) | built (2026-12-20), hidden | V3F |
 //!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
@@ -85,6 +86,8 @@ pub mod safety;
 pub mod spectrum;
 pub mod string;
 pub mod svf;
+// Lane V3F (2026-12-20).
+pub mod tract;
 pub mod vocal;
 pub mod wt;
 // Lane WID (2026-12-14).
@@ -127,6 +130,7 @@ pub use string::StringLoop;
 pub use attack::Attack;
 pub use grain::Grain;
 pub use svf::Svf;
+pub use tract::Tract;
 pub use vocal::Vocal;
 // Lane WID (2026-12-14).
 pub use delay_send::DelaySend;
@@ -198,6 +202,8 @@ pub enum VoiceProcessorImpl {
     Attack(Attack),
     /// `grain` (lane TEX, hidden; plays an asset; stereo).
     Grain(Grain),
+    /// `tract` (lane V3F, hidden).
+    Tract(Tract),
 }
 
 /// The voice modulators.
@@ -339,6 +345,9 @@ impl ModuleImpl {
             }
             ModuleKind::String => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::String(StringLoop::new(values, cfg)))
+            }
+            ModuleKind::Tract => {
+                ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Tract(Tract::new(values, cfg)))
             }
             ModuleKind::Mseg => match kind.rate(values) {
                 Rate::Voice => {
@@ -511,6 +520,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::String(_) => ModuleKind::String,
             VoiceProcessorImpl::Attack(_) => ModuleKind::Attack,
             VoiceProcessorImpl::Grain(_) => ModuleKind::Grain,
+            VoiceProcessorImpl::Tract(_) => ModuleKind::Tract,
         }
     }
 
@@ -542,6 +552,7 @@ impl VoiceProcessorImpl {
             (VoiceProcessorImpl::String(a), VoiceProcessorImpl::String(b)) => a.copy_state_from(b),
             (VoiceProcessorImpl::Attack(a), VoiceProcessorImpl::Attack(b)) => a.copy_state_from(b),
             (VoiceProcessorImpl::Grain(a), VoiceProcessorImpl::Grain(b)) => a.copy_state_from(b),
+            (VoiceProcessorImpl::Tract(a), VoiceProcessorImpl::Tract(b)) => a.copy_state_from(b),
             _ => return false,
         }
         true
@@ -567,6 +578,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::String(m) => m.start_voice(start),
             VoiceProcessorImpl::Attack(m) => m.start_voice(start),
             VoiceProcessorImpl::Grain(m) => m.start_voice(start),
+            VoiceProcessorImpl::Tract(m) => m.start_voice(start),
         }
     }
 
@@ -590,6 +602,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::String(m) => m.process(cx),
             VoiceProcessorImpl::Attack(m) => m.process(cx),
             VoiceProcessorImpl::Grain(m) => m.process(cx),
+            VoiceProcessorImpl::Tract(m) => m.process(cx),
         }
     }
 
@@ -639,6 +652,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::String(m) => m.subnormals(),
             VoiceProcessorImpl::Attack(m) => m.subnormals(),
             VoiceProcessorImpl::Grain(m) => m.subnormals(),
+            VoiceProcessorImpl::Tract(m) => m.subnormals(),
         }
     }
 }
@@ -1044,6 +1058,8 @@ mod tests {
             // Lane LAG's hidden kind, in both modulator roles.
             (Role::VoiceModulator, ModuleKind::Lag),
             (Role::GlobalModulator, ModuleKind::Lag),
+            // Lane V3F's hidden kind.
+            (Role::VoiceProcessor, ModuleKind::Tract),
         ]
         .into_iter()
         .collect();

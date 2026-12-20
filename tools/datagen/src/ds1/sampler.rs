@@ -626,6 +626,7 @@ mod tests {
     use enth_solver::propose::features::Cue;
 
     use super::*;
+    use crate::test_counts::Count;
 
     fn sampler() -> Sampler {
         Sampler::new(None).unwrap()
@@ -666,7 +667,8 @@ mod tests {
     #[test]
     fn the_mixture_rates_and_phrases_follow_the_plan() {
         let s = sampler();
-        let n = 3_000u64;
+        let c = Count::of(3_000);
+        let n = c.n;
         let mut sources: BTreeMap<&str, u32> = BTreeMap::new();
         let mut rates: BTreeMap<u32, u32> = BTreeMap::new();
         let (mut pairs, mut musical) = (0u32, BTreeMap::new());
@@ -695,29 +697,45 @@ mod tests {
             assert!(d.notes[0].start_ms == 0 && d.notes[0].hold_ms <= 4_000);
             assert!(d.notes[0].key <= 84);
         }
-        let share = |c: u32| f64::from(c) / n as f64;
-        assert!((share(sources["v1"]) - 0.60).abs() < 0.04, "{sources:?}");
+        let share = |k: u32| f64::from(k) / n as f64;
+        let (t3, t4, t5) = (c.tolerance(0.03), c.tolerance(0.04), c.tolerance(0.05));
         assert!(
-            (share(sources["preset"]) - 0.25).abs() < 0.04,
-            "{sources:?}"
+            (share(sources["v1"]) - 0.60).abs() < t4,
+            "{sources:?} of {c:?}"
         );
         assert!(
-            (share(sources["uniform"]) - 0.15).abs() < 0.04,
-            "{sources:?}"
+            (share(sources["preset"]) - 0.25).abs() < t4,
+            "{sources:?} of {c:?}"
         );
-        assert!((share(rates[&48_000]) - 0.50).abs() < 0.04, "{rates:?}");
-        assert!((share(rates[&44_100]) - 0.25).abs() < 0.04, "{rates:?}");
-        assert!((share(rates[&22_050]) - 0.125).abs() < 0.03, "{rates:?}");
-        assert!((share(rates[&16_000]) - 0.125).abs() < 0.03, "{rates:?}");
-        assert!((share(pairs) - 0.10).abs() < 0.03, "{pairs}");
+        assert!(
+            (share(sources["uniform"]) - 0.15).abs() < t4,
+            "{sources:?} of {c:?}"
+        );
+        assert!(
+            (share(rates[&48_000]) - 0.50).abs() < t4,
+            "{rates:?} of {c:?}"
+        );
+        assert!(
+            (share(rates[&44_100]) - 0.25).abs() < t4,
+            "{rates:?} of {c:?}"
+        );
+        assert!(
+            (share(rates[&22_050]) - 0.125).abs() < t3,
+            "{rates:?} of {c:?}"
+        );
+        assert!(
+            (share(rates[&16_000]) - 0.125).abs() < t3,
+            "{rates:?} of {c:?}"
+        );
+        assert!((share(pairs) - 0.10).abs() < t3, "{pairs} of {c:?}");
         let v1 = f64::from(sources["v1"]);
         assert!(
-            (f64::from(musical[&100]) / v1 - 0.60).abs() < 0.05,
-            "{musical:?}"
+            (f64::from(musical[&100]) / v1 - 0.60).abs() < t5,
+            "{musical:?} of {c:?}"
         );
         assert!(
-            (f64::from(musical[&0]) / v1 - 0.15).abs() < 0.05,
-            "{musical:?}"
+            (f64::from(musical[&0]) / v1 - 0.15).abs() < t5,
+            "{musical:?} of {c:?}"
         );
     }
 
@@ -725,7 +743,8 @@ mod tests {
     fn a_pair_reveals_what_its_kind_says() {
         let s = sampler();
         let (mut octave, mut legato) = (0, 0);
-        for i in 0..4_000 {
+        let c = Count::of(4_000);
+        for i in 0..c.n {
             let d = s.draw(STREAM_TRAIN, 5, i).unwrap();
             let view = d.phrase();
             if d.notes.len() == 2 {
@@ -742,7 +761,10 @@ mod tests {
                 }
             }
         }
-        assert!(octave > 100 && legato > 100, "{octave} {legato}");
+        assert!(
+            octave > c.scaled(100) && legato > c.scaled(100),
+            "{octave} {legato} of {c:?}"
+        );
     }
 
     #[test]

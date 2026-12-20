@@ -147,7 +147,8 @@ pub struct RppInstanceOut {
     pub midi: Option<RppMidiOut>,
     /// The plugin's flag in its saved state that the stored patch did not load (lane FXA): when the project was saved,
     /// the instance played its init patch, not this one; with the code `experimental_refused` (lane FXC), a Recreate
-    /// round or a lesson open in it refused the patch (a hidden module kind) and the round's or lesson's patch played. Left out when absent, which is whenever the patch loaded
+    /// round or a lesson open in it refused a patch (a hidden module kind) and the round's or lesson's patch played:
+    /// with `refused` (review 8) that is this patch, without it (an older plugin build) this is the refused one. Left out when absent, which is whenever the patch loaded
     /// (lane FXE, 2026-12-19, additive within version 2). A load decides afresh, so a newer plugin build may load it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub patch_unloaded: Option<RppUnloadedOut>,
@@ -201,6 +202,12 @@ pub struct RppUnloadedOut {
     pub engine: String,
     /// How many module kinds that build knows (kinds are only ever appended), or null when the flag does not say.
     pub kinds: Option<usize>,
+    /// With `experimental_refused`, from a plugin built since review 8 (F1, 2026-12-20): `fnv1a64:` and FNV-1a 64 of
+    /// the text the round or the lesson refused; the instance's patch is then the round's or the lesson's, the one
+    /// that played. Without it (an older build) the instance's patch is the refused text, and the round's or the
+    /// lesson's played. Left out otherwise (additive within each command's version).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
 }
 
 /// `enth.rpp-list/2`: the enth instances in a REAPER project.

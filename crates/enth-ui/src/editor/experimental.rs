@@ -85,6 +85,9 @@ pub fn line(kind: ModuleKind) -> Option<&'static str> {
         K::Lag => Some(
             "Follows what is routed into its input, moving up and down at their own times: a jump becomes a ramp.",
         ),
+        K::Tract => Some(
+            "A vowel with four formants of set widths, plus breath and hiss through filters of their own, per voice.",
+        ),
         K::Osc
         | K::Noise
         | K::Svf
@@ -143,9 +146,10 @@ mod tests {
             assert_eq!(line(kind), None, "{kind}");
             assert!(!offered.contains(&kind), "{kind}");
         }
-        // The fourteen of 2026-12-15: six sources, three voice effects, four effects and lane LAG's modulator.
+        // The fourteen of 2026-12-15 (six sources, three voice effects, four effects and lane LAG's modulator) and lane
+        // V3F's voice effect of 2026-12-20.
         let count = |s: Section| kinds(s).count();
-        assert_eq!(Section::ALL.map(count), [6, 3, 4, 1]);
+        assert_eq!(Section::ALL.map(count), [6, 4, 4, 1]);
     }
 
     #[test]

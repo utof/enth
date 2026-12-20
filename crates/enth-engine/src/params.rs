@@ -133,6 +133,11 @@ use enth_patch::catalogue::LagParam;
 
 param_index!(LagParam);
 
+// Lane V3F (the hidden `tract` kind).
+use enth_patch::catalogue::TractParam;
+
+param_index!(TractParam);
+
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceParams<'a> {

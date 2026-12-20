@@ -147,7 +147,7 @@ fn the_export_and_apply_actions() {
         "actions",
         &Scratch::new("lua_actions"),
         "actions.lua",
-        8,
+        10,
         &[],
     );
 }

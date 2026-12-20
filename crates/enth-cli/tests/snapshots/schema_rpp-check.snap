@@ -227,7 +227,7 @@ expression: v
           "type": "integer"
         },
         "fingerprint": {
-          "description": "`fnv1a64:` of what plays there: the instance's envelopes (identifier, active, range, automation items, and the\npoints that set its values in the window: the last before it, those inside, the first after, with their bezier\ntension; not their selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,\nlength, loop, mute, offset, rate, takes, events, a pooled item's with its pool's; not selection, editor views or\nGUIDs), those sends and tracks' mutes, and the tempo (the tempo envelope's points with their tension); each\nautomation item on the instance's envelopes (where it sits and plays, its pool's points), REAPER's parameter\nmodulation and MIDI learn on its parameters, and the FX before it in its chain. Audio items and other tracks'\neffects and envelopes are not in it.",
+          "description": "The scheme's name and FNV-1a 64 of what plays there, 16 hex digits (review 8, 2026-12-20: `played3:` for\nscheme 3, `played2:` for scheme 2; records before wrote `fnv1a64:`, scheme 1 in a version 3 record, scheme 2 in\na version 4 one; `enth rpp check` computes it again in the record's own scheme): the instance's envelopes (identifier, active, range, automation items, and the\npoints that set its values in the window: the last before it, those inside, the first after, with their bezier\ntension; not their selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,\nlength, loop, mute, offset, rate, takes, events, a pooled item's with its pool's; not selection, editor views or\nGUIDs), those sends and tracks' mutes, and the tempo (the tempo envelope's points with their tension); each\nautomation item on the instance's envelopes (where it sits and plays, its pool's points), REAPER's parameter\nmodulation and MIDI learn on its parameters, and the FX before it in its chain (not the lines that only show, arm,\nidentify or name it or its envelopes, scheme 3). Audio items and other tracks'\neffects and envelopes are not in it.",
           "type": "string"
         },
         "from_s": {
@@ -352,6 +352,13 @@ expression: v
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "refused": {
+          "description": "With `experimental_refused`, from a plugin built since review 8 (F1, 2026-12-20): `fnv1a64:` and FNV-1a 64 of\nthe text the round or the lesson refused; the instance's patch is then the round's or the lesson's, the one\nthat played. Without it (an older build) the instance's patch is the refused text, and the round's or the\nlesson's played. Left out otherwise (additive within each command's version).",
+          "type": [
+            "string",
             "null"
           ]
         }
