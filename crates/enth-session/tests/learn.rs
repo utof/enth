@@ -1344,7 +1344,11 @@ fn f2_keep_after_a_refused_load_in_a_lesson_saves_the_kept_patch() {
     assert!(!s.status().patch_unloaded);
     let saved = s.save(None);
     assert_eq!(saved.patch, step, "the kept patch, not the refused text");
-    assert!(!saved.instance.contains("patch_unloaded"), "{}", saved.instance);
+    assert!(
+        !saved.instance.contains("patch_unloaded"),
+        "{}",
+        saved.instance
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------

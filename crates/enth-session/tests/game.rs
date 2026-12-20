@@ -2469,7 +2469,11 @@ fn f8_a_host_load_with_a_hidden_kind_is_refused_during_a_round_and_the_rounds_pa
     let status = s.status();
     assert_eq!(status.last_error.map(|e| e.code()), Some(REFUSED));
     assert!(status.patch_unloaded);
-    assert_eq!(s.save_patch(None), round, "the round's patch, not the host's text");
+    assert_eq!(
+        s.save_patch(None),
+        round,
+        "the round's patch, not the host's text"
+    );
     let requests = shell_requests(&mut s);
     assert!(
         !requests.contains(&ShellRequest::ShowPatch),
@@ -2652,7 +2656,11 @@ fn f2_keep_after_a_refused_load_saves_the_kept_patch() {
     assert!(!s.status().patch_unloaded, "the editor's line goes");
     let saved = s.save(None);
     assert_eq!(saved.patch, round, "the kept patch, not the refused text");
-    assert!(!saved.instance.contains("patch_unloaded"), "{}", saved.instance);
+    assert!(
+        !saved.instance.contains("patch_unloaded"),
+        "{}",
+        saved.instance
+    );
     let mut t = Session::default();
     assert_eq!(t.load(&saved).errors, []);
     assert_eq!(t.patch().to_json(), round, "a reopen loads the kept patch");
@@ -2705,7 +2713,8 @@ fn f1_a_refused_load_saved_mid_round_keeps_the_rounds_patch_across_a_reopen() {
     assert_eq!(s.patch().to_json(), round, "the round's patch plays on");
     let saved = s.save(None); // the project is saved
     assert_eq!(saved.patch, round, "the patch that plays");
-    let flag = &serde_json::from_str::<serde_json::Value>(&saved.instance).unwrap()["patch_unloaded"];
+    let flag =
+        &serde_json::from_str::<serde_json::Value>(&saved.instance).unwrap()["patch_unloaded"];
     assert_eq!(flag["code"], REFUSED);
     assert_eq!(flag["refused"], fnv1a64(&hidden).as_str());
     let mut t = Session::default(); // the project is reopened
@@ -2716,7 +2725,11 @@ fn f1_a_refused_load_saved_mid_round_keeps_the_rounds_patch_across_a_reopen() {
     // A save of the reopened project writes the round's patch and no flag.
     let again = t.save(None);
     assert_eq!(again.patch, round);
-    assert!(!again.instance.contains("patch_unloaded"), "{}", again.instance);
+    assert!(
+        !again.instance.contains("patch_unloaded"),
+        "{}",
+        again.instance
+    );
 }
 
 /// A host load refused while a first round prepares (the player's patch still plays) is not stashed: the stash is
@@ -2731,13 +2744,20 @@ fn f1_a_load_refused_while_a_first_round_prepares_is_not_stashed() {
     let mut host = s.save(None);
     host.patch = with_pad(custom_patch()).to_json();
     assert_eq!(s.load(&host).errors[0].code(), REFUSED);
-    assert_eq!(s.save_patch(None), own.to_json(), "a save writes the player's patch");
+    assert_eq!(
+        s.save_patch(None),
+        own.to_json(),
+        "a save writes the player's patch"
+    );
     s.game_job_done(prepare.id, prepared()).unwrap();
     assert_eq!(
         s.game_record().unwrap().stash.as_deref(),
         Some(own.to_json().as_str())
     );
-    assert!(!s.status().patch_unloaded, "the round's start replaced the patch");
+    assert!(
+        !s.status().patch_unloaded,
+        "the round's start replaced the patch"
+    );
     s.game_end(EndChoice::Restore).unwrap();
     assert_eq!(s.patch().to_json(), own.to_json());
     assert!(!holds_hidden(s.patch()));

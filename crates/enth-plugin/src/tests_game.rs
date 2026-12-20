@@ -550,7 +550,10 @@ fn a_host_load_refused_mid_round_says_why_in_the_saved_state() {
     );
     assert!(host.frame(|s| s.round().is_some_and(|r| r.phase == Phase::Playing)));
     let saved = host.plugin.host_params().serialize_fields();
-    assert_eq!(saved["patch"], round, "the round's patch, not the host's text");
+    assert_eq!(
+        saved["patch"], round,
+        "the round's patch, not the host's text"
+    );
     let enth: serde_json::Value = serde_json::from_str(&saved["enth"]).unwrap();
     let flag = &enth["patch_unloaded"];
     assert_eq!(flag["code"], "experimental_refused", "{enth}");
