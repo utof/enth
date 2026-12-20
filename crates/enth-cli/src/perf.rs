@@ -186,9 +186,12 @@ pub fn control_moves(moves: &[ControlMove], until_s: f64, sample_rate: u32) -> V
         {
             let (_, t0, v0, mut played) = last[i];
             let span = m.time_s - t0;
-            if span > 0.0 {
-                let mut b = ((t0 * sr).round() as u64 / seg + 1) * seg;
-                loop {
+            // A ramp that starts at or after `until_s` plays nothing (RVB F6: from about 3.85e14 s at 48 kHz its first
+            // boundary overflowed `u64`, which panicked in a debug build and wrapped to 0 in a release one), and a
+            // boundary past `u64` ends any ramp.
+            if span > 0.0 && t0 < until_s {
+                let mut next = ((t0 * sr).round() as u64 / seg + 1).checked_mul(seg);
+                while let Some(b) = next {
                     let t = b as f64 / sr;
                     if t >= m.time_s || t >= until_s {
                         break;
@@ -202,7 +205,7 @@ pub fn control_moves(moves: &[ControlMove], until_s: f64, sample_rate: u32) -> V
                             value: v,
                         });
                     }
-                    b += seg;
+                    next = b.checked_add(seg);
                 }
             }
             ramped_to = Some(played);
@@ -1218,6 +1221,31 @@ mod tests {
         assert_eq!(parse_key("A#4").unwrap(), 70);
         assert_eq!(parse_key("60").unwrap(), 60);
         assert_eq!(parse_key("H2").unwrap_err().code(), "bad_perf");
+    }
+
+    /// RVB F6 (2026-12-20): a ramp that starts far past the clip overflowed its first segment boundary (a panic in a
+    /// debug build; in a release one the boundary wrapped to 0 and drove macro 1 to -1 from the clip's start). Past the
+    /// clip it plays nothing; with no end to the clip, a boundary past `u64` ends the ramp and its end still plays.
+    #[test]
+    fn a_ramp_far_past_the_clip_plays_nothing() {
+        let macro1 = Controller::Macro(enth_patch::MacroIndex::new(0).unwrap());
+        let m = |time_s: f64, value: f64, ramp: bool| ControlMove {
+            control: macro1,
+            time_s,
+            value,
+            ramp,
+        };
+        let far = [m(1e15, 0.0, false), m(2e15, 1.0, true)];
+        assert_eq!(control_moves(&far, 3.0, 48_000), Vec::<Control>::new());
+        let step = |time_s: f64, value: f32| Control {
+            time_s,
+            controller: macro1,
+            value,
+        };
+        assert_eq!(
+            control_moves(&far, f64::INFINITY, 48_000),
+            [step(1e15, 0.0), step(2e15, 1.0)]
+        );
     }
 
     #[test]
