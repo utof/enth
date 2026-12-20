@@ -1,10 +1,12 @@
 # cargo-nextest configuration (P1a, research report 04: "Test layout and runners").
 #
 #   cargo nextest run -p <crate>       a lane's inner loop (add --no-tests=pass for a crate that has no tests yet)
-#   cargo nextest run --workspace      everything but doctests: nextest does not run them, so `cargo test --workspace`
-#                                      stays the Done-means gate (scripts/gate.sh)
+#   cargo nextest run --workspace      everything but doctests: nextest does not run them, so every gate that runs it
+#                                      also runs `cargo test --doc` on the same crates
 #   --profile ci                       CI's tests (.github/workflows/ci.yml, job `check`): the workspace in two halves
 #                                      (`--partition slice:N/2`) and `cargo test --doc` for the doctests (lane CIS)
+#   --profile gate                     scripts/gate.sh's tests (lane, full and preflight), then `cargo test --doc` on
+#                                      the same crates (lane GTW)
 #   --profile explore                  the nightly proptest exploration (.github/workflows/nightly.yml)
 #
 # Process per test: nextest runs every test in its own process. That is its design and not a setting, and it is the
@@ -21,7 +23,9 @@
 # regression file it writes is committed together with the fix. No wall-clock assertions anywhere, and a flaky test is a
 # bug: retries stay 0.
 
-nextest-version = { required = "0.9.100", recommended = "0.9.133" }
+# 0.9.115 is the first with profile `inherits` (the `gate` profile below; nexte.st changelog, 2025-12-14);
+# 0.9.133 is the version CI pins.
+nextest-version = { required = "0.9.115", recommended = "0.9.133" }
 
 [profile.default]
 fail-fast = false                                       # report every failing test in one run, so an agent fixes them in one pass
@@ -48,6 +52,35 @@ path = "junit.xml"
 # 337 s instead of 372 s; starting every test longest-first would give 333 s.
 filter = 'binary_id(enth-ui::starters) | binary_id(enth-lesson-tool::bin/enth-lesson-tool) | binary_id(enth-lesson-tool::check) | binary_id(enth-datagen::bank) | binary_id(enth-datagen::bin/enth-datagen)'
 priority = 50
+
+[profile.gate]
+# scripts/gate.sh (lane GTW, 2026-12-20): CI's rules, inherited, so a gate and CI judge a test alike: the quiet log
+# (failures, then the slow tests at the end), the ten-minute limit per test (the gate's `cargo test` had none, and on
+# 2026-12-15 one hung binary held the remote build machine's single slot for 48 minutes), the longest binaries first,
+# and junit.xml with each test's time, which the gate keeps beside its step logs. The gate sets the number of tests run
+# at once from its build jobs (10 on the remote build machine, 2 on the laptop), so its tests run beside the other
+# project's work there as its builds do.
+inherits = "ci"
+
+[profile.gate.junit]
+path = "junit.xml"
+
+[[profile.gate.overrides]]
+# The single longest tests start first of all. Within CI's priority 50 above, tests run in binary-name order, so on the
+# first gate (2026-12-20, 10 at a time, whole workspace) enth-ui's starters test, the longest, began after every
+# datagen and lesson-tool test of that group and finished last, at 482 s of 482. These were the tests over 60 s there.
+# Lane TSH then split the starters test into fourteen, one per starter and layout (sung-lead's two are the longest: 42 %
+# of the fourteen's time on the laptop, so about 31 and 21 s of the whole's 116 s at 4 at a time), left the two ear
+# tests and the lesson-pack test to ear.yml, lessons.yml and the nightly (`#[ignore]`d, so the gate does not run them),
+# and cut `rule_am_balance` to a quarter of its draws (about 8 s): the list keeps the two bank tests and sung-lead's two
+# scroll tests.
+filter = """
+test(=a_v2_bank_builds_and_passes_its_check)
+| test(=bank::v2::tests::the_entries_do_not_depend_on_threads_and_the_assertion_refuses_what_it_must)
+| test(=every_module_and_parameter_of_every_starter_can_be_scrolled_into_view::sung_lead::layout_1)
+| test(=every_module_and_parameter_of_every_starter_can_be_scrolled_into_view::sung_lead::plugin_layout)
+"""
+priority = 100
 
 [profile.explore]
 # Nightly proptest exploration: ten times the cases means longer tests.

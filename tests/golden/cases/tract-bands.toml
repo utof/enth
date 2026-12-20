@@ -1,0 +1,20 @@
+description = "Lane V3F: a `tract` at 44.1 kHz with both consonant bands on (an 'sh' region at 2.8 kHz, 1.5 octaves, and a band at 6 kHz, 2 octaves, 8 dB below it), the voice at half, shifted +5 st with F4 at 4 kHz and a narrow F1, an LFO moving the first band's centre and the breath held low. Guards the pre-warped band edges at another sample rate, the second band's level, the shift on the vowel's and the breath's centres and widths but not the bands', and the bands' coefficient ramps."
+sample_rate = 44100
+seconds = 0.8
+
+[source]
+kind = "patch"
+notes = [{ key = 57, velocity = 0.9, on_s = 0.0, off_s = 0.6 }]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "tract1", kind = "tract", params = { f1 = 700, f2 = 1200, f3 = 2600, f4 = 4000, bw1 = 40, shift = 5, voice = 50, breath = 10, consonant = 30, cons1_freq = 2800, cons1_width = 1.5, cons2_freq = 6000, cons2_width = 2, cons2_level = -8 } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 5, decay = 0, sustain = 100, release = 150 } },
+    { id = "lfo1", kind = "lfo", params = { shape = "sine", rate = 3 } },
+]
+routes = [{ src = "lfo1", dst = "tract1.cons1_freq", depth = 15 }]

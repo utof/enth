@@ -277,7 +277,8 @@ impl Aspect {
     /// Lane STR's hidden `string` rings at the note's pitch (or its own) as `modal` does; its damping and stiffness set
     /// the brightness and its decay the decay. Lane TEX's hidden `attack` plays a short recorded sound at each note's
     /// start: it shapes the attack, and its click or breath adds brightness and noise. Its `grain` reads a recorded
-    /// sound as a cloud of grains at the note's pitch: brightness, noise and movement.
+    /// sound as a cloud of grains at the note's pitch: brightness, noise and movement. Lane V3F's hidden `tract` is a
+    /// vowel filter that makes noise, as `vocal`.
     fn involves(self, kind: ModuleKind) -> bool {
         use ModuleKind::{
             Adsr, Chorus, Comb, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Modal,
@@ -316,6 +317,7 @@ impl Aspect {
                     | ModuleKind::String
                     | ModuleKind::Attack
                     | ModuleKind::Grain
+                    | ModuleKind::Tract
             ),
             Aspect::Decay => matches!(kind, Adsr | Mseg | Partials | Modal | ModuleKind::String),
             Aspect::Attack => matches!(kind, Adsr | Mseg | ModuleKind::Attack),
@@ -334,6 +336,7 @@ impl Aspect {
                     | Pad
                     | ModuleKind::Attack
                     | ModuleKind::Grain
+                    | ModuleKind::Tract
             ),
             Aspect::Tremolo => matches!(kind, Lfo | Mseg),
             // Lane LAG's hidden `lag` moves what it is routed to over its rise and fall: a sweep.
@@ -348,6 +351,7 @@ impl Aspect {
                     | Phaser
                     | Vocal
                     | ModuleKind::Lag
+                    | ModuleKind::Tract
             ),
         }
     }
@@ -896,6 +900,7 @@ fn route_involves(
                 | Modal
                 | Pad
                 | ModuleKind::String
+                | ModuleKind::Tract
         )
     );
     // The parameters of S2a's kinds that move the spectrum.
@@ -924,7 +929,9 @@ fn route_involves(
             key,
             "depth" | "upward" | "downward" | "low_gain" | "mid_gain" | "high_gain"
         ),
-        Some(Eq) => key != "mix",
+        // Lane V3F's `tract` too: every key but the mix moves the spectrum (the formants, their widths, the voice
+        // against the noise, the breath's and the consonant's shapes and levels).
+        Some(Eq | ModuleKind::Tract) => key != "mix",
         Some(Spectrum | Pad) => key == "morph",
         Some(Glottis) => matches!(key, "rd" | "tilt" | "breath" | "breath_pulse"),
         Some(Modal) => matches!(key, "structure" | "brightness" | "damping" | "position"),
@@ -942,6 +949,8 @@ fn route_involves(
         Aspect::Noisiness => {
             (audio && dst == "pm")
                 || (dst_kind == Some(Vocal) && matches!(dst, "breath" | "consonant"))
+                || (dst_kind == Some(ModuleKind::Tract)
+                    && matches!(dst, "voice" | "breath" | "consonant"))
                 || (dst_kind == Some(Glottis) && matches!(dst, "breath" | "jitter" | "shimmer"))
         }
         Aspect::Pitch => {
@@ -1531,6 +1540,8 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::Grain => "grain cloud",
         // Lane LAG's hidden kind.
         ModuleKind::Lag => "lag",
+        // Lane V3F's hidden kind.
+        ModuleKind::Tract => "vocal tract",
     }
 }
 

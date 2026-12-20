@@ -7,6 +7,7 @@ use enth_solver::propose::decode::Hearing;
 use enth_solver::propose::features::Cue;
 
 use super::*;
+use crate::test_counts::Count;
 
 fn sampler() -> Sampler {
     Sampler::new(None, Weights::default()).unwrap()
@@ -77,7 +78,8 @@ fn ds2_streams_are_disjoint_from_each_other_and_from_ds1s() {
 #[test]
 fn the_strata_and_the_phrase_follow_their_weights() {
     let s = sampler();
-    let n = 3_000u64;
+    let c = Count::of(3_000);
+    let n = c.n;
     let mut sources: BTreeMap<&str, u32> = BTreeMap::new();
     let (mut bass, mut pairs) = (0u32, 0u32);
     for i in 0..n {
@@ -106,18 +108,22 @@ fn the_strata_and_the_phrase_follow_their_weights() {
             );
         }
     }
-    let share = |c: u32| f64::from(c) / n as f64;
-    assert!((share(sources["v2"]) - 0.60).abs() < 0.04, "{sources:?}");
+    let share = |k: u32| f64::from(k) / n as f64;
+    let (tol, tol_pairs) = (c.tolerance(0.04), c.tolerance(0.03));
     assert!(
-        (share(sources["preset"]) - 0.25).abs() < 0.04,
-        "{sources:?}"
+        (share(sources["v2"]) - 0.60).abs() < tol,
+        "{sources:?} of {c:?}"
     );
     assert!(
-        (share(sources["uniform"]) - 0.15).abs() < 0.04,
-        "{sources:?}"
+        (share(sources["preset"]) - 0.25).abs() < tol,
+        "{sources:?} of {c:?}"
     );
-    assert!((share(bass) - 0.40).abs() < 0.04, "{bass}");
-    assert!((share(pairs) - 0.10).abs() < 0.03, "{pairs}");
+    assert!(
+        (share(sources["uniform"]) - 0.15).abs() < tol,
+        "{sources:?} of {c:?}"
+    );
+    assert!((share(bass) - 0.40).abs() < tol, "{bass} of {c:?}");
+    assert!((share(pairs) - 0.10).abs() < tol_pairs, "{pairs} of {c:?}");
     assert_eq!(
         Weights::parse(Some("1,2,3"), Some("10")).unwrap().sources,
         [1, 2, 3]
@@ -166,12 +172,14 @@ fn every_draw_is_on_layout_2() {
 #[test]
 fn each_kind_is_on_at_its_table_rate_in_the_v2_source() {
     let s = sampler();
-    let d: Vec<Draw> = draws(&s, 21, 4_000)
+    let c = Count::of(4_000);
+    let d: Vec<Draw> = draws(&s, 21, c.n)
         .into_iter()
         .filter(|d| d.source == Source::V2)
         .collect();
     let n = d.len() as f64;
-    assert!(n > 2_000.0);
+    assert!(n > c.scaled(2_000) as f64, "{n} of {c:?}");
+    let tol = c.tolerance(0.04);
     for k in KINDS {
         let on = d
             .iter()
@@ -179,8 +187,8 @@ fn each_kind_is_on_at_its_table_rate_in_the_v2_source() {
             .count() as f64;
         let want = f64::from(k.percent) / 100.0;
         assert!(
-            (on / n - want).abs() < 0.04,
-            "{}: {:.3} against {want}",
+            (on / n - want).abs() < tol,
+            "{}: {:.3} against {want} (+-{tol:.3}, {c:?})",
             k.id,
             on / n
         );
@@ -256,8 +264,9 @@ fn rule_old_draws_keeps_generator_v1s_draw_on_the_old_entries() {
 #[test]
 fn rule_ott_balance_formant_order_and_warp_amount() {
     let s = sampler();
+    let c = Count::of(2_500);
     let (mut ott, mut formant, mut warp) = (0, 0, 0);
-    for d in draws(&s, 41, 2_500) {
+    for d in draws(&s, 41, c.n) {
         let p = &d.patch;
         if is_on(p, "ott1") {
             assert_eq!(
@@ -290,8 +299,8 @@ fn rule_ott_balance_formant_order_and_warp_amount() {
         }
     }
     assert!(
-        ott > 100 && formant > 50 && warp > 50,
-        "{ott} {formant} {warp}"
+        ott > c.scaled(100) && formant > c.scaled(50) && warp > c.scaled(50),
+        "{ott} {formant} {warp} of {c:?}"
     );
 }
 
@@ -310,7 +319,8 @@ fn rule_am_balance() {
     };
     let (mut balanced, mut ring, mut clamped, mut sources) =
         (0, 0, 0, std::collections::BTreeSet::new());
-    for d in draws(&s, 47, 6_000) {
+    let c = Count::of(6_000);
+    for d in draws(&s, 47, c.n) {
         let p = &d.patch;
         let depths = am(p);
         if depths.is_empty() {
@@ -348,8 +358,8 @@ fn rule_am_balance() {
         }
     }
     assert!(
-        balanced > 60 && ring > 10,
-        "{balanced} balanced, {ring} in ring mode, {clamped} left for a level that could clamp"
+        balanced > c.scaled(60) && ring > c.scaled(10),
+        "{balanced} balanced, {ring} in ring mode, {clamped} left for a level that could clamp, of {c:?}"
     );
     assert!(
         sources.contains("v2") && sources.contains("uniform"),
@@ -364,8 +374,9 @@ fn rule_whole_semis_and_operator() {
         Prior::Pick(items) => items.iter().map(|(x, _)| *x).collect(),
         _ => panic!("osc2.semi's prior is a pick of intervals"),
     };
+    let c = Count::of(3_000);
     let (mut operators, mut musical) = (0, 0);
-    for d in draws(&s, 51, 3_000) {
+    for d in draws(&s, 51, c.n) {
         let p = &d.patch;
         for a in ["wt1.semi", "comb1.semi"] {
             let x = v(p, a);
@@ -392,13 +403,16 @@ fn rule_whole_semis_and_operator() {
             }
         }
     }
-    assert!(operators > 100, "{operators}");
+    assert!(operators > c.scaled(100), "{operators} of {c:?}");
     assert!(
         musical * 2 > operators,
         "{musical} of {operators} on the FM ratios"
     );
 }
 
+/// The full 4,000 draws in the gate too, unlike the other rate and rule tests ([`Count`]): the cap in `apply_rules`
+/// changes a draw rarely (the table's own caps bound most values first). With that cap removed, the first draw that
+/// fails here is index 3,626, so a quarter of the sample never sees it (lane TSH tried it).
 #[test]
 fn rule_key_caps() {
     let s = sampler();
@@ -420,7 +434,8 @@ fn rule_mseg_shape_and_the_length_cap() {
     let s = sampler();
     let mut routed_n = 0;
     let mut families = BTreeSet::new();
-    for d in draws(&s, 71, 3_000) {
+    let c = Count::of(3_000);
+    for d in draws(&s, 71, c.n) {
         let p = &d.patch;
         if !routed(p, "mseg1") {
             continue;
@@ -466,15 +481,16 @@ fn rule_mseg_shape_and_the_length_cap() {
         }
         families.insert(n);
     }
-    assert!(routed_n > 300, "{routed_n}");
+    assert!(routed_n > c.scaled(300), "{routed_n} of {c:?}");
     assert!(families.len() >= 5, "{families:?}");
 }
 
 #[test]
 fn rule_lfo_phase_and_one_shot() {
     let s = sampler();
+    let c = Count::of(3_000);
     let (mut sym, mut saw, mut shots) = (0, 0, 0);
-    for d in draws(&s, 81, 3_000) {
+    for d in draws(&s, 81, c.n) {
         let p = &d.patch;
         for id in ["lfo1", "lfo2"] {
             let phase = v(p, &format!("{id}.phase"));
@@ -501,7 +517,10 @@ fn rule_lfo_phase_and_one_shot() {
             }
         }
     }
-    assert!(sym > 200 && saw > 30 && shots > 20, "{sym} {saw} {shots}");
+    assert!(
+        sym > c.scaled(200) && saw > c.scaled(30) && shots > c.scaled(20),
+        "{sym} {saw} {shots} of {c:?}"
+    );
 }
 
 #[test]
@@ -509,7 +528,8 @@ fn rule_first_route_draws_the_shape_and_rate_of_an_lfo_only_a_new_cell_routes() 
     let s = sampler();
     let mut shapes = BTreeMap::new();
     let mut rates = BTreeSet::new();
-    for d in draws(&s, 91, 4_000)
+    let c = Count::of(4_000);
+    for d in draws(&s, 91, c.n)
         .into_iter()
         .filter(|d| d.source == Source::V2)
     {
@@ -524,8 +544,8 @@ fn rule_first_route_draws_the_shape_and_rate_of_an_lfo_only_a_new_cell_routes() 
             }
         }
     }
-    assert!(shapes.len() >= 4, "{shapes:?}");
-    assert!(rates.len() > 20, "{}", rates.len());
+    assert!(shapes.len() >= 4, "{shapes:?} of {c:?}");
+    assert!(rates.len() > c.scaled(20), "{} of {c:?}", rates.len());
 }
 
 #[test]
@@ -588,7 +608,8 @@ fn rule_anchors_perturbs_a_random_subset() {
     let s = sampler();
     let (mut n_draws, mut all, mut ones) = (0, 0, 0);
     let mut by_anchor: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for d in draws(&s, 121, 4_000)
+    let c = Count::of(4_000);
+    for d in draws(&s, 121, c.n)
         .into_iter()
         .filter(|d| d.source == Source::Preset)
     {
@@ -608,13 +629,13 @@ fn rule_anchors_perturbs_a_random_subset() {
         by_anchor.entry(d.anchor.unwrap()).or_default().push(k);
         n_draws += 1;
     }
-    assert!(n_draws > 800, "{n_draws}");
+    assert!(n_draws > c.scaled(800), "{n_draws} of {c:?}");
     assert_eq!(by_anchor.len(), 15, "every anchor is drawn");
     assert!(
         all * 5 < n_draws,
         "{all} of {n_draws} perturbed every entry"
     );
-    assert!(ones > 20, "{ones}");
+    assert!(ones > c.scaled(20), "{ones} of {c:?}");
 }
 
 #[test]
@@ -659,7 +680,8 @@ fn the_v1_priors_ds2_copies_are_generator_v1s() {
 fn the_uniform_source_covers_the_new_rows() {
     let s = sampler();
     let mut seen: BTreeMap<&str, BTreeSet<u32>> = BTreeMap::new();
-    for d in draws(&s, 131, 4_000)
+    let c = Count::of(4_000);
+    for d in draws(&s, 131, c.n)
         .into_iter()
         .filter(|d| d.source == Source::Uniform)
     {
@@ -681,8 +703,8 @@ fn the_uniform_source_covers_the_new_rows() {
         "mseg1.length",
     ] {
         assert!(
-            seen.get(a).is_some_and(|s| s.len() > 30),
-            "{a}: {:?}",
+            seen.get(a).is_some_and(|s| s.len() > c.scaled(30)),
+            "{a}: {:?} of {c:?}",
             seen.get(a).map(BTreeSet::len)
         );
     }

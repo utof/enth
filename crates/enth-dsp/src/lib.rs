@@ -41,6 +41,8 @@ pub mod spectral;
 // Lane STR (2026-12-15): the `string` voice effect's extended Karplus-Strong loop.
 pub mod string;
 pub mod svf;
+// Lane V3F (2026-12-20): the hidden `tract` voice effect (vowel, breath and consonant each through its own filter).
+pub mod tract;
 pub mod util;
 pub mod vocal;
 pub mod wavetable;

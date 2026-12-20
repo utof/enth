@@ -8,7 +8,7 @@ Friends play the Recreate game on Windows and macOS, so they need plugin files t
 
 | Piece | Where | Runs |
 | --- | --- | --- |
-| Cross-target guard | job `cross-target` in `.github/workflows/ci.yml` | every push to main and every pull request that changes more than Markdown or `docs/` |
+| Cross-target guard | job `cross-target` in `.github/workflows/ci.yml`; the same clippy in `scripts/gate.sh lane` when `enth-plugin` or `xtask` is affected (lane GTW, 2026-12-20) | every push to main and every pull request that changes more than Markdown or `docs/`; every lane gate that affects the plugin or xtask |
 | Friend build | `.github/workflows/release.yml` | a pushed tag `v*`, or by hand; **never on a push to main** |
 | `cargo xtask bundle --universal` | `xtask/src/bundle.rs` | macOS only; the release macOS leg |
 | Install sheet | [friends-install.md](friends-install.md) | copied into every zip as `INSTALL.md` |
@@ -172,7 +172,7 @@ Limits to accept: the wrapper saves nothing between runs (the shell would have t
 | Workflow | Runs | Cost shape |
 | --- | --- | --- |
 | `ci` | push to main and pull requests, unless only Markdown, `docs/` or `_local/` changed; weekly (Monday) for advisories | ~32 Linux min per code push, plus the guard |
-| `engine-golden`, `golden`, `budget` | push to main and pull requests that touch their paths; `golden` has a weekly macOS leg | Windows legs ~12 min per code push |
+| `engine-golden`, `golden`, `budget` | push to main that touches their paths (pull requests run only `ci` since 2026-12-20); `golden` has a weekly macOS leg | Windows legs ~12 min per code push |
 | `nightly` | 02:17 UTC every day, and by hand | RTSan, 10,000-case proptest, the leak gates: Linux only |
 | `release` | a `v*` tag or by hand, **never on a push** | the table above |
 
