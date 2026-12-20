@@ -476,7 +476,19 @@ fn dial_it_in_runs_as_a_recreate_round_and_ends_with_the_players_patch() {
     assert!(round.phase.is_live(), "{:?}", round.phase);
     let m = shell.matched.expect("the shell reports the round");
     assert!(!m.control.is_empty() && m.result.is_none() && m.about.is_empty());
-    assert!(game.skills.contains(&m.skill) || !m.skill.is_empty());
+    // The skill is the round's own knob's (review F6: the check here could not fail): the moved control's kind and
+    // parameter, as the generator names skills.
+    assert_eq!(round.params.len(), 1, "{:?}", round.params);
+    let knob = &round.params[0];
+    let kind = match knob.target() {
+        enth_patch::Target::Module(id) => {
+            let (_, module) = sh.session.patch().find(id).expect("its module");
+            module.kind.key()
+        }
+        enth_patch::Target::Voice => enth_patch::Builtin::Voice.key(),
+        enth_patch::Target::Master => enth_patch::Builtin::Master.key(),
+    };
+    assert_eq!(m.skill, format!("{kind}.{}", knob.param()));
     // Next does nothing before a submit.
     frame(&mut sh, vec![EarIntent::Next]);
     assert_eq!(sh.session.game_record().unwrap().id, first);
