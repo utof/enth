@@ -5,7 +5,8 @@
 # (`eval.toml`), the lesson track's (`lesson-track.toml`) or the duel track's (`duel-track.toml`), which this track
 # leaves alone. A ladder lane that retunes a level a goal sits on changes that goal's questions: bump it then too.
 schema = "enth.agent-eval-ear-set/1"
-eval_version = 1
+eval_version = 2
 changelog = [
   "1 (2026-12-05, R4 lane EV4): seven goals on `enth ear` (docs/ear.md, docs/agent-cli.md): name the games this command plays, start a set from its code and write its clips, hear a Frequency finder set and a Spot the change set at two levels (listen with `enth describe`, check once), play a burst on one skill, and play a drill on its staircase. The judge is `enth` (`ear list`, `start`, `check`, `find`, `drill`) and the call log: the first answer stands. The witness is an ideal listener (the harness fills in the judge's own keys); the controls are an empty answer and the first-option bot. No model has run and the track has no model runner.",
+  "2 (2026-12-19, lane EAR, review F3): merged with lane EUF, Frequency finder has 11 levels (level 11 answered on a slider), so `ear-list`'s `levels` key is 11, not 10; its brief now says a slider level counts. `enth ear drill` follows the plugin's drill (Ear check on its 8-rung staircase; Frequency finder up to level 10), which leaves `ear-drill` (Spot the change) unchanged. No model ran on version 1.",
 ]

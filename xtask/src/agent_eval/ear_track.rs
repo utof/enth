@@ -1358,7 +1358,7 @@ mod tests {
     fn the_ear_track_loads_and_is_consistent() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/agent-evals");
         let set = load(&dir).unwrap();
-        assert_eq!(set.meta.eval_version, 1);
+        assert_eq!(set.meta.eval_version, 2);
         assert_eq!(set.goals.len(), 7);
         for (g, w) in &set.goals {
             assert_eq!(g.id, w.goal);

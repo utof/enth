@@ -6,7 +6,7 @@ tags = ["ear", "list"]
 brief = """
 Which ear games can `enth ear` play on this computer, and how many levels does the game `{game}` have?
 
-Answer keys: `playable`, the list of the short names (`key`) of the games this command plays; `levels`, how many levels `{game}` has."""
+Answer keys: `playable`, the list of the short names (`key`) of the games this command plays; `levels`, how many levels `{game}` has, a level answered on a slider included."""
 needs = ["ear list"]
 answer = ["playable", "levels"]
 judge = ["games"]

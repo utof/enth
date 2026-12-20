@@ -379,7 +379,7 @@ A model run is **not possible yet and needs the owner's OK** when it is.
 
 ## The ear track (R4, lane EV4)
 
-- Date: 2026-12-05. Track version 1, 7 goals. **No model has run on this track, and none can:** the harness has the set, the judge, the witness dry run and two controls, and no model runner ([what is not built](#what-is-not-built-1)).
+- Date: 2026-12-05. Track version 1, 7 goals; version 2 since 2026-12-19 (lane EAR: Frequency finder's eleventh level, below). **No model has run on this track, and none can:** the harness has the set, the judge, the witness dry run and two controls, and no model runner ([what is not built](#what-is-not-built-1)).
 - What it asks: can an agent take the ear games the way a player takes them in the plugin's Ear view ([ear.md](ear.md#the-session-and-the-ear-view)), **from `enth --help` and `enth guide --topic ear` alone**, hearing through `enth describe`? Name the games, start a set from its code, listen and check once, play a burst on one skill, play a drill on its staircase. The commands are in [agent-cli.md](agent-cli.md#ear-games-on-the-command-line-enth-ear).
 - Run it: `cargo xtask agent-eval ear --dry-run [--goals id,...]` and `cargo xtask agent-eval ear goals`. The text goals, the lesson track and the duel track, their versions and their wrapper are untouched.
 - Files: `content/agent-evals/ear-track.toml` (the version and why it changed), `ear-goals/<id>.toml` (the set or the drill, the brief, `needs`, the answer keys, the judge's checks, a call budget), `ear-witness/<id>.toml` (the calls that reach the goal; never shown to the agent), `prompts/ear-system.md` and `prompts/ear.md`, `results/2026-12-05-ear-witness.json` (the free run). Code: `xtask/src/agent_eval/ear_track.rs`.
@@ -426,7 +426,7 @@ Every trial also fails on more calls than its budget (`call_budget`: 5 to 10 for
 
 ### Results
 
-Track version 1, measured 2026-12-05 on the debug `enth` of lane EV4's branch; recorded in `content/agent-evals/results/2026-12-05-ear-witness.json`.
+Track version 1, measured 2026-12-05 on the debug `enth` of lane EV4's branch; recorded in `content/agent-evals/results/2026-12-05-ear-witness.json`. **Version 2** (2026-12-19, lane EAR, review F3: with lane EUF Frequency finder has 11 levels, so `ear-list`'s `levels` key is 11, and its brief says a slider level counts): the same witness run gives the same rows, recorded in `content/agent-evals/results/2026-12-20-ear-witness.json`; no model has run on either version.
 
 | Agent | Model | Date | Cost | Goals passed | Calls a goal |
 | --- | --- | --- | --- | --- | --- |
