@@ -211,6 +211,9 @@ fn reference(p: common::Prepared) -> f32 {
 #[bench::grain(args = (ModuleKind::Grain,), setup = grain, config = common::budget(276_875_000))]
 #[bench::grain_full(args = (ModuleKind::Grain,), setup = grain_full, config = common::budget(1_109_787_000))]
 #[bench::lag(args = (ModuleKind::Lag,), setup = kind, config = common::budget(43_820_000))]
+// Lane V3F's hidden `tract`: measured 152,049,761 on lane V3F's branch (2026-12-20, its base then 37,802,149); the limit
+// is that + 10 %.
+#[bench::tract(args = (ModuleKind::Tract,), setup = kind, config = common::budget(167_255_000))]
 fn module_kind(p: common::Prepared) -> f32 {
     common::render(p)
 }

@@ -36,7 +36,7 @@ const POINTS: [(&str, (f32, f32)); 8] = [
     ("add", (707.0, 28.0)),
     ("switch", (761.0, 673.0)),
     ("experimental", (761.0, 673.0)),
-    ("attack", (913.0, 340.0)),
+    ("attack", (913.0, 312.0)),
 ];
 /// Where the file is dropped: the new `attack` card's sound.
 const DROP: (f32, f32) = (373.0, 387.0);

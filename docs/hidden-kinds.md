@@ -472,6 +472,21 @@ have the commands and the measurements.
 - **Needs:** every earlier row; ADR-0010 accepted; row (7; four enums bits 2). The submenu's Modulators count goes to
   0. Basic: `input`, `rise`, `fall`.
 
+### `tract` (32, voice effect, lane V3F): added after this plan
+
+- **What:** Klatt's cascade with four movable formants and a width in Hz for each, the breath through its own bank at
+  the vowel's centres (its own widths and a gain per formant), two consonant bands beside both with both edges
+  pre-warped, and `voice`, `breath` and `consonant` amounts ([dsp/tract.md](dsp/tract.md)); the backlog's High row 1
+  again, as a kind of its own so no `vocal` patch changes.
+- **Kit:** `content/tract/` (VOX's cascade "you" and "th" as the BEFORE, the tract's AFTER, "sh" with one band and two,
+  a whisper; README "Listen").
+- **So far:** nobody (README line 3).
+- **Judge:** the kit README's four questions.
+- **Risks:** the cost case's limit is a first estimate until `cargo xtask cost` measures it; the same fast-sweep limit as
+  `vocal`'s cascade; no family link or mask rules yet (its mask treatment is the observable fallback).
+- **Needs:** an answer-code row (24 parameters, no enums), a lesson, and whether it should be listed beside `vocal`
+  at all or replace `vocal`'s cascade use: the owner's call after the two kits are heard.
+
 ## 6. The order, and why
 
 | Wave | Kinds | Why here |
