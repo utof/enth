@@ -161,7 +161,11 @@ fn the_example_pack_passes_cross_and_solve() {
     }
 }
 
+/// Out of the gate (lane TSH): this is what `cargo xtask lesson-check` runs (without `--cross` and `--solve`, which
+/// lessons.yml adds), and the gate's lesson-check step runs that when content/lessons changes; so this is run by
+/// lessons.yml and by the nightly (`--run-ignored`).
 #[test]
+#[ignore = "duplicates cargo xtask lesson-check (the gate's lesson-check step); run by lessons.yml and nightly.yml"]
 fn every_pack_in_content_lessons_passes() {
     // What `cargo xtask lesson-check` runs (without --cross and --solve, which lessons.yml adds): the packs on main.
     let out = tool(&["check"]);
@@ -176,4 +180,72 @@ fn a_bad_option_is_refused_with_the_usage() {
     let out = tool(&["check", "no-such-pack"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("no such pack"));
+}
+
+/// The tests the gate leaves to an xtask check (lane TSH), each with the workflows that run it with `--run-ignored`.
+const OUT_OF_THE_GATE: &[(&str, &[&str])] = &[
+    (
+        "the_committed_items_digest_is_current",
+        &["ear.yml", "nightly.yml"],
+    ),
+    (
+        "the_shipped_games_hold_every_hard_check",
+        &["ear.yml", "nightly.yml"],
+    ),
+    (
+        "every_pack_in_content_lessons_passes",
+        &["lessons.yml", "nightly.yml"],
+    ),
+];
+
+/// Lane TSH: a test `#[ignore]`d in `src/ear/tests.rs` or here is one the gate leaves to `cargo xtask ear-check` or
+/// `lesson-check`, and it still runs: [`OUT_OF_THE_GATE`] lists every one, its reason names the workflows that run it,
+/// and each of those names it. A rename, a new `#[ignore]` or a workflow that drops one fails here.
+#[test]
+fn the_tests_the_gate_skips_run_in_their_workflows() {
+    let sources = [
+        include_str!("../src/ear/tests.rs"),
+        include_str!("check.rs"),
+    ];
+    let workflows = [
+        (
+            "ear.yml",
+            include_str!("../../../.github/workflows/ear.yml"),
+        ),
+        (
+            "lessons.yml",
+            include_str!("../../../.github/workflows/lessons.yml"),
+        ),
+        (
+            "nightly.yml",
+            include_str!("../../../.github/workflows/nightly.yml"),
+        ),
+    ];
+    let mut ignored: Vec<(&str, &str)> = Vec::new();
+    for text in sources {
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        for (i, line) in lines.iter().enumerate() {
+            if line.starts_with("#[ignore") {
+                let name = lines[i + 1..]
+                    .iter()
+                    .find_map(|l| l.strip_prefix("fn "))
+                    .and_then(|l| l.split('(').next())
+                    .expect("a test after #[ignore]");
+                ignored.push((name, line));
+            }
+        }
+    }
+    let mut found: Vec<&str> = ignored.iter().map(|(name, _)| *name).collect();
+    let mut listed: Vec<&str> = OUT_OF_THE_GATE.iter().map(|(name, _)| *name).collect();
+    found.sort_unstable();
+    listed.sort_unstable();
+    assert_eq!(found, listed, "the #[ignore]d tests and OUT_OF_THE_GATE");
+    for (name, runs_in) in OUT_OF_THE_GATE {
+        let reason = ignored.iter().find(|(n, _)| n == name).unwrap().1;
+        for w in *runs_in {
+            assert!(reason.contains(w), "{name}: its #[ignore] reason names {w}");
+            let (_, text) = workflows.iter().find(|(n, _)| n == w).unwrap();
+            assert!(text.contains(name), "{w} runs {name}");
+        }
+    }
 }

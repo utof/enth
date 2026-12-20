@@ -137,6 +137,8 @@ Not measured with callgrind (no bench or budget yet: the kind is hidden). By con
 
 ## What it leaves out
 
+Lane V3F's hidden [`tract`](tract.md) (kind 32, 2026-12-20) builds what this section and the backlog's row still miss, as a kind of its own (no `vocal` patch changes): a width per formant and a movable F4 in the cascade, the breath through its own bank with its own widths and gains, and two consonant bands with both edges pre-warped.
+
 The research survey of 2026-12-14 proposes Klatt's synthesiser as three kinds: `tract` (the cascade), `fric` (the consonant branch) and `glottis` (a source). `vocal` is the first two in one kind beside `formant`'s bank, because a vowel, its breath and its consonant are one gesture on one card, and one kind keeps one noise stream per note. Against Klatt and the survey it leaves out:
 
 - **The glottal source** (an LF pulse with Fant's Rd, flutter, aspiration modulated at the voicing period, tilt): another lane's. Lane GLO built it as the hidden generator `glottis` (2026-12-15, [glottis.md](glottis.md)); "With `vocal`" there says how the two go together (which breath is which, onset recipes, a nasal notch, high notes). The cascade closes the envelope gap on a saw (within 0.1–2.5 dB of Klatt's own cascade on the same source, above); what is left between this and a voice is the source's: perfect periodicity, a fixed tilt and open quotient, unmodulated breath. Klatt and Klatt (1990) found that raising H1 alone was heard as nasality, so the cascade on a saw may trade the reed for a nasal tone: the kit should tell.

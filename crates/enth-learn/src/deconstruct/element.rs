@@ -587,6 +587,7 @@ fn route_label(preset: &Patch, r: &RouteAddr) -> String {
                 .to_owned()
             } else if dst_is(ModuleKind::Formant, &["f1", "f2", "shift"])
                 || dst_is(ModuleKind::Vocal, &["f1", "f2", "f3", "shift"])
+                || dst_is(ModuleKind::Tract, &["f1", "f2", "f3", "f4", "shift"])
             {
                 if is_env {
                     "a vowel envelope"

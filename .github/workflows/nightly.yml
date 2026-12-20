@@ -86,11 +86,19 @@ jobs:
           echo "seed=$seed" >> "$GITHUB_OUTPUT"
           echo "::notice title=proptest seed::PROPTEST_RNG_SEED=$seed PROPTEST_CASES=10000"
       # The core and session crates only: the spikes, the UI, the plugin and the test host have no properties and need system libraries.
+      # ENTH_FULL_SAMPLES: the statistical tests draw their full counts (enth-datagen's ds1 and ds2 samplers; the gate
+      # draws a quarter, lane TSH).
       - name: Property tests, 10,000 cases each
         env:
           PROPTEST_RNG_SEED: ${{ steps.seed.outputs.seed }}
           PROPTEST_CASES: "10000"
+          ENTH_FULL_SAMPLES: "1"
         run: cargo nextest run --locked --profile explore --no-tests=pass --workspace --exclude 'spike-*' --exclude enth-ui --exclude enth-plugin --exclude enth-test-host --exclude xtask
+      # The tests the gate leaves to `cargo xtask ear-check` and `lesson-check` (`#[ignore]`, lane TSH; ear.yml and
+      # lessons.yml run them too), in a debug build, so their debug assertions run somewhere every night.
+      - name: Tests the gate leaves to the ear and lesson checks
+        if: ${{ !cancelled() }}
+        run: cargo nextest run --locked --profile explore -p enth-lesson-tool --run-ignored only -E 'test(=ear::tests::the_committed_items_digest_is_current) | test(=ear::tests::the_shipped_games_hold_every_hard_check) | test(=every_pack_in_content_lessons_passes)'
       # A new regression file is the reproduction: commit it together with the fix (it is merged as a union). proptest
       # writes `<test file>.proptest-regressions` beside an integration test's file (tests/fuzz_lite.rs ->
       # tests/fuzz_lite.proptest-regressions), which the old `**/proptest-regressions/**` never matched: run 39506542786

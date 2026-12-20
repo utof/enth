@@ -70,6 +70,10 @@ jobs:
         run: cargo xtask lesson-check --cross
       - name: Solvability (--solve; the hint follower, closest, audibility)
         run: cargo xtask lesson-check --cross --solve
+      # The unit test that repeats `lesson-check` over every pack (lane TSH): the gate skips it (`#[ignore]`), this job
+      # and the nightly run it. Release, on the build above.
+      - name: The lesson-pack test the gate leaves to lesson-check
+        run: cargo test --release --locked -p enth-lesson-tool --test check -- --ignored --exact every_pack_in_content_lessons_passes
       - name: Coverage of the P1 modules (a report until GR2)
         continue-on-error: true
         run: cargo xtask lesson-coverage

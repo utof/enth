@@ -68,15 +68,17 @@ path = "junit.xml"
 [[profile.gate.overrides]]
 # The single longest tests start first of all. Within CI's priority 50 above, tests run in binary-name order, so on the
 # first gate (2026-12-20, 10 at a time, whole workspace) enth-ui's starters test, the longest, began after every
-# datagen and lesson-tool test of that group and finished last, at 482 s of 482. These are the tests over 60 s there.
+# datagen and lesson-tool test of that group and finished last, at 482 s of 482. These were the tests over 60 s there.
+# Lane TSH then split the starters test into fourteen, one per starter and layout (sung-lead's two are the longest: 42 %
+# of the fourteen's time on the laptop, so about 31 and 21 s of the whole's 116 s at 4 at a time), left the two ear
+# tests and the lesson-pack test to ear.yml, lessons.yml and the nightly (`#[ignore]`d, so the gate does not run them),
+# and cut `rule_am_balance` to a quarter of its draws (about 8 s): the list keeps the two bank tests and sung-lead's two
+# scroll tests.
 filter = """
-test(=every_module_and_parameter_of_every_starter_can_be_scrolled_into_view)
-| test(=a_v2_bank_builds_and_passes_its_check)
-| test(=ear::tests::the_shipped_games_hold_every_hard_check)
-| test(=ear::tests::the_committed_items_digest_is_current)
+test(=a_v2_bank_builds_and_passes_its_check)
 | test(=bank::v2::tests::the_entries_do_not_depend_on_threads_and_the_assertion_refuses_what_it_must)
-| test(=ds2::sampler::tests::rule_am_balance)
-| test(=every_pack_in_content_lessons_passes)
+| test(=every_module_and_parameter_of_every_starter_can_be_scrolled_into_view::sung_lead::layout_1)
+| test(=every_module_and_parameter_of_every_starter_can_be_scrolled_into_view::sung_lead::plugin_layout)
 """
 priority = 100
 
