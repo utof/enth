@@ -235,7 +235,7 @@ A slew (lag) modulator: its output follows its own `input` parameter, which any 
 
 ## Lane MRF's hidden kind (2026-12-20)
 
-Appended after lane LAG's `lag` (31) and **hidden** the same way, until a listener has judged its comparison kit (`content/mrf/`) and a listing lane gives it an answer-code row, a lesson and a guide page. Its discriminant is 32 on lane MRF's branch; lane V3F's kind was promised 32 first, so whichever merges second takes 33 (a discriminant is taken when a lane merges). The editor's "Experimental modules" switch offers it under Sources. Not yet tested or measured: lane MRF ran no tests (its VERIFY.md lists them).
+Appended after lane LAG's `lag` (31) and **hidden** the same way, until a listener has judged its comparison kit (`content/mrf/`) and a listing lane gives it an answer-code row, a lesson and a guide page. Its discriminant is 32 on lane MRF's branch; lane V3F's kind was promised 32 first, so whichever merges second takes 33 (a discriminant is taken when a lane merges). The editor's "Experimental modules" switch offers it under Sources.
 
 | Kind | Discriminant | Section | Parameters | At its defaults | Page |
 | --- | --- | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Harmonic morph (`harmonics`; `enth-engine::modules::harmonics`)
 
-- **Status: implemented and hidden (lane MRF, 2026-12-20). Not yet built into a test run, rendered or measured:** the lane worked without running tests or renders, so its tests are written and listed in its VERIFY.md, and every number on this page is either arithmetic (said so) or another lane's measurement (cited). Nobody has listened to it.
+- **Status: implemented and hidden (lane MRF, 2026-12-20).** Its tests pass; the measurements below are from them, from its kit and from callgrind. Nobody has listened to it.
 - Kind `harmonics`, discriminant **32 on its branch, 33 when merged after lane V3F's kind** (the catalogue's rule: a discriminant is taken when a lane merges), section `generators`, id prefix `harmonics` (harmonics1, harmonics2…), rate voice, 55 parameters. **Hidden**: patches, the engine and every CLI command accept it by key and address, and `enth modules`, the near-miss suggestions, the generator, the answer code and the editor's Add menu leave it out until a listing lane gives it an answer-code row, a lesson and a guide page. The editor's "Experimental modules" switch offers it under Sources; its card has knobs and no picture.
 - **What it is for** ([the backlog's](../agent-feedback-backlog.md) second High row: "morph between two editable harmonic spectra, with per-partial levels, small detuning and decay"): 12 harmonics per voice, each with a level in spectrum A, a level in spectrum B, a detune of up to ±50 cents and a decay, and one routable `morph` between A and B at a steady power. One route on `morph` (a macro, an MSEG, an envelope, an LFO, a host lane) is the whole "third harmonic falls as the fourth rises" gesture, as with `spectrum`; unlike `spectrum`, each harmonic can also be detuned, set to die away, and its levels automated.
 - **What the other kinds already give** (the lane's design note): `spectrum` (lane SPC) morphs two harmonic spectra equal-power, but its levels are structural (a table rebuilt per change, not automatable) and a table holds whole harmonics with one envelope; `pad` (lane PAD) the same with a statistical spread instead of a detune; `partials` (lane SNP) detunes and decays each of 16 partials but has one set of levels and nothing to morph; two `partials` banks cross-faded by their `level`s hand a harmonic over on a linear law (−6 dB each at the crossing; lane SPC measured that law at −1.1 dB on the whole tone), start shared harmonics at unrelated phases in `free` mode, and cost two banks. This kind is `partials`' kernel with a second spectrum and `spectrum`'s law.
@@ -41,42 +41,59 @@ enth get choir.patch.json harmonics1.a harmonics1.b harmonics1.detunes harmonics
 ## The kernel
 
 - `partials`' ([partials.md](partials.md#the-kernel)) at 12 harmonics: complex rotators in fixed arrays, one Newton renormalisation per segment, the 12 outputs summed in one fixed order (`(y[j] + y[j+4]) + y[j+8]` per lane `j` of 4, then the lanes pairwise).
-- **Bit-exact by construction:** no FMA, `sinf`/`cosf`/`exp`/`exp2` from the pinned `libm` (`enth_dsp::util::math`), the bank and the morph law in `f64` rounded to `f32` once; the same bits for any host block size (a test, not yet run).
+- **Bit-exact by construction:** no FMA, `sinf`/`cosf`/`exp`/`exp2` from the pinned `libm` (`enth_dsp::util::math`), the bank and the morph law in `f64` rounded to `f32` once; the same bits for any host block size (tested).
 - **Real-time safe:** no allocation after `new`, no locks. The bank (ratios, the two spectra's squared amplitudes, the falls) is recomputed only when one of its 48 inputs changes (bits compared); each voice recomputes its rotations only when its pitch or the bank changes and its 12 morphed amplitudes only when its morph value or the bank changes.
 
 ## Measurements
 
-None yet. `cargo test -p enth-engine --test harmonics -- --nocapture` runs the tests below, whose bounds are their asserts; this table is to be filled from its output.
+`cargo test -p enth-engine --test harmonics -- --nocapture` prints them (lane MRF, 2026-12-20, debug build on x86_64 Linux); the bounds are the tests' asserts. "Frequency" is read from the phase advance between two Blackman-Harris windows, "T60" from the level fall between them.
 
-| What | Bound (the test's assert) |
-| --- | --- |
-| Each harmonic's frequency and level against the description at morph 0, 30 and 100 %, detuned (`the_harmonics_are_the_description`) | 0.01 ct / 0.02 dB |
-| Each harmonic's T60, A and B, at morph 0 and 60 % (`every_harmonic_decays_on_its_own_whatever_the_morph`) | 0.5 % |
-| The choir case on one straight MSEG ramp over 3 s at C3 and G4: the RMS over whole periods against the start / H3 and H4 at the crossing (`the_morph_keeps_the_level_while_harmonic_3_hands_over_to_4`) | within 0.1 dB / −3.01 ± 0.5 dB each |
-| A fast morph (an MSEG ramp from 0 to 100 % in 20 ms): the largest sample-to-sample step against the held ends' (`a_fast_morph_does_not_click`) | at most 1.5 × |
-| Host blocks 1, 37 and 4,096 against 512, with an LFO on `morph` / the three phase modes (`the_same_bits_for_any_host_block_and_phases_per_mode`) | the same bits / `reset` and `seeded` ignore the render seed, `free` follows it, `seed` moves `seeded` |
-| The only harmonic set to a 10 ms decay: the output from 1 s on (`a_fast_decay_ends_in_true_silence`) | exactly 0.0, no subnormals |
+| What | Measured | Bound |
+| --- | --- | --- |
+| Six harmonics with detunes of 0, +3, −4, +5, −2 and +1 ct at A4, at morph 0, 30 and 100 %: each harmonic's frequency against `k · 2^(t_k/1200)` / its level against the law (`the_harmonics_are_the_description`) | within 0.00012 ct / 0.0000 dB (morph 30 %: harmonic 2 at −1.037 dB, 5 at −13.530 dB, as the law says) | 0.01 ct / 0.02 dB |
+| T60s of 6, 2, 1 and 0.5 s on harmonics 1 to 4 at A3, at morph 0 and 60 % (`every_harmonic_decays_on_its_own_whatever_the_morph`) | 6.0000, 2.0000, 1.0000, 0.5000 s at both | 0.5 % |
+| The choir case on one straight MSEG ramp over 3 s, C3 and G4: the RMS over windows of whole periods against the first / harmonics 3 and 4 at the crossing (1.5 s) against harmonic 3 in the first window (0.05–0.15 s, when the ramp has already lowered it about 0.2 dB) (`the_morph_keeps_the_level_while_harmonic_3_hands_over_to_4`) | within 0.0015 dB (C3) and 0.0032 dB (G4) / −2.81 and −2.81 dB at both keys | 0.1 dB / −3.01 ± 0.5 dB |
+| The whole morph in 20 ms (an MSEG ramp) at A3: the largest sample-to-sample step while it moves, against the larger of the held ends' (`a_fast_morph_does_not_click`) | 0.0949 against 0.0814 (1.17 ×) | at most 1.5 × |
+| Host blocks 1, 37 and 4,096 against 512 with an LFO on `morph` / the phase modes (`the_same_bits_for_any_host_block_and_phases_per_mode`) | the same bits / `reset` and `seeded` ignore the render seed, `free` follows it, `seed` moves `seeded` | exact |
+| The only harmonic set to a 10 ms decay: the output from 1 s on / subnormals (`a_fast_decay_ends_in_true_silence`) | exactly 0.0 / none | true silence |
 
 ### Cost
 
-Not measured. `crates/enth-engine/benches/cost.rs` has two cases, `harmonics` (the defaults, still) and `harmonics_morph` (a voice LFO on `morph` from 50 %, depth 100 %), with provisional budgets until `cargo xtask cost` is run. The estimate, from `partials`' measured costs ([partials.md](partials.md#measurements): 81.2 instructions per voice-sample for 16 still partials, +45.6 with a moving pitch) scaled to 12 harmonics, plus the morph law: **about 62–66 per voice-sample still**, about 72–76 with the morph moving (12 `f64` square roots per voice per segment), about 34 more with the pitch moving. Against `spectrum`'s measured 96.1 still and 149.5 with a 1 Hz LFO on `morph` ([spectrum.md](spectrum.md)). No table and no plan-compile time; about 0.4 KB of state per voice slot (eight arrays of 12 floats).
+Callgrind (`cargo bench -p enth-engine --bench cost -- cost::cost::module_kind::harmonics`, lane SAF's cost bench: 16 voices holding a chord, 1 s at 48 kHz in 512-frame blocks, the base patch's 37,808,184 instructions subtracted; lane MRF, 2026-12-20, on its merge of main `840c6b59`):
+
+| Case | Instructions (1 s, 16 voices) | Per frame | Per sample and voice |
+| --- | --- | --- | --- |
+| `harmonics` at its defaults, morph still (`harmonics`) | 94,699,741 | 1185.2 | 74.1 |
+| `harmonics` with a voice LFO (2 Hz, its default) on `morph` from 50 %, depth 100 % (`harmonics_morph`) | 100,866,009 | 1313.7 | 82.1 (the LFO and its route included) |
+| `partials` at its defaults, the same build (`partials`) | 100,218,456 | 1300.2 | 81.3 (cost.md's row reads 81.2) |
+
+So 12 harmonics still cost about 9 % less than `partials`' 16 partials, and moving the morph every segment (the 12 square roots per voice, plus the LFO and the route) adds about 8 per sample and voice. Against `spectrum`'s measured 96.1 still and 149.5 with a 1 Hz LFO on `morph` (its own bench, [spectrum.md](spectrum.md)), `harmonics` is about a quarter cheaper still and 45 % cheaper with the morph moving. The lane's estimate before measuring was 62–66 and 72–76: the per-voice, per-segment work (the bank key, the gain ramps) does not scale down with the number of partials. A moving pitch (vibrato, glide) recomputes the 12 rotations every segment, as in `partials` (+45.6 there for 16); not measured here. No table and no plan-compile time; about 0.4 KB of state per voice slot (eight arrays of 12 floats).
 
 ## The comparison kit
 
-`content/mrf/` (lane MRF): lane SPC's choir case (harmonics 1 and 2 at 0 and −6 dB, harmonic 3 falling from 0 dB to off as harmonic 4 rises, one straight macro lane over 3 s of a 3.5 s note, at C3 and G4) as BEFORE `spectrum` and BEFORE two `partials` banks cross-faded, AFTER `harmonics` and AFTER `harmonics` with detunes of +3, −4 and +5 cents on harmonics 2 to 4. `make_kit.py` writes the patches with the CLI, `measure.py` the tables; the README has the `enth audition` call. Not rendered, not measured, not heard.
+`content/mrf/` (lane MRF): lane SPC's choir case (harmonics 1 and 2 at 0 and −6 dB, harmonic 3 falling from 0 dB to off as harmonic 4 rises, one straight macro lane over 3 s of a 3.5 s note, at C3 and G4) as BEFORE `spectrum` and BEFORE two `partials` banks cross-faded, AFTER `harmonics` and AFTER `harmonics` with detunes of +3, −4 and +5 cents on harmonics 2 to 4. `make_kit.py` writes the patches with the CLI, `measure.py` the tables; the README has the `enth audition` call. Measured (2026-12-20, `measure.py`), not heard:
+
+| Version | Routes | RMS at the crossing, 1.75 s (C3 / G4) | Largest RMS deviation over the move (C3 / G4) | H3 / H4 at the crossing (C3) |
+| --- | --- | --- | --- | --- |
+| Before, `spectrum` | 1 | −0.01 / −0.01 dB | 0.07 / 0.01 dB | −3.0 / −3.0 dB |
+| Before, two `partials` banks | 2 | **−1.09 / −1.09 dB** | 1.09 / 1.09 dB | −6.0 / −6.1 dB |
+| After, `harmonics` | 1 | −0.02 / −0.01 dB | 0.07 / 0.01 dB | −3.0 / −3.0 dB |
+| After, `harmonics` with detunes | 1 | −0.06 / −0.01 dB | 0.07 / 0.03 dB | −3.0 / −3.0 dB |
+
+`harmonics` and `spectrum` read the same within 0.2 dB at every time of the table but the last: at 3.25 s, where the ramp ends, harmonic 3 reads −24.4 dB under harmonic 1 against `spectrum`'s −35.9 (arithmetic, not a separate measurement: the window there covers morphs of about 0.985 to 1, where the law $\sqrt{1 - m}$ is steep; `spectrum` interpolates linearly between its frames at $m = 11/12$ and $1$, which falls faster than the law there, while `harmonics` evaluates the law itself at every segment). The cross-faded banks dip the whole tone 1.09 dB at the crossing, as four sines on one linear lane did in lane SPC's kit.
 
 ## Tests and goldens
 
-All written, none run by lane MRF (its VERIFY.md lists the commands):
+All pass (lane MRF, 2026-12-20; the commands are in its VERIFY.md):
 
 - `enth-engine`: `tests/harmonics.rs` (the table above) and the module's unit tests (the default spectra at unit power, the morph's power and −3 dB crossing, an empty spectrum, detunes and decays in the bank, the public readings, the fixed summing order).
 - `enth-patch`: `harmonic_lists` (a group names a `harmonics` module only; the defaults read as a saw and a square; lists read back to the same values; the 12 ops; bad lists say what is wrong), the catalogue's tests (55 parameters, the layout, only `morph`, `semi`, `fine` and `level` modulatable, the A defaults bit-equal to `spectrum`'s) and the reserved kinds snapshot.
 - `enth-cli`: `tests/harmonics.rs` (the four lists through `apply`, `get` and `--set`; a render read back with `enth spectrum` as spectrum A, then B) and `tests/reserved_kinds.rs` (hidden and not listed).
-- Goldens (expected files not yet written: `cargo xtask golden --update` creates them): `harmonics-morph` (the choir case on a one-shot MSEG ramp at C3 and G4), `harmonics-detune-decay` (the default spectra at morph 40 % with every detune and decay, seeded phases), `harmonics-lfo-glide` (an LFO on `morph`, small detunes, a legato glide in mono, free phases). Every older golden should render the same bits: nothing an older patch uses changed.
+- Goldens (created by `cargo xtask golden --update`; the other 259 cases rendered the same bits): `harmonics-morph` (the choir case on a one-shot MSEG ramp at C3 and G4), `harmonics-detune-decay` (the default spectra at morph 40 % with every detune and decay, seeded phases), `harmonics-lfo-glide` (an LFO on `morph`, small detunes, a legato glide in mono, free phases).
 
 ## Parameters
 
-The table, generated from `crates/enth-patch/src/catalogue/harmonics.rs` by `cargo test -p enth-patch --test catalogue -- --ignored --nocapture print_reserved_markdown` (here written from the reserved kinds snapshot in the same format, since the lane ran no tests):
+The table, generated from `crates/enth-patch/src/catalogue/harmonics.rs` by `cargo test -p enth-patch --test catalogue -- --ignored --nocapture print_reserved_markdown` (written from the reserved kinds snapshot in the same format; the snapshot test passes):
 
 ### `harmonics` — Harmonic morph (generators, ids `harmonics1`, `harmonics2`…; 55 parameters)
 
