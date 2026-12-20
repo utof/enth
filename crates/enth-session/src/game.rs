@@ -1485,7 +1485,8 @@ impl GameError {
                 "a lesson is in progress: end it first (Restore brings your own patch back)".to_owned()
             }
             GameError::RoundLive => {
-                "end your round first (End round in the bar above), then start the game again".to_owned()
+                "end your round first (the Recreate bar's End menu: End and restore my patch), then start Dial it in again"
+                    .to_owned()
             }
             GameError::LessonRound => {
                 "this round is the lesson's step: use Next, Back or End lesson".to_owned()

@@ -830,7 +830,7 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
 /// The Match-it round as the view reads it: the knob to turn, and once the round's first submit is scored, whether it
 /// passed and where the target's knob was. **A Reveal before any submit is a wrong answer** (lane EAR, review F1), with
 /// the same words, so Next moves on instead of waiting for a submit the round no longer takes. A round the player
-/// ended by hand (End round in the challenge bar) is gone from the session, and so from here: the view then waits, and
+/// ended by hand (the Recreate bar's End menu) is gone from the session, and so from here: the view then waits, and
 /// Close leaves the game.
 fn matched(ear: &Ear, session: &Session) -> Option<EarMatch> {
     use enth_session::game::{GameEdit as _, Phase};
