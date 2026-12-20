@@ -209,7 +209,9 @@ impl Midi {
 
 /// The plugin's flag that the stored patch did not load (`enth-session`'s `PatchUnloaded`), as saved: why, and
 /// which build could not read it. Mostly the init patch played instead; with the code `experimental_refused` (lane
-/// FXC) a Recreate round or a lesson refused it and its own patch played. Read leniently: a field this cannot read is empty (`kinds`: `None`).
+/// FXC) a Recreate round or a lesson refused a patch and its own patch played: a plugin built since review 8 (F1,
+/// 2026-12-20) saves that patch and names the refused text (`refused`), an older one saved the refused text instead
+/// ([`Unloaded::played_this`]). Read leniently: a field this cannot read is empty (`kinds`: `None`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unloaded {
     /// The decode error's code (`unknown_kind`, `bad_json`, …).
@@ -222,6 +224,9 @@ pub struct Unloaded {
     pub engine: String,
     /// How many module kinds that build knows.
     pub kinds: Option<usize>,
+    /// With `experimental_refused`, from a plugin built since review 8: `fnv1a64:` of the text the round or the lesson
+    /// refused.
+    pub refused: Option<String>,
 }
 
 impl Unloaded {
@@ -230,6 +235,13 @@ impl Unloaded {
     /// not the init patch.
     pub fn refused_in_round(&self) -> bool {
         self.code == "experimental_refused"
+    }
+
+    /// Whether the patch the state holds is the one that played (review 8, F1): a round's or a lesson's refusal saved
+    /// by a plugin built since, which keeps the round's or the lesson's patch and names the refused text. Every other
+    /// flag sits beside a patch that did not play (the init patch, or the round's own, played instead).
+    pub fn played_this(&self) -> bool {
+        self.refused_in_round() && self.refused.is_some()
     }
 
     /// The flag in the `enth` field's text, when it is there.
@@ -251,6 +263,10 @@ impl Unloaded {
                 .get("kinds")
                 .and_then(serde_json::Value::as_u64)
                 .and_then(|k| usize::try_from(k).ok()),
+            refused: flag
+                .get("refused")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
         })
     }
 }
