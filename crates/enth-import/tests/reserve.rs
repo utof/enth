@@ -393,3 +393,61 @@ fn a_wav_with_65535_channels_dropped_on_a_card_holds_no_more_than_the_drop_cap()
         assert!(largest <= DROP_CAP, "{job:?}: {largest} bytes at once");
     }
 }
+/// The 80-bit extended number of a whole rate, as an AIFF writer stores it.
+fn ext(rate: u32) -> [u8; 10] {
+    let lz = u64::from(rate).leading_zeros();
+    let exp = (16_383 + 63 - lz) as u16;
+    let mut b = [0u8; 10];
+    b[..2].copy_from_slice(&exp.to_be_bytes());
+    b[2..].copy_from_slice(&(u64::from(rate) << lz).to_be_bytes());
+    b
+}
+
+/// An 8-bit AIFF of `channels` and `rate` with `bytes` bytes of samples (each 0x40).
+fn aiff(channels: u16, rate: u32, bytes: usize) -> Vec<u8> {
+    let frames = (bytes / usize::from(channels)) as u32;
+    let mut comm = channels.to_be_bytes().to_vec();
+    comm.extend_from_slice(&frames.to_be_bytes());
+    comm.extend_from_slice(&8u16.to_be_bytes());
+    comm.extend_from_slice(&ext(rate));
+    let mut body = b"AIFFCOMM".to_vec();
+    body.extend_from_slice(&(comm.len() as u32).to_be_bytes());
+    body.extend_from_slice(&comm);
+    body.extend_from_slice(b"SSND");
+    body.extend_from_slice(&(bytes as u32 + 8).to_be_bytes());
+    body.extend_from_slice(&[0u8; 8]);
+    body.extend(std::iter::repeat_n(0x40u8, bytes));
+    if bytes % 2 == 1 {
+        body.push(0);
+    }
+    let mut f = b"FORM".to_vec();
+    f.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    f.extend_from_slice(&body);
+    f
+}
+
+/// An AIFF's rate was checked only after its samples were read (WAV, FLAC and Ogg Vorbis check theirs first), so a
+/// rate no file has lifted the read's cap (60 s times the rate) and the whole `SSND` was read into memory, four bytes
+/// for each byte, before the refusal.
+#[test]
+fn an_aiff_rate_no_file_has_is_refused_before_its_samples_are_read() {
+    let honest = file("honest.aiff", &aiff(1, 48_000, 2 << 20));
+    let mut result = None;
+    let read = allocated(|| result = Some(decode_path(&honest, &|| false)));
+    assert_eq!(result.unwrap().unwrap().frames(), 2 << 20);
+    assert!(
+        read > 8 << 20,
+        "{read}: the honest file's samples were not seen"
+    );
+    for rate in [4_194_304_000, 1_536_000, 7_999] {
+        let lying = file(&format!("lying-{rate}.aiff"), &aiff(1, rate, 2 << 20));
+        let mut result = None;
+        let total = allocated(|| result = Some(decode_path(&lying, &|| false)));
+        let e = result.unwrap().unwrap_err();
+        assert_eq!(e.code, "sample_rate", "{rate}");
+        assert!(
+            total < 1 << 20,
+            "a header claiming {rate} Hz made the decode allocate {total} bytes before refusing the rate"
+        );
+    }
+}

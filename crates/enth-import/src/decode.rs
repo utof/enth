@@ -26,7 +26,8 @@
 //!   at 192 kHz or more is **decimated exactly 2:1** (again while it is still 192 kHz or more): a fixed 63-tap
 //!   half-band FIR (flat to 40 kHz at 192 kHz, −61 dB at 56 kHz, below −100 dB from 60 kHz), summed in `f64` in a
 //!   fixed order, so the same file gives the same bits everywhere. Other rates outside the range, and any above
-//!   [`MAX_FILE_RATE`], are refused with a hint that says so; WAV, FLAC and Ogg Vorbis refuse them before reading.
+//!   [`MAX_FILE_RATE`], are refused with a hint that says so; WAV, AIFF, FLAC and Ogg Vorbis refuse them before reading
+//!   (AIFF since lane IMP).
 //! - **Bounded in bytes too** (lane IMP, FXD's open items): a read holds at most [`MAX_DECODE_BYTES`] of samples, or
 //!   the cap its caller gives ([`decode_path_capped`], [`decode_window_capped`]; the editor's reads hold
 //!   `crate::job::DROP_MAX_BYTES`), and is refused (`bad_file`) once it would hold more. Seconds alone bound nothing
@@ -1020,6 +1021,12 @@ fn aiff_from(
         }
         return Err(bad(Format::Aiff, "it has no SSND chunk"));
     };
+    // The rate before the samples, as WAV, FLAC and Ogg Vorbis check theirs (lane IMP): the read's cap is seconds
+    // times the rate, so a rate no file has read the whole `SSND` into memory, four bytes a byte, before `finish`
+    // refused it.
+    if !rate_taken(comm.rate) {
+        return Err(rate_refused(comm.rate));
+    }
     reader.seek(SeekFrom::Start(body)).map_err(io)?;
     let mut offset = [0u8; 8];
     reader.read_exact(&mut offset).map_err(io)?;
