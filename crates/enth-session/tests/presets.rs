@@ -1233,6 +1233,7 @@ fn the_library_lists_factory_then_starters_then_user_and_finds_a_starter_by_macr
         ..Query::default()
     });
     assert!(factory.iter().all(|e| e.key.source == Source::Factory));
+    assert_eq!(factory.len(), presets::factory_files().len());
 }
 
 fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) {

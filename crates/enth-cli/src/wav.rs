@@ -224,12 +224,9 @@ mod tests {
         assert_eq!(d.mono, mid);
         let same: Vec<f32> = left.clone();
         let d2 = decode(&encode(&left, &same, 48_000, Bits::F32, &meta())).unwrap();
-        assert!(
-            d2.mono
-                .iter()
-                .zip(&left)
-                .all(|(a, b)| a.to_bits() == b.to_bits())
-        );
+        // Bit for bit and frame for frame (a zip would stop at the shorter side).
+        let bits = |x: &[f32]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&d2.mono), bits(&left));
     }
 
     #[test]
@@ -239,6 +236,7 @@ mod tests {
             let d = decode(&encode(&x, &x, 44_100, bits, &meta())).unwrap();
             assert_eq!(d.sample_rate, 44_100);
             assert!(d.meta.is_some());
+            assert_eq!(d.mono.len(), x.len(), "{bits:?}: every frame");
             for (a, b) in d.mono.iter().zip(&x) {
                 assert!((a - b).abs() < tol, "{bits:?}: {a} vs {b}");
             }

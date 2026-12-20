@@ -511,13 +511,18 @@ mod tests {
             .chain(Builtin::Voice.params().iter().map(|p| p.key))
             .chain(Builtin::Master.params().iter().map(|p| p.key))
             .collect();
+        // The check: the pool is the listed keys, so it holds no key that only a hidden kind has.
         assert_eq!(pool, listed);
-        for hidden in CATALOGUE.iter().filter(|m| m.hidden) {
-            for p in hidden.params {
-                if !listed.contains(p.key) {
-                    assert!(!pool.contains(p.key), "{} is suggested", p.key);
-                }
-            }
-        }
+        // And there are such keys for it to leave out (else the claim above tests nothing).
+        let hidden_only: BTreeSet<&str> = CATALOGUE
+            .iter()
+            .filter(|m| m.hidden)
+            .flat_map(|m| m.params.iter().map(|p| p.key))
+            .filter(|k| !listed.contains(k))
+            .collect();
+        assert!(
+            !hidden_only.is_empty(),
+            "no hidden kind has a key of its own"
+        );
     }
 }
