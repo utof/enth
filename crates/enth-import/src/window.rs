@@ -25,7 +25,8 @@ pub struct Window {
     pub notes: Vec<String>,
 }
 
-/// Reads `window_s` seconds of the file at `path` (shown as `shown`) from `start_s`.
+/// Reads `window_s` seconds of the file at `path` (shown as `shown`) from `start_s`. The decode holds at most
+/// [`decode::MAX_DECODE_BYTES`] of samples ([`read_capped`] names another cap).
 ///
 /// # Errors
 /// The decoder's, `past_the_end` (the window starts after the file's end, or less than a snapshot's samples are
@@ -37,13 +38,36 @@ pub fn read(
     window_s: f64,
     stop: &dyn Fn() -> bool,
 ) -> Result<Window, ImportError> {
+    read_capped(
+        path,
+        shown,
+        start_s,
+        window_s,
+        decode::MAX_DECODE_BYTES,
+        stop,
+    )
+}
+
+/// [`read`] whose decode holds at most `max_bytes` of samples (lane IMP: a drop on a card reads with
+/// [`crate::job::DROP_MAX_BYTES`]); a file that would need more is refused (`bad_file`).
+///
+/// # Errors
+/// As [`read`].
+pub fn read_capped(
+    path: &Path,
+    shown: &str,
+    start_s: f64,
+    window_s: f64,
+    max_bytes: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<Window, ImportError> {
     let end = start_s + window_s;
-    let window = decode::decode_window(path, stop, start_s, end)
+    let window = decode::decode_window_capped(path, stop, start_s, end, max_bytes)
         .map_err(|e| ImportError::from_decode(shown, &e))?;
     let (decoded, first) = match window {
         Some(w) => (w.decoded, w.first),
         None => (
-            decode::decode_path_up_to(path, stop, end)
+            decode::decode_path_capped(path, stop, end, max_bytes)
                 .map_err(|e| ImportError::from_decode(shown, &e))?,
             0,
         ),

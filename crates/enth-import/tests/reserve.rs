@@ -249,3 +249,97 @@ fn an_ogg_vorbis_header_that_claims_a_rate_no_file_has_does_not_lift_the_decode_
         );
     }
 }
+
+// ---- Lane IMP (FXD's open items): what one decode may hold, in bytes, whatever its header claims ----
+
+/// The most bytes of samples one of the editor's reads holds: 64 MiB.
+const DROP_CAP: usize = enth_import::DROP_MAX_BYTES;
+
+/// A stop that comes once this thread made an allocation over `cap`: a decode with no cap of its own is cut there
+/// (as `cancelled`), so the test fails at once instead of filling the machine.
+fn past(cap: usize) -> impl Fn() -> bool {
+    move || LARGEST.with(Cell::get) > cap
+}
+
+/// FLAC's frame-header CRC-8 (polynomial x^8 + x^2 + x + 1).
+fn crc8(bytes: &[u8]) -> u8 {
+    let mut crc = 0u8;
+    for &b in bytes {
+        crc ^= b;
+        for _ in 0..8 {
+            crc = if crc & 0x80 == 0 {
+                crc << 1
+            } else {
+                (crc << 1) ^ 0x07
+            };
+        }
+    }
+    crc
+}
+
+/// FLAC's frame CRC-16 (polynomial x^16 + x^15 + x^2 + 1, initial value 0).
+fn crc16(bytes: &[u8]) -> u16 {
+    let mut crc = 0u16;
+    for &b in bytes {
+        crc ^= u16::from(b) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 == 0 {
+                crc << 1
+            } else {
+                (crc << 1) ^ 0x8005
+            };
+        }
+    }
+    crc
+}
+
+/// A FLAC of `blocks` frames of 4096 samples on 8 channels at `rate` (from `STREAMINFO`), 16-bit, every subframe
+/// CONSTANT: 33 bytes a frame, so a few dozen kilobytes decode to hundreds of megabytes of samples (FXD's open item:
+/// 60 s at 768 kHz on 8 channels is about 1.47 GB).
+fn constant_flac(rate: u32, blocks: u32) -> Vec<u8> {
+    let mut b = b"fLaC\x80\x00\x00\x22".to_vec();
+    b.extend_from_slice(&[0x10, 0x00, 0x10, 0x00, 0, 0, 0, 0, 0, 0]);
+    let total = u64::from(blocks) * 4096;
+    let packed = (u64::from(rate) << 44) | (7 << 41) | (15 << 36) | total;
+    b.extend_from_slice(&packed.to_be_bytes());
+    b.extend_from_slice(&[0u8; 16]);
+    for n in 0..blocks {
+        // Sync, fixed block size; 4096 samples, the rate from STREAMINFO; 8 independent channels, 16 bits.
+        let mut f = vec![0xFF, 0xF8, 0xC0, 0x78];
+        if n < 0x80 {
+            f.push(n as u8);
+        } else {
+            assert!(n < 0x800);
+            f.extend_from_slice(&[0xC0 | (n >> 6) as u8, 0x80 | (n & 0x3F) as u8]);
+        }
+        f.push(crc8(&f));
+        for _ in 0..8 {
+            f.extend_from_slice(&[0x00, 0x10, 0x00]); // CONSTANT, no wasted bits, the value 4096
+        }
+        let crc = crc16(&f);
+        f.extend_from_slice(&crc.to_be_bytes());
+        b.extend_from_slice(&f);
+    }
+    b
+}
+
+/// A drop on an `attack` card reads a file as an asset: at most 16.4 s of it at any rate (an asset's 131,072 frames at
+/// 8 kHz, and one more), which for 8 channels at 384 kHz is 201 MB of samples. A FLAC of 53 KB holds that much. The
+/// read is refused once it holds the drop cap, before it allocates more.
+#[test]
+fn a_tiny_flac_dropped_on_a_card_holds_no_more_than_the_drop_cap() {
+    let path = file("constant-384k-8ch.flac", &constant_flac(384_000, 1600));
+    assert!(std::fs::metadata(&path).unwrap().len() < 60_000);
+    let job = enth_import::Job::Asset { path };
+    let stop = past(DROP_CAP);
+    let mut result = None;
+    let largest = largest_allocation(|| result = Some(enth_import::run(&job, &stop)));
+    let e = result.unwrap().unwrap_err();
+    assert_eq!(
+        e.code, "bad_file",
+        "{e:?}: the read was not refused at the drop cap (it allocated {largest} bytes at once, and `cancelled` means \
+         the test's own stop cut it past {DROP_CAP})"
+    );
+    assert!(e.message.contains("64 MiB"), "{e:?}");
+    assert!(largest <= DROP_CAP, "{largest} bytes at once");
+}
