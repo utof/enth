@@ -692,7 +692,7 @@ function M.apply_from(dir, track, fx, force)
   reaper.Undo_EndBlock2(0, M.UNDO_NAME, M.UNDO_STATE_FX)
   if not ok then return nil, "REAPER refused the state" end
   return { before = st.fingerprint, wrote = wrote, base = base, from = from, forced = from ~= st.fingerprint,
-    format = st.format, text_fnv = M.fnv1a64(patch) }
+    format = st.format, text = patch }
 end
 
 -- After `apply_from`: true, the new fingerprint, whether the plugin kept the file's text, and (lane FXA, review F2)
@@ -704,8 +704,13 @@ end
 function M.finish_apply(track, fx, applied)
   local st = M.read(track, fx)
   if not st then return false end
-  -- A flag from an earlier refusal names another text: this one is not taken yet.
-  local refused = M.kept_own(st.unloaded) and st.unloaded.refused == applied.text_fnv
+  -- A flag from an earlier refusal names another text: this one is not taken yet. (The text is hashed only then: an
+  -- apply of a large patch spends no time on it otherwise.)
+  local refused = false
+  if M.kept_own(st.unloaded) then
+    applied.text_fnv = applied.text_fnv or M.fnv1a64(applied.text)
+    refused = st.unloaded.refused == applied.text_fnv
+  end
   if not refused and st.fingerprint == applied.before and applied.wrote ~= applied.before then return false end
   if not M.refused_in_round(st.unloaded) then write(applied.base .. ".patch.json", st.patch) end
   applied.facts = { wrote = applied.wrote, before = applied.before, exact = st.fingerprint == applied.wrote,
