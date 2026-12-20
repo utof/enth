@@ -2176,6 +2176,71 @@ mod tests {
         }
     }
 
+    /// FXD's open item: a WAV (65,535 channels at most) or an AIFF (32,767) with a huge channel count was bounded only by
+    /// the file's size, since the time cap is seconds times the rate times the channels. The byte cap bounds it like
+    /// any other read, and the message names the channels.
+    #[test]
+    fn a_huge_channel_count_is_held_to_the_byte_cap() {
+        let frames = 4usize;
+        let channels = u16::MAX;
+        let data = vec![0x80u8; frames * usize::from(channels)];
+        let mut w = b"RIFF".to_vec();
+        w.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&channels.to_le_bytes());
+        w.extend_from_slice(&8_000u32.to_le_bytes());
+        w.extend_from_slice(&(8_000 * u32::from(channels)).to_le_bytes());
+        w.extend_from_slice(&channels.to_le_bytes());
+        w.extend_from_slice(&8u16.to_le_bytes());
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        w.extend_from_slice(&data);
+        let all = frames * usize::from(channels) * SAMPLE_BYTES;
+        let read = |w: &[u8], cap: usize| {
+            wav(
+                std::io::Cursor::new(w.to_vec()),
+                &|| false,
+                MAX_DECODE_S,
+                cap,
+            )
+        };
+        assert_eq!(
+            read(&w, all).unwrap().interleaved.len(),
+            frames * usize::from(channels)
+        );
+        let e = read(&w, all - SAMPLE_BYTES).unwrap_err();
+        assert_eq!(e.code, "bad_file");
+        assert!(e.message.contains("65535 channels at 8000 Hz"), "{e:?}");
+        // AIFF: 32,767 channels of 8 bits.
+        let channels = i16::MAX;
+        let data = vec![0u8; frames * channels as usize];
+        let file = form(
+            false,
+            &[
+                chunk(b"COMM", &comm(None, channels, frames as u32, 8, ext(8_000))),
+                chunk(b"SSND", &ssnd(0, &data)),
+            ],
+        );
+        let all = frames * channels as usize * SAMPLE_BYTES;
+        let read = |cap: usize| {
+            aiff(
+                std::io::Cursor::new(file.clone()),
+                &|| false,
+                MAX_DECODE_S,
+                cap,
+            )
+        };
+        assert_eq!(
+            read(all).unwrap().interleaved.len(),
+            frames * channels as usize
+        );
+        let e = read(all / 2).unwrap_err();
+        assert_eq!(e.code, "bad_file");
+        assert!(e.message.contains("32767 channels at 8000 Hz"), "{e:?}");
+    }
+
     #[test]
     fn every_rate_the_analysis_takes_is_still_taken_and_the_rest_are_refused_early() {
         for rate in [

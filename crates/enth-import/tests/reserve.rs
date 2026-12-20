@@ -343,3 +343,53 @@ fn a_tiny_flac_dropped_on_a_card_holds_no_more_than_the_drop_cap() {
     assert!(e.message.contains("64 MiB"), "{e:?}");
     assert!(largest <= DROP_CAP, "{largest} bytes at once");
 }
+/// A 8-bit PCM WAV at 48 kHz with 65,535 channels (hound's most: a frame is the whole 16-bit block align) whose data
+/// chunk holds `frames` frames, written sparse: nothing but the header is on the disk.
+#[cfg(unix)]
+fn wide_wav(name: &str, frames: u32) -> PathBuf {
+    let channels = u16::MAX;
+    let data = u32::from(channels) * frames;
+    let mut b = b"RIFF".to_vec();
+    b.extend_from_slice(&(36 + data).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&channels.to_le_bytes());
+    b.extend_from_slice(&48_000u32.to_le_bytes());
+    b.extend_from_slice(&(48_000 * u32::from(channels)).to_le_bytes());
+    b.extend_from_slice(&channels.to_le_bytes());
+    b.extend_from_slice(&8u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data.to_le_bytes());
+    let path = file(name, &b);
+    let f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    f.set_len(44 + u64::from(data)).unwrap();
+    path
+}
+
+/// FXD's open item: a WAV with a huge channel count was bounded only by the file's size (the time cap is seconds
+/// times the rate times the channels). 2,048 frames of 65,535 channels are 134 MB on the disk and 537 MB of samples;
+/// both the asset read and the window read of a drop stop at the drop cap.
+#[cfg(unix)]
+#[test]
+fn a_wav_with_65535_channels_dropped_on_a_card_holds_no_more_than_the_drop_cap() {
+    let path = wide_wav("wide.wav", 2_048);
+    for job in [
+        enth_import::Job::Asset { path: path.clone() },
+        enth_import::Job::Harmonics {
+            path: path.clone(),
+            start_s: 0.0,
+        },
+    ] {
+        let stop = past(DROP_CAP);
+        let mut result = None;
+        let largest = largest_allocation(|| result = Some(enth_import::run(&job, &stop)));
+        let e = result.unwrap().unwrap_err();
+        assert_eq!(
+            e.code, "bad_file",
+            "{job:?}: {e:?} after an allocation of {largest} bytes (`cancelled`: the test's stop cut it past {DROP_CAP})"
+        );
+        assert!(e.message.contains("65535 channels"), "{e:?}");
+        assert!(largest <= DROP_CAP, "{job:?}: {largest} bytes at once");
+    }
+}
