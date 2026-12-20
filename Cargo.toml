@@ -91,7 +91,7 @@ clack-host = "=0.2.0"                               # MIT OR Apache-2.0
 clack-extensions = "=0.2.0"                         # MIT OR Apache-2.0. Members add the extension features they use
 clack-plugin = "=0.2.0"                             # MIT OR Apache-2.0. dev-dependency of the test host: an in-process test plugin
 x11rb = "=0.13.2"                                   # MIT OR Apache-2.0. Pure-Rust X11 client: the host-side parent window for embedded editors. baseview pulls the same version in
-libc = "=0.2.191"                                   # MIT OR Apache-2.0. Test-host timing: clock_gettime, setrlimit(RLIMIT_RTTIME), sched_setaffinity (research 03)
+libc = "=0.2.191"                                   # MIT OR Apache-2.0. Test-host timing: clock_gettime, setrlimit(RLIMIT_RTTIME), sched_setaffinity (research 03); enth-plugin on Unix: dladdr, dlopen, dlclose for the library pin (lane PIN)
 
 # R1/S1 dependencies (lane S0r, freeze point F0r; research session 2026-10-20-r1-s1-recreate-and-instrument). Same rules
 # as the blocks above: every pin is exact, only the coordinator edits this table and Cargo.lock after F0r (one commit
@@ -126,6 +126,10 @@ getrandom = { version = "=0.4.3", default-features = false }   # MIT OR Apache-2
 # newest, 2026-09-14; already in Cargo.lock through spike-engine and nanomp3). S0d lists it in enth-dsp and enth-engine, the
 # crates expected to use it (lane UNI first: unison on f32x8 lanes), so Cargo.lock is resolved up front.
 wide = "=1.7.1"                                     # Zlib OR Apache-2.0 OR MIT. SIMD lanes (f32x4, f32x8) with a scalar fallback, compile-time width only. Bit-exact only for + - * / sqrt, min, max, abs, floor, ceil, trunc, round, compares and blends: its fused, approximate, transcendental and target-ordered methods are banned in clippy.toml
+# Lane PIN (2026-12-20): the plugin's library pin (enth-plugin, src/library_pin.rs). Already in Cargo.lock at this version
+# through the vendored baseview (which enables `Win32_System_LibraryLoader` itself), so no new crate is built; the
+# plugin adds `Win32_Foundation` and `Win32_System_LibraryLoader` on Windows only.
+windows-sys = { version = "=0.61.2", default-features = false }   # MIT OR Apache-2.0. GetModuleHandleExW, FreeLibrary, FreeLibraryAndExitThread
 
 # The vendored fork of nice-plug and baseview (research session 2026-10-19-p1b-plugin-editor, summary.md, decision "Fork";
 # lane FK). `vendor/` holds the crates.io sources (a pristine-import commit, then one commit per patch: slot rename,

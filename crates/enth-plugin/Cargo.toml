@@ -98,6 +98,15 @@ default = ["recreate", "learn", "duel"]
 # default; for measurement bundles only (docs/plugin.md, "The Recreate round").
 ab-toggle = []
 
+# Lane PIN (2026-12-20): the library pin (src/library_pin.rs): a thread the unload has to leave running holds its own
+# reference to the plugin's library. Both crates were already built for these targets (libc by parking_lot and others,
+# windows-sys 0.61.2 by the vendored baseview).
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+
 [dev-dependencies]
 insta.workspace = true
 # Lane SKL: the tests rebuild the bundled packs from `content/lessons/` (the authoring TOML) and compare the bytes; the

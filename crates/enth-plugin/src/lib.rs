@@ -28,6 +28,7 @@
 //! | `rt_stats` | with the `rt-stats` cargo feature: a timing histogram of `process()` | PL |
 //! | `editor_counts` | with the `editor-counts` cargo feature: editor opens, `editor_closed` calls and drawn frames, for the leak gate and owner check 1.3 | INT, AM |
 //! | [`sounds`] | the `enth-sounds` thread: sound files dropped on the editor's cards, read by `enth-import` | UIC |
+//! | [`library_pin`] | a thread's own reference to the plugin's library, so a thread the unload leaves running never runs in an unloaded library | PIN |
 //! | [`game`] | a Recreate round's job worker, target loop and phrase player, A/B crossfade, round log (the clock is in [`editor`]) | SKR (R1/S1) |
 //! | [`hint_eval`] | the hint job's evaluator: `enth_solver::measure` on a few scoped threads, results by job index, so a hint is the same for any worker count | HINT (FU1) |
 //! | [`presets`] | the preset files: the user folder, the lazy scan, saving `Patch::to_json()` | PBC (R1/S1; pre-declared by S0r) |
@@ -38,7 +39,7 @@
 //! | [`crash`] | the panic hook that writes a local crash file; no network, no signal handlers | PBC (R1/S1) |
 #![allow(
     unsafe_code,
-    reason = "nice_export_clap! and nice_export_vst3! expand to extern \"C\" entry points"
+    reason = "nice_export_clap! and nice_export_vst3! expand to extern \"C\" entry points; library_pin calls the OS loader"
 )]
 // RealtimeSanitizer (`--cfg enth_rtsan` on nightly, `cargo xtask rtsan`): the plugin's `process()` is a real-time
 // context, so the RTSan-built test host aborts on any allocation, lock or blocking call inside it (R1/S1 lane INT).
@@ -60,6 +61,7 @@ pub mod init;
 #[cfg(feature = "learn")]
 pub mod learn;
 pub mod ledger;
+pub mod library_pin;
 pub mod notes;
 pub mod params;
 pub mod presets;
