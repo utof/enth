@@ -1912,7 +1912,7 @@ fn the_unloaded_flag_is_shown_checked_and_dropped_by_apply() {
 /// A `/3` record (lane ENV's scheme 1, `fnv1a64:`) of a project with a MIDI effect before the instance stays fresh
 /// (scheme 1 never counted one; before, the check compared lane FXE's scheme and said `performance_changed`); a `/4`
 /// record from before review 8 (scheme 2 written `fnv1a64:`) of a project with tempo points stays fresh too; a
-/// scheme this build does not know is `unchecked`, not stale; and a new record names its scheme (`played2:`).
+/// scheme this build does not know is `unchecked`, not stale; and a new record names its scheme (`played3:`).
 #[test]
 fn a_record_is_checked_in_the_scheme_it_was_made_with() {
     let s = Scratch::new("rpp-audition-played-schemes");
@@ -1956,7 +1956,7 @@ fn a_record_is_checked_in_the_scheme_it_was_made_with() {
         let mut v = v.clone();
         let fp = v["played"]["fingerprint"].as_str().unwrap().to_owned();
         let hex = fp
-            .strip_prefix("played2:")
+            .strip_prefix("played3:")
             .expect("a new record names its scheme");
         v["schema"] = schema.into();
         v["played"]["fingerprint"] = format!("{prefix}{hex}").into();

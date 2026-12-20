@@ -175,15 +175,16 @@ pub struct PlayedOut {
     pub from_s: f64,
     /// Its end.
     pub to_s: f64,
-    /// The scheme's name and FNV-1a 64 of what plays there, 16 hex digits (review 8, F3, 2026-12-20: `played2:` for
-    /// scheme 2; records before wrote `fnv1a64:`, scheme 1 in a version 3 record, scheme 2 in a version 4 one; `enth
-    /// rpp check` computes it again in the record's own scheme): the instance's envelopes (identifier, active, range, automation items, and the
+    /// The scheme's name and FNV-1a 64 of what plays there, 16 hex digits (review 8, 2026-12-20: `played3:` for
+    /// scheme 3, `played2:` for scheme 2; records before wrote `fnv1a64:`, scheme 1 in a version 3 record, scheme 2 in
+    /// a version 4 one; `enth rpp check` computes it again in the record's own scheme): the instance's envelopes (identifier, active, range, automation items, and the
     /// points that set its values in the window: the last before it, those inside, the first after, with their bezier
     /// tension; not their selection), the MIDI items overlapping the window on its track and on the tracks that send to it (position,
     /// length, loop, mute, offset, rate, takes, events, a pooled item's with its pool's; not selection, editor views or
     /// GUIDs), those sends and tracks' mutes, and the tempo (the tempo envelope's points with their tension); each
     /// automation item on the instance's envelopes (where it sits and plays, its pool's points), REAPER's parameter
-    /// modulation and MIDI learn on its parameters, and the FX before it in its chain. Audio items and other tracks'
+    /// modulation and MIDI learn on its parameters, and the FX before it in its chain (not the lines that only show, arm,
+    /// identify or name it or its envelopes, scheme 3). Audio items and other tracks'
     /// effects and envelopes are not in it.
     pub fingerprint: String,
     /// The instance's envelopes counted.

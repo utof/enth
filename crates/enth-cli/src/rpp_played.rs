@@ -31,8 +31,8 @@
 //! **Schemes** (review 8, F3, 2026-12-20). What counts has changed, and a record is checked against what it
 //! fingerprinted, never against more ([`Scheme`]): scheme 1 is lane ENV's (`enth.rpp-audition/3` records), scheme 2
 //! adds lane FXE's inputs (`/4` records), each written `fnv1a64:` and 16 hex digits, the record's version telling them
-//! apart. From review 8 on the fingerprint names its scheme (`played2:` and the 16 hex digits), so the next change of
-//! what counts is a new scheme and a new name, and a build that does not know a record's scheme says so instead of
+//! apart. From review 8 on the fingerprint names its scheme (scheme 3, `played3:` and the 16 hex digits: scheme 2
+//! without the FX before's view lines), so the next change of what counts is a new scheme and a new name, and a build that does not know a record's scheme says so instead of
 //! calling its clips stale (`enth rpp check`: `played` unchecked). Before, FXE's inputs (and its tempo point text,
 //! `PT 2 100 1 0 1` read `PT 2 100 1` where ENV read `PT 2 100 1 0`) were compared with `/3` records that never had
 //! them, so every clip of a project with a tempo change or a MIDI effect before the instance read stale.
@@ -52,24 +52,28 @@ pub enum Scheme {
     Env,
     /// Lane FXE's (2026-12-19): scheme 1 and a point's bezier tension, pooled MIDI with its pool's events, the tempo
     /// points' flags and tension (their selection left out), automation items, parameter modulation, MIDI learn and
-    /// the FX before the instance. `enth.rpp-audition/4` records before review 8 wrote it `fnv1a64:`, since then
-    /// `played2:`.
+    /// the FX before the instance. `enth.rpp-audition/4` records before review 8 wrote it `fnv1a64:`.
     Fxe,
+    /// Lane FX8's (review 8, 2026-12-20; `played3:`): scheme 2 without the lines of the FX before the instance that
+    /// only show it, arm it or name it (`FX_VIEW_LINES`, a point's and an automation item's selection): selecting a
+    /// point on a MIDI effect's envelope made every clip stale.
+    Fx8,
 }
 
 impl Scheme {
     /// What `enth rpp audition` records now.
-    pub const CURRENT: Scheme = Scheme::Fxe;
+    pub const CURRENT: Scheme = Scheme::Fx8;
 
     /// The prefix that names it in a fingerprint (scheme 1 has none of its own: `fnv1a64:`).
     pub fn prefix(self) -> &'static str {
         match self {
             Scheme::Env => "fnv1a64:",
             Scheme::Fxe => "played2:",
+            Scheme::Fx8 => "played3:",
         }
     }
 
-    /// The scheme of a recorded fingerprint: by its name (`played2:`), else, for `fnv1a64:`, by the record's version
+    /// The scheme of a recorded fingerprint: by its name (`played2:`, `played3:`), else, for `fnv1a64:`, by the record's version
     /// (`schema`: `enth.rpp-audition/3` scheme 1, `/4` scheme 2). `None`: a name this build does not know (a newer
     /// enth's), or no fingerprint it can read.
     pub fn of_record(schema: &str, fingerprint: &str) -> Option<Scheme> {
@@ -83,7 +87,7 @@ impl Scheme {
             };
         }
         // The named schemes (scheme 1 never had a name of its own).
-        [Scheme::Fxe]
+        [Scheme::Fxe, Scheme::Fx8]
             .into_iter()
             .find(|s| fingerprint.strip_prefix(s.prefix()).is_some_and(hex))
     }
@@ -445,6 +449,60 @@ fn counted(ls: &[&str], from: usize, to: usize) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
+/// The lines of an FX before the instance and of its envelopes that only show it, arm it, identify it or name it
+/// (review 8's sub-review; left out from scheme 3 on): the preset's name, an envelope's identifier, visibility, lane
+/// height, arming and default shape for new points.
+const FX_VIEW_LINES: &[&str] = &[
+    "PRESETNAME",
+    "EGUID",
+    "VIS",
+    "LANEHEIGHT",
+    "ARM",
+    "DEFSHAPE",
+];
+
+/// [`counted`] for the FX before the instance in scheme 3: [`FX_VIEW_LINES`] left out too, an envelope point as the
+/// instance's own count (time, value, shape, the fourth token, a bezier tension; not its selection), an automation
+/// item without its selection (as [`automation_items`]).
+fn counted_before(ls: &[&str], from: usize, to: usize) -> Option<String> {
+    let mut out = String::new();
+    for n in from..to {
+        let line = trimmed(ls, n);
+        let w: Vec<&str> = line.split_whitespace().collect();
+        let Some(&key) = w.first() else { continue };
+        if VIEW_LINES.contains(&key) || FX_VIEW_LINES.contains(&key) {
+            continue;
+        }
+        match key {
+            "PT" if w.len() >= 3 => {
+                let _ = write!(
+                    out,
+                    "PT {} {} {} {}",
+                    w[1],
+                    w[2],
+                    w.get(3).unwrap_or(&"0"),
+                    w.get(4).unwrap_or(&"0")
+                );
+                if let Some(tension) = nonzero(w.get(7)) {
+                    let _ = write!(out, " {tension}");
+                }
+            }
+            "POOLEDENVINST" => {
+                let kept: Vec<&str> = w
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != 6)
+                    .map(|(_, x)| *x)
+                    .collect();
+                out.push_str(&kept.join(" "));
+            }
+            _ => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// REAPER's parameter modulation (`<PROGRAMENV` blocks: baseline, LFO, audio control, links) and MIDI learn
 /// (`PARMLEARN`) on the instance's parameters: they sit in its chain after its block, up to the next plugin.
 fn modulation(canon: &mut String, ls: &[&str], inst: &Instance) {
@@ -493,7 +551,7 @@ fn modulation(canon: &mut String, ls: &[&str], inst: &Instance) {
 /// Everything before the instance in its chain (A4 of the fourth review): a MIDI effect there (an arpeggiator, a
 /// transposer, a filter) changes what reaches it. Each plugin's line, state, `BYPASS`, envelopes and modulation count;
 /// view lines (`VIEW_LINES`) and the instance's own `BYPASS` (`instance_changed` compares it) do not.
-fn fx_before(canon: &mut String, ls: &[&str], inst: &Instance) {
+fn fx_before(canon: &mut String, ls: &[&str], inst: &Instance, scheme: Scheme) {
     let open = inst.block_open();
     // The chain's opening line: the innermost block around the instance's.
     let mut depth = 0usize;
@@ -516,7 +574,12 @@ fn fx_before(canon: &mut String, ls: &[&str], inst: &Instance) {
     if open > 0 && trimmed(ls, open - 1).starts_with("BYPASS") {
         end = open - 1;
     }
-    if let Some(text) = counted(ls, chain + 1, end) {
+    let text = if scheme >= Scheme::Fx8 {
+        counted_before(ls, chain + 1, end)
+    } else {
+        counted(ls, chain + 1, end)
+    };
+    if let Some(text) = text {
         canon.push_str("fx before\n");
         canon.push_str(&text);
     }
@@ -630,7 +693,7 @@ pub fn played_in(text: &str, inst: &Instance, from: f64, to: f64, scheme: Scheme
     // A4: REAPER's parameter modulation and MIDI learn on the instance's parameters, and the FX before it.
     if new {
         modulation(&mut canon, &ls, inst);
-        fx_before(&mut canon, &ls, inst);
+        fx_before(&mut canon, &ls, inst, scheme);
     }
 
     // The tempo.
@@ -740,7 +803,7 @@ mod tests {
     #[test]
     fn it_counts_the_envelopes_the_midi_and_the_tempo_of_the_window() {
         let p = bass_played(SONG);
-        assert!(p.fingerprint.starts_with("played2:"));
+        assert!(p.fingerprint.starts_with("played3:"));
         assert_eq!(
             (p.envelopes, p.points, p.items, p.tracks.clone()),
             (2, 7, 1, vec![1, 2])
@@ -778,18 +841,22 @@ mod tests {
         ));
     }
 
-    /// The saved fixture's fingerprint, as every enth before lane FXE computed it (scheme 1), and lane FXE's scheme 2
-    /// of it: the fixture has none of what lane FXE added (pooled MIDI, bezier tension, tempo points, automation
-    /// items, parameter modulation, FX before the instance), so the two hash one text.
+    /// The saved fixture's fingerprint, as every enth before lane FXE computed it (scheme 1), and schemes 2 and 3 of
+    /// it: the fixture has none of what lane FXE added (pooled MIDI, bezier tension, tempo points, automation items,
+    /// parameter modulation, FX before the instance), so the three hash one text.
     #[test]
-    fn a_project_without_the_new_inputs_hashes_one_text_in_both_schemes() {
+    fn a_project_without_the_new_inputs_hashes_one_text_in_every_scheme() {
         assert_eq!(
             bass_played_in(SONG, 0.5, 7.5, Scheme::Env).fingerprint,
             PINNED
         );
         assert_eq!(
-            bass_played(SONG).fingerprint,
+            bass_played_in(SONG, 0.5, 7.5, Scheme::Fxe).fingerprint,
             PINNED.replace("fnv1a64:", "played2:")
+        );
+        assert_eq!(
+            bass_played(SONG).fingerprint,
+            PINNED.replace("fnv1a64:", "played3:")
         );
     }
 
@@ -1048,6 +1115,11 @@ mod tests {
             bass_played_in(&tempo, 0.5, 7.5, Scheme::Fxe).fingerprint,
             "played2:43ee3e76c7e37826"
         );
+        assert_eq!(
+            bass_played(&tempo).fingerprint,
+            "played3:43ee3e76c7e37826",
+            "no FX before: scheme 2's text"
+        );
         // What lane FXE added does not count in scheme 1: an FX before the instance, a point's tension.
         let at = "      BYPASS 0 0 0\r\n      <CLAP \"CLAPi: enth (enth)\" dev.enth.synth \"\"\r\n";
         let first = SONG.find(at).unwrap();
@@ -1064,7 +1136,7 @@ mod tests {
             );
             assert_ne!(
                 bass_played_in(&text, 0.5, 7.5, Scheme::Fxe).fingerprint,
-                bass_played(SONG).fingerprint
+                bass_played_in(SONG, 0.5, 7.5, Scheme::Fxe).fingerprint
             );
         }
     }
@@ -1096,9 +1168,93 @@ mod tests {
             Some("played2:43ee3e76c7e37826")
         );
         assert_eq!(
+            again("enth.rpp-audition/4", "played3:0000000000000000").as_deref(),
+            Some("played3:43ee3e76c7e37826")
+        );
+        assert_eq!(
             again("enth.rpp-audition/4", "played9:0000000000000000"),
             None
         );
+    }
+
+    /// Review 8's sub-review note on lane FXE's A4: lines of an FX before the instance that only show it or say what
+    /// it is called (its envelope's visibility, lane height, arming, identifier and default shape, a point's or an
+    /// automation item's selection, the preset's name) are not what plays; its envelope's points, whether it is on,
+    /// and the FX's own parameters are.
+    #[test]
+    fn view_lines_of_an_fx_before_do_not_count() {
+        let at = "      BYPASS 0 0 0\r\n      <CLAP \"CLAPi: enth (enth)\" dev.enth.synth \"\"\r\n";
+        let first = SONG.find(at).unwrap();
+        let before = format!(
+            "{}      BYPASS 0 0 0\r\n      <JS \"midi/midi_transpose\" \"\"\r\n        12 0 - - - - - - - - - - - - - - - -\r\n      >\r\n      PRESETNAME \"Up an octave\"\r\n      FLOATPOS 0 0 0 0\r\n      FXID {{33333333-3333-3333-3333-333333333333}}\r\n      <PARMENV 0 -24 24 0 \"Transpose\"\r\n        EGUID {{44444444-4444-4444-4444-444444444444}}\r\n        ACT 1 -1\r\n        VIS 1 1 1\r\n        LANEHEIGHT 0 0\r\n        ARM 0\r\n        DEFSHAPE 0 -1 -1\r\n        PT 1 12 0\r\n        PT 5 0 1\r\n        POOLEDENVINST 1 2 1 0 1 0 0.5 1 1 0 0 1 0 0 0.012 0\r\n      >\r\n      WAK 0 0\r\n{}",
+            &SONG[..first],
+            &SONG[first..]
+        );
+        let p = bass_played(&before);
+        // Each change in the FX before: the first match from its block on.
+        let js = before.find("<JS \"midi/midi_transpose\"").unwrap();
+        let changed = |from: &str, to: &str| {
+            let (head, tail) = before.split_at(js);
+            assert!(tail[..tail.find("<CLAP").unwrap()].contains(from), "{from}");
+            let text = format!("{head}{}", tail.replacen(from, to, 1));
+            bass_played(&text).fingerprint != p.fingerprint
+        };
+        let shown: Vec<&str> = [
+            ("VIS 1 1 1", "VIS 0 1 1", "hidden"),
+            ("LANEHEIGHT 0 0", "LANEHEIGHT 120 0", "taller"),
+            ("ARM 0", "ARM 1", "armed"),
+            ("EGUID {44444444", "EGUID {55555555", "another identifier"),
+            (
+                "DEFSHAPE 0 -1 -1",
+                "DEFSHAPE 2 -1 -1",
+                "another default shape",
+            ),
+            ("PT 1 12 0\r\n", "PT 1 12 0 0 1\r\n", "a point selected"),
+            (
+                "POOLEDENVINST 1 2 1 0 1 0 0.5",
+                "POOLEDENVINST 1 2 1 0 1 1 0.5",
+                "an automation item selected",
+            ),
+            (
+                "PRESETNAME \"Up an octave\"",
+                "PRESETNAME \"Octave\"",
+                "the preset's name",
+            ),
+        ]
+        .into_iter()
+        .filter(|(from, to, _)| changed(from, to))
+        .map(|(_, _, what)| what)
+        .collect();
+        assert_eq!(
+            shown,
+            Vec::<&str>::new(),
+            "counted though they only show the FX"
+        );
+        assert!(changed("PT 1 12 0\r\n", "PT 1 7 0\r\n"), "a point's value");
+        assert!(
+            changed("PT 1 12 0\r\n", "PT 1 12 0 0 0 0 0.4\r\n"),
+            "its tension"
+        );
+        assert!(
+            changed("ACT 1 -1\r\n        VIS", "ACT 0 -1\r\n        VIS"),
+            "switched off"
+        );
+        assert!(
+            changed("        12 0 - -", "        7 0 - -"),
+            "the FX's parameter"
+        );
+        assert!(
+            changed("POOLEDENVINST 1 2 1 0", "POOLEDENVINST 1 3 1 0"),
+            "the item moved"
+        );
+        // Scheme 2 is kept as lane FXE wrote it: a `/4` record of its time compares with that text.
+        let scheme_2 = |text: &str| bass_played_in(text, 0.5, 7.5, Scheme::Fxe).fingerprint;
+        let hidden = format!(
+            "{}{}",
+            &before[..js],
+            before[js..].replacen("VIS 1 1 1", "VIS 0 1 1", 1)
+        );
+        assert_ne!(scheme_2(&hidden), scheme_2(&before));
     }
 
     /// Review 8, F3: the scheme of a recorded fingerprint, by its name or, for `fnv1a64:`, by the record's version.
@@ -1119,6 +1275,10 @@ mod tests {
             Some(Scheme::Fxe)
         );
         assert_eq!(
+            of("enth.rpp-audition/4", &format!("played3:{hex}")),
+            Some(Scheme::Fx8)
+        );
+        assert_eq!(
             of("enth.rpp-audition/4", &format!("played9:{hex}")),
             None,
             "a newer enth's"
@@ -1128,7 +1288,7 @@ mod tests {
         assert!(
             played(SONG, &rpp::instances(SONG).unwrap()[0], 0.0, 1.0)
                 .fingerprint
-                .starts_with("played2:")
+                .starts_with("played3:")
         );
     }
 }
