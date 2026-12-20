@@ -44,6 +44,8 @@
 //!   a code and a hint, and `did_you_mean` where a near miss exists.
 //! - Duplicate keys: parameters, fields and sections of a current-schema file are rejected when repeated; a file that
 //!   needs migration is read through `serde_json::Value`, where the last duplicate wins (`migrate` notes nothing).
+//!   A parameter object holds at most [`MAX_PARAM_KEYS`] keys, about four times the largest table, or the file fails
+//!   to read (`bad_file`; RVB F2, 2026-12-20: the duplicate check compared each key with all before it).
 //! - `macros` holds up to eight entries, in order (written: all eight). `slots` maps 1-based slot numbers to
 //!   addresses (written sparse, only assigned slots).
 //! - A route may carry `"via": "<source>"` (lane VIA, ADR-0009: a second source that scales it), written only when it
@@ -298,8 +300,14 @@ pub enum RawValue {
     Other(serde_json::Value),
 }
 
+/// The most keys a [`Params`] object may hold when it is read (RVB F2, 2026-12-20): about four times the largest
+/// parameter table (62 parameters, `pad`), so it refuses no file that could load. A larger object fails to read before
+/// its keys are compared or resolved, so a hostile file cannot make either cost the square of its size (one object of
+/// 60,000 keys cost about 1.8e9 key comparisons).
+pub const MAX_PARAM_KEYS: usize = 256;
+
 /// Parameter values by key, **in order**: a JSON object that keeps its key order when read and written, so files
-/// are written in spec order. Reading rejects duplicate keys.
+/// are written in spec order. Reading rejects duplicate keys and objects of more than [`MAX_PARAM_KEYS`] keys.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Params(pub Vec<(String, RawValue)>);
 
@@ -398,8 +406,13 @@ impl<'de> Deserialize<'de> for Params {
                 mut map: A,
             ) -> Result<Params, A::Error> {
                 let mut out: Vec<(String, RawValue)> =
-                    Vec::with_capacity(map.size_hint().unwrap_or(0));
+                    Vec::with_capacity(map.size_hint().unwrap_or(0).min(MAX_PARAM_KEYS));
                 while let Some((k, v)) = map.next_entry::<String, RawValue>()? {
+                    if out.len() == MAX_PARAM_KEYS {
+                        return Err(serde::de::Error::custom(format!(
+                            "more than {MAX_PARAM_KEYS} parameters in one object (no module has that many)"
+                        )));
+                    }
                     if out.iter().any(|(seen, _)| *seen == k) {
                         return Err(serde::de::Error::custom(format!(
                             "duplicate parameter '{k}'"
@@ -566,6 +579,37 @@ mod tests {
             proptest::prop_assume!(x.is_finite());
             proptest::prop_assert_eq!(json_round_trips(x), Ok(()));
         }
+    }
+
+    /// RVB F2: the cap on a parameter object's keys stays far above every table a file can fill, so it refuses only
+    /// files that could never load; at the cap an object still reads, one key more does not.
+    #[test]
+    fn the_key_cap_is_far_above_every_parameter_table() {
+        use crate::catalogue::{CATALOGUE, MASTER_PARAMS, VOICE_PARAMS};
+        // `voice` also holds `amp_env`.
+        let largest = CATALOGUE
+            .iter()
+            .map(|m| m.params.len())
+            .chain([VOICE_PARAMS.len() + 1, MASTER_PARAMS.len()])
+            .max()
+            .unwrap();
+        assert!(
+            2 * largest <= MAX_PARAM_KEYS,
+            "a table has {largest} parameters: raise MAX_PARAM_KEYS"
+        );
+        let object = |n: usize| {
+            let keys: Vec<String> = (0..n).map(|i| format!(r#""k{i}":0"#)).collect();
+            format!("{{{}}}", keys.join(","))
+        };
+        let full: Params = serde_json::from_str(&object(MAX_PARAM_KEYS)).unwrap();
+        assert_eq!(full.0.len(), MAX_PARAM_KEYS);
+        let e = serde_json::from_str::<Params>(&object(MAX_PARAM_KEYS + 1))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("parameters in one object"), "{e}");
+        // Through `serde_json::Value` (a file that is migrated) the same.
+        let value: serde_json::Value = serde_json::from_str(&object(MAX_PARAM_KEYS + 1)).unwrap();
+        assert!(serde_json::from_value::<Params>(value).is_err());
     }
 
     #[test]
