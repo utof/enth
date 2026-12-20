@@ -699,16 +699,20 @@ impl<A: App> EguiWindow<A> {
     /// enth fork (patch 14): a file drag's position as egui's pointer, so that what egui draws
     /// under the pointer lights up while the files hover and the drop lands where it was made.
     /// During an OS drag the window gets no cursor moves (on X11 the source holds the pointer
-    /// grab, on Windows the OLE loop holds the capture), so these events are all egui learns.
-    /// Returns whether egui's pointer moved. Not on macOS ([`DRAG_POSITION`]).
+    /// grab, on Windows the OLE loop holds the capture; on macOS baseview's tracking area reports
+    /// moves only while the host's window is key, which it is not while a file comes from the
+    /// Finder), so these events are all egui learns. Returns whether egui's pointer moved. On
+    /// every platform baseview's drag positions are in the space of its cursor moves (physical
+    /// pixels from the view's top left): X11's `XdndPosition` translated from the root to the
+    /// window, Windows' OLE screen point through `ScreenToClient`, and macOS's
+    /// `draggingLocation()` converted into the flipped view as a cursor move's point is (baseview
+    /// patch 15; before it macOS reported the window's coordinates, origin at the bottom left, and
+    /// patch 14 left macOS out).
     fn drag_pointer(
         &self,
         position: &PhysicalPosition<f64>,
         egui_input: &mut egui::RawInput,
     ) -> bool {
-        if !DRAG_POSITION {
-            return false;
-        }
         let pos = self.logical_pos(position);
         if self.pointer_logical_pos.get() == Some(pos) {
             return false;
@@ -718,14 +722,6 @@ impl<A: App> EguiWindow<A> {
         true
     }
 }
-
-/// enth fork (patch 14): whether baseview's drag positions are in the space of its cursor moves
-/// (physical pixels from the window's top left). On X11 (`XdndPosition`, translated from the root
-/// to the window) and Windows (OLE's screen point through `ScreenToClient`) they are. On macOS
-/// baseview 0.4.1 reports `draggingLocation()`, which is in the window's coordinates with the
-/// origin at the bottom left, while its cursor moves are converted into the flipped view's; there a
-/// drag keeps patch 11's behaviour (files, no pointer).
-const DRAG_POSITION: bool = !cfg!(target_os = "macos");
 
 fn log_keyboard_error(error: &baseview::Error) {
     #[cfg(any(feature = "tracing", feature = "log"))]
@@ -1103,7 +1099,7 @@ impl<A: App> WindowHandler for EguiWindow<A> {
                 }
                 baseview::MouseEvent::DragLeft => {
                     do_repaint = !egui_input.hovered_files.is_empty();
-                    if do_repaint && DRAG_POSITION {
+                    if do_repaint {
                         self.pointer_logical_pos.set(None);
                         egui_input.events.push(egui::Event::PointerGone);
                     }

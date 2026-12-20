@@ -1,0 +1,30 @@
+description = "Lane AUT: the slot twin of `lag-global-random`, which CLI = plugin cannot play (it automates an engine address). The same patch with `lag1.rise` to slot 1 (`slots`), the same notes and the same automation; the plugin plays it as the host's moves of those slots (`[automation]` in `crates/enth-plugin/tests/cli-equal.profile.toml`, whose normalised values give these plain values exactly; xtask's host_render test checks both files against `lag-global-random`). No host value gives every original value exactly, so the twin automates to the nearest plain value a slot reaches: lag1.rise at 0.8 s is 20.000002 (the original's 20.0). What the automation exercises is in `lag-global-random`'s description."
+sample_rate = 48000
+seconds = 1.6
+
+[source]
+kind = "patch"
+notes = [{ key = 40, velocity = 0.9, on_s = 0.0, off_s = 1.4 }]
+automation = [{ time_s = 0.8, addr = "lag1.rise", value = 20.000002 }]
+controls = [{ time_s = 1.1, source = "macro2", value = 1.0 }]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+master = { level = -6 }
+generators = [{ id = "osc1", kind = "osc", params = { wave = "saw", phase_mode = "reset" } }]
+voice_fx = [{ id = "filter1", kind = "svf", params = { mode = "lp", cutoff = "900Hz", resonance = 30 } }]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 20 } },
+    { id = "lfo1", kind = "lfo", params = { shape = "sample_hold", rate = 6.0, scope = "global" } },
+    { id = "lag1", kind = "lag", params = { input = 50, rise = 120, fall = 120, shape = "exponential", polarity = "bipolar", scope = "global" } },
+]
+fx = [{ id = "chorus1", kind = "chorus", params = { mix = 30 } }]
+routes = [
+    { src = "lfo1", dst = "lag1.input", depth = 50.0 },
+    { src = "macro2", dst = "lag1.fall", depth = -50.0 },
+    { src = "lag1", dst = "chorus1.mix", depth = 40.0 },
+    { src = "lag1", dst = "filter1.cutoff", depth = 30.0 },
+]
+slots = { 1 = "lag1.rise" }
