@@ -1,0 +1,6 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "lines.join(\"\\n\")"
+---
+  ear        Ear-training games: `list` the games, `start` a set's questions (and its clips as WAVs), `check` your answers, `find` a burst on one skill, `drill` a game on a staircase
+  duel       Duels: `start` gives a round's start patch, `result` makes a played patch's scorecard and answer code, `verify` checks a friend's on this computer, `open` scores a friend's answer beside yours

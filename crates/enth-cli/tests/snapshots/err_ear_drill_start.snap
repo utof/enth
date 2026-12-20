@@ -1,0 +1,15 @@
+---
+source: crates/enth-cli/tests/ear.rs
+expression: "record(&s, &o, false)"
+---
+exit: 2
+--- stdout
+{
+  "did_you_mean": [],
+  "error": "bad_drill",
+  "exit": 2,
+  "hint": "--items is 1 to 64, --start-level 1 to 7, --seed below 2^53",
+  "message": "Spot the change cannot be drilled like this: a drill's start level is on the ladder",
+  "schema": "enth.error/1"
+}
+--- stderr

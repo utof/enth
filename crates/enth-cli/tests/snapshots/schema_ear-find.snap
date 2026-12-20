@@ -1,0 +1,106 @@
+---
+source: crates/enth-cli/tests/schemas.rs
+expression: v
+---
+{
+  "$defs": {
+    "EarSpecOut": {
+      "additionalProperties": false,
+      "description": "The set a command played: `enth-music`'s `EarSpec`, the same five integers everywhere.",
+      "properties": {
+        "count": {
+          "description": "How many questions.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "game": {
+          "description": "The game's id.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generator": {
+          "description": "The generator version.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "The level, 1 = the easiest.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "The seed (below 2^53).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "game",
+        "generator",
+        "level",
+        "seed",
+        "count"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "enth.ear-find/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`enth.ear-find/1`: where the next burst on a skill starts in a set's keyed streams.",
+  "properties": {
+    "first": {
+      "description": "The first item at or after `from` whose question trains the skill: the burst's `--first`.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "from": {
+      "description": "Where the search started.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "next": {
+      "description": "What to do next.",
+      "type": "string"
+    },
+    "schema": {
+      "const": "enth.ear-find/1",
+      "description": "`enth.ear-find/1`.",
+      "type": "string"
+    },
+    "skill": {
+      "description": "The skill searched for.",
+      "type": "string"
+    },
+    "spec": {
+      "$ref": "#/$defs/EarSpecOut",
+      "description": "The set the burst is played as: the game, level and seed asked for, and the burst's count."
+    },
+    "title": {
+      "description": "The game's title.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "title",
+    "spec",
+    "skill",
+    "from",
+    "first",
+    "next"
+  ],
+  "title": "EarFindOut",
+  "type": "object"
+}

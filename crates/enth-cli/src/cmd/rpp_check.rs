@@ -18,12 +18,14 @@
 //! - `performance_changed`: the performance given now (`--performance`) has another fingerprint than the one recorded,
 //!   or the saved project plays the instance something else over the window than at the audition (lane ENV: the
 //!   record's `played`, computed again by `crate::rpp_played`: its envelopes there and their automation items, the
-//!   modulation of its parameters and the FX before it (lane FXE), the MIDI reaching it, the tempo).
+//!   modulation of its parameters and the FX before it (lane FXE), the MIDI reaching it, the tempo; in the record's
+//!   own scheme, review 8 F3, so a record is never stale for what it did not fingerprint).
 //! - `span_changed`: that performance covers another span than the clips.
 //! - `instance_missing`: the project no longer holds the instance.
 //!
 //! What cannot be checked is said per clip (`unchecked`): the performance, when the audition recorded none or none is
-//! given now; the span, for a performance file (it has none); `played`, for a version 2 record or with `--exchange`;
+//! given now; the span, for a performance file (it has none); `played`, for a version 2 record, with `--exchange`, or
+//! for a fingerprint of a scheme this build does not know (a newer enth's);
 //! `instance` (bypass and MIDI settings) with `--exchange`; `midi`, for a record before `enth.rpp-audition/4` (it did
 //! not record them). Everything else about the project (other tracks, their effects, the master) is not compared: a
 //! `mix` clip can be out of date for reasons this does not see.
@@ -75,6 +77,15 @@ struct Now {
     /// The same from the saved project: the plugin's `patch_unloaded` flag in the instance's state (lane FXE; also a
     /// load refused in a round or a lesson, lane FXC, when the round's or the lesson's patch played).
     flag: Option<rpp::Unloaded>,
+}
+
+/// Whether an exchange record's `not_loaded` is a round's or a lesson's refusal that kept the instance's own patch
+/// (a plugin built since review 8, F1: the flag names the refused text): the record's fingerprint is then what plays.
+fn kept_own(not_loaded: &serde_json::Value) -> bool {
+    not_loaded.get("code").and_then(serde_json::Value::as_str) == Some("experimental_refused")
+        && not_loaded
+            .get("refused")
+            .is_some_and(serde_json::Value::is_string)
 }
 
 fn read_audition(path: &Path) -> Result<(PathBuf, RppAuditionOut), CliError> {
@@ -136,9 +147,17 @@ fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
             }),
         },
         driven: found.map(|i| i.driven.clone()).unwrap_or_default(),
-        played: a.played.as_ref().zip(found).map(|(was, i)| {
-            let now = rpp_played::played(&p.text, i, was.from_s, was.to_s);
-            PlayedOut {
+        // In the record's own scheme (review 8, F3): `None` when this build does not know it.
+        played: a.played.as_ref().zip(found).and_then(|(was, i)| {
+            let now = rpp_played::played_as_recorded(
+                &p.text,
+                i,
+                was.from_s,
+                was.to_s,
+                &a.schema,
+                &was.fingerprint,
+            )?;
+            Some(PlayedOut {
                 from_s: was.from_s,
                 to_s: was.to_s,
                 fingerprint: now.fingerprint,
@@ -146,7 +165,7 @@ fn from_project(path: &Path, a: &RppAuditionOut) -> Result<Now, CliError> {
                 points: now.points,
                 items: now.items,
                 tracks: now.tracks,
-            }
+            })
         }),
         not_loaded: None,
         flag: found.and_then(|i| i.patch_unloaded.clone()),
@@ -305,6 +324,9 @@ struct Playing<'a> {
     given_now: bool,
     /// What the saved project plays the instance changed (`None`: not compared).
     played_changed: Option<bool>,
+    /// The record's `played` fingerprint when its scheme is one this build does not know (review 8, F3: a newer
+    /// enth's), so it was not compared.
+    unknown_scheme: Option<&'a str>,
 }
 
 /// The notes about the playing (lane FIX, 2026-12-15): one true statement per case. The playing is checked from the
@@ -335,8 +357,14 @@ fn playing_notes(p: &Playing<'_>) -> Vec<String> {
     if p.instance_gone {
         return notes;
     }
+    let unknown;
     let why = if p.exchange {
         "with --exchange what the saved project plays is not compared (the patch comes from the running REAPER, the project from its last save)"
+    } else if let Some(fp) = p.unknown_scheme {
+        unknown = format!(
+            "the audition's played fingerprint ({fp}) is of a scheme this enth does not know (a newer enth recorded it), so what the project plays is not compared"
+        );
+        &unknown
     } else {
         "the audition recorded nothing of what the project plays (an enth.rpp-audition/2 record)"
     };
@@ -394,7 +422,12 @@ pub fn run(args: &Args) -> Res {
             ));
         }
     }
-    if let Some(u) = &now.flag {
+    if let Some(u) = now.flag.as_ref().filter(|u| u.played_this()) {
+        notes.push(format!(
+            "{}: the clips compare with that patch as usual; a candidate with an experimental module stays refused while the round or the lesson is open in the instance",
+            super::rpp::unloaded_text(u)
+        ));
+    } else if let Some(u) = &now.flag {
         notes.push(format!(
             "{}: no clip here is what the instance played then; {}",
             super::rpp::unloaded_text(u),
@@ -405,7 +438,16 @@ pub fn run(args: &Args) -> Res {
             }
         ));
     }
-    if let Some(n) = &now.not_loaded {
+    if let Some(n) = now.not_loaded.as_ref().filter(|n| kept_own(n)) {
+        let text = |k: &str| n.get(k).and_then(serde_json::Value::as_str).unwrap_or("?");
+        notes.push(format!(
+            "the record says a Recreate round or a lesson open in the instance refused the patch applied ({}: {}) and kept its own, whose fingerprint the record has: the clips compare with that patch as usual (plugin engine {}, {} module kinds)",
+            text("code"),
+            text("error"),
+            text("engine"),
+            n.get("kinds").map_or_else(|| "?".to_owned(), ToString::to_string)
+        ));
+    } else if let Some(n) = &now.not_loaded {
         let text = |k: &str| n.get(k).and_then(serde_json::Value::as_str).unwrap_or("?");
         notes.push(format!(
             "the record says the plugin could not load the instance's patch ({}: {}) and plays its init patch: no clip here is what the instance plays; in REAPER, Edit > Undo brings the patch from before the apply back (plugin engine {}, {} module kinds)",
@@ -446,8 +488,10 @@ pub fn run(args: &Args) -> Res {
         .and_then(serde_json::Value::as_u64)
         .and_then(|k| usize::try_from(k).ok())
         .or_else(|| now.flag.as_ref().and_then(|u| u.kinds));
-    // The instance plays its init patch, not the one it holds (the exchange record's or the saved state's flag).
-    let unloaded = now.not_loaded.is_some() || now.flag.is_some();
+    // The instance plays its init patch (or a round's or a lesson's own), not the one it holds (the exchange record's
+    // or the saved state's flag); not after a refusal that kept the round's or the lesson's patch (review 8, F1).
+    let unloaded = now.not_loaded.as_ref().is_some_and(|n| !kept_own(n))
+        || now.flag.as_ref().is_some_and(|u| !u.played_this());
     for p in &a.patches {
         let loaded = p
             .file
@@ -490,6 +534,11 @@ pub fn run(args: &Args) -> Res {
         instance_gone: now.out.fingerprint.is_none(),
         given_now: performance_now.is_some(),
         played_changed,
+        unknown_scheme: a
+            .played
+            .as_ref()
+            .map(|p| p.fingerprint.as_str())
+            .filter(|fp| rpp_played::Scheme::of_record(&a.schema, fp).is_none()),
     }));
     let span_changed = performance_now
         .as_ref()

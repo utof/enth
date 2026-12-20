@@ -6,17 +6,11 @@ name: engine-golden
 # breaks the "same patch + seed = same samples" contract.
 
 on:
+  # Pull requests run only ci.yml (lane GTW, 2026-12-20): with the 20-job cap of the account, one crate-touching PR
+  # started 20 to 24 jobs and the next PR waited up to 10 minutes for runners. This check runs after the merge, on main.
   push:
     branches: [main]
-    paths:  # the same paths as pull_request: a docs-only push runs nothing
-      - "spikes/spike-engine/**"
-      - "xtask/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/workflows/engine-golden.yml"
-  pull_request:
-    paths:
+    paths:  # a docs-only push runs nothing
       - "spikes/spike-engine/**"
       - "xtask/**"
       - "Cargo.toml"
@@ -27,10 +21,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always

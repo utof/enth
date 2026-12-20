@@ -341,6 +341,58 @@ fn a_bend_left_by_an_item_that_ended_before_the_window_is_not_carried() {
     assert!(!codes(&t).contains(&"not_chased"));
 }
 
+/// Review 8 (the FXE sub-review's note on C2): an item that ended before the window keeps the messages that end
+/// notes. Under MPE a zone master's CC 123 stops the zone's notes; dropped with the item's other controllers, it left
+/// a note it had ended held at the span's start, so the window grew back to that note (0.2 s) and took in the ended
+/// item, whose controllers were then left out of a window that held it.
+#[test]
+fn an_all_notes_off_in_an_item_that_ended_before_the_window_still_ends_its_notes() {
+    let s = Scratch::new("from_reaper_ended_notes_off");
+    // MPE's lower zone (master channel 1, members 2-16) saved in the instance.
+    let long = item(
+        1,
+        0.0,
+        3.0,
+        &[
+            note(0.2, true, 1, 60, 100),
+            note(1.5, true, 1, 62, 100),
+            note(2.0, false, 1, 62, 0),
+            note(2.8, false, 1, 60, 0),
+        ],
+    );
+    // Item 2 (0.3-0.8 s): a bend on the master, then all notes off on it at 0.5 s, ending item 1's held note.
+    let ended = item(
+        2,
+        0.3,
+        0.8,
+        &[
+            json!({ "t": 0.4, "m": [0xE0, 0, 72] }),
+            json!({ "t": 0.5, "m": [0xB0, 123, 0] }),
+        ],
+    );
+    let mut cap = base(
+        &[track(
+            1,
+            "synth",
+            &[fx(0, "CLAPi: enth (enth)")],
+            &[long, ended],
+        )],
+        &[],
+        &[],
+    );
+    cap["state"]["enth"] = json!(
+        r#"{"schema":"enth.plugin-state/1","midi":{"bend_range":2,"mpe":{"lower":15,"upper":0}}}"#
+    );
+    let (t, _) = capture(&s, "notes-off.json", &cap, &[]);
+    assert_eq!(
+        t.window.start_s, 1.0,
+        "no note was held at the span's start"
+    );
+    assert_eq!((t.lead_in_s, t.counts.held_at_span_start), (0.0, 0));
+    // The ended item's bend is still not chased into the window.
+    assert!(codes(&t).contains(&"not_chased"), "{:?}", codes(&t));
+}
+
 #[test]
 fn an_envelope_point_moves_the_performances_fingerprint_and_not_the_patchs() {
     let s = Scratch::new("from_reaper_fingerprints");
