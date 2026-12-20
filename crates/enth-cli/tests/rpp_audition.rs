@@ -1679,6 +1679,109 @@ fn enth_of(text: &str, guid: &str) -> String {
     v["fields"]["enth"].as_str().unwrap().to_owned()
 }
 
+/// Review 8, F1: a round's or a lesson's refusal saved by a plugin built since keeps the round's or the lesson's patch
+/// in the state and names the refused text (`refused`). That patch is what played, so `rpp list` and `rpp export` say
+/// so, and `rpp check` compares the clips with it as usual, from the saved project and from an exchange record alike.
+#[test]
+fn a_refusal_that_kept_the_rounds_patch_is_checked_as_usual() {
+    let s = Scratch::new("rpp-audition-refused-kept");
+    std::fs::create_dir_all(s.path("song")).unwrap();
+    let song = s.path("song/song.rpp");
+    let bass = "{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}";
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/data/reaper-7.82-song.rpp",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let text = with_enth(&text, bass, ENTH_DEFAULT);
+    std::fs::write(&song, &text).unwrap();
+    let out = s.path("clips");
+    let o = run(&[
+        "rpp",
+        "audition",
+        &song,
+        "--fx",
+        bass,
+        "--sources",
+        "mix",
+        "--start",
+        "1.5",
+        "--end",
+        "6",
+        "--reaper-command",
+        &stand_in(&wav(&s)),
+        "--out",
+        &out,
+    ]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let refused = "fnv1a64:0123456789abcdef";
+    let enth = enth_unloaded("experimental_refused").replace(
+        r#""kinds":31}"#,
+        &format!(r#""kinds":31,"refused":"{refused}"}}"#),
+    );
+    let flagged = s.write("song/flagged.rpp", &with_enth(&text, bass, &enth));
+    let o = run(&["rpp", "list", &flagged]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let v = json(&o);
+    let inst = v["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["fx_guid"] == bass)
+        .unwrap();
+    assert_eq!(inst["patch_unloaded"]["refused"], refused);
+    assert!(
+        o.stderr
+            .contains("the patch it holds is the round's or the lesson's own, which it played"),
+        "{}",
+        o.stderr
+    );
+    // Checked from the saved project: the baseline's clip is what the instance played.
+    let o = run(&["rpp", "check", &out, "--project", &flagged]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let c: RppCheckOut = serde_json::from_value(json(&o)).unwrap();
+    assert!(
+        c.clips.iter().all(|x| x.why.is_empty() && x.is_patch_now),
+        "{:?}",
+        c.clips
+    );
+    assert!(
+        c.notes
+            .iter()
+            .any(|n| n.contains("the clips compare with that patch as usual")),
+        "{:?}",
+        c.notes
+    );
+    // Exported: no "not what it played".
+    let o = run(&["rpp", "export", &flagged, "--fx", bass]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    assert!(!o.stderr.contains("not what it played"), "{}", o.stderr);
+    assert!(o.stderr.contains("which it played"), "{}", o.stderr);
+    // From the exchange record the apply action wrote after such a refusal: the same.
+    let fp = json(&o)["fingerprint"].as_str().unwrap().to_owned();
+    let x = s.write(
+        "x.exchange.json",
+        &format!(
+            r#"{{"schema":"enth.exchange/3","fingerprint":"{fp}","base":"{fp}","fx_guid":"{bass}","format":"CLAP","track":"","fx_index":0,"host_params":[],"event":"not_loaded","at":"2026-12-20T00:00:00Z","applied":{{"wrote":"fp2:0000000000000001","before":"{fp}","exact":false,"forced":false}},"not_loaded":{{"code":"experimental_refused","error":"experimental modules (pad) are refused while a Recreate round or a lesson is live","hint":"end the round or the lesson first","engine":"0.4.0","kinds":31,"refused":"{refused}"}}}}"#
+        ),
+    );
+    let o = run(&["rpp", "check", &out, "--exchange", &x]);
+    assert_eq!(o.code, 0, "{}", o.stdout);
+    let c: RppCheckOut = serde_json::from_value(json(&o)).unwrap();
+    assert!(
+        c.clips
+            .iter()
+            .all(|x| !x.why.iter().any(|w| w == "patch_changed") && x.is_patch_now),
+        "{:?}",
+        c.clips
+    );
+    assert!(
+        c.notes.iter().any(|n| n.contains("kept its own")),
+        "{:?}",
+        c.notes
+    );
+}
+
 /// The plugin's flag that the stored patch did not load (lane FXA; lane FXC's `experimental_refused`): `rpp list`
 /// shows it, `rpp check` makes every clip `patch_changed` and says what played, and `rpp apply` drops it from the copy
 /// it writes, the rest of the `enth` field kept byte for byte (lane FXE).
@@ -1803,4 +1906,133 @@ fn the_unloaded_flag_is_shown_checked_and_dropped_by_apply() {
         let o = run(&["rpp", "list", &copy]);
         assert!(bass_of(&json(&o)).get("patch_unloaded").is_none());
     }
+}
+
+/// Review 8, F3: a record is checked in the scheme it was made with, never against inputs it did not fingerprint.
+/// A `/3` record (lane ENV's scheme 1, `fnv1a64:`) of a project with a MIDI effect before the instance stays fresh
+/// (scheme 1 never counted one; before, the check compared lane FXE's scheme and said `performance_changed`); a `/4`
+/// record from before review 8 (scheme 2 written `fnv1a64:`) of a project with tempo points stays fresh too; a
+/// scheme this build does not know is `unchecked`, not stale; and a new record names its scheme (`played3:`).
+#[test]
+fn a_record_is_checked_in_the_scheme_it_was_made_with() {
+    let s = Scratch::new("rpp-audition-played-schemes");
+    std::fs::create_dir_all(s.path("song")).unwrap();
+    let bass = "{2C06EA1E-404B-C1D3-54A6-B8951EEEE1AE}";
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/data/reaper-7.82-song.rpp",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let text = with_enth(&text, bass, ENTH_DEFAULT);
+    let audition = |name: &str, text: &str| {
+        std::fs::create_dir_all(s.path(name)).unwrap();
+        let song = s.write(&format!("{name}/song.rpp"), text);
+        let out = s.path(&format!("{name}/clips"));
+        let o = run(&[
+            "rpp",
+            "audition",
+            &song,
+            "--fx",
+            bass,
+            "--sources",
+            "mix",
+            "--start",
+            "1.5",
+            "--end",
+            "6",
+            "--reaper-command",
+            &stand_in(&wav(&s)),
+            "--out",
+            &out,
+        ]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        let record = std::path::Path::new(&out).join("rpp-audition.json");
+        let v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+        (out, record, v)
+    };
+    // Rewritten as an older enth wrote it: `schema` and the fingerprint's spelling.
+    let older = |record: &std::path::Path, v: &serde_json::Value, schema: &str, prefix: &str| {
+        let mut v = v.clone();
+        let fp = v["played"]["fingerprint"].as_str().unwrap().to_owned();
+        let hex = fp
+            .strip_prefix("played3:")
+            .expect("a new record names its scheme");
+        v["schema"] = schema.into();
+        v["played"]["fingerprint"] = format!("{prefix}{hex}").into();
+        std::fs::write(record, v.to_string()).unwrap();
+    };
+    let check = |out: &str, project: &str| {
+        let o = run(&["rpp", "check", out, "--project", project]);
+        assert_eq!(o.code, 0, "{}", o.stdout);
+        serde_json::from_value::<RppCheckOut>(json(&o)).unwrap()
+    };
+    let stale_for_playing = |c: &RppCheckOut| {
+        c.clips
+            .iter()
+            .any(|x| x.why.iter().any(|w| w == "performance_changed"))
+    };
+
+    // A /3 record (scheme 1) of the fixture, which has none of lane FXE's inputs (so its text is scheme 2's too).
+    let (out, record, v) = audition("v3", &text);
+    older(&record, &v, "enth.rpp-audition/3", "fnv1a64:");
+    let song = s.path("v3/song.rpp");
+    assert!(!stale_for_playing(&check(&out, &song)), "control");
+    // A MIDI effect before the instance: scheme 1 never counted one.
+    let at = "      BYPASS 0 0 0\r\n      <CLAP \"CLAPi: enth (enth)\" dev.enth.synth \"\"\r\n";
+    let i = text.find(at).unwrap();
+    let fx = s.write(
+        "v3/fx.rpp",
+        &format!(
+            "{}      BYPASS 0 0 0\r\n      <JS \"midi/midi_transpose\" \"\"\r\n        12 0 - - - - - - - - - - - - - - - -\r\n      >\r\n      FLOATPOS 0 0 0 0\r\n      FXID {{33333333-3333-3333-3333-333333333333}}\r\n      WAK 0 0\r\n{}",
+            &text[..i],
+            &text[i..]
+        ),
+    );
+    let c = check(&out, &fx);
+    assert!(!stale_for_playing(&c), "{:?}", c.clips);
+    assert!(
+        c.played_now
+            .as_ref()
+            .unwrap()
+            .fingerprint
+            .starts_with("fnv1a64:")
+    );
+    // A note it did fingerprint still counts.
+    let edited = s.write(
+        "v3/edited.rpp",
+        &text.replace("E 384 90 2b 60", "E 384 90 2c 60"),
+    );
+    assert!(stale_for_playing(&check(&out, &edited)));
+
+    // A /4 record from before review 8 (scheme 2, `fnv1a64:`) of a project with tempo points: fresh, as it was made.
+    let tempo = text.replace(
+        "    DEFSHAPE 1 -1 -1\r\n  >\r\n  RULERHEIGHT",
+        "    DEFSHAPE 1 -1 -1\r\n    PT 0 120 1 262148 0 1\r\n    PT 2 100 1 0 1\r\n  >\r\n  RULERHEIGHT",
+    );
+    assert_ne!(tempo, text);
+    let (out, record, v) = audition("v4", &tempo);
+    let new = check(&out, &s.path("v4/song.rpp"));
+    assert!(!stale_for_playing(&new), "a new record: {:?}", new.clips);
+    older(&record, &v, "enth.rpp-audition/4", "fnv1a64:");
+    let c = check(&out, &s.path("v4/song.rpp"));
+    assert!(!stale_for_playing(&c), "{:?}", c.clips);
+
+    // A scheme a newer enth named: not compared, and said so.
+    older(&record, &v, "enth.rpp-audition/4", "played9:");
+    let c = check(&out, &s.path("v4/song.rpp"));
+    assert!(!stale_for_playing(&c), "{:?}", c.clips);
+    assert!(c.played_now.is_none());
+    assert!(
+        c.clips
+            .iter()
+            .all(|x| x.unchecked.iter().any(|u| u == "played"))
+    );
+    assert!(
+        c.notes
+            .iter()
+            .any(|n| n.contains("of a scheme this enth does not know")),
+        "{:?}",
+        c.notes
+    );
 }

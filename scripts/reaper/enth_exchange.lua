@@ -41,11 +41,14 @@
 --     without `base` (an older action's) counts its `fingerprint` as the base after `export` or `apply`; after
 --     `undone` or `changed` it says no base, and apply refuses it: export again.
 --     `not_loaded` (lane FXA; event `not_loaded` after an apply or a watch): the instance holds a patch its plugin
---     could not load and plays its init patch instead, or (code `experimental_refused`, lane FXC) a patch a Recreate
---     round or a lesson open in it refused, and the round's or the lesson's own patch plays. The plugin's saved state
---     says so (its `enth` field's
+--     could not load and plays its init patch instead, or (code `experimental_refused`, lane FXC) a Recreate round or
+--     a lesson open in it refused the patch written, and the round's or the lesson's own patch plays. The plugin's
+--     saved state says so (its `enth` field's
 --     `patch_unloaded`: {"code","error","hint","engine","kinds"}, the plugin build's engine version and how many module
---     kinds it knows), and the record carries that object. `null` when the patch loaded.
+--     kinds it knows), and the record carries that object. `null` when the patch loaded. A refusal by a plugin built
+--     since review 8 (F1, 2026-12-20) keeps the round's or the lesson's patch in the state (`fingerprint` is its) and
+--     names the refused text in the object (`refused`: `fnv1a64:` of its bytes); an older build kept the refused text
+--     there instead. Either way the patch file keeps the agent's patch.
 -- Apply refuses when the instance's fingerprint is not the record's `base` (the sound was changed in REAPER since the
 -- export or apply the agent's patch was made from: export again, and have the agent rebuild its patch from that
 -- export), writes the patch inside one undo block ("enth: apply patch", after a checkpoint "enth: state before apply"
@@ -435,8 +438,9 @@ function M.chunk(track, fx, format)
 end
 
 -- The `patch_unloaded` object of the instance's `enth` field (lane FXA, review F2): the plugin could not load the
--- patch it holds and plays its init patch, or a round or a lesson refused it (`M.refused_in_round`). A table {code,
--- error, hint, engine, kinds, json} or nil.
+-- patch it holds and plays its init patch, or a round or a lesson refused a patch (`M.refused_in_round`). A table
+-- {code, error, hint, engine, kinds, refused, json} or nil; `refused` (review 8, F1) names the text a round or a lesson
+-- refused (`fnv1a64:` of its bytes), and its presence says the state's patch is the one that plays (`M.kept_own`).
 local function unloaded_of(enth)
   if enth == "" then return nil end
   local ok, vs, ve = pcall(member, enth, 1, "patch_unloaded")
@@ -449,7 +453,8 @@ local function unloaded_of(enth)
   local ok2, u = pcall(function()
     local ka, kb = member(obj, 1, "kinds")
     return { code = text("code") or "?", error = text("error") or "?", hint = text("hint") or "",
-      engine = text("engine") or "?", kinds = ka and tonumber(obj:sub(ka, kb - 1)) or nil, json = obj }
+      engine = text("engine") or "?", kinds = ka and tonumber(obj:sub(ka, kb - 1)) or nil, refused = text("refused"),
+      json = obj }
   end)
   return ok2 and u or { code = "?", error = "?", hint = "", engine = "?", json = obj }
 end
@@ -459,6 +464,13 @@ end
 -- own patch plays, not the init patch (`enth rpp` says the same of a saved project, crates/enth-cli/src/rpp.rs).
 function M.refused_in_round(unloaded)
   return unloaded ~= nil and unloaded.code == "experimental_refused"
+end
+
+-- Whether a round's or a lesson's refusal kept the instance's own patch in its state (a plugin built since review 8,
+-- F1: the flag names the refused text): the state's patch is then the round's or the lesson's, the one that plays.
+-- An older build's refusal kept the refused text there instead.
+function M.kept_own(unloaded)
+  return M.refused_in_round(unloaded) and unloaded.refused ~= nil
 end
 
 -- The state REAPER handed out (`M.chunk`), decoded: the chunk's parts, the patch text and its fingerprint over
@@ -680,19 +692,27 @@ function M.apply_from(dir, track, fx, force)
   reaper.Undo_EndBlock2(0, M.UNDO_NAME, M.UNDO_STATE_FX)
   if not ok then return nil, "REAPER refused the state" end
   return { before = st.fingerprint, wrote = wrote, base = base, from = from, forced = from ~= st.fingerprint,
-    format = st.format }
+    format = st.format, text = patch }
 end
 
 -- After `apply_from`: true, the new fingerprint, whether the plugin kept the file's text, and (lane FXA, review F2)
 -- the plugin's `patch_unloaded` object when it did not load the patch (it plays its init patch, or a round's or a
--- lesson's own patch with `experimental_refused`: Edit > Undo), once
--- the plugin holds a patch other than the one it had; the record and the patch file are brought up to date. false
--- while not yet.
+-- lesson's own patch with `experimental_refused`: Edit > Undo), once the plugin holds a patch other than the one it
+-- had, or (review 8, F1) still holds that patch with a flag naming the text written as refused (a round or a lesson
+-- open in it keeps its own patch); the record, and the patch file unless a round or a lesson refused it (the agent's
+-- patch stays there), are brought up to date. false while not yet.
 function M.finish_apply(track, fx, applied)
   local st = M.read(track, fx)
   if not st then return false end
-  if st.fingerprint == applied.before and applied.wrote ~= applied.before then return false end
-  write(applied.base .. ".patch.json", st.patch)
+  -- A flag from an earlier refusal names another text: this one is not taken yet. (The text is hashed only then: an
+  -- apply of a large patch spends no time on it otherwise.)
+  local refused = false
+  if M.kept_own(st.unloaded) then
+    applied.text_fnv = applied.text_fnv or M.fnv1a64(applied.text)
+    refused = st.unloaded.refused == applied.text_fnv
+  end
+  if not refused and st.fingerprint == applied.before and applied.wrote ~= applied.before then return false end
+  if not M.refused_in_round(st.unloaded) then write(applied.base .. ".patch.json", st.patch) end
   applied.facts = { wrote = applied.wrote, before = applied.before, exact = st.fingerprint == applied.wrote,
     forced = applied.forced }
   applied.after = st.fingerprint
@@ -726,11 +746,13 @@ local function pacer(slice)
   end
 end
 
--- The record's event for a state the watch read.
+-- The record's event for a state the watch read. `before` first: a round's or a lesson's refusal by a plugin built
+-- since review 8 (F1) leaves the instance's fingerprint where it was (`after` is `before`), so once its flag goes (an
+-- undo, the round's end) the instance holds the patch from before the apply.
 local function event_of(st, applied)
   if st.unloaded then return "not_loaded" end
-  if st.fingerprint == applied.after then return "apply" end
   if st.fingerprint == applied.before then return "undone" end
+  if st.fingerprint == applied.after then return "apply" end
   return "changed"
 end
 

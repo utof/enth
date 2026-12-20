@@ -242,6 +242,7 @@ pub(super) fn unloaded_out(u: &rpp::Unloaded) -> RppUnloadedOut {
         hint: u.hint.clone(),
         engine: u.engine.clone(),
         kinds: u.kinds,
+        refused: u.refused.clone(),
     }
 }
 
@@ -254,7 +255,11 @@ pub(super) fn unloaded_text(u: &rpp::Unloaded) -> String {
         if u.engine.is_empty() { "?" } else { &u.engine },
         u.kinds.map_or_else(|| "?".to_owned(), |k| k.to_string())
     );
-    if u.refused_in_round() {
+    if u.played_this() {
+        format!(
+            "the instance's saved state says a Recreate round or a lesson open in it refused a patch written into it ({build}): the patch it holds is the round's or the lesson's own, which it played when the project was saved"
+        )
+    } else if u.refused_in_round() {
         format!(
             "the instance's saved state says a Recreate round or a lesson open in it refused the patch it holds ({build}): it played the round's or the lesson's own patch when the project was saved, not this one"
         )
@@ -438,10 +443,14 @@ fn export(path: &Path, fx: Option<&str>, out: Option<&Path>, overwrite: bool) ->
         hint,
     });
     if let Some(u) = &inst.patch_unloaded {
-        reply = reply.note(&format!(
-            "note: {}: the patch exported is the one it holds, not what it played",
-            unloaded_text(u)
-        ));
+        reply = reply.note(&if u.played_this() {
+            format!("note: {}", unloaded_text(u))
+        } else {
+            format!(
+                "note: {}: the patch exported is the one it holds, not what it played",
+                unloaded_text(u)
+            )
+        });
     }
     Ok(reply)
 }

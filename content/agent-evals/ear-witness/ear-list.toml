@@ -1,0 +1,10 @@
+schema = "enth.agent-eval-ear-witness/1"
+goal = "ear-list"
+steps = [
+  ["ear", "list"],
+]
+
+[answer]
+# The playable games of the build under test, read off the call (games 1, 3 to 9).
+playable = ["spot", "check", "band", "interval", "chord", "rhythm", "progression", "pitch"]
+levels = "@1.games.3.levels"
