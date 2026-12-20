@@ -72,7 +72,14 @@ fn a_hints_before_is_what_check_reads() {
         "--no-fix",
     ]);
     let v = json(&o);
-    for (b, shown) in res.before.iter().zip(v["results"].as_array().unwrap()) {
+    let shown_all = v["results"].as_array().unwrap();
+    assert_eq!(shown_all.len(), res.before.len(), "{v}");
+    for (b, shown) in res.before.iter().zip(shown_all) {
+        assert_eq!(
+            shown["expect"],
+            b.expect.as_str(),
+            "the same item, in order"
+        );
         let got = shown["got"].as_f64().unwrap();
         let want = b.got.unwrap();
         assert!(

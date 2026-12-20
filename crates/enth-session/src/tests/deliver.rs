@@ -369,3 +369,17 @@ fn a_value_for_a_parameter_the_plan_lacks_waits_for_the_next_plan() {
     run(&mut session, &mut engine, 10);
     assert_eq!(base(&session, &engine, "lfo1.rate"), 5.0);
 }
+
+/// Audition note ids stay non-negative: the id after `i32::MAX` is 0, never negative (−1 is the wildcard that
+/// `audition_all_off` releases with). No other test reaches the wrap, which takes 2³¹ notes: `cargo mutants` lists
+/// `& → ^` and `& → |` on `audition_on`'s mask, and both pass `tests/link.rs` (its first two ids stay distinct and
+/// non-negative) while handing out −1 at the wrap (lane TQ, reasoned from the code: no mutant was run).
+#[test]
+fn audition_note_ids_wrap_to_zero_and_never_to_the_wildcard() {
+    let (mut session, _engine) = live(patch());
+    session.port.as_mut().unwrap().next_audition_id = i32::MAX;
+    let last = session.audition_on(60, 0.8).unwrap();
+    let next = session.audition_on(62, 0.8).unwrap();
+    assert_eq!((last.note_id, next.note_id), (i32::MAX, 0));
+    assert_eq!(port(&session).next_audition_id, 1);
+}

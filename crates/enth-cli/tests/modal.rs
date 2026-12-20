@@ -179,6 +179,7 @@ fn spectrum_partials_fills_a_modal_bank_that_rings_back_the_same() {
         );
         assert_eq!(back.ratios, RATIOS, "{note}");
         let d = numbers(back.decays.as_deref().expect("decays"));
+        assert_eq!(d.len(), numbers(DECAYS).len(), "{note}: a decay per mode");
         for (got, want) in d.iter().zip(&numbers(DECAYS)) {
             assert!((got / want - 1.0).abs() < 0.01, "{note}: {got} vs {want}");
         }

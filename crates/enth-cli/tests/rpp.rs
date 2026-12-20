@@ -414,6 +414,14 @@ fn the_guards_refuse_before_anything_is_written() {
         &s.path("z.rpp"),
     ]);
     assert_eq!(o.code, 3, "{}", o.stdout);
+    // The candidate's error, not the project's: it names the candidate's file.
+    let e = json(&o);
+    assert!(
+        e["file"]
+            .as_str()
+            .is_some_and(|f| f.ends_with("bad.patch.json")),
+        "{e}"
+    );
     let cut = s.write("cut.rpp", &original[..original.len() / 2]);
     fails(&["rpp", "list", &cut], 3, "bad_rpp");
     let none = s.write(

@@ -478,7 +478,15 @@ mod tests {
                 .map(|c| wav_bytes(&c.pcm, 24_000))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(make_once(), make_once());
+        let first = make_once();
+        // Real clips, not two empty lists: one per source, each half a second at least (16-bit, 24 kHz).
+        assert_eq!(first.len(), 2);
+        assert!(
+            first.iter().all(|wav| wav.len() > 24_000),
+            "{:?}",
+            first.iter().map(Vec::len).collect::<Vec<_>>()
+        );
+        assert_eq!(first, make_once());
     }
 
     #[test]

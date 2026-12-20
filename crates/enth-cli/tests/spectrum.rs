@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Scratch, json, round_trip, round_trip_keeping, run};
-use enth_cli::schema::{AUDITION_EXACT, AuditionOut, ExplainOut, GetOut, Reading};
+use enth_cli::schema::{AUDITION_EXACT, AuditionOut, ExplainOut, GetOut, Reading, RenderOut};
 
 const CHOIR_A: &str = "0 -6 0 off -12";
 const CHOIR_B: &str = "0 -6 off 0 -12";
@@ -100,6 +100,10 @@ fn the_hidden_kind_renders_auditions_and_explains() {
         "render", &p, "--note", "A3", "--hold", "2s", "--dur", "2.5s", "--out", &wav,
     ]);
     assert_eq!(o.code, 0, "{}", o.stdout);
+    // Not silence: the spectrum oscillator is the only source (osc 1 is at 0 %), so a render that
+    // left it out would read -150 dBFS.
+    let r: RenderOut = round_trip(&o);
+    assert!(r.peak_dbfs > -60.0, "silent: {} dBFS", r.peak_dbfs);
     let dir = s.path("clips");
     let o = run(&[
         "audition", &p, "--note", "A3", "--hold", "2s", "--dur", "2.5s", "--out", &dir,
