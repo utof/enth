@@ -445,6 +445,12 @@ pub static ROWS: &[Facts] = &[
         Role::Modulator,
         "no sound; a route from it into a pitch key moves the pitch, slewed (a portamento-like glide)",
     ),
+    // Lane V3F: a vowel filter, as `vocal`.
+    plain(
+        ModuleKind::Tract,
+        Role::Shaper,
+        "a vocal tract: its breath and consonant noise are unpitched, its shift moves the formants, not the pitch",
+    ),
 ];
 
 /// The row of `kind`, when the table has one.

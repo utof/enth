@@ -233,6 +233,16 @@ Appended after lane TEX's `grain` (30) and **hidden** the same way, until a list
 
 A slew (lag) modulator: its output follows its own `input` parameter, which any route may move (a macro, the wheel, pressure, velocity, another modulator, a host lane), upward at `rise` and downward at `fall` (1 ms to 10 s, log, 100 ms at the knob's middle), so a jump reaches its destinations as a movement with its own timing. `linear` is a rate (`rise` is a full-range rise's time); `exponential` a one-pole whose `rise` is the 60 dB time of any step. `start` `zero` makes each fresh voice glide in; a mono or legato retrigger keeps it moving. `scope` is structural, as `lfo.scope`: a global lag follows global sources only and may move effects. `input`, `rise` and `fall` are modulatable; `input` has no smoothing (the lag is the smoother).
 
+## Lane V3F's hidden kind (2026-12-20)
+
+Appended after lane LAG's `lag` (31) and **hidden** the same way, until a listener has judged its comparison kit (`content/tract/`) and a listing lane gives it an answer-code row, a lesson and a guide page. The editor's "Experimental modules" switch offers it under Voice effects.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `tract` | 32 | voice_fx | 24: `f1`–`f4`, `bw1`–`bw4`, `shift`, `voice`, `breath`, `breath_width`, `breath_level1`–`breath_level4`, `consonant`, `cons1_freq`, `cons1_width`, `cons1_level`, `cons2_freq`, `cons2_width`, `cons2_level`, `mix` | An 'a' (850/1610/2700/3300 Hz) through Klatt's cascade with Klatt's median widths (70/100/140/250 Hz), no breath, no consonant | [tract.md](tract.md) (lane V3F, 2026-12-20) |
+
+A vocal tract per voice whose pitched vowel, breath and consonant each pass through a filter of their own: the voice through Klatt's cascade of five resonators (four movable formants, each with its own width in Hz, and a fixed fifth), the breath through a parallel bank of its own at the vowel's centres (its widths `breath_width` times the vowel's, its own level per formant), and the consonant through two free bands beside both (centre, width in octaves between exactly pre-warped −3 dB edges, level). `voice`, `breath` and `consonant` scale the three paths' outputs; one noise stream per note feeds the breath and the consonant. Nothing is structural; every parameter is modulatable. What it adds to lane VOX's `vocal` (18) and why it is a new kind: [tract.md](tract.md#why-a-new-kind).
+
 ## S2a decisions (lane CAT, F1m)
 
 Lane CAT wrote the final tables of S2a's eleven reserved kinds on 2026-10-26 ([phase-s2.md](../phase-s2.md), lane CAT); after freeze F1m they change only through the coordinator. The tables are in each kind's `docs/dsp/<kind>.md`, "Parameters"; the code is `crates/enth-patch/src/catalogue/<kind>.rs`, whose doc comment states the signal path each meaning assumes; the rules for new kinds and parameters are in `catalogue/mod.rs`.

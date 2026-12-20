@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "meta": {
+    "name": "Whisper 'ah', tract",
+    "description": "whisper-vocal on a tract: voice 0, the breath held at 60 % through its own bank (twice the vowel's widths, every level 0 dB)."
+  },
+  "voice": {
+    "amp_env": "env1"
+  },
+  "generators": [
+    {
+      "id": "osc1",
+      "kind": "osc",
+      "params": {
+        "wave": "saw",
+        "level": 0,
+        "phase_mode": "reset"
+      }
+    }
+  ],
+  "voice_fx": [
+    {
+      "id": "tract1",
+      "kind": "tract",
+      "params": {
+        "f1": 850,
+        "f2": 1610,
+        "voice": 0,
+        "breath": 60
+      }
+    }
+  ],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 5,
+        "decay": 0,
+        "sustain": 100,
+        "release": 200
+      }
+    },
+    {
+      "id": "lfo1",
+      "kind": "lfo",
+      "params": {
+        "shape": "sine",
+        "rate": 5.5
+      }
+    },
+    {
+      "id": "mseg1",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 4,
+        "time1": 0,
+        "level1": 0,
+        "time2": 11.5,
+        "level2": 0,
+        "time3": 17.5,
+        "level3": 100,
+        "time4": 100,
+        "level4": 100
+      }
+    },
+    {
+      "id": "mseg2",
+      "kind": "mseg",
+      "params": {
+        "mode": "one_shot",
+        "sync": false,
+        "length": 1000,
+        "points": 5,
+        "time1": 0,
+        "level1": 0,
+        "time2": 1,
+        "level2": 100,
+        "time3": 9,
+        "level3": 100,
+        "time4": 20,
+        "level4": 0,
+        "time5": 100,
+        "level5": 0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "lfo1",
+      "dst": "osc1.fine",
+      "depth": 6
+    }
+  ]
+}
