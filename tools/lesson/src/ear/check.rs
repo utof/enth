@@ -382,7 +382,13 @@ fn assemble(
 /// One game's ladder from its cells' rows, in level order (`None` when a level has no measured row).
 #[must_use]
 pub fn ladder_of(name: &str, cells: &[&CellResult]) -> Option<Ladder> {
-    let rows: Option<Vec<Row>> = cells.iter().map(|c| c.row).collect();
+    // Trailing levels with no options (a slider form of the level below, lane EUF) have nothing to measure between
+    // options: the ladder is the levels with options.
+    let asked = cells.len() - cells.iter().rev().take_while(|c| c.options == 0.0).count();
+    if asked == 0 {
+        return None;
+    }
+    let rows: Option<Vec<Row>> = cells[..asked].iter().map(|c| c.row).collect();
     Some(Ladder {
         name: name.to_owned(),
         rows: rows?,
@@ -464,7 +470,14 @@ pub fn check_games(games: &[&dyn EarGame], plan: &Plan) -> Output {
         .collect();
     let mut report = Report::default();
     for c in &cells {
-        judge_cell(c, &mut report);
+        // The top level the observer is asked to solve: the game's highest level with options.
+        let top = cells
+            .iter()
+            .filter(|o| o.game == c.game && o.options > 0.0)
+            .map(|o| o.level)
+            .max()
+            .unwrap_or(c.levels);
+        judge_cell(c, top, &mut report);
     }
     let mut ladders = Vec::new();
     for game in games {
@@ -490,7 +503,7 @@ fn label(c: &CellResult) -> String {
 }
 
 /// Turn a cell's findings into checks.
-fn judge_cell(c: &CellResult, r: &mut Report) {
+fn judge_cell(c: &CellResult, top: u8, r: &mut Report) {
     let cell = label(c);
     let by = |name: &str| c.bots.iter().find(|t| t.name == name);
     r.check(
@@ -627,7 +640,7 @@ fn judge_cell(c: &CellResult, r: &mut Report) {
                     .map_or_else(String::new, |w| format!("; the closest is {w}")),
             ),
         );
-        if c.level == c.levels {
+        if c.level == top {
             r.check(
                 "observer",
                 &cell,

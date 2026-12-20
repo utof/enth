@@ -292,7 +292,7 @@ pub fn load_audio(
         error::failed(
             "unsupported_wav",
             format!("cannot read {name}: {why}"),
-            format!("{who} reads 8-32 bit integer or 32-bit float WAVs at 8-192 kHz"),
+            format!("{who} reads 8-32 bit integer or 32-bit float WAVs from 8 kHz up to (not including) 192 kHz"),
         )
         .in_file(name)
     })?;
@@ -300,7 +300,7 @@ pub fn load_audio(
         return Err(error::failed(
             "unsupported_wav",
             format!(
-                "{name} is at {} Hz; the analysis runs at 8 to 192 kHz",
+                "{name} is at {} Hz; the analysis runs from 8 kHz up to (not including) 192 kHz",
                 d.sample_rate
             ),
             "resample the file",
