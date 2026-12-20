@@ -205,6 +205,21 @@ feature_targets() {
   if grep -rqE --include='*.rs' 'feature *= *"' "$dir"/tests/*/ 2>/dev/null; then echo --tests; fi
 }
 
+# unique_flags <flag...>: cargo target flags (`--lib`, `--tests`, `--test <name>`) with each flag once, in order, one
+# per line.
+unique_flags() {
+  local -A seen=()
+  local key
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --test ]; then key="--test $2"; else key=$1; fi
+    if [ -z "${seen[$key]:-}" ]; then
+      seen[$key]=1
+      if [ "$1" = --test ]; then printf '%s\n' --test "$2"; else printf '%s\n' "$1"; fi
+    fi
+    if [ "$1" = --test ]; then shift 2; else shift; fi
+  done
+}
+
 # The `test result:` lines of the last step's log, summed. Display only: the step's own status already decided.
 test_totals() {
   awk '/^test result/ { p += $4; f += $6 } END { print "   tests passed:", p + 0, "failed:", f + 0 }' "$logdir/$mode-$count-${1:-test}.log"
@@ -320,17 +335,24 @@ if [ "$mode" = lane ]; then
     fi
     # Lane GFX: the crates with feature-gated tests, of those affected, once more with every feature on; since lane GTW
     # only their targets whose code names a feature (`feature_targets`), as the `test` step ran the rest.
-    feature_args=()
+    # Cargo's target flags apply to every selected package (a `--test` runs in each package that has it) and nextest
+    # takes each flag once, so the packages come first and their flags follow, each once.
+    feature_packages=()
+    feature_flags=()
     for name in "${names[@]}"; do
       case "$name" in
         enth-ui | enth-plugin)
           mapfile -t targets < <(feature_targets "crates/$name")
-          if [ "${#targets[@]}" -gt 0 ]; then feature_args+=(-p "$name" "${targets[@]}"); fi
+          if [ "${#targets[@]}" -gt 0 ]; then
+            feature_packages+=(-p "$name")
+            feature_flags+=("${targets[@]}")
+          fi
           ;;
       esac
     done
-    if [ "${#feature_args[@]}" -gt 0 ]; then
-      test_step test-features --all-features "${feature_args[@]}"
+    if [ "${#feature_packages[@]}" -gt 0 ]; then
+      mapfile -t feature_flags < <(unique_flags "${feature_flags[@]}")
+      test_step test-features --all-features "${feature_packages[@]}" "${feature_flags[@]}"
     fi
     # Lane VAL (2026-12-15): when `enth-plugin` is affected (a change to it, to `enth-session` or to anything they
     # build on), the pinned clap-validator on the debug bundle, as CI's `validate` job runs it. Lane PLG's change passed
