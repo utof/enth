@@ -656,7 +656,7 @@ pub fn read(
     // The window: from the earliest note-on still sounding at the span's start, to the span's end.
     let sounding =
         |s: &phrase::Span| s.on < span.start_s && s.off.is_none_or(|off| off > span.start_s);
-    let mut window_start = phrase
+    let window_start = phrase
         .spans
         .iter()
         .filter(|s| sounding(s))
@@ -667,7 +667,10 @@ pub fn read(
     // own chase, `item_events`; the review's reading of REAPER, not measured in the harness), a render loads the
     // plugin fresh, and the plugin centres every channel's bend, pressure and CC 74 when the transport starts
     // (`enth-plugin`'s `process.rs`), so the window starts those lanes at rest. Read again without them, and say
-    // what was left behind.
+    // what was left behind. Only the controller lanes: the notes stay the first reading's (review 8's sub-review: the
+    // reading again dropped an ended item's all-notes-off, CC 120 or 123, and an MPE layout change, which end notes of
+    // other items in the project's timeline, so a note they had ended sounded on into the window and moved its start).
+    // The notes unchanged, the window starts where it did, and the items judged ended stay before it.
     let ended: Vec<usize> = read
         .iter()
         .enumerate()
@@ -677,18 +680,11 @@ pub fn read(
     if !ended.is_empty() {
         let mut again = Phrase::default();
         for (source, (events, end)) in read.iter().enumerate() {
-            let events: Vec<phrase::Event> = if ended.contains(&source) {
-                events
-                    .iter()
-                    .filter(|e| !is_controller(e))
-                    .copied()
-                    .collect()
-            } else {
-                events.clone()
-            };
-            read_item(&mut again, source, events, *end);
+            read_item(&mut again, source, events.clone(), *end);
         }
+        again.forget_controls_of(&ended);
         again.finish(bend_range.max(0.0), saved_mpe(&cap.state.enth));
+        again.spans.clone_from(&phrase.spans);
         let left = left_behind(&phrase, &again, window_start, bend_range as f32);
         if !left.is_empty() {
             let items: Vec<String> = ended
@@ -715,12 +711,6 @@ pub fn read(
             ));
         }
         phrase = again;
-        window_start = phrase
-            .spans
-            .iter()
-            .filter(|s| sounding(s))
-            .map(|s| s.on)
-            .fold(span.start_s, f64::min);
     }
     let held: Vec<&phrase::Span> = phrase.spans.iter().filter(|s| sounding(s)).collect();
     let lead_in_s = span.start_s - window_start;

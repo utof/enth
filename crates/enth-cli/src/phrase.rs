@@ -245,6 +245,13 @@ impl Phrase {
         }
     }
 
+    /// Forgets the controller events read from `sources` (before [`Phrase::finish`]): their notes and every other
+    /// event keep their places and orders.
+    pub fn forget_controls_of(&mut self, sources: &[usize]) {
+        self.controls
+            .retain(|(_, (source, _))| !sources.contains(source));
+    }
+
     /// After the last source: every source's controller events, in time order (source order at one time), through
     /// the plugin's MIDI state machine, starting from the instance's saved bend range `bend_range` (semitones) and
     /// MPE layout `saved` ([`Zones::OFF`]: none). Fills the lanes ([`Phrase::bends`], [`Phrase::pressure`],
