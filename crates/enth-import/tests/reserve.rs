@@ -643,3 +643,40 @@ fn an_ogg_vorbis_setup_whose_tables_would_be_huge_is_refused_before_they_are_bui
         "{total} bytes allocated: lewton built the codebook's tables before the setup was refused"
     );
 }
+/// `tone.ogg` again as a second, chained stream (another serial) whose identification header says `rate`.
+fn chained(rate: u32) -> Vec<u8> {
+    let first = tone_ogg();
+    let mut second = first.clone();
+    let serial = u32::from_le_bytes([first[14], first[15], first[16], first[17]]).wrapping_add(1);
+    second[28 + 12..28 + 16].copy_from_slice(&rate.to_le_bytes());
+    for (start, len) in [(0usize, 58usize), (58, 3_294), (3_352, 2_368)] {
+        let page = &mut second[start..start + len];
+        page[14..18].copy_from_slice(&serial.to_le_bytes());
+        let crc = ogg_crc(page);
+        page[22..26].copy_from_slice(&crc.to_le_bytes());
+    }
+    let mut b = first;
+    b.extend_from_slice(&second);
+    b
+}
+
+/// lewton reads a chained stream's own headers when it reaches it, and goes on at that stream's rate and channel
+/// count: its samples came out as if they were the first stream's (rate, channels and the read's cap). A chained
+/// stream at another rate or channel count is refused; one like the first still reads on.
+#[test]
+fn a_chained_ogg_vorbis_stream_at_another_rate_is_refused() {
+    let one = decode_path(&file("one.ogg", &tone_ogg()), &|| false).unwrap();
+    let same = file("chained-same.ogg", &chained(48_000));
+    let d = decode_path(&same, &|| false).unwrap();
+    assert_eq!((d.sample_rate, d.channels), (48_000, 1));
+    assert!(
+        d.frames() > one.frames() * 3 / 2,
+        "{} of {}",
+        d.frames(),
+        one.frames()
+    );
+    let other = file("chained-44k.ogg", &chained(44_100));
+    let e = decode_path(&other, &|| false).unwrap_err();
+    assert_eq!(e.code, "bad_file", "{e:?}");
+    assert!(e.message.contains("chain"), "{e:?}");
+}

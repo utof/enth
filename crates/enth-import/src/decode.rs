@@ -1461,6 +1461,31 @@ fn vorbis(
             .read_dec_packet_generic::<InterleavedSamples<f32>>()
             .map_err(|e| bad(Format::Vorbis, e))?;
         let Some(p) = packet else { break };
+        // A chained stream: lewton read its headers when it reached it and goes on at its rate and channel count, so
+        // its samples would come out as the first stream's (lane IMP). One like the first reads on.
+        let now = (
+            u16::from(r.ident_hdr.audio_channels),
+            r.ident_hdr.audio_sample_rate,
+        );
+        if now != (channels, rate) {
+            let on = |c: u16| {
+                if c == 1 {
+                    "1 channel".to_owned()
+                } else {
+                    format!("{c} channels")
+                }
+            };
+            return Err(DecodeError {
+                code: "bad_file",
+                message: format!(
+                    "the Ogg Vorbis file chains a stream at {} Hz on {} to one at {rate} Hz on {}",
+                    now.1,
+                    on(now.0),
+                    on(channels)
+                ),
+                hint: "export it again as one stream (WAV, or Ogg Vorbis)".to_owned(),
+            });
+        }
         if budget.take(&mut out, &p.samples)? {
             truncated = true;
             break;
@@ -1625,6 +1650,22 @@ impl Blocks {
     }
 }
 
+/// What a window read of an Ogg Vorbis stream relies on staying the same: its channels, rate and block sizes. A
+/// chained stream may change them (lane IMP).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Ident(u8, u32, u8, u8);
+
+impl Ident {
+    fn of(h: &lewton::header::IdentHeader) -> Self {
+        Ident(
+            h.audio_channels,
+            h.audio_sample_rate,
+            h.blocksize_0,
+            h.blocksize_1,
+        )
+    }
+}
+
 /// [`vorbis`]'s samples from the frame `start_s` rounds to, through `end_s` ([`decode_window`]).
 fn vorbis_window(
     mut reader: impl Read + Seek,
@@ -1662,13 +1703,16 @@ fn vorbis_window(
     // Granule positions count what decodes from the stream's start only when the first page that ends a packet says
     // so: a stream cut from a longer one starts past 0, and a decode from the start (which trims nothing) would not
     // line up with them.
+    let ident = Ident::of(&r.ident_hdr);
     let packet = |r: &mut OggStreamReader<_>| -> Result<Option<u64>, DecodeError> {
         if stop() {
             return Err(cancelled());
         }
         Ok(
             match r.read_dec_packet_generic::<InterleavedSamples<f32>>() {
-                Ok(Some(p)) => Some((p.samples.len() / ch) as u64),
+                Ok(Some(p)) if Ident::of(&r.ident_hdr) == ident => {
+                    Some((p.samples.len() / ch) as u64)
+                }
                 _ => None,
             },
         )
@@ -1695,15 +1739,21 @@ fn vorbis_window(
         if goal <= head {
             return Ok(None);
         }
-        let (out, truncated) =
-            match vorbis_from(&mut r, &blocks, ch, (goal, first, end), &budget, stop)? {
-                Landed::Got(out, truncated) => (out, truncated),
-                Landed::Late => {
-                    preroll *= 4;
-                    continue;
-                }
-                Landed::Lost => return Ok(None),
-            };
+        let (out, truncated) = match vorbis_from(
+            &mut r,
+            (&blocks, ident),
+            ch,
+            (goal, first, end),
+            &budget,
+            stop,
+        )? {
+            Landed::Got(out, truncated) => (out, truncated),
+            Landed::Late => {
+                preroll *= 4;
+                continue;
+            }
+            Landed::Lost => return Ok(None),
+        };
         let kbps = u32::try_from(nominal)
             .ok()
             .filter(|&b| b > 0)
@@ -1728,7 +1778,7 @@ fn vorbis_window(
 /// granule position, so its length says nothing of its block).
 fn vorbis_from<R: Read + Seek>(
     r: &mut lewton::inside_ogg::OggStreamReader<R>,
-    blocks: &Blocks,
+    (blocks, ident): (&Blocks, Ident),
     ch: usize,
     (goal, first, end): (u64, u64, u64),
     budget: &Budget,
@@ -1769,6 +1819,10 @@ fn vorbis_from<R: Read + Seek>(
             }
             Err(_) => return Ok(Landed::Lost),
         };
+        // A chained stream at another rate, channel count or block size: its positions are not this one's.
+        if Ident::of(&r.ident_hdr) != ident {
+            return Ok(Landed::Lost);
+        }
         placed_by_last = false;
         let n = (p.len() / ch) as u64;
         if let Some((g, before)) = page_end.take() {
