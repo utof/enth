@@ -6,7 +6,8 @@
 -- a parameter its build does not know), it plays its init patch: the action says so, with the plugin's reason, never
 -- "applied", and Edit > Undo brings the old patch back. If a Recreate round or a lesson open in the instance refuses it
 -- (it holds an experimental module: `experimental_refused`, lane FXC), the round's or the lesson's own patch plays on,
--- and the action says that instead. After the apply it keeps watching the instance while the
+-- and the action says that instead (a plugin built since review 8 also keeps that patch in the project: the patch
+-- file keeps the agent's). After the apply it keeps watching the instance while the
 -- project stays open, so an undo (or a later edit) is written into <fx-guid>.exchange.json (lane ENV: `undone`,
 -- `changed`); running it again ends the old watch, and running it when the file holds the instance's patch already
 -- (nothing new from the agent) only stops the watch. See enth_exchange.lua for the details.
@@ -41,9 +42,18 @@ end
 local t0 = reaper.time_precise()
 local function poll()
   local ok, fingerprint, exact, unloaded = X.finish_apply(track, fx, applied)
-  if ok and unloaded and X.refused_in_round(unloaded) then
+  if ok and unloaded and X.kept_own(unloaded) then
+    -- Review 8, F1: a plugin built since then keeps the round's or the lesson's patch in the project too (the flag
+    -- names the text it refused); the patch file keeps the agent's patch.
+    reaper.ShowConsoleMsg(string.format("enth: not applied: a Recreate round or a lesson open in the instance refused it "
+      .. "(%s.patch.json, which keeps it; %s: %s); the round's or the lesson's own patch plays on, and the project "
+      .. "keeps that patch. %s, then apply again. (plugin engine %s, %s module kinds)\n", applied.base, unloaded.code,
+      unloaded.error, unloaded.hint, unloaded.engine, tostring(unloaded.kinds or "?")))
+    X.watch(track, fx, applied)
+  elseif ok and unloaded and X.refused_in_round(unloaded) then
     -- Lane HRN (FXC's follow-up): a Recreate round or a lesson open in the instance refused the patch (it holds an
-    -- experimental module); the round's or the lesson's own patch plays on, not the init patch.
+    -- experimental module); the round's or the lesson's own patch plays on, not the init patch. A plugin built before
+    -- review 8 kept the refused text in its saved state.
     reaper.ShowConsoleMsg(string.format("enth: not applied: a Recreate round or a lesson open in the instance refused it "
       .. "(%s.patch.json; %s: %s); the round's or the lesson's own patch plays on, and its saved state keeps the patch "
       .. "as text until the next change. %s, then export and apply again. Edit > Undo ('%s') takes the text back. "
