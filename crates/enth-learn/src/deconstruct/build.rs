@@ -659,15 +659,16 @@ fn what_it_is(patch: &Patch, e: &Element) -> String {
                 v(&id("consonant")).unwrap_or_default()
             ),
             Some(ModuleKind::Tract) => format!(
-                "A vocal tract: vowel peaks at {}, {}, {} and {}, {}, {} wide, shifted {}, with {} breath and {} \
-                 consonant.",
+                "A vocal tract: vowel peaks at {} ({} wide), {} ({} wide), {} and {}, shifted {}, with {} voice, {} \
+                 breath and {} consonant.",
                 v(&id("f1")).unwrap_or_default(),
+                v(&id("bw1")).unwrap_or_default(),
                 v(&id("f2")).unwrap_or_default(),
+                v(&id("bw2")).unwrap_or_default(),
                 v(&id("f3")).unwrap_or_default(),
                 v(&id("f4")).unwrap_or_default(),
-                v(&id("bw1")).unwrap_or_default(),
-                v(&id("bw2")).unwrap_or_default(),
                 v(&id("shift")).unwrap_or_default(),
+                v(&id("voice")).unwrap_or_default(),
                 v(&id("breath")).unwrap_or_default(),
                 v(&id("consonant")).unwrap_or_default()
             ),
