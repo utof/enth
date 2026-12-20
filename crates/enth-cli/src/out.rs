@@ -89,7 +89,11 @@ fn round_number(n: &Number) -> Number {
         return n.clone();
     }
     let x = n.as_f64().unwrap_or(0.0);
-    let x = if x.fract() == 0.0 { x } else { round4(x) };
+    let x = if x.fract() == 0.0 && x.abs() < MAX_EXACT_INT {
+        x
+    } else {
+        round4(x)
+    };
     if x == 0.0 {
         return Number::from(0);
     }
@@ -157,6 +161,22 @@ mod tests {
             "{\"a\":0.0001235,\"b\":1235,\"c\":3,\"d\":65535,\"e\":0,\"f\":48000,\
              \"g\":[2.718,{\"y\":0.5,\"z\":1}],\"ops\":[{\"to\":1234.5678}]}\n"
         );
+    }
+
+    /// An integral float of 1e15 or more gets 4 significant digits, as the doc of `MAX_EXACT_INT` says (it used to
+    /// print every digit); below it, an integral float prints as an integer.
+    #[test]
+    fn large_integral_floats_get_four_significant_digits() {
+        let r = |x: f64| {
+            round_number(&Number::from_f64(x).unwrap())
+                .as_f64()
+                .unwrap()
+        };
+        assert_eq!(r(1_234_567_890_123_456.0), 1.235e15);
+        assert_eq!(r(-1e20 / 3.0), -3.333e19);
+        assert_eq!(r(1e15), 1e15);
+        let below = round_number(&Number::from_f64(999_999_999_999_999.0).unwrap());
+        assert_eq!(below.as_i64(), Some(999_999_999_999_999));
     }
 
     #[test]
