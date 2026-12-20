@@ -291,17 +291,18 @@ fn item(
     Some(out)
 }
 
-/// The points of an envelope that set its values over `[from, to]`: the last before, those inside, the first after.
-fn window_points(pts: &[rpp_env::Pt], from: f64, to: f64) -> Vec<rpp_env::Pt> {
+/// The points of an envelope that set its values over `[from, to]`, by their indices in `pts`: the last before, those
+/// inside, the first after.
+fn window_points(pts: &[rpp_env::Pt], from: f64, to: f64) -> std::ops::Range<usize> {
     let first = pts.iter().rposition(|p| p.t < from).unwrap_or(0);
     let last = pts
         .iter()
         .position(|p| p.t > to)
         .unwrap_or(pts.len().saturating_sub(1));
     if pts.is_empty() {
-        return Vec::new();
+        return 0..0;
     }
-    pts[first..=last.max(first)].to_vec()
+    first..last.max(first) + 1
 }
 
 /// The automation item pools of the project (`<POOLEDENV` blocks), by their `ID`: what counts of each (its source
@@ -512,8 +513,8 @@ pub fn played(text: &str, inst: &Instance, from: f64, to: f64) -> Played {
             e.ident, e.min, e.max, e.automation_items
         );
         let keep = window_points(&e.pts(), from, to);
-        for (n, p) in &e.points {
-            if keep.contains(p) {
+        for (i, (n, _)) in e.points.iter().enumerate() {
+            if keep.contains(&i) {
                 let w: Vec<&str> = trimmed(&ls, *n).split_whitespace().skip(1).collect();
                 let _ = write!(
                     canon,

@@ -497,11 +497,14 @@ fn host_value_span(b: &[u8], p: usize) -> Option<(usize, usize)> {
         let Some((ss, _)) = Scan::new(b, 0).member(&[section]).ok().flatten() else {
             continue;
         };
-        // An array holds fewer elements than bytes: the search ends whatever the text is (F14).
-        for k in 0..b.len() {
-            let Some((es, _)) = Scan::new(b, ss).element(k).ok().flatten() else {
-                break;
-            };
+        let mut modules = Scan::new(b, ss);
+        if modules.enter_array().is_err() {
+            continue;
+        }
+        // One pass over the array (RVB F4: reading element `k` from the array's start each time made the search
+        // quadratic in its length). Each element read moves the cursor on, and a value that is not one ends the
+        // search, so it ends whatever the text is (F14).
+        while let Some((es, _)) = modules.next_element().ok().flatten() {
             let id = Scan::new(b, es)
                 .member(&["id"])
                 .ok()
@@ -1103,12 +1106,28 @@ impl<'a> Scan<'a> {
 
     /// In the array at the cursor, element `k` (from 0): its byte range.
     fn element(&mut self, k: usize) -> Result<Option<(usize, usize)>, String> {
+        self.enter_array()?;
+        for _ in 0..k {
+            if self.next_element()?.is_none() {
+                return Ok(None);
+            }
+        }
+        self.next_element()
+    }
+
+    /// Steps into the array at the cursor, so that [`next_element`](Self::next_element) reads its elements in order.
+    fn enter_array(&mut self) -> Result<(), String> {
         self.ws();
         if self.b.get(self.i) != Some(&b'[') {
             return Err("bad JSON: an array expected".to_owned());
         }
         self.i += 1;
-        let mut n = 0;
+        Ok(())
+    }
+
+    /// In an array entered with [`enter_array`](Self::enter_array), the next element's byte range (`None` at the
+    /// array's end). The cursor stays after it, so reading a whole array is one pass (RVB F4).
+    fn next_element(&mut self) -> Result<Option<(usize, usize)>, String> {
         loop {
             self.ws();
             match self.b.get(self.i) {
@@ -1125,10 +1144,7 @@ impl<'a> Scan<'a> {
             if span.0 == span.1 {
                 return Err("bad JSON: a value expected".to_owned());
             }
-            if n == k {
-                return Ok(Some(span));
-            }
-            n += 1;
+            return Ok(Some(span));
         }
     }
 
@@ -1640,6 +1656,36 @@ mod tests {
             // Nothing found to leave out: the text as it is.
             assert_eq!(handle.join().unwrap(), patch);
         }
+    }
+
+    /// RVB F4 (2026-12-20): the module search read element `k` from the start of its array for each `k`, so a project
+    /// whose patch held four arrays of 20,000 modules cost about 9e9 steps per driven slot before anything validated
+    /// the patch (`rpp list`, `export`, `check`, `audition`). One pass now, and a module at the very end is still
+    /// found. Run on a thread that fails after 5 s, as above, so a regression fails instead of stalling the suite.
+    #[test]
+    fn a_long_module_array_is_scanned_once() {
+        let m = vec![r#"{"id":"a"}"#; 20_000].join(",");
+        let found = format!(
+            r#"{{"slots":{{"1":"zz.level"}},"generators":[{m}],"voice_fx":[{m}],"fx":[{m}],"modulators":[{m},{{"id":"zz","params":{{"level":3.0}}}}]}}"#
+        );
+        let missing = found.replacen(r#""1":"zz.level""#, r#""1":"zy.level""#, 1);
+        let (f, g) = (found.clone(), missing.clone());
+        let handle =
+            std::thread::spawn(move || (host_normalised(&f, &[8]), host_normalised(&g, &[8])));
+        let began = std::time::Instant::now();
+        while !handle.is_finished() {
+            assert!(
+                began.elapsed() < std::time::Duration::from_secs(5),
+                "host_normalised did not return in 5 s"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let (at_end, nowhere) = handle.join().unwrap();
+        assert_eq!(
+            at_end,
+            found.replacen(r#""level":3.0"#, r#""level":null"#, 1)
+        );
+        assert_eq!(nowhere, missing);
     }
 
     #[test]
