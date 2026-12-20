@@ -210,6 +210,10 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("grain", "pitch_spread", "Detune"),
     ("grain", "shape", "Shape"),
     ("grain", "stereo_spread", "Width"),
+    // Lane MRF's hidden `harmonics` (no card of its own yet; the same as `partials`).
+    ("harmonics", "semi", "Semi"),
+    ("harmonics", "phase_mode", "Start"),
+    ("harmonics", "phase", "Phase"),
 ];
 
 /// Short item labels for segments and a stepped knob's value line: (kind, key, item key, label).
