@@ -1,0 +1,23 @@
+description = "MRF: the hidden harmonics module's morph on one straight ramp (a one-shot MSEG, 0 to 100 % over 0.8 s, depth 100 %) through lane SPC's choir case: harmonics 1 and 2 at 0 and -6 dB in both spectra, harmonic 3 at 0 dB in A and off in B, harmonic 4 the other way round, the rest off; C3 (key 48) and, overlapping, G4 (key 67), reset phases, level 50 %, under a gate envelope (attack 0, decay 0, sustain 100 %, release 0). Pins the equal-power law per voice and segment, the gain ramps and the morph's route."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 48, velocity = 1.0, on_s = 0.0, off_s = 0.9 },
+    { key = 67, velocity = 1.0, on_s = 0.2, off_s = 0.9 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [
+    { id = "harmonics1", kind = "harmonics", params = { phase_mode = "reset", level = 50, a1 = 0, a2 = -6, a3 = 0, a4 = -60, a5 = -60, a6 = -60, a7 = -60, a8 = -60, a9 = -60, a10 = -60, a11 = -60, a12 = -60, b1 = 0, b2 = -6, b3 = -60, b4 = 0, b5 = -60, b6 = -60, b7 = -60, b8 = -60, b9 = -60, b10 = -60, b11 = -60, b12 = -60 } },
+]
+modulators = [
+    { id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } },
+    { id = "mseg1", kind = "mseg", params = { mode = "one_shot", sync = false, length = 800, points = 2, time1 = 0, level1 = 0, time2 = 100, level2 = 100 } },
+]
+routes = [{ src = "mseg1", dst = "harmonics1.morph", depth = 100 }]
