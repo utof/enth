@@ -568,7 +568,9 @@ fn module_visibility(
         | ModuleKind::String
         | ModuleKind::Attack
         | ModuleKind::Grain
-        | ModuleKind::Lag => Visibility::Observable,
+        | ModuleKind::Lag
+        // Lane MRF's hidden `harmonics`: the same placeholder.
+        | ModuleKind::Harmonics => Visibility::Observable,
     }
 }
 

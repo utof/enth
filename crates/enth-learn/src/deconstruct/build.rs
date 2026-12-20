@@ -934,6 +934,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Grain => numbered(patch, m, "grain cloud", n),
         // Lane LAG's hidden kind.
         ModuleKind::Lag => numbered(patch, m, "lag", n),
+        // Lane MRF's hidden kind.
+        ModuleKind::Harmonics => numbered(patch, m, "harmonic morph", n),
     }
 }
 

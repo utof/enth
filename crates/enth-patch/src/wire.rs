@@ -30,7 +30,7 @@
 //!
 //! | Verb | Keys | Becomes |
 //! | --- | --- | --- |
-//! | `set` | `to` (number, unit string, enum key, bool) | `SetParam`; reaches `voice.*` and `master.*`; **a number for an enum is `bad_value`**; a `spectrum` module's `<id>.a` or `<id>.b` takes a list of 24 levels and becomes 24 `SetParam`s ([`crate::spectra`]) |
+//! | `set` | `to` (number, unit string, enum key, bool) | `SetParam`; reaches `voice.*` and `master.*`; **a number for an enum is `bad_value`**; a `spectrum` module's `<id>.a` or `<id>.b` takes a list of 24 levels and becomes 24 `SetParam`s ([`crate::spectra`]); a `harmonics` module's `<id>.a`, `.b`, `.detunes` or `.decays` a list of 12 ([`crate::harmonic_lists`]) |
 //! | `add` | kind; `id` (default: lowest free `<prefix><n>`), `at` (`section[i]`, default: end of the kind's section), `params` (sparse, like a file), `enabled` (default true), `label`, `asset` (an entry's id or prefix, for an asset kind) | `AddModule` (then `UseAsset` with `asset`) |
 //! | `remove` | module id | `RemoveModule` |
 //! | `move` | `to` (`section[i]`) | `Move` |
@@ -472,6 +472,14 @@ fn parse_set(p: &Patch, map: &Map<String, Value>) -> Result<Vec<Op>, Failure> {
         };
         let values = crate::partial_lists::parse(field, to)?;
         return Ok(crate::partial_lists::set_ops(&id, field, &values));
+    }
+    // A `harmonics` module's A or B levels, detunes or decays as a list (lane MRF; `crate::harmonic_lists`).
+    if let Some((id, field)) = crate::harmonic_lists::group(p, k.text("set")?) {
+        let Some(to) = k.get("to") else {
+            return bad_op("set", "to", "missing 'to'");
+        };
+        let values = crate::harmonic_lists::parse(field, to)?;
+        return Ok(crate::harmonic_lists::set_ops(&id, field, &values));
     }
     let addr = k
         .text("set")?

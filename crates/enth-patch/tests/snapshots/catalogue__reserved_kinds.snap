@@ -8810,5 +8810,1356 @@ expression: reserved
     "section": "modulators",
     "tier": "intermediate",
     "time_based": false
+  },
+  {
+    "desc": "A tone built from 12 harmonics with two sets of levels, A and B, and one morph between them at a steady loudness; each harmonic can also be detuned a few cents and set to die away on its own.",
+    "id_prefix": "harmonics",
+    "index": 32,
+    "key": "harmonics",
+    "name": "Harmonic morph",
+    "params": [
+      {
+        "default": 0.0,
+        "default_text": "0%",
+        "desc": "Where between the two spectra to play: 0 % is A, 100 % is B; every harmonic fades between its two levels at a steady loudness.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "morph",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Morph",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0st",
+        "desc": "Transposition in semitones from the played note; every harmonic moves with it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "semi",
+        "kind": {
+          "k": null,
+          "max": 48.0,
+          "min": -48.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Semitones",
+        "perceptual": "pitch.f0_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "semitones"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Fine tuning in cents; against another oscillator a few cents make it beat.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "fine",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": -100.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Fine",
+        "perceptual": "detune.beating_hz",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "cents"
+      },
+      {
+        "default": 100.0,
+        "default_text": "100%",
+        "desc": "Output level into the voice, as a linear percentage.",
+        "flags": {
+          "automatable": true,
+          "modulatable": true,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "level",
+        "kind": {
+          "k": null,
+          "max": 100.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Level",
+        "perceptual": "loudness.lufs_i",
+        "smoothing": {
+          "linear_ms": 10.0
+        },
+        "tier": "basic",
+        "unit": "percent"
+      },
+      {
+        "default": 0.0,
+        "default_text": "free",
+        "desc": "How each note's start phases are chosen: free (random per render seed), reset (every harmonic at the phase knob, the same every note) or seeded (from seed).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "phase_mode",
+        "kind": {
+          "items": [
+            {
+              "desc": "Each note starts at a random phase that changes with the render seed, like a free-running analog oscillator.",
+              "key": "free",
+              "name": "Free"
+            },
+            {
+              "desc": "Every note starts at the phase knob, so attacks are identical and phase relationships are fixed.",
+              "key": "reset",
+              "name": "Reset"
+            },
+            {
+              "desc": "Each note starts at a random phase drawn from this module's seed, so the patch itself fixes it.",
+              "key": "seeded",
+              "name": "Seeded"
+            }
+          ],
+          "type": "enum"
+        },
+        "name": "Phase mode",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0deg",
+        "desc": "Every harmonic's start phase in reset mode (0: sine phase, so a note starts from silence).",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": true,
+          "structural": false
+        },
+        "key": "phase",
+        "kind": {
+          "k": null,
+          "max": 360.0,
+          "min": 0.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Start phase",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "degrees"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0",
+        "desc": "The random seed of the seeded phase mode; part of the patch, unlike the render seed.",
+        "flags": {
+          "automatable": false,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "seed",
+        "kind": {
+          "max": 65535,
+          "min": 0,
+          "type": "int"
+        },
+        "name": "Seed",
+        "perceptual": null,
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "none"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Spectrum A's fundamental, in dB; -60 dB is off. Levels are relative: each spectrum plays at the same loudness.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a1",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 1",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -6.0,
+        "default_text": "-6dB",
+        "desc": "Spectrum A's harmonic 2 (2× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a2",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 2",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -9.5,
+        "default_text": "-9.5dB",
+        "desc": "Spectrum A's harmonic 3 (3× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a3",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 3",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -12.0,
+        "default_text": "-12dB",
+        "desc": "Spectrum A's harmonic 4 (4× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a4",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 4",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -14.0,
+        "default_text": "-14dB",
+        "desc": "Spectrum A's harmonic 5 (5× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a5",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 5",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -15.600000381469727,
+        "default_text": "-15.6dB",
+        "desc": "Spectrum A's harmonic 6 (6× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a6",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 6",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -16.899999618530273,
+        "default_text": "-16.9dB",
+        "desc": "Spectrum A's harmonic 7 (7× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a7",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 7",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -18.100000381469727,
+        "default_text": "-18.1dB",
+        "desc": "Spectrum A's harmonic 8 (8× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a8",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 8",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -19.100000381469727,
+        "default_text": "-19.1dB",
+        "desc": "Spectrum A's harmonic 9 (9× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a9",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 9",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.0,
+        "default_text": "-20dB",
+        "desc": "Spectrum A's harmonic 10 (10× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a10",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 10",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.799999237060547,
+        "default_text": "-20.8dB",
+        "desc": "Spectrum A's harmonic 11 (11× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a11",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 11",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -21.600000381469727,
+        "default_text": "-21.6dB",
+        "desc": "Spectrum A's harmonic 12 (12× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "a12",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "A harmonic 12",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0dB",
+        "desc": "Spectrum B's fundamental, in dB; -60 dB is off. Levels are relative: each spectrum plays at the same loudness.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b1",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 1",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Spectrum B's harmonic 2 (2× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b2",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 2",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -9.5,
+        "default_text": "-9.5dB",
+        "desc": "Spectrum B's harmonic 3 (3× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b3",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 3",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Spectrum B's harmonic 4 (4× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b4",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 4",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -14.0,
+        "default_text": "-14dB",
+        "desc": "Spectrum B's harmonic 5 (5× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b5",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 5",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Spectrum B's harmonic 6 (6× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b6",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 6",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -16.899999618530273,
+        "default_text": "-16.9dB",
+        "desc": "Spectrum B's harmonic 7 (7× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b7",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 7",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Spectrum B's harmonic 8 (8× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b8",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 8",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -19.100000381469727,
+        "default_text": "-19.1dB",
+        "desc": "Spectrum B's harmonic 9 (9× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b9",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 9",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Spectrum B's harmonic 10 (10× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b10",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 10",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -20.799999237060547,
+        "default_text": "-20.8dB",
+        "desc": "Spectrum B's harmonic 11 (11× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b11",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 11",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": -60.0,
+        "default_text": "-60dB",
+        "desc": "Spectrum B's harmonic 12 (12× the note's frequency), in dB relative to the others; -60 dB is off.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "b12",
+        "kind": {
+          "k": null,
+          "max": 0.0,
+          "min": -60.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "B harmonic 12",
+        "perceptual": "spectrum.harmonics_db",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "db"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 1 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t1",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 1",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 2 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t2",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 2",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 3 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t3",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 3",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 4 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t4",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 4",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 5 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t5",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 5",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 6 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t6",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 6",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 7 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t7",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 7",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 8 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t8",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 8",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 9 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t9",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 9",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 10 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t10",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 10",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 11 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t11",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 11",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 0.0,
+        "default_text": "0ct",
+        "desc": "Moves harmonic 12 off its exact multiple of the note by this many cents, in both spectra: a few cents make it drift against the others.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "t12",
+        "kind": {
+          "k": null,
+          "max": 50.0,
+          "min": -50.0,
+          "scale": "linear",
+          "type": "float"
+        },
+        "name": "Detune 12",
+        "perceptual": "detune.beating_hz",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "cents"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 1 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d1",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 1",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 2 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d2",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 2",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 3 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d3",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 3",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 4 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d4",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 4",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 5 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d5",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 5",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 6 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d6",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 6",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 7 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d7",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 7",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 8 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d8",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 8",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 9 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d9",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 9",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 10 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d10",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 10",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 11 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d11",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 11",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      },
+      {
+        "default": 60000.0,
+        "default_text": "60s",
+        "desc": "How long harmonic 12 takes to fall by 60 dB after the note starts, whatever the morph; 60 s (the top) holds it.",
+        "flags": {
+          "automatable": true,
+          "modulatable": false,
+          "periodic": false,
+          "structural": false
+        },
+        "key": "d12",
+        "kind": {
+          "k": null,
+          "max": 60000.0,
+          "min": 10.0,
+          "scale": "log",
+          "type": "float"
+        },
+        "name": "Decay 12",
+        "perceptual": "envelope.decay_ms",
+        "smoothing": null,
+        "tier": "advanced",
+        "unit": "ms"
+      }
+    ],
+    "section": "generators",
+    "tier": "advanced",
+    "time_based": false
   }
 ]

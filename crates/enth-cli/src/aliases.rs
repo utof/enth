@@ -274,6 +274,9 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     // Lane LAG's hidden kind: its key and the names an agent asks for.
     ("lag", ModuleAlias::Kind(ModuleKind::Lag)),
     ("slew", ModuleAlias::Kind(ModuleKind::Lag)),
+    // Lane MRF's hidden kind: its key and its name.
+    ("harmonics", ModuleAlias::Kind(ModuleKind::Harmonics)),
+    ("harmonic_morph", ModuleAlias::Kind(ModuleKind::Harmonics)),
 ];
 
 /// The keys among `keys` that the guessed parameter name `param` may mean.

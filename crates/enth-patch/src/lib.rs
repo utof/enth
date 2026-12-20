@@ -35,6 +35,8 @@
 //!   docs/assets.md and ADR-0008.
 //! - [`partial_lists`]: the same for a `partials` module's bank (`partials1.ratios` = `"1 2.32 4.25"`, `.levels`,
 //!   `.decays`; lane SNP).
+//! - [`harmonic_lists`]: the same for a `harmonics` module (`harmonics1.a` = `"0 -6 0"`, `.b`, `.detunes`,
+//!   `.decays`; lane MRF).
 //!
 //! Module ids, the order of [`ModuleKind`] discriminants and [`Section::ALL`], and the byte encodings behind the
 //! two hashes are persisted contracts: change them only with a migration or a new hash magic.
@@ -46,6 +48,7 @@ pub mod catalogue;
 pub mod diff;
 pub mod error;
 pub mod file;
+pub mod harmonic_lists;
 pub mod history;
 pub mod migrate;
 pub mod model;

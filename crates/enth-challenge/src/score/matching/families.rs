@@ -200,7 +200,7 @@ pub const LINKS: &[Link] = &[
 ];
 
 /// The generators, in the order their passes run (the first two are generator v1's; lane TEX's hidden `attack` and
-/// `grain` last, linked to nothing).
+/// `grain`, then lane MRF's hidden `harmonics`, last, linked to nothing).
 pub const GENERATORS: &[ModuleKind] = &[
     Osc,
     Noise,
@@ -211,6 +211,7 @@ pub const GENERATORS: &[ModuleKind] = &[
     Pad,
     ModuleKind::Attack,
     ModuleKind::Grain,
+    ModuleKind::Harmonics,
 ];
 
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's;

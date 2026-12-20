@@ -222,6 +222,18 @@ impl Model {
                     )
                 }
                 Kind::Ring => Set::List(vec![(1, 1.0)]),
+                // Lane MRF: the harmonics at their detuned ratios, those heard in either spectrum (the morph may move
+                // between them during a phrase).
+                Kind::Detuned => {
+                    let r = enth_engine::modules::Harmonics::ratios(&m.values);
+                    let on = |key: String| m.get(&key).is_some_and(|v| v > OFF_DB);
+                    Set::List(
+                        (1..=r.len())
+                            .filter(|k| on(format!("a{k}")) || on(format!("b{k}")))
+                            .map(|k| (k as u32, f64::from(r[k - 1])))
+                            .collect(),
+                    )
+                }
             };
             if f.role == Role::Resonator && replaces(p, m) {
                 out.components.clear();

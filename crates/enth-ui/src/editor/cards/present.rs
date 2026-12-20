@@ -100,6 +100,8 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Grain => "Grain",
         // Lane LAG's hidden kind.
         ModuleKind::Lag => "Lag",
+        // Lane MRF's hidden kind.
+        ModuleKind::Harmonics => "Harmonics",
     }
 }
 

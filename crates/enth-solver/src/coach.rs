@@ -277,7 +277,9 @@ impl Aspect {
     /// Lane STR's hidden `string` rings at the note's pitch (or its own) as `modal` does; its damping and stiffness set
     /// the brightness and its decay the decay. Lane TEX's hidden `attack` plays a short recorded sound at each note's
     /// start: it shapes the attack, and its click or breath adds brightness and noise. Its `grain` reads a recorded
-    /// sound as a cloud of grains at the note's pitch: brightness, noise and movement.
+    /// sound as a cloud of grains at the note's pitch: brightness, noise and movement. Lane MRF's hidden `harmonics`
+    /// is a pitched source like `partials` (its detunes beat against other sources, its levels and morph set the
+    /// brightness, its decays shape the decay).
     fn involves(self, kind: ModuleKind) -> bool {
         use ModuleKind::{
             Adsr, Chorus, Comb, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Modal,
@@ -287,12 +289,19 @@ impl Aspect {
         match self {
             Aspect::Pitch => matches!(
                 kind,
-                Osc | Wt | Spectrum | Glottis | Partials | Modal | Pad | ModuleKind::String
+                Osc | Wt
+                    | Spectrum
+                    | Glottis
+                    | Partials
+                    | Modal
+                    | Pad
+                    | ModuleKind::String
+                    | ModuleKind::Harmonics
             ),
             Aspect::Beating => {
                 matches!(
                     kind,
-                    Osc | Wt | Chorus | Spectrum | Glottis | Partials | Pad
+                    Osc | Wt | Chorus | Spectrum | Glottis | Partials | Pad | ModuleKind::Harmonics
                 )
             }
             Aspect::Brightness => matches!(
@@ -316,8 +325,12 @@ impl Aspect {
                     | ModuleKind::String
                     | ModuleKind::Attack
                     | ModuleKind::Grain
+                    | ModuleKind::Harmonics
             ),
-            Aspect::Decay => matches!(kind, Adsr | Mseg | Partials | Modal | ModuleKind::String),
+            Aspect::Decay => matches!(
+                kind,
+                Adsr | Mseg | Partials | Modal | ModuleKind::String | ModuleKind::Harmonics
+            ),
             Aspect::Attack => matches!(kind, Adsr | Mseg | ModuleKind::Attack),
             Aspect::Sustain => matches!(kind, Adsr | Mseg),
             Aspect::Release => {
@@ -877,7 +890,7 @@ fn route_involves(
     let moving = matches!(src, Some(Lfo | Adsr | Mseg));
     let audio = matches!(
         src,
-        Some(Osc | Noise | Wt | Spectrum | Glottis | Partials | Pad)
+        Some(Osc | Noise | Wt | Spectrum | Glottis | Partials | Pad | ModuleKind::Harmonics)
     ) && matches!(dst, "pm" | "am");
     let new_kind = matches!(
         dst_kind,
@@ -896,6 +909,7 @@ fn route_involves(
                 | Modal
                 | Pad
                 | ModuleKind::String
+                | ModuleKind::Harmonics
         )
     );
     // The parameters of S2a's kinds that move the spectrum.
@@ -925,7 +939,7 @@ fn route_involves(
             "depth" | "upward" | "downward" | "low_gain" | "mid_gain" | "high_gain"
         ),
         Some(Eq) => key != "mix",
-        Some(Spectrum | Pad) => key == "morph",
+        Some(Spectrum | Pad | ModuleKind::Harmonics) => key == "morph",
         Some(Glottis) => matches!(key, "rd" | "tilt" | "breath" | "breath_pulse"),
         Some(Modal) => matches!(key, "structure" | "brightness" | "damping" | "position"),
         Some(ModuleKind::String) => {
@@ -958,6 +972,7 @@ fn route_involves(
                             | ModuleKind::String
                             | ModuleKind::Attack
                             | ModuleKind::Grain
+                            | ModuleKind::Harmonics
                     )
                 )
         }
@@ -1531,6 +1546,8 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::Grain => "grain cloud",
         // Lane LAG's hidden kind.
         ModuleKind::Lag => "lag",
+        // Lane MRF's hidden kind.
+        ModuleKind::Harmonics => "harmonic morph",
     }
 }
 

@@ -108,6 +108,9 @@ pub enum Partials {
     Modes,
     /// One sine at its pitch (a self-oscillating filter's ring).
     Ring,
+    /// Whole multiples, each moved by its own detune: `harmonics`' 12 (`t1` … `t12`; lane MRF,
+    /// `enth_engine::modules::Harmonics::ratios`), a harmonic off (−60 dB) in both spectra off.
+    Detuned,
 }
 
 /// When a shaper rings at a pitch of its own (a filter that self-oscillates).
@@ -445,6 +448,23 @@ pub static ROWS: &[Facts] = &[
         Role::Modulator,
         "no sound; a route from it into a pitch key moves the pitch, slewed (a portamento-like glide)",
     ),
+    // Lane MRF: 12 sines on whole multiples, each with its own small detune; the levels and the morph decide which
+    // sound.
+    generator(
+        ModuleKind::Harmonics,
+        SEMI_FINE,
+        HARMONICS_SET,
+        Partials::Detuned,
+        "12 sines on the note plus semi and fine at whole multiples, each moved by its own detune (t1 … t12, up to 50 cents); the A and B levels and the morph decide which sound",
+    ),
+];
+
+/// `harmonics`' parameters that move its partials or decide which sound, without moving the fundamental (lane MRF):
+/// the morph, the 12 detunes and the 24 levels.
+const HARMONICS_SET: &[&str] = &[
+    "morph", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11", "t12", "a1", "a2",
+    "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a12", "b1", "b2", "b3", "b4", "b5",
+    "b6", "b7", "b8", "b9", "b10", "b11", "b12",
 ];
 
 /// The row of `kind`, when the table has one.
