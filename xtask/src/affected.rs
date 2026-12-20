@@ -6,16 +6,23 @@
 //! `origin/main`): committed work, uncommitted edits and untracked files all count. A file inside a crate's
 //! directory touches that crate. A change to the workspace's build configuration (the root manifest, the lock
 //! file, the toolchain, the lint and tool configs) or to a file outside every crate that is not known to be
-//! documentation or tooling (for example `content/`) touches every crate: unknown means everything. A page some tests
-//! read selects the crates whose tests read it ([`READ_BY`]): every page under `docs/` and `AGENTS.md` select
+//! documentation or tooling (for example `content/presets/`) touches every crate: unknown means everything. A page some
+//! tests read selects the crates whose tests read it ([`READ_BY`]): every page under `docs/` and `AGENTS.md` select
 //! `enth-cli` (`doc_schema_ids`, the command table, the judge's table), the GR1 pages also `xtask` (lane FIX,
 //! 2026-12-15: a docs-only lane gate ran none of them). A file inside a crate that another crate's tests read selects
 //! both (lane TST: the REAPER scripts, which `enth-cli` embeds, and the fingerprint vectors under `xtask/`, which
-//! `enth-cli`'s unit test reads, selected no test or only `xtask`).
+//! `enth-cli`'s unit test reads, selected no test or only `xtask`). A file outside every crate that a crate's build
+//! compiles in counts as that crate's own, so its dependants are selected too ([`BUILT_INTO`]: the starters, lane
+//! GTW). Markdown under `content/` selects `enth-cli`, whose `doc_schema_ids` reads every page there, except where it
+//! is data ([`CONTENT_MARKDOWN_DATA`]), and the starters' Python tools select nothing ([`content_inert`]).
 //!
 //! `cargo xtask affected --not-run lane|full` prints instead the checks the project promises for this change that
 //! the gate of that mode does not run, one per line as `<check>\t<why>` ([`not_run`]); `scripts/gate.sh` names them in
 //! its last line, so "GATE PASSED" is not read as "the plugin and the REAPER scripts were checked" (lane TST).
+//!
+//! `cargo xtask affected --steps` prints the lane gate's conditional steps this change calls for, the same way
+//! ([`steps`]: `wasm-check` and `cross-target`; lane GTW). `cargo xtask affected --touched` prints the crates the change
+//! touches and those whose tests read a changed file, without their dependants: what `scripts/gate.sh preflight` tests.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -29,6 +36,8 @@ struct Member {
     dir: String,
     /// Names of the workspace members this one depends on.
     deps: Vec<String>,
+    /// Whether it has a library target (`--libs`).
+    lib: bool,
 }
 
 /// Pages (files or directory prefixes) that some crates' tests read, and those crates: a change selects them (and not
@@ -58,7 +67,60 @@ const READ_BY: &[(&str, &str)] = &[
     // `audition_source` tests read them; neither crate depends on `enth-plugin`.
     ("crates/enth-plugin/tests/fixtures/create/", "enth-import"),
     ("crates/enth-plugin/tests/fixtures/create/", "enth-cli"),
+    // Lane GTW (row 12 of the 2026-12-20 workflow report): the starters (`content/starters/`, lane PST) selected every
+    // crate. Their readers at test time: `enth-cli`'s `resume_starters`, `enth-golden`'s `starter_checks` (the starters
+    // and `checks/`), `enth-session`'s presets test (the starters on disk), `enth-ui`'s `starters`, `browser` and
+    // `bodies`, and `xtask`'s host-render starter checks and REAPER harness. What the builds compile in is in
+    // [`BUILT_INTO`].
+    ("content/starters/", "enth-cli"),
+    ("content/starters/", "enth-golden"),
+    ("content/starters/", "enth-session"),
+    ("content/starters/", "enth-ui"),
+    ("content/starters/", "xtask"),
 ];
+
+/// Files outside every crate that a crate's build compiles in (`include_str!`, a build script): a change to one is a
+/// change to that crate, so it selects the crate and every crate that depends on it, as the crate's own files do.
+/// Patterns as in [`matches`]; a name no workspace member has is skipped. Checked with [`READ_BY`], before [`INERT`].
+const BUILT_INTO: &[(&str, &str)] = &[
+    // `enth-session`'s build script embeds every starter at the folder's top level (`STARTER_FILES`, lane UIA), so
+    // the editor, the plugin (whose `tests_host` also compiles two starters in) and the lesson tool see them.
+    ("content/starters/*.patch.json", "enth-session"),
+    // `enth-ui`'s browser shows the README's "For" column (`editor/browser/starters.rs`, `include_str!`).
+    ("content/starters/README.md", "enth-ui"),
+];
+
+/// Markdown under `content/` is a page for `enth-cli`'s `doc_schema_ids`, which checks every page under `docs/`,
+/// `content/` and the guide, and nothing reads most of it beyond that (the kits' READMEs, the starters' README apart
+/// from what [`BUILT_INTO`] and [`READ_BY`] say). Under these folders markdown is also data, so it stays "unknown,
+/// everything": the lessons' text (the lesson crates, the plugin's bundled packs, the Learn view), the agent-eval
+/// prompts (`xtask agent-eval`'s tests fill them) and the preset candidates' README and picks sheet (`xtask
+/// preset-add`'s tests read both).
+const CONTENT_MARKDOWN_DATA: &[&str] = &[
+    "content/lessons/",
+    "content/agent-evals/",
+    "content/presets-candidates/",
+];
+
+/// A file under `content/` that no build and no test reads, checked before everything else: the starters' Python
+/// tools (`content/starters/tools/`, any depth; they write the starters' checks and demos, and nothing in a build or a
+/// test runs or reads them).
+fn content_inert(path: &str) -> bool {
+    path.starts_with("content/starters/tools/") && has_extension(path, "py")
+}
+
+fn has_extension(path: &str, ext: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
+
+/// Markdown under `content/` that only `enth-cli`'s page check reads (see [`CONTENT_MARKDOWN_DATA`]).
+fn content_page(path: &str) -> bool {
+    path.starts_with("content/")
+        && has_extension(path, "md")
+        && !CONTENT_MARKDOWN_DATA.iter().any(|p| under(path, p))
+}
 
 /// Paths (files or directory prefixes) that cannot change what a Rust crate builds or tests.
 const INERT: &[&str] = &[
@@ -73,24 +135,53 @@ const INERT: &[&str] = &[
     ".gitattributes",
 ];
 
-const USAGE: &str = "usage: cargo xtask affected [--base <rev>] [--not-run lane|full]";
+const USAGE: &str = "usage: cargo xtask affected [--base <rev>] [--touched] [--libs] | [--base <rev>] --steps | \
+                     [--base <rev>] --not-run lane|full";
+
+/// What `cargo xtask affected` prints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Output {
+    /// The crates to test: the touched ones, their dependants and the readers.
+    Affected,
+    /// The touched crates and the readers, without the dependants (`gate.sh preflight`).
+    Touched,
+    /// The lane gate's conditional steps this change calls for ([`steps`]).
+    Steps,
+    /// The promised checks a gate of this mode does not run ([`not_run`]).
+    NotRun(Gate),
+}
 
 pub fn affected(args: &[String]) -> Result<(), String> {
     let mut base = None;
-    let mut not_run_mode = None;
+    let mut output = Output::Affected;
+    let mut libs_only = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
-        match arg.as_str() {
-            "--base" => base = Some(rest.next().ok_or(USAGE)?.clone()),
-            "--not-run" => {
-                not_run_mode = Some(match rest.next().map(String::as_str) {
-                    Some("lane") => Gate::Lane,
-                    Some("full") => Gate::Full,
-                    _ => return Err(USAGE.to_owned()),
-                });
+        let next = match arg.as_str() {
+            "--base" => {
+                base = Some(rest.next().ok_or(USAGE)?.clone());
+                continue;
             }
+            "--libs" => {
+                libs_only = true;
+                continue;
+            }
+            "--not-run" => Output::NotRun(match rest.next().map(String::as_str) {
+                Some("lane") => Gate::Lane,
+                Some("full") => Gate::Full,
+                _ => return Err(USAGE.to_owned()),
+            }),
+            "--steps" => Output::Steps,
+            "--touched" => Output::Touched,
             _ => return Err(USAGE.to_owned()),
+        };
+        if output != Output::Affected {
+            return Err(USAGE.to_owned());
         }
+        output = next;
+    }
+    if libs_only && !matches!(output, Output::Affected | Output::Touched) {
+        return Err(USAGE.to_owned());
     }
     let meta = crate::metadata()?;
     let names: BTreeSet<&str> = meta
@@ -117,24 +208,56 @@ pub fn affected(args: &[String]) -> Result<(), String> {
                 .filter(|d| d.path.is_some() && names.contains(d.name.as_str()))
                 .map(|d| d.name.clone())
                 .collect(),
+            lib: p.has_lib(),
         })
         .collect();
     let changed = changed_files(&meta.workspace_root, base.as_deref())?;
-    let result = compute(&changed, &members);
-    if let Some(gate) = not_run_mode {
-        for (check, why) in not_run(&changed, &result, gate) {
-            println!("{check}\t{why}");
+    let selection = select(&changed, &members);
+    let result = selection.affected();
+    let lines = match output {
+        Output::NotRun(gate) => not_run(&changed, &result, gate),
+        Output::Steps => {
+            let cfg = crate::layers(&meta.workspace_root)?;
+            let core: BTreeMap<&str, u8> = cfg
+                .layers
+                .iter()
+                .filter(|(_, layer)| **layer <= cfg.core.max_layer)
+                .map(|(name, layer)| (name.as_str(), *layer))
+                .collect();
+            steps(&changed, &selection, &core)
         }
-        return Ok(());
-    }
-    eprintln!(
-        "affected: {} changed file(s) touch {} of {} crates",
-        changed.len(),
-        result.len(),
-        members.len()
-    );
-    for name in result {
-        println!("{name}");
+        Output::Affected | Output::Touched => {
+            let mut names = if output == Output::Touched {
+                selection.touched_and_read()
+            } else {
+                result
+            };
+            if libs_only {
+                names.retain(|n| members.iter().any(|m| m.lib && m.name == *n));
+                for name in names {
+                    println!("{name}");
+                }
+                return Ok(());
+            }
+            eprintln!(
+                "affected: {} changed file(s) touch {} of {} crates{}",
+                changed.len(),
+                names.len(),
+                members.len(),
+                if output == Output::Touched {
+                    " (without their dependants)"
+                } else {
+                    ""
+                }
+            );
+            for name in names {
+                println!("{name}");
+            }
+            return Ok(());
+        }
+    };
+    for (check, why) in lines {
+        println!("{check}\t{why}");
     }
     Ok(())
 }
@@ -192,6 +315,18 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
 
 fn under(path: &str, prefix: &str) -> bool {
     path == prefix || (prefix.ends_with('/') && path.starts_with(prefix))
+}
+
+/// Whether `pattern` names `path`: the same path, a path under a directory pattern (ending in `/`), or, for
+/// `<dir>/*<suffix>`, a file directly in `<dir>` (not below it) whose name ends with `<suffix>`.
+fn matches(path: &str, pattern: &str) -> bool {
+    match pattern.split_once("/*") {
+        Some((dir, suffix)) => path
+            .strip_prefix(dir)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|name| !name.contains('/') && name.ends_with(suffix)),
+        None => under(path, pattern),
+    }
 }
 
 /// The two gates of `scripts/gate.sh`.
@@ -256,14 +391,108 @@ fn not_run(changed: &[String], affected: &[String], gate: Gate) -> Vec<(&'static
     out
 }
 
+/// Files whose change calls for `wasm-check` whatever crate is affected: the check itself and the layer file that
+/// names the core crates.
+const WASM_CHECK_FILES: &[&str] = &["xtask/src/main.rs", "xtask/layers.toml"];
+
+/// The lane gate's conditional steps this change calls for, each with why (lane GTW, rows 4 and 11 of the 2026-12-20
+/// workflow report). `scripts/gate.sh lane` runs exactly these and says why it skips the others; `gate.sh full` runs
+/// them all. `core` names the core crates with their layers (`[core] max_layer` of `xtask/layers.toml`).
+///
+/// - `wasm-check` builds only the core crates for `wasm32-unknown-unknown`, so it is called for when a core crate is
+///   affected (a change to one, or to the root manifest, the lock file, the toolchain or anything unknown, which
+///   affect every crate) or the check or the layer file changed. A change above the core crates cannot break it: 4 of
+///   the 6 lanes of 2026-12-19/20 ran it for 22 to 46 s with no core crate touched.
+/// - `cross-target` is CI's job of that name (clippy on `enth-plugin` and `xtask` for `x86_64-pc-windows-gnu` and
+///   `aarch64-apple-darwin`): called for when `enth-plugin` or `xtask` is affected, by a change to it or to a crate it
+///   builds on (a page only `xtask`'s tests read does not count). No lane gate ran it, and on 2026-12-19 main turned
+///   red twice on Windows-only dead code in the plugin that the lane gates passed.
+fn steps(
+    changed: &[String],
+    selection: &Selection,
+    core: &BTreeMap<&str, u8>,
+) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    let core_crate = selection
+        .affected()
+        .into_iter()
+        .find_map(|name| core.get(name.as_str()).map(|layer| (name, *layer)));
+    let why = core_crate
+        .map(|(name, layer)| {
+            format!("{name} (L{layer}) is affected, and every core crate must build for wasm32-unknown-unknown")
+        })
+        .or_else(|| {
+            changed
+                .iter()
+                .find(|p| WASM_CHECK_FILES.contains(&p.as_str()))
+                .map(|p| format!("{p} changed"))
+        });
+    if let Some(why) = why {
+        out.push(("wasm-check", why));
+    }
+    let lints = ["enth-plugin", "xtask"]
+        .into_iter()
+        .find(|name| selection.closure.contains(*name));
+    if let Some(name) = lints {
+        out.push((
+            "cross-target",
+            format!(
+                "{name} is affected: CI's cross-target job lints enth-plugin and xtask for Windows and macOS"
+            ),
+        ));
+    }
+    out
+}
+
+/// What a change selects ([`select`]), before and after the reverse-dependency closure.
+#[derive(Debug, Default)]
+struct Selection {
+    /// The crates whose own files changed, or files their build compiles in ([`BUILT_INTO`]); every member when
+    /// the change touches the build configuration or an unknown file.
+    touched: BTreeSet<String>,
+    /// `touched` and every crate that depends on one of them.
+    closure: BTreeSet<String>,
+    /// The crates whose tests read a changed file ([`READ_BY`], the pages under `content/`).
+    read: BTreeSet<String>,
+}
+
+impl Selection {
+    /// What `cargo xtask affected` prints and the lane gate tests: the closure and the readers, sorted.
+    fn affected(&self) -> Vec<String> {
+        self.closure.union(&self.read).cloned().collect()
+    }
+
+    /// What `gate.sh preflight` tests: the touched crates and the readers, without the dependants, sorted.
+    fn touched_and_read(&self) -> Vec<String> {
+        self.touched.union(&self.read).cloned().collect()
+    }
+}
+
 /// The crates touched by `changed` and everything that depends on them, sorted.
+#[cfg(test)]
 fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
+    select(changed, members).affected()
+}
+
+/// What `changed` selects among `members`.
+fn select(changed: &[String], members: &[Member]) -> Selection {
     let mut touched: BTreeSet<&str> = BTreeSet::new();
     let mut read: BTreeSet<&str> = BTreeSet::new();
     for path in changed {
-        let readers: Vec<&str> = READ_BY
+        if content_inert(path) {
+            continue;
+        }
+        let mut readers: Vec<&str> = READ_BY
             .iter()
-            .filter(|(p, _)| under(path, p))
+            .filter(|(p, _)| matches(path, p))
+            .map(|(_, name)| *name)
+            .collect();
+        if content_page(path) {
+            readers.push("enth-cli");
+        }
+        let built_into: Vec<&str> = BUILT_INTO
+            .iter()
+            .filter(|(p, _)| matches(path, p))
             .map(|(_, name)| *name)
             .collect();
         // The crate with the longest directory prefix owns the file.
@@ -271,13 +500,15 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
             .iter()
             .filter(|m| !m.dir.is_empty() && path.starts_with(&format!("{}/", m.dir)))
             .max_by_key(|m| m.dir.len());
-        if !readers.is_empty() {
-            read.extend(
-                members
-                    .iter()
-                    .map(|m| m.name.as_str())
-                    .filter(|n| readers.contains(n)),
-            );
+        if !readers.is_empty() || !built_into.is_empty() {
+            for m in members {
+                if readers.contains(&m.name.as_str()) {
+                    read.insert(m.name.as_str());
+                }
+                if built_into.contains(&m.name.as_str()) {
+                    touched.insert(m.name.as_str());
+                }
+            }
             // A file inside a crate is still that crate's (and its dependants'), whoever else reads it.
             if let Some(m) = owner {
                 touched.insert(m.name.as_str());
@@ -287,18 +518,15 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
         if INERT.iter().any(|p| under(path, p)) {
             continue;
         }
-        match owner {
-            Some(m) => {
-                touched.insert(m.name.as_str());
-            }
-            None => {
-                return members
-                    .iter()
-                    .map(|m| m.name.clone())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-            }
+        if let Some(m) = owner {
+            touched.insert(m.name.as_str());
+        } else {
+            let all: BTreeSet<String> = members.iter().map(|m| m.name.clone()).collect();
+            return Selection {
+                touched: all.clone(),
+                closure: all,
+                read: BTreeSet::new(),
+            };
         }
     }
     // Reverse-dependency closure.
@@ -311,15 +539,19 @@ fn compute(changed: &[String], members: &[Member]) -> Vec<String> {
                 .push(m.name.as_str());
         }
     }
-    let mut result: BTreeSet<&str> = BTreeSet::new();
-    let mut queue: Vec<&str> = touched.into_iter().collect();
+    let mut closure: BTreeSet<&str> = BTreeSet::new();
+    let mut queue: Vec<&str> = touched.iter().copied().collect();
     while let Some(name) = queue.pop() {
-        if result.insert(name) {
+        if closure.insert(name) {
             queue.extend(dependants.get(name).into_iter().flatten());
         }
     }
-    result.extend(read);
-    result.into_iter().map(str::to_owned).collect()
+    let owned = |set: BTreeSet<&str>| set.into_iter().map(str::to_owned).collect();
+    Selection {
+        touched: owned(touched),
+        closure: owned(closure),
+        read: owned(read),
+    }
 }
 
 #[cfg(test)]
@@ -331,6 +563,7 @@ mod tests {
             name: name.to_owned(),
             dir: dir.to_owned(),
             deps: deps.iter().map(|d| (*d).to_owned()).collect(),
+            lib: true,
         }
     }
 
@@ -515,6 +748,184 @@ mod tests {
             Gate::Lane,
         )[0];
         assert!(why.contains("no gate and no CI job"), "{why}");
+    }
+
+    /// Lane GTW (row 12 of the 2026-12-20 workflow report): `content/starters/README.md` selected all 25 crates (lane
+    /// SFU). A starter patch is compiled into `enth-session` (its build script) and so reaches everything built on it;
+    /// the README is compiled into `enth-ui` (the browser's text); every file there is read by the starters' tests in
+    /// `enth-cli`, `enth-golden`, `enth-session`, `enth-ui` and `xtask`; the Python tools are read by nothing.
+    #[test]
+    fn the_starters_select_their_builds_and_readers() {
+        let members = vec![
+            member("enth-engine", "crates/enth-engine", &[]),
+            member("enth-session", "crates/enth-session", &["enth-engine"]),
+            member("enth-ui", "crates/enth-ui", &["enth-session"]),
+            member(
+                "enth-plugin",
+                "crates/enth-plugin",
+                &["enth-session", "enth-ui"],
+            ),
+            member("enth-lesson-tool", "tools/lesson", &["enth-session"]),
+            member("enth-cli", "crates/enth-cli", &["enth-engine"]),
+            member("enth-golden", "tests/golden", &["enth-engine"]),
+            member("xtask", "xtask", &[]),
+        ];
+        let got = |paths: &[&str]| {
+            compute(
+                &paths.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>(),
+                &members,
+            )
+        };
+        let readers = [
+            "enth-cli",
+            "enth-golden",
+            "enth-session",
+            "enth-ui",
+            "xtask",
+        ];
+        assert_eq!(
+            got(&["content/starters/bent-bass.patch.json"]),
+            [
+                "enth-cli",
+                "enth-golden",
+                "enth-lesson-tool",
+                "enth-plugin",
+                "enth-session",
+                "enth-ui",
+                "xtask"
+            ]
+        );
+        assert_eq!(
+            got(&["content/starters/README.md"]),
+            [
+                "enth-cli",
+                "enth-golden",
+                "enth-plugin",
+                "enth-session",
+                "enth-ui",
+                "xtask"
+            ]
+        );
+        assert_eq!(got(&["content/starters/bent-bass.perf.json"]), readers);
+        // Below the top level nothing is compiled in: the checks are only read.
+        assert_eq!(
+            got(&["content/starters/checks/cases/bent-bass.toml"]),
+            readers
+        );
+        assert_eq!(
+            got(&["content/starters/checks/expected/x.patch.json"]),
+            readers
+        );
+        assert_eq!(
+            got(&[
+                "content/starters/tools/make_checks.py",
+                "content/starters/tools/measure/lib.py"
+            ]),
+            Vec::<String>::new()
+        );
+        // A file in the tools folder that is not Python is not known to be unread.
+        assert_eq!(got(&["content/starters/tools/table.json"]), readers);
+    }
+
+    /// Lane GTW (row 12): markdown under `content/` is a page `enth-cli`'s `doc_schema_ids` checks, and the kits'
+    /// READMEs are read by nothing else; where markdown is data (lesson text, agent-eval prompts, the candidates'
+    /// sheets) it still selects everything.
+    #[test]
+    fn content_markdown_selects_the_page_check_unless_it_is_data() {
+        let mut members = workspace();
+        members.push(member("enth-cli", "crates/enth-cli", &[]));
+        let got = |paths: &[&str]| {
+            compute(
+                &paths.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>(),
+                &members,
+            )
+        };
+        assert_eq!(
+            got(&["content/tex/README.md", "content/kits/wid/README.md"]),
+            ["enth-cli"]
+        );
+        for path in [
+            "content/lessons/basics/lessons/cutoff/intro.md",
+            "content/agent-evals/prompts/system.md",
+            "content/presets-candidates/PICKS.md",
+            "content/tex/make_kit.py",
+        ] {
+            assert_eq!(got(&[path]).len(), members.len(), "{path}");
+        }
+    }
+
+    #[test]
+    fn patterns_name_files_folders_and_one_level_globs() {
+        assert!(matches("docs/a.md", "docs/"));
+        assert!(matches("AGENTS.md", "AGENTS.md"));
+        assert!(!matches("AGENTS.md.bak", "AGENTS.md"));
+        assert!(matches(
+            "content/starters/mallet.patch.json",
+            "content/starters/*.patch.json"
+        ));
+        assert!(!matches(
+            "content/starters/checks/mallet.patch.json",
+            "content/starters/*.patch.json"
+        ));
+        assert!(!matches(
+            "content/starters/mallet.perf.json",
+            "content/starters/*.patch.json"
+        ));
+        assert!(!matches(
+            "content/startersX/mallet.patch.json",
+            "content/starters/*.patch.json"
+        ));
+    }
+
+    /// Lane GTW (rows 4 and 11): wasm-check only when a core crate is affected or the check changed; the
+    /// cross-target clippy when the plugin or xtask is affected, not when xtask's tests merely read a page.
+    #[test]
+    fn the_lane_gate_runs_wasm_and_cross_target_checks_only_when_called_for() {
+        let mut members = workspace();
+        members.push(member("enth-plugin", "crates/enth-plugin", &["session"]));
+        members.push(member("enth-cli", "crates/enth-cli", &[]));
+        let core: BTreeMap<&str, u8> = [("dsp", 0), ("engine", 2)].into_iter().collect();
+        let names = |paths: &[&str]| {
+            let changed: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
+            steps(&changed, &select(&changed, &members), &core)
+                .into_iter()
+                .map(|(step, _)| step)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&["crates/dsp/src/lib.rs"]),
+            ["wasm-check", "cross-target"]
+        );
+        assert_eq!(names(&["crates/ui/src/lib.rs"]), Vec::<&str>::new());
+        assert_eq!(names(&["crates/session/src/lib.rs"]), ["cross-target"]);
+        assert_eq!(names(&["xtask/src/affected.rs"]), ["cross-target"]);
+        assert_eq!(
+            names(&["xtask/layers.toml"]),
+            ["wasm-check", "cross-target"]
+        );
+        assert_eq!(names(&["docs/gr1.md"]), Vec::<&str>::new());
+        assert_eq!(names(&["tools/tool/src/main.rs"]), Vec::<&str>::new());
+        assert_eq!(names(&["Cargo.lock"]), ["wasm-check", "cross-target"]);
+        let changed = ["crates/engine/src/lib.rs".to_owned()];
+        let (_, why) = &steps(&changed, &select(&changed, &members), &core)[0];
+        assert!(why.starts_with("engine (L2) is affected"), "{why}");
+    }
+
+    /// `gate.sh preflight` tests the touched crates and the readers, not the dependants.
+    #[test]
+    fn the_preflight_selection_leaves_out_the_dependants() {
+        let mut members = workspace();
+        members.push(member("enth-cli", "crates/enth-cli", &[]));
+        let got = |paths: &[&str]| {
+            let changed: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
+            select(&changed, &members).touched_and_read()
+        };
+        assert_eq!(got(&["crates/session/src/lib.rs"]), ["session"]);
+        assert_eq!(
+            got(&["crates/dsp/src/lib.rs", "docs/a.md"]),
+            ["dsp", "enth-cli"]
+        );
+        assert_eq!(got(&["Cargo.toml"]).len(), members.len());
     }
 
     #[test]

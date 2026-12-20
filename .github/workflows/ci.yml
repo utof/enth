@@ -21,8 +21,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the PR's older run. Everything else (main, the schedule, a manual run) gets a
+# group of its own per run, so nothing on main is ever cancelled: with one group per branch, GitHub cancels a run that
+# is still waiting behind another as soon as a third arrives (lane GTW, 2026-12-20). The pull request is the only
+# event that runs this file and none of the others (golden, budget, engine-golden, ear, lessons run on main).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
