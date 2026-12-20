@@ -233,13 +233,23 @@ Appended after lane TEX's `grain` (30) and **hidden** the same way, until a list
 
 A slew (lag) modulator: its output follows its own `input` parameter, which any route may move (a macro, the wheel, pressure, velocity, another modulator, a host lane), upward at `rise` and downward at `fall` (1 ms to 10 s, log, 100 ms at the knob's middle), so a jump reaches its destinations as a movement with its own timing. `linear` is a rate (`rise` is a full-range rise's time); `exponential` a one-pole whose `rise` is the 60 dB time of any step. `start` `zero` makes each fresh voice glide in; a mono or legato retrigger keeps it moving. `scope` is structural, as `lfo.scope`: a global lag follows global sources only and may move effects. `input`, `rise` and `fall` are modulatable; `input` has no smoothing (the lag is the smoother).
 
-## Lane MRF's hidden kind (2026-12-20)
+## Lane V3F's hidden kind (2026-12-20)
 
-Appended after lane LAG's `lag` (31) and **hidden** the same way, until a listener has judged its comparison kit (`content/mrf/`) and a listing lane gives it an answer-code row, a lesson and a guide page. Its discriminant is 32 on lane MRF's branch; lane V3F's kind was promised 32 first, so whichever merges second takes 33 (a discriminant is taken when a lane merges). The editor's "Experimental modules" switch offers it under Sources.
+Appended after lane LAG's `lag` (31) and **hidden** the same way, until a listener has judged its comparison kit (`content/tract/`) and a listing lane gives it an answer-code row, a lesson and a guide page. The editor's "Experimental modules" switch offers it under Voice effects.
 
 | Kind | Discriminant | Section | Parameters | At its defaults | Page |
 | --- | --- | --- | --- | --- | --- |
-| `harmonics` | 32 (33 if merged after V3F) | generators | 55: `morph`, `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`; 12 levels of spectrum A (`a1` … `a12`), 12 of B (`b1` … `b12`), 12 detunes (`t1` … `t12`), 12 decays (`d1` … `d12`) | Spectrum A, a saw's 12 harmonics, at morph 0; B a square's; no detune; every harmonic held; free phases | [harmonics.md](harmonics.md) (lane MRF, 2026-12-20) |
+| `tract` | 32 | voice_fx | 24: `f1`–`f4`, `bw1`–`bw4`, `shift`, `voice`, `breath`, `breath_width`, `breath_level1`–`breath_level4`, `consonant`, `cons1_freq`, `cons1_width`, `cons1_level`, `cons2_freq`, `cons2_width`, `cons2_level`, `mix` | An 'a' (850/1610/2700/3300 Hz) through Klatt's cascade with Klatt's median widths (70/100/140/250 Hz), no breath, no consonant | [tract.md](tract.md) (lane V3F, 2026-12-20) |
+
+A vocal tract per voice whose pitched vowel, breath and consonant each pass through a filter of their own: the voice through Klatt's cascade of five resonators (four movable formants, each with its own width in Hz, and a fixed fifth), the breath through a parallel bank of its own at the vowel's centres (its widths `breath_width` times the vowel's, its own level per formant), and the consonant through two free bands beside both (centre, width in octaves between exactly pre-warped −3 dB edges, level). `voice`, `breath` and `consonant` scale the three paths' outputs; one noise stream per note feeds the breath and the consonant. Nothing is structural; every parameter is modulatable. What it adds to lane VOX's `vocal` (18) and why it is a new kind: [tract.md](tract.md#why-a-new-kind).
+
+## Lane MRF's hidden kind (2026-12-20)
+
+Appended after lane V3F's `tract` (32) and **hidden** the same way, until a listener has judged its comparison kit (`content/mrf/`) and a listing lane gives it an answer-code row, a lesson and a guide page. Its discriminant is 33: lane V3F's `tract` merged first and took 32 (a discriminant is taken when a lane merges). The editor's "Experimental modules" switch offers it under Sources.
+
+| Kind | Discriminant | Section | Parameters | At its defaults | Page |
+| --- | --- | --- | --- | --- | --- |
+| `harmonics` | 33 | generators | 55: `morph`, `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`; 12 levels of spectrum A (`a1` … `a12`), 12 of B (`b1` … `b12`), 12 detunes (`t1` … `t12`), 12 decays (`d1` … `d12`) | Spectrum A, a saw's 12 harmonics, at morph 0; B a square's; no detune; every harmonic held; free phases | [harmonics.md](harmonics.md) (lane MRF, 2026-12-20) |
 
 Twelve harmonic sine partials per voice (`partials`' complex rotators) with two sets of levels and one routable `morph` between them on `spectrum`'s equal-power law, $\sqrt{(1 - m)A_k^2 + m B_k^2}$ with each spectrum at unit power, evaluated per voice and segment; each harmonic also has a detune of up to ±50 cents and a 60 dB decay from the note's start, shared by both spectra. Nothing is structural (the 48 per-harmonic values are automatable and change at the next segment); `morph`, `semi`, `fine` and `level` are modulatable. Its values are set and read as lists in the CLI (`harmonics1.a`, `.b`, `.detunes`, `.decays`). Its 55 parameters leave 8 of the answer code's 63 free.
 

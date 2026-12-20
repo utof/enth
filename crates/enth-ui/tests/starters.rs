@@ -292,102 +292,151 @@ fn at_rest(h: &mut Harness<'_, App>, id: egui::Id) -> Option<Rect> {
     Some(last)
 }
 
-/// Lane PLG: every module card and every parameter of every starting patch can be brought into view in the 1200 × 800
-/// window, with the wheel over its region, both in the layout the plugin draws (`dense` for a patch of S2a's kinds)
-/// and in layout 1: the card's title row, its "More" (clicked open, so the advanced tier is drawn too), and then each
-/// parameter's control in turn. A region that cuts a card with no way to scroll to it fails here.
-#[test]
-fn every_module_and_parameter_of_every_starter_can_be_scrolled_into_view() {
+/// Lane PLG: every module card and every parameter of a starting patch can be brought into view in the 1200 × 800
+/// window, with the wheel over its region, in the layout the plugin draws (`auto_dense`: `dense` for a patch of S2a's
+/// kinds) or in layout 1: the card's title row, its "More" (clicked open, so the advanced tier is drawn too), and then
+/// each parameter's control in turn. A region that cuts a card with no way to scroll to it fails here.
+///
+/// One test per starter and layout (module [`every_module_and_parameter_of_every_starter_can_be_scrolled_into_view`],
+/// lane TSH): as one test over both layouts and all seven starters it took 116 s, the longest test of the workspace,
+/// and set the floor of every gate that runs enth-ui's tests. The assertions are the same, per pair.
+fn scroll_check(name: &str, auto_dense: bool) -> usize {
+    let text = STARTERS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .unwrap_or_else(|| panic!("{name} is not in STARTERS"))
+        .1;
     let mut failures = Vec::new();
     let mut checked = 0;
-    for auto_dense in [true, false] {
-        for (name, text) in STARTERS {
-            let patch = enth_patch::file::load(text).unwrap().patch;
-            let mut h = harness(patch.clone(), false);
-            h.state_mut().editor.set_auto_dense(auto_dense);
-            h.run_steps(3);
-            let drawn = format!("{name} ({:?})", h.state().editor.report().density);
-            let before = h.state().session.patch().clone();
-            for card in enth_ui::editor::cards::view::all(&patch) {
-                let (area, in_header) = region_of(&h, part_of(&patch, &card.key));
-                let card_id = ids::card(&card.key);
-                // A built-in the layout puts in the header (the master) is a row of inline knobs: no title, no More.
-                if in_header {
-                    for p in &card.params {
-                        checked += 1;
-                        if !bring_into_view(&mut h, area, ids::param(&p.addr)) {
-                            failures.push(format!("{drawn}: {} is not in the header", p.addr));
-                        }
-                    }
-                    continue;
-                }
-                if !bring_into_view(&mut h, area, card_id.with("header")) {
-                    failures.push(format!(
-                        "{drawn}: the card {:?} cannot be scrolled into view",
-                        card.title
-                    ));
-                    continue;
-                }
-                if card.has_more() {
-                    let more = card_id.with("action");
-                    if !bring_into_view(&mut h, area, more) {
-                        failures.push(format!(
-                            "{drawn}: {:?}'s More cannot be reached",
-                            card.title
-                        ));
-                        continue;
-                    }
-                    let rest = at_rest(&mut h, more).unwrap();
-                    assert!(
-                        area.expand(0.5).contains_rect(rest),
-                        "{drawn}: {:?}'s More comes to rest out of view at {rest:?}",
-                        card.title
-                    );
-                    let at = rest.center();
-                    h.hover_at(at);
-                    h.step();
-                    h.event(egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed: true,
-                        modifiers: egui::Modifiers::NONE,
-                    });
-                    h.step();
-                    h.event(egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed: false,
-                        modifiers: egui::Modifiers::NONE,
-                    });
-                    h.run_steps(3);
-                    assert!(
-                        h.state().editor.more_open(&card.key),
-                        "{drawn}: a click opens {:?}'s More",
-                        card.title
-                    );
-                }
-                for p in &card.params {
-                    checked += 1;
-                    if !bring_into_view(&mut h, area, ids::param(&p.addr)) {
-                        let shown = h.ctx.read_response(ids::param(&p.addr)).map(|r| r.rect);
-                        failures.push(format!(
-                            "{drawn}: {} cannot be scrolled into view of {area:?} (drawn at {shown:?})",
-                            p.addr
-                        ));
-                    }
+    let patch = enth_patch::file::load(text).unwrap().patch;
+    let mut h = harness(patch.clone(), false);
+    h.state_mut().editor.set_auto_dense(auto_dense);
+    h.run_steps(3);
+    let drawn = format!("{name} ({:?})", h.state().editor.report().density);
+    let before = h.state().session.patch().clone();
+    for card in enth_ui::editor::cards::view::all(&patch) {
+        let (area, in_header) = region_of(&h, part_of(&patch, &card.key));
+        let card_id = ids::card(&card.key);
+        // A built-in the layout puts in the header (the master) is a row of inline knobs: no title, no More.
+        if in_header {
+            for p in &card.params {
+                checked += 1;
+                if !bring_into_view(&mut h, area, ids::param(&p.addr)) {
+                    failures.push(format!("{drawn}: {} is not in the header", p.addr));
                 }
             }
+            continue;
+        }
+        if !bring_into_view(&mut h, area, card_id.with("header")) {
+            failures.push(format!(
+                "{drawn}: the card {:?} cannot be scrolled into view",
+                card.title
+            ));
+            continue;
+        }
+        if card.has_more() {
+            let more = card_id.with("action");
+            if !bring_into_view(&mut h, area, more) {
+                failures.push(format!(
+                    "{drawn}: {:?}'s More cannot be reached",
+                    card.title
+                ));
+                continue;
+            }
+            let rest = at_rest(&mut h, more).unwrap();
             assert!(
-                enth_patch::canon::identical(&before, h.state().session.patch()),
-                "{drawn}: the wheel turned a knob instead of scrolling"
+                area.expand(0.5).contains_rect(rest),
+                "{drawn}: {:?}'s More comes to rest out of view at {rest:?}",
+                card.title
+            );
+            let at = rest.center();
+            h.hover_at(at);
+            h.step();
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(3);
+            assert!(
+                h.state().editor.more_open(&card.key),
+                "{drawn}: a click opens {:?}'s More",
+                card.title
             );
         }
+        for p in &card.params {
+            checked += 1;
+            if !bring_into_view(&mut h, area, ids::param(&p.addr)) {
+                let shown = h.ctx.read_response(ids::param(&p.addr)).map(|r| r.rect);
+                failures.push(format!(
+                    "{drawn}: {} cannot be scrolled into view of {area:?} (drawn at {shown:?})",
+                    p.addr
+                ));
+            }
+        }
     }
-    println!("{checked} parameter controls checked");
+    assert!(
+        enth_patch::canon::identical(&before, h.state().session.patch()),
+        "{drawn}: the wheel turned a knob instead of scrolling"
+    );
     assert!(
         failures.is_empty(),
         "{} unreachable:\n{}",
         failures.len(),
         failures.join("\n")
+    );
+    checked
+}
+
+/// The scroll tests, two per starter: `plugin_layout` (`auto_dense` on, as the plugin draws) and `layout_1`.
+macro_rules! scroll_tests {
+    ($($module:ident => $name:literal),* $(,)?) => {
+        /// The starters with scroll tests, in [`STARTERS`]' order.
+        pub(super) const SCROLLED: &[&str] = &[$($name),*];
+        $(
+            mod $module {
+                #[test]
+                fn plugin_layout() {
+                    let checked = super::super::scroll_check($name, true);
+                    println!("{checked} parameter controls checked");
+                }
+
+                #[test]
+                fn layout_1() {
+                    let checked = super::super::scroll_check($name, false);
+                    println!("{checked} parameter controls checked");
+                }
+            }
+        )*
+    };
+}
+
+mod every_module_and_parameter_of_every_starter_can_be_scrolled_into_view {
+    scroll_tests! {
+        sung_lead => "sung-lead",
+        choir_pad => "choir-pad",
+        morph_lead => "morph-lead",
+        bent_bass => "bent-bass",
+        bell_glass => "bell-glass",
+        mallet => "mallet",
+        plucked_string => "plucked-string",
+    }
+}
+
+/// A starter added to [`STARTERS`] gets its scroll tests too: the list above is the same list.
+#[test]
+fn the_scroll_tests_cover_every_starter() {
+    let starters: Vec<&str> = STARTERS.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        every_module_and_parameter_of_every_starter_can_be_scrolled_into_view::SCROLLED,
+        starters.as_slice()
     );
 }

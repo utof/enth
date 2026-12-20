@@ -54,7 +54,9 @@
 //! `spectrum` (the tuning, level and phase keys) are the listing lane's call. Lane GLO's hidden `glottis`
 //! (2026-12-15) likewise: its pass, no link (`osc` ~ `glottis` would share the tuning, level and phase keys). So for
 //! lane SNP's hidden `partials` (2026-12-15) and lane PAD's hidden `pad` (2026-12-15; `spectrum` ~ `pad` would share
-//! every key but `phases` and `phase`).
+//! every key but `phases` and `phase`). And for lane V3F's hidden `tract` (2026-12-20; `vocal` ~ `tract` would share
+//! `f1`, `f2`, `f3`, `shift` and `mix`, `formant` ~ `tract` all but `f3`; `breath` and `consonant` take other paths
+//! on the two kinds): its pass, last among the effects, and no link until a listing lane decides.
 //!
 //! The credits are beta, like the tolerances: GR1's disputes tune them. They are ordered, not measured: a close
 //! link keeps the role and most of the controls, a related one keeps the role, a loose one keeps only the slot.
@@ -215,8 +217,8 @@ pub const GENERATORS: &[ModuleKind] = &[
 ];
 
 /// The effects (voice effects and global ones), in the order their passes run (`svf`, `reverb`, `comp` are v1's;
-/// lane RES's hidden `modal` and lane STR's hidden `string`, linked to nothing; lane SAF's hidden `safety` last, linked
-/// to nothing).
+/// lane RES's hidden `modal` and lane STR's hidden `string`, linked to nothing; lane SAF's hidden `safety`, linked to
+/// nothing; lane V3F's hidden `tract` last, linked to nothing, so no earlier pass moves).
 pub const EFFECTS: &[ModuleKind] = &[
     Svf,
     Reverb,
@@ -237,6 +239,7 @@ pub const EFFECTS: &[ModuleKind] = &[
     Modal,
     ModuleKind::String,
     Safety,
+    ModuleKind::Tract,
 ];
 
 /// The modulators, in the order their passes run (`adsr` and `lfo` are v1's; the order among them matters, because

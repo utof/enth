@@ -100,6 +100,8 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Grain => "Grain",
         // Lane LAG's hidden kind.
         ModuleKind::Lag => "Lag",
+        // Lane V3F's hidden kind.
+        ModuleKind::Tract => "Tract",
         // Lane MRF's hidden kind.
         ModuleKind::Harmonics => "Harmonics",
     }
@@ -163,6 +165,19 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("vocal", "consonant", "Cons"),
     ("vocal", "consonant_freq", "Cons freq"),
     ("vocal", "consonant_width", "Cons width"),
+    // Lane V3F's hidden `tract`: the breath's and the consonant's knobs.
+    ("tract", "breath_width", "Br width"),
+    ("tract", "breath_level1", "Breath 1"),
+    ("tract", "breath_level2", "Breath 2"),
+    ("tract", "breath_level3", "Breath 3"),
+    ("tract", "breath_level4", "Breath 4"),
+    ("tract", "consonant", "Cons"),
+    ("tract", "cons1_freq", "C1 freq"),
+    ("tract", "cons1_width", "C1 width"),
+    ("tract", "cons1_level", "C1 level"),
+    ("tract", "cons2_freq", "C2 freq"),
+    ("tract", "cons2_width", "C2 width"),
+    ("tract", "cons2_level", "C2 level"),
     // Lane SPC's hidden `spectrum` (no card of its own yet; these keep the generic card's cells readable).
     ("spectrum", "semi", "Semi"),
     ("spectrum", "formant_gain", "F gain"),
@@ -282,6 +297,22 @@ pub const DENSE_LABELS: &[(&str, &str, &str)] = &[
     ("vocal", "resonance", "Reso"),
     ("vocal", "consonant_freq", "C freq"),
     ("vocal", "consonant_width", "C width"),
+    // Lane V3F's hidden `tract` (2026-12-20).
+    ("tract", "f1", "Form 1"),
+    ("tract", "f2", "Form 2"),
+    ("tract", "f3", "Form 3"),
+    ("tract", "bw1", "Wid 1"),
+    ("tract", "bw2", "Wid 2"),
+    ("tract", "bw3", "Wid 3"),
+    ("tract", "breath_width", "B width"),
+    ("tract", "breath_level1", "Br 1"),
+    ("tract", "breath_level2", "Br 2"),
+    ("tract", "breath_level3", "Br 3"),
+    ("tract", "breath_level4", "Br 4"),
+    ("tract", "cons1_width", "C1 wid"),
+    ("tract", "cons1_level", "C1 lvl"),
+    ("tract", "cons2_width", "C2 wid"),
+    ("tract", "cons2_level", "C2 lvl"),
     // Lane WID's hidden kinds (2026-12-14).
     ("width", "crossover", "Split"),
     ("width", "low_width", "Lows"),

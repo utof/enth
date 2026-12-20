@@ -17,30 +17,11 @@ name: lessons
 # are still to come), so it runs as a report and does not fail the job yet: make it blocking at GR2.
 
 on:
+  # Pull requests run only ci.yml (lane GTW, 2026-12-20): with the 20-job cap of the account, one crate-touching PR
+  # started 20 to 24 jobs and the next PR waited up to 10 minutes for runners. This check runs after the merge, on main.
   push:
     branches: [main]
-    paths:  # what can change a lesson's verdict; the same list as pull_request
-      - "content/lessons/**"
-      - "tools/lesson/**"
-      - "xtask/**"
-      - "crates/enth-learn/**"
-      - "crates/enth-session/**"
-      - "crates/enth-solver/**"
-      - "crates/enth-challenge/**"
-      - "crates/enth-analysis/**"
-      - "crates/enth-render/**"
-      - "crates/enth-engine/**"
-      - "crates/enth-patch/**"
-      - "crates/enth-params/**"
-      - "crates/enth-dsp/**"
-      - "crates/enth-plugin/packs/**"  # the bundled archives `pack` compares with the content
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".cargo/config.toml"
-      - ".github/workflows/lessons.yml"
-  pull_request:
-    paths:
+    paths:  # what can change a lesson's verdict
       - "content/lessons/**"
       - "tools/lesson/**"
       - "xtask/**"
@@ -64,10 +45,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -93,6 +70,10 @@ jobs:
         run: cargo xtask lesson-check --cross
       - name: Solvability (--solve; the hint follower, closest, audibility)
         run: cargo xtask lesson-check --cross --solve
+      # The unit test that repeats `lesson-check` over every pack (lane TSH): the gate skips it (`#[ignore]`), this job
+      # and the nightly run it. Release, on the build above.
+      - name: The lesson-pack test the gate leaves to lesson-check
+        run: cargo test --release --locked -p enth-lesson-tool --test check -- --ignored --exact every_pack_in_content_lessons_passes
       - name: Coverage of the P1 modules (a report until GR2)
         continue-on-error: true
         run: cargo xtask lesson-coverage

@@ -30,6 +30,8 @@ mod ds2;
 mod exclude;
 mod gr3;
 mod shards;
+#[cfg(test)]
+mod test_counts;
 
 use std::process::ExitCode;
 

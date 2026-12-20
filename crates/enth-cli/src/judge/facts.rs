@@ -448,6 +448,12 @@ pub static ROWS: &[Facts] = &[
         Role::Modulator,
         "no sound; a route from it into a pitch key moves the pitch, slewed (a portamento-like glide)",
     ),
+    // Lane V3F: a vowel filter, as `vocal`.
+    plain(
+        ModuleKind::Tract,
+        Role::Shaper,
+        "a vocal tract: its breath and consonant noise are unpitched, its shift moves the formants, not the pitch",
+    ),
     // Lane MRF: 12 sines on whole multiples, each with its own small detune; the levels and the morph decide which
     // sound.
     generator(

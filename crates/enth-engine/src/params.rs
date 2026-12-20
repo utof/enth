@@ -133,6 +133,10 @@ use enth_patch::catalogue::LagParam;
 
 param_index!(LagParam);
 
+// Lane V3F (the hidden `tract` kind).
+use enth_patch::catalogue::TractParam;
+
+param_index!(TractParam);
 // Lane MRF (the hidden `harmonics` kind).
 use enth_patch::catalogue::HarmonicsParam;
 

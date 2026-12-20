@@ -479,8 +479,8 @@ fn involves(patch: &Patch, e: &Element, aspect: Aspect) -> bool {
             aspect,
             A::Brightness | A::Harmonics | A::Sweep | A::Movement
         ),
-        // Lane VOX: a formant filter whose breath and consonant add noise of their own.
-        (_, Some(ModuleKind::Vocal)) => matches!(
+        // Lane VOX: a formant filter whose breath and consonant add noise of their own; lane V3F's vocal tract too.
+        (_, Some(ModuleKind::Vocal | ModuleKind::Tract)) => matches!(
             aspect,
             A::Brightness | A::Harmonics | A::Sweep | A::Movement | A::Noisiness
         ),
@@ -658,6 +658,20 @@ fn what_it_is(patch: &Patch, e: &Element) -> String {
                 v(&id("breath")).unwrap_or_default(),
                 v(&id("consonant")).unwrap_or_default()
             ),
+            Some(ModuleKind::Tract) => format!(
+                "A vocal tract: vowel peaks at {} ({} wide), {} ({} wide), {} and {}, shifted {}, with {} voice, {} \
+                 breath and {} consonant.",
+                v(&id("f1")).unwrap_or_default(),
+                v(&id("bw1")).unwrap_or_default(),
+                v(&id("f2")).unwrap_or_default(),
+                v(&id("bw2")).unwrap_or_default(),
+                v(&id("f3")).unwrap_or_default(),
+                v(&id("f4")).unwrap_or_default(),
+                v(&id("shift")).unwrap_or_default(),
+                v(&id("voice")).unwrap_or_default(),
+                v(&id("breath")).unwrap_or_default(),
+                v(&id("consonant")).unwrap_or_default()
+            ),
             kind => format!(
                 "A {}{} filter at {} with {} resonance.",
                 if kind == Some(ModuleKind::Ladder) {
@@ -831,6 +845,15 @@ fn what_it_is(patch: &Patch, e: &Element) -> String {
                 ("breath" | "consonant", _) if dst_kind == Some(ModuleKind::Vocal) => {
                     format!("{src} shapes the breath and consonant{at}: {}.", e.label)
                 }
+                ("f1" | "f2" | "f3" | "f4" | "shift", _) if dst_kind == Some(ModuleKind::Tract) => {
+                    format!("{src} moves the vowel{at}: {}.", e.label)
+                }
+                ("voice" | "breath" | "consonant", _) if dst_kind == Some(ModuleKind::Tract) => {
+                    format!(
+                        "{src} shapes the voice, breath and consonant{at}: {}.",
+                        e.label
+                    )
+                }
                 ("center", _) if dst_kind == Some(ModuleKind::Phaser) => {
                     format!("{src} sweeps the phaser{at}: {}.", e.label)
                 }
@@ -934,6 +957,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Grain => numbered(patch, m, "grain cloud", n),
         // Lane LAG's hidden kind.
         ModuleKind::Lag => numbered(patch, m, "lag", n),
+        // Lane V3F's hidden kind.
+        ModuleKind::Tract => numbered(patch, m, "vocal tract", n),
         // Lane MRF's hidden kind.
         ModuleKind::Harmonics => numbered(patch, m, "harmonic morph", n),
     }

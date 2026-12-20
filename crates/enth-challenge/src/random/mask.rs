@@ -563,12 +563,14 @@ fn module_visibility(
         | ModuleKind::Partials
         | ModuleKind::Modal
         // Lane PAD's hidden `pad`: the same placeholder; lane TEX's hidden `attack` and `grain` too, and lane LAG's
-        // hidden `lag` (a modulator, so `modulator_visibility` classifies it; its fallback counts every parameter).
+        // hidden `lag` (a modulator, so `modulator_visibility` classifies it; its fallback counts every parameter),
+        // and lane V3F's hidden `tract` (its breath and consonant keys are heard only above 0: rules for layout 3).
         | ModuleKind::Pad
         | ModuleKind::String
         | ModuleKind::Attack
         | ModuleKind::Grain
         | ModuleKind::Lag
+        | ModuleKind::Tract
         // Lane MRF's hidden `harmonics`: the same placeholder.
         | ModuleKind::Harmonics => Visibility::Observable,
     }

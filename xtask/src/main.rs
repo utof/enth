@@ -27,6 +27,7 @@ mod preset_add;
 mod reaper;
 mod rtsan;
 mod validate;
+mod workflow_paths;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -68,6 +69,28 @@ struct Package {
     name: String,
     manifest_path: PathBuf,
     dependencies: Vec<Dependency>,
+    #[serde(default)]
+    targets: Vec<Target>,
+}
+
+#[derive(Deserialize)]
+struct Target {
+    kind: Vec<String>,
+}
+
+impl Package {
+    /// Whether the package has a library target, the only kind with doctests (`cargo test --doc` refuses a selection
+    /// with none).
+    fn has_lib(&self) -> bool {
+        self.targets.iter().any(|t| {
+            t.kind.iter().any(|k| {
+                matches!(
+                    k.as_str(),
+                    "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro"
+                )
+            })
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -104,9 +127,13 @@ impl LayersFile {
 const USAGE: &str = "usage: cargo xtask <command>
   check-layers                      workspace members only depend on lower layers
   wasm-check                        core crates build for wasm32-unknown-unknown
-  affected [--base <rev>]           the workspace crates a change touches, plus their dependants (one per line;
+  affected [--base <rev>] [--touched] [--libs] | [--base <rev>] --steps | --not-run lane|full
+                                    the workspace crates a change touches, plus their dependants (one per line;
                                     the change is the working tree against the merge base with main; used by
-                                    `scripts/gate.sh lane`)
+                                    `scripts/gate.sh lane`); --touched: without the dependants (`gate.sh
+                                    preflight`); --libs: only those with a library (the doctests); --steps: the
+                                    lane gate's conditional steps the change calls for; --not-run: the promised
+                                    checks that gate does not run
   bundle [<pkg>|--package <pkg>]... [--release] [--universal] [...]
                                     build plugins and create .clap / .vst3 bundles in target/bundled
                                     (--universal, macOS only: both Apple targets merged with lipo; release.yml)
@@ -301,8 +328,36 @@ fn check_layers() -> Result<(), String> {
             }
         }
     }
+    // Lane GTW (row 10): the path filters of budget.yml and golden.yml are their crates' dependency cones.
+    let crates: Vec<workflow_paths::Crate> = members
+        .iter()
+        .map(|(&name, pkg)| workflow_paths::Crate {
+            name: name.to_owned(),
+            dir: pkg
+                .manifest_path
+                .parent()
+                .and_then(|dir| dir.strip_prefix(&meta.workspace_root).ok())
+                .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default(),
+            deps: pkg
+                .dependencies
+                .iter()
+                .filter(|d| d.path.is_some() && members.contains_key(d.name.as_str()))
+                .map(|d| (d.name.clone(), d.kind.clone()))
+                .collect(),
+        })
+        .collect();
+    errors.extend(workflow_paths::check(&meta.workspace_root, &crates));
     if errors.is_empty() {
-        println!("check-layers: ok ({} workspace members)", members.len());
+        println!(
+            "check-layers: ok ({} workspace members; the paths of {} are their crates' dependency cones)",
+            members.len(),
+            workflow_paths::CONES
+                .iter()
+                .map(|(file, _)| *file)
+                .collect::<Vec<_>>()
+                .join(" and ")
+        );
         Ok(())
     } else {
         Err(format!("check-layers failed:\n  {}", errors.join("\n  ")))
