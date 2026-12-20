@@ -828,22 +828,30 @@ pub fn before_frame(editor: &mut Editor, session: &mut Session, game: &Game) {
 }
 
 /// The Match-it round as the view reads it: the knob to turn, and once the round's first submit is scored, whether it
-/// passed and where the target's knob was. A round the player ended by hand (End round in the challenge bar) is gone
-/// from the session, and so from here: the view then waits, and Close leaves the game.
+/// passed and where the target's knob was. **A Reveal before any submit is a wrong answer** (lane EAR, review F1), with
+/// the same words, so Next moves on instead of waiting for a submit the round no longer takes. A round the player
+/// ended by hand (End round in the challenge bar) is gone from the session, and so from here: the view then waits, and
+/// Close leaves the game.
 fn matched(ear: &Ear, session: &Session) -> Option<EarMatch> {
-    use enth_session::game::GameEdit as _;
+    use enth_session::game::{GameEdit as _, Phase};
     let mut held = ear.matching.lock();
     if !session.ear_match_live() {
         *held = None;
         return None;
     }
     let m = held.as_ref()?;
-    let scored = session.round().and_then(|r| r.first);
+    let round = session.round();
+    let result = round.as_ref().and_then(|r| {
+        r.first
+            .as_ref()
+            .map(|s| s.score.passed)
+            .or((r.phase == Phase::Revealed).then_some(false))
+    });
     Some(EarMatch {
         control: m.control.clone(),
         skill: m.skill.clone(),
-        result: scored.as_ref().map(|s| s.score.passed),
-        about: if scored.is_some() {
+        result,
+        about: if result.is_some() {
             m.about.clone()
         } else {
             String::new()

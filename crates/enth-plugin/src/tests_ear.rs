@@ -522,6 +522,70 @@ fn dial_it_in_runs_as_a_recreate_round_and_ends_with_the_players_patch() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Review F1 (lane EAR): a Match-it round's first submit is the drill's answer, so the coach stays shut before it, as
+/// in a Review round; and a Reveal before any submit is a wrong answer, so Next moves on instead of stalling the drill.
+#[test]
+fn a_match_it_round_gives_no_hint_before_its_first_submit_and_a_reveal_is_wrong() {
+    use enth_session::game::{GameEdit, GameError, GameRequest};
+    use enth_ui::editor::cards::Intent;
+    use enth_ui::editor::ear::EarIntent;
+    let dial = enth_challenge::ear::params::DIAL_IT_IN;
+    let dir = std::env::temp_dir().join(format!("enth-ear-f1-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut sh = Shell::new();
+    sh.game
+        .set_lessons(std::sync::Arc::new(crate::learn::Lessons::new(
+            None,
+            Some(dir.join("progress.json")),
+        )));
+    sh.game.set_log_path(Some(dir.join("rounds.jsonl")));
+    let mut editor = enth_ui::editor::Editor::new(&enth_ui::Theme::dark());
+    let mut frame = |sh: &mut Shell, intents: Vec<EarIntent>| {
+        sh.settle();
+        for (id, result) in sh.game.take_results() {
+            let _ = sh.session.game_job_done(id, result);
+        }
+        crate::ear::before_frame(&mut editor, &mut sh.session, &sh.game);
+        let shell = editor.ear().shell().clone();
+        let intents = intents.into_iter().map(Intent::Ear).collect();
+        editor.apply(&mut sh.session, intents, false);
+        crate::ear::after_frame(&mut editor, &mut sh.session, &sh.game);
+        sh.drain();
+        let requests: Vec<GameRequest> = sh.session.drain_game_requests().collect();
+        sh.game.act(requests);
+        shell
+    };
+    frame(&mut sh, vec![]);
+    frame(&mut sh, vec![EarIntent::Start(dial)]);
+    let first = sh.session.game_record().unwrap().id;
+    for _ in 0..200 {
+        if sh.session.round().is_some_and(|r| r.phase.is_live()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        frame(&mut sh, vec![]);
+    }
+    assert!(sh.session.round().expect("the round").phase.is_live());
+    assert_eq!(
+        sh.session.game_hint(),
+        Err(GameError::FirstTry),
+        "no hint before the first submit"
+    );
+    // Give up before any submit: the round is a wrong answer, with its words, and Next starts the next round.
+    sh.session.game_reveal().unwrap();
+    let shell = frame(&mut sh, vec![]);
+    let m = shell.matched.expect("still the round");
+    assert_eq!(m.result, Some(false), "a Reveal is not a right answer");
+    assert!(m.about.starts_with("The target's "), "{}", m.about);
+    frame(&mut sh, vec![EarIntent::Next]);
+    let next = sh.session.game_record().expect("the next round");
+    assert_ne!(next.id, first, "Next moved on");
+    frame(&mut sh, vec![EarIntent::Close]);
+    frame(&mut sh, vec![]);
+    assert!(sh.session.game_record().is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Item 2: a Match-it round never takes over a round of the player's own: the start is refused and said.
 #[test]
 fn dial_it_in_does_not_start_over_the_players_own_round() {

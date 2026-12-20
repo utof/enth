@@ -249,8 +249,9 @@ pub enum RoundOrigin {
     /// `gr1-report` leaves it out (its origin is not `game`).
     Review,
     /// A Dial it in round of the ear games (lane EUF, R4; additive): a Match-it item the Ear view asked for
-    /// (`Session::ear_match_start`). It stashes like a game round and ends with Restore, and `gr1-report` leaves it out
-    /// (its origin is not `game`). A build without it reads the origin as [`RoundOrigin::Other`].
+    /// (`Session::ear_match_start`). It stashes like a game round and ends with Restore, gives no hint before its first
+    /// submit (as Review; lane EAR, review F1: that submit is the drill's answer), and `gr1-report` leaves it out (its
+    /// origin is not `game`). A build without it reads the origin as [`RoundOrigin::Other`].
     Ear,
     /// An origin from a newer build: not a game round either.
     #[serde(other)]
@@ -1409,7 +1410,8 @@ pub enum GameError {
     /// A round of the player's own is live (lane EUF, R4): a Match-it round of the ear games would end it, so it is the
     /// player's to end first.
     RoundLive,
-    /// A Review round gives no hint before its first submit (lane REV, R2; report 01 §3: "no hints on the first try").
+    /// A Review round gives no hint before its first submit (lane REV, R2; report 01 §3: "no hints on the first try"),
+    /// and nor does a Dial it in round of the ear games (lane EAR, review F1).
     FirstTry,
 }
 
@@ -1489,7 +1491,7 @@ impl GameError {
                 "this round is the lesson's step: use Next, Back or End lesson".to_owned()
             }
             GameError::FirstTry => {
-                "Review gives no hint on the first try: submit your answer, then hints open".to_owned()
+                "this round gives no hint on the first try: submit your answer, then hints open".to_owned()
             }
         }
     }
@@ -1532,7 +1534,7 @@ impl std::fmt::Display for GameError {
             GameError::LessonLive => f.write_str("a lesson is live"),
             GameError::RoundLive => f.write_str("a round of your own is live"),
             GameError::LessonRound => f.write_str("the round belongs to the live lesson"),
-            GameError::FirstTry => f.write_str("no hint before the first submit in Review"),
+            GameError::FirstTry => f.write_str("no hint before this round's first submit"),
         }
     }
 }
@@ -2739,7 +2741,7 @@ impl GameEdit for Session {
     fn game_hint(&mut self) -> Result<u8, GameError> {
         let (record, challenge, target) = self.open_round()?;
         if crate::review::refuses_hint(record) {
-            return Err(GameError::FirstTry); // lane REV: no hint on a Review round's first try
+            return Err(GameError::FirstTry); // lanes REV, EAR: no hint on a Review or Dial it in round's first try
         }
         if self.game.jobs.hint.is_some() {
             return Err(GameError::Busy { what: "hint" });
