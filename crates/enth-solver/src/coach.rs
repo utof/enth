@@ -278,7 +278,8 @@ impl Aspect {
     /// the brightness and its decay the decay. Lane TEX's hidden `attack` plays a short recorded sound at each note's
     /// start: it shapes the attack, and its click or breath adds brightness and noise. Its `grain` reads a recorded
     /// sound as a cloud of grains at the note's pitch: brightness, noise and movement. Lane V3F's hidden `tract` is a
-    /// vowel filter that makes noise, as `vocal`.
+    /// vowel filter that makes noise, as `vocal`. Lane MRF's hidden `harmonics` is a pitched source like `partials`
+    /// (its detunes beat against other sources, its levels and morph set the brightness, its decays shape the decay).
     fn involves(self, kind: ModuleKind) -> bool {
         use ModuleKind::{
             Adsr, Chorus, Comb, Delay, DelaySend, Dist, Eq, Formant, Glottis, Ladder, Lfo, Modal,
@@ -288,12 +289,19 @@ impl Aspect {
         match self {
             Aspect::Pitch => matches!(
                 kind,
-                Osc | Wt | Spectrum | Glottis | Partials | Modal | Pad | ModuleKind::String
+                Osc | Wt
+                    | Spectrum
+                    | Glottis
+                    | Partials
+                    | Modal
+                    | Pad
+                    | ModuleKind::String
+                    | ModuleKind::Harmonics
             ),
             Aspect::Beating => {
                 matches!(
                     kind,
-                    Osc | Wt | Chorus | Spectrum | Glottis | Partials | Pad
+                    Osc | Wt | Chorus | Spectrum | Glottis | Partials | Pad | ModuleKind::Harmonics
                 )
             }
             Aspect::Brightness => matches!(
@@ -318,8 +326,12 @@ impl Aspect {
                     | ModuleKind::Attack
                     | ModuleKind::Grain
                     | ModuleKind::Tract
+                    | ModuleKind::Harmonics
             ),
-            Aspect::Decay => matches!(kind, Adsr | Mseg | Partials | Modal | ModuleKind::String),
+            Aspect::Decay => matches!(
+                kind,
+                Adsr | Mseg | Partials | Modal | ModuleKind::String | ModuleKind::Harmonics
+            ),
             Aspect::Attack => matches!(kind, Adsr | Mseg | ModuleKind::Attack),
             Aspect::Sustain => matches!(kind, Adsr | Mseg),
             Aspect::Release => {
@@ -881,7 +893,7 @@ fn route_involves(
     let moving = matches!(src, Some(Lfo | Adsr | Mseg));
     let audio = matches!(
         src,
-        Some(Osc | Noise | Wt | Spectrum | Glottis | Partials | Pad)
+        Some(Osc | Noise | Wt | Spectrum | Glottis | Partials | Pad | ModuleKind::Harmonics)
     ) && matches!(dst, "pm" | "am");
     let new_kind = matches!(
         dst_kind,
@@ -901,6 +913,7 @@ fn route_involves(
                 | Pad
                 | ModuleKind::String
                 | ModuleKind::Tract
+                | ModuleKind::Harmonics
         )
     );
     // The parameters of S2a's kinds that move the spectrum.
@@ -932,7 +945,7 @@ fn route_involves(
         // Lane V3F's `tract` too: every key but the mix moves the spectrum (the formants, their widths, the voice
         // against the noise, the breath's and the consonant's shapes and levels).
         Some(Eq | ModuleKind::Tract) => key != "mix",
-        Some(Spectrum | Pad) => key == "morph",
+        Some(Spectrum | Pad | ModuleKind::Harmonics) => key == "morph",
         Some(Glottis) => matches!(key, "rd" | "tilt" | "breath" | "breath_pulse"),
         Some(Modal) => matches!(key, "structure" | "brightness" | "damping" | "position"),
         Some(ModuleKind::String) => {
@@ -967,6 +980,7 @@ fn route_involves(
                             | ModuleKind::String
                             | ModuleKind::Attack
                             | ModuleKind::Grain
+                            | ModuleKind::Harmonics
                     )
                 )
         }
@@ -1542,6 +1556,8 @@ fn kind_noun(kind: ModuleKind) -> &'static str {
         ModuleKind::Lag => "lag",
         // Lane V3F's hidden kind.
         ModuleKind::Tract => "vocal tract",
+        // Lane MRF's hidden kind.
+        ModuleKind::Harmonics => "harmonic morph",
     }
 }
 

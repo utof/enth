@@ -102,6 +102,8 @@ pub fn short_name(kind: ModuleKind) -> &'static str {
         ModuleKind::Lag => "Lag",
         // Lane V3F's hidden kind.
         ModuleKind::Tract => "Tract",
+        // Lane MRF's hidden kind.
+        ModuleKind::Harmonics => "Harmonics",
     }
 }
 
@@ -223,6 +225,10 @@ pub const LABELS: &[(&str, &str, &str)] = &[
     ("grain", "pitch_spread", "Detune"),
     ("grain", "shape", "Shape"),
     ("grain", "stereo_spread", "Width"),
+    // Lane MRF's hidden `harmonics` (no card of its own yet; the same as `partials`).
+    ("harmonics", "semi", "Semi"),
+    ("harmonics", "phase_mode", "Start"),
+    ("harmonics", "phase", "Phase"),
 ];
 
 /// Short item labels for segments and a stepped knob's value line: (kind, key, item key, label).

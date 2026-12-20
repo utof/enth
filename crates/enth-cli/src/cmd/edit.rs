@@ -219,6 +219,16 @@ fn get_addr(
         );
         return Ok(());
     }
+    // A `harmonics` module's A or B levels, detunes or decays (lane MRF): the list `set` takes, harmonic 1 first.
+    if let Some((id, field)) = enth_patch::harmonic_lists::group(p, text)
+        && let Some((_, m)) = p.find(&id)
+    {
+        values.insert(
+            format!("{id}.{}", field.list_key()),
+            Reading::Text(enth_patch::harmonic_lists::text(&m.values, field)),
+        );
+        return Ok(());
+    }
     let addr: ParamAddr = text
         .parse()
         .map_err(|e| error::from_patch_error(text, &PatchError::Addr(e), ctx))?;

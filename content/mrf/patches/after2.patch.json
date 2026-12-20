@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "engine": "0.4.0",
+  "meta": {
+    "name": "Init",
+    "description": "One saw oscillator through the amplitude envelope: a blank start.",
+    "tags": [
+      "init"
+    ]
+  },
+  "voice": {
+    "mode": "poly",
+    "polyphony": 8.0,
+    "glide": 0.0,
+    "glide_mode": "always",
+    "pan": 0.0,
+    "amp_env": "env1"
+  },
+  "master": {
+    "level": 0.0
+  },
+  "generators": [
+    {
+      "id": "harmonics1",
+      "kind": "harmonics",
+      "params": {
+        "morph": 0.0,
+        "semi": 0.0,
+        "fine": 0.0,
+        "level": 100.0,
+        "phase_mode": "reset",
+        "phase": 0.0,
+        "seed": 0.0,
+        "a1": 0.0,
+        "a2": -6.0,
+        "a3": 0.0,
+        "a4": -60.0,
+        "a5": -60.0,
+        "a6": -60.0,
+        "a7": -60.0,
+        "a8": -60.0,
+        "a9": -60.0,
+        "a10": -60.0,
+        "a11": -60.0,
+        "a12": -60.0,
+        "b1": 0.0,
+        "b2": -6.0,
+        "b3": -60.0,
+        "b4": 0.0,
+        "b5": -60.0,
+        "b6": -60.0,
+        "b7": -60.0,
+        "b8": -60.0,
+        "b9": -60.0,
+        "b10": -60.0,
+        "b11": -60.0,
+        "b12": -60.0,
+        "t1": 0.0,
+        "t2": 3.0,
+        "t3": -4.0,
+        "t4": 5.0,
+        "t5": 0.0,
+        "t6": 0.0,
+        "t7": 0.0,
+        "t8": 0.0,
+        "t9": 0.0,
+        "t10": 0.0,
+        "t11": 0.0,
+        "t12": 0.0,
+        "d1": 60000.0,
+        "d2": 60000.0,
+        "d3": 60000.0,
+        "d4": 60000.0,
+        "d5": 60000.0,
+        "d6": 60000.0,
+        "d7": 60000.0,
+        "d8": 60000.0,
+        "d9": 60000.0,
+        "d10": 60000.0,
+        "d11": 60000.0,
+        "d12": 60000.0
+      }
+    }
+  ],
+  "voice_fx": [],
+  "fx": [],
+  "modulators": [
+    {
+      "id": "env1",
+      "kind": "adsr",
+      "params": {
+        "attack": 5.0,
+        "decay": 300.0,
+        "sustain": 70.0,
+        "release": 400.0,
+        "velocity": 0.0
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "macro1",
+      "dst": "harmonics1.morph",
+      "depth": 100.0
+    }
+  ],
+  "macros": [
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    },
+    {
+      "value": 0.0
+    }
+  ],
+  "slots": {}
+}

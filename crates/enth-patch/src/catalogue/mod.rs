@@ -73,6 +73,7 @@
 //! | 30 | `grain` (hidden, plays an asset) | `generators` | `grain` | voice | TEX | `level`, `position`, `position_spread`, `length`, `density`, `track`, `root`, `semi`, `fine`, `pitch_spread`, `shape`, `stereo_spread`, `seed` |
 //! | 31 | `lag` (hidden) | `modulators` | `lag` | voice or global (`scope`) | LAG | `input`, `rise`, `fall`, `shape`, `start`, `polarity`, `scope` |
 //! | 32 | `tract` (hidden) | `voice_fx` | `tract` | voice | V3F | `f1`, `f2`, `f3`, `f4`, `bw1`, `bw2`, `bw3`, `bw4`, `shift`, `voice`, `breath`, `breath_width`, `breath_level1` … `breath_level4`, `consonant`, `cons1_freq`, `cons1_width`, `cons1_level`, `cons2_freq`, `cons2_width`, `cons2_level`, `mix` |
+//! | 33 | `harmonics` (hidden) | `generators` | `harmonics` | voice | MRF | `morph`, `semi`, `fine`, `level`, `phase_mode`, `phase`, `seed`, then `a1` … `a12`, `b1` … `b12`, `t1` … `t12`, `d1` … `d12` |
 //!
 //! Lane WID's kinds stay hidden until a listener has heard them (`docs/dsp/width.md`, `docs/dsp/send.md`); the
 //! sends start with their effect's own parameter table, spec for spec.
@@ -210,6 +211,8 @@ mod grain;
 mod lag;
 // Lane V3F (2026-12-20): the hidden vocal tract (vowel, breath and consonant each through a filter of its own).
 mod tract;
+// Lane MRF (2026-12-20): the hidden morph between two harmonic spectra with per-harmonic detune and decay.
+mod harmonics;
 
 pub use adsr::{ADSR_PARAMS, AdsrParam};
 pub use builtin::{
@@ -277,6 +280,11 @@ pub use lag::{
 };
 // Lane V3F (2026-12-20).
 pub use tract::{TRACT_LEVEL_OFF_DB, TRACT_PARAMS, TractParam};
+// Lane MRF (2026-12-20).
+pub use harmonics::{
+    HARMONICS, HARMONICS_BASE, HARMONICS_DETUNE_CENTS, HARMONICS_HOLD_MS, HARMONICS_OFF_DB,
+    HARMONICS_PARAMS, HarmonicField, HarmonicsParam, harmonic_param,
+};
 
 /// Smoothing for gains, mixes and other continuous controls on the audio path.
 pub(crate) const SMOOTH: Smoothing = Smoothing::Linear { ms: 10.0 };
@@ -491,6 +499,9 @@ pub enum ModuleKind {
     /// Klatt's cascade with four movable formants and a width per formant for the voice, a breath bank of its own at
     /// the same centres, and two consonant bands beside them (lane V3F, 2026-12-20; hidden).
     Tract = 32,
+    /// A morph between two editable harmonic spectra played as 12 sine partials, each harmonic with its own detune
+    /// and decay (lane MRF, 2026-12-20; hidden).
+    Harmonics = 33,
 }
 
 /// The kinds that play an audio asset ([`ModuleKind::takes_asset`]; lane TEX).
@@ -523,7 +534,7 @@ pub struct ModuleSpec {
     /// them (2026-11-29; docs/phase-s2.md, rule 6); `vocal` (lane VOX, 2026-12-14) is the first kind after them to use it,
     /// lane WID's `width`, `reverb_send` and `delay_send` (2026-12-14) use it until a listener has heard them, and so
     /// does lane SPC's `spectrum` (the same day) and lane GLO's `glottis` (2026-12-15), and every kind after them
-    /// (lane LAG's `lag`, 31, is the first hidden modulator).
+    /// (lane LAG's `lag`, 31, is the first hidden modulator; lane MRF's `harmonics`, 33, 2026-12-20).
     pub hidden: bool,
 }
 
@@ -1004,6 +1015,22 @@ pub static CATALOGUE: [ModuleSpec; ModuleKind::ALL.len()] = [
         // lane gives it a lesson, an answer-code row and the Add menu's tests (docs/dsp/tract.md).
         hidden: true,
     },
+    ModuleSpec {
+        kind: ModuleKind::Harmonics,
+        key: "harmonics",
+        name: "Harmonic morph",
+        id_prefix: "harmonics",
+        section: Section::Generators,
+        time_based: false,
+        params: &HARMONICS_PARAMS,
+        learn: LearnMeta {
+            tier: Tier::Advanced,
+            desc: "A tone built from 12 harmonics with two sets of levels, A and B, and one morph between them at a steady loudness; each harmonic can also be detuned a few cents and set to die away on its own.",
+        },
+        // Lane MRF (2026-12-20): hidden until a listener has judged its comparison kit (content/mrf/) and a listing
+        // lane gives it a lesson, an answer-code row and the Add menu's tests (docs/dsp/harmonics.md).
+        hidden: true,
+    },
 ];
 
 impl ModuleKind {
@@ -1042,6 +1069,7 @@ impl ModuleKind {
         ModuleKind::Grain,
         ModuleKind::Lag,
         ModuleKind::Tract,
+        ModuleKind::Harmonics,
     ];
 
     /// Lane WID's hidden kinds (2026-12-14), in discriminant order (19–21).
@@ -1154,7 +1182,8 @@ impl ModuleKind {
             | ModuleKind::String
             | ModuleKind::Attack
             | ModuleKind::Grain
-            | ModuleKind::Tract => Rate::Voice,
+            | ModuleKind::Tract
+            | ModuleKind::Harmonics => Rate::Voice,
             ModuleKind::Reverb
             | ModuleKind::Comp
             | ModuleKind::Ott
@@ -1431,9 +1460,9 @@ mod tests {
         }
         // Lane VOX appended `vocal` (18) after them, lane WID its three (19-21), lane SPC `spectrum` (22), lane SAF
         // `safety` (23), lane GLO `glottis` (24), lane SNP `partials` (25), lane RES `modal` (26), lane PAD `pad` (27)
-        // and lane STR `string` (28), lane TEX `attack` (29) and `grain` (30), lane LAG `lag` (31) and lane V3F
-        // `tract` (32), each hidden until a listing lane lists it.
-        assert_eq!(ModuleKind::ALL.len(), 33);
+        // and lane STR `string` (28), lane TEX `attack` (29) and `grain` (30), lane LAG `lag` (31), lane V3F
+        // `tract` (32) and lane MRF `harmonics` (33), each hidden until a listing lane lists it.
+        assert_eq!(ModuleKind::ALL.len(), 34);
         assert_eq!(ModuleKind::Vocal as u8, 18);
         assert_eq!(ModuleKind::ALL[18], ModuleKind::Vocal);
         assert_eq!(ModuleKind::from_key("spectrum"), Some(ModuleKind::Spectrum));
@@ -1494,6 +1523,15 @@ mod tests {
         assert_eq!(ModuleKind::Tract.section(), Section::VoiceFx);
         assert!(ModuleKind::Tract.is_hidden());
         assert!(!ModuleKind::Tract.takes_asset());
+        assert_eq!(
+            ModuleKind::from_key("harmonics"),
+            Some(ModuleKind::Harmonics)
+        );
+        assert_eq!(ModuleKind::Harmonics as u8, 33);
+        assert_eq!(ModuleKind::ALL[33], ModuleKind::Harmonics);
+        assert_eq!(ModuleKind::Harmonics.section(), Section::Generators);
+        assert!(ModuleKind::Harmonics.is_hidden());
+        assert!(!ModuleKind::Harmonics.takes_asset());
     }
 
     /// Lane WID's kinds (2026-12-14): appended after S2a's, hidden until a listener has heard them, global effects.
@@ -1545,6 +1583,7 @@ mod tests {
         assert_eq!("grain".parse::<ModuleKind>(), Ok(ModuleKind::Grain));
         assert_eq!("lag".parse::<ModuleKind>(), Ok(ModuleKind::Lag));
         assert_eq!("tract".parse::<ModuleKind>(), Ok(ModuleKind::Tract));
+        assert_eq!("harmonics".parse::<ModuleKind>(), Ok(ModuleKind::Harmonics));
         assert_eq!("wt".parse::<ModuleKind>(), Ok(ModuleKind::Wt));
         let msg = UnknownKind("analog".to_owned()).to_string();
         assert_eq!(
@@ -1671,6 +1710,14 @@ mod tests {
             assert_eq!(a.default, b.default, "{key}");
             assert_eq!(a.unit, b.unit, "{key}");
         }
+    }
+
+    /// Lane MRF: a generator, per voice.
+    #[test]
+    fn harmonics_run_per_voice() {
+        let k = ModuleKind::Harmonics;
+        assert_eq!(k.rate(&k.defaults()), Rate::Voice);
+        assert_eq!(k.params().len(), 55);
     }
 
     #[test]

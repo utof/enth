@@ -60,8 +60,8 @@ start Track A at step 3; the Starters tab and the Experimental modules are only 
    follows, and the host sees the move as one of enth's automatable parameters, so you can record it as automation.
 
 7. **Turn on the Experimental modules.** Click **+ Add** and tick **Experimental modules**, the checkbox at the bottom
-   of the menu. Open **+ Add** again: the menu now ends with **Experimental ▸**, listing the 13 newer module kinds
-   under **Sources**, **Voice effects** and **Effects**, each with a one-line tooltip. The switch is saved with this
+   of the menu. Open **+ Add** again: the menu now ends with **Experimental ▸**, listing the 16 newer module kinds
+   under **Sources**, **Voice effects**, **Effects** and **Modulators**, each with a one-line tooltip. The switch is saved with this
    instance in the host's project; a new instance starts with it off. Recreate rounds and lessons never show it.
 
 8. **Paint harmonic bars.** Morph Lead's source card, **Spectrum 1**, shows three graphs: **A**, **B** and

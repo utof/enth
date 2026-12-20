@@ -161,12 +161,39 @@ fn grain_full(kind: ModuleKind) -> common::Prepared {
     common::prepare(&with_noise(p, "grain2"), VOICES, SECONDS)
 }
 
+/// `harmonics` (lane MRF) with its `morph` moving: a voice LFO (its default 2 Hz, full depth from 50 %) on
+/// `harmonics2.morph`, so every voice takes the morph law's 12 square roots every segment. What an automated morph
+/// costs, beside the still `harmonics` case.
+fn harmonics_morph(kind: ModuleKind) -> common::Prepared {
+    use enth_patch::Route;
+    use enth_patch::catalogue::HarmonicsParam;
+    let mut p = common::patch_with(kind);
+    let m = p
+        .generators
+        .iter_mut()
+        .find(|m| m.kind == ModuleKind::Harmonics)
+        .expect("the harmonics module");
+    m.values[HarmonicsParam::Morph.index()] = 50.0;
+    p.modulators.push(ModuleInstance::new(
+        ModuleId::new("lfo1").expect("valid id"),
+        ModuleKind::Lfo,
+    ));
+    p.routes.push(Route {
+        src: "lfo1".parse().expect("route source"),
+        dst: "harmonics2.morph".parse().expect("route destination"),
+        depth: 100.0,
+    });
+    common::prepare(&p, VOICES, SECONDS)
+}
+
 // Budgets: measured 2026-12-15 on x86_64 Linux with the pinned toolchain (lane SAF's merge of main 90292ee2), plus
 // 10 %, rounded up to 1,000 (`cargo xtask cost --save` keeps the counts; docs/dsp/cost.md has the table).
 // `glottis`: lane GLO, 2026-12-15, on its merge of main c40de6dd.
 // `pad`: lane PAD, 2026-12-15 (172,512,545; the stereo voice path a `pad` turns on is part of its own cost).
 // `attack`, `grain`, `grain_full`: lane TEX, 2026-12-15, on its merge of main 11c2d095 (130,648,466, 251,704,463 and
 // 1,008,896,430; each with the 2 s noise asset its setup gives it).
+// `harmonics`, `harmonics_morph`: lane MRF, 2026-12-20, on its merge of main 840c6b59 (94,699,741 and 100,866,009;
+// base_16v 37,808,184 the same run).
 #[library_benchmark]
 #[bench::base_16v(setup = base, config = common::budget(41_271_000))]
 #[bench::init_16v(setup = init, config = common::budget(71_743_000))]
@@ -214,6 +241,8 @@ fn reference(p: common::Prepared) -> f32 {
 // Lane V3F's hidden `tract`: measured 152,049,761 on lane V3F's branch (2026-12-20, its base then 37,802,149); the limit
 // is that + 10 %.
 #[bench::tract(args = (ModuleKind::Tract,), setup = kind, config = common::budget(167_255_000))]
+#[bench::harmonics(args = (ModuleKind::Harmonics,), setup = kind, config = common::budget(104_170_000))]
+#[bench::harmonics_morph(args = (ModuleKind::Harmonics,), setup = harmonics_morph, config = common::budget(110_953_000))]
 fn module_kind(p: common::Prepared) -> f32 {
     common::render(p)
 }

@@ -1,0 +1,19 @@
+description = "MRF: the hidden harmonics module's per-harmonic detunes (0, +3, -4, +5, -2, +6, -6, +8, -8, +10, -10 and +12 cents) and decays (harmonic 1 holds; 2 s, 1.5 s, 1 s, 800 ms, 600 ms, 500 ms, 400 ms, 300 ms, 250 ms, 200 ms and 150 ms) on the default spectra (A a saw, B a square) at morph 40 %, A3 (key 57) and, overlapping, E4 (key 64), seeded phases (seed 7), level 50 %, under a gate envelope (attack 0, decay 0, sustain 100 %, release 0). Pins the detuned ratios, the per-segment falls on the morphed amplitudes and the seeded phases."
+sample_rate = 48000
+seconds = 1.0
+
+[source]
+kind = "patch"
+notes = [
+    { key = 57, velocity = 1.0, on_s = 0.0, off_s = 0.9 },
+    { key = 64, velocity = 1.0, on_s = 0.25, off_s = 0.9 },
+]
+
+[source.patch]
+schema = 1
+engine = "0.4.0"
+voice = { amp_env = "env1" }
+generators = [
+    { id = "harmonics1", kind = "harmonics", params = { morph = 40, phase_mode = "seeded", seed = 7, level = 50, t2 = 3, t3 = -4, t4 = 5, t5 = -2, t6 = 6, t7 = -6, t8 = 8, t9 = -8, t10 = 10, t11 = -10, t12 = 12, d2 = 2000, d3 = 1500, d4 = 1000, d5 = 800, d6 = 600, d7 = 500, d8 = 400, d9 = 300, d10 = 250, d11 = 200, d12 = 150 } },
+]
+modulators = [{ id = "env1", kind = "adsr", params = { attack = 0, decay = 0, sustain = 100, release = 0 } }]

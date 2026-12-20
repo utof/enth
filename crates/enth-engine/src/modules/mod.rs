@@ -51,6 +51,7 @@
 //! | `grain` | `grain.rs` | voice processor (generator, stereo), plays an asset | built (2026-12-15), hidden | TEX |
 //! | `lag` | `lag.rs` | voice or global modulator (`scope`) | built (2026-12-15), hidden | LAG |
 //! | `tract` | `tract.rs` | voice processor (per-voice effect) | built (2026-12-20), hidden | V3F |
+//! | `harmonics` | `harmonics.rs` | voice processor (generator) | built (2026-12-20), hidden | MRF |
 //!
 //! A lane that reworks a kind replaces the body of its own file and keeps the constructor, `Type::new(values: &[f32], cfg:
 //! &PrepareCfg) -> Type`, and the role trait implementation(s) (see [`crate::module`] for the rules). Nothing else in
@@ -70,6 +71,8 @@ pub mod grain;
 // Lane GLO (2026-12-15).
 pub mod glottis;
 pub mod ladder;
+// Lane MRF (2026-12-20).
+pub mod harmonics;
 // Lane LAG (2026-12-15).
 pub mod lag;
 pub mod lfo;
@@ -111,6 +114,7 @@ pub use dist::Dist;
 pub use eq::Eq;
 pub use formant::Formant;
 pub use glottis::Glottis;
+pub use harmonics::Harmonics;
 pub use ladder::Ladder;
 pub use lag::Lag;
 pub use lfo::Lfo;
@@ -204,6 +208,8 @@ pub enum VoiceProcessorImpl {
     Grain(Grain),
     /// `tract` (lane V3F, hidden).
     Tract(Tract),
+    /// `harmonics` (lane MRF, hidden).
+    Harmonics(Harmonics),
 }
 
 /// The voice modulators.
@@ -343,6 +349,9 @@ impl ModuleImpl {
             ModuleKind::Grain => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Grain(Grain::new(values, cfg)))
             }
+            ModuleKind::Harmonics => ModuleImpl::VoiceProcessor(VoiceProcessorImpl::Harmonics(
+                Harmonics::new(values, cfg),
+            )),
             ModuleKind::String => {
                 ModuleImpl::VoiceProcessor(VoiceProcessorImpl::String(StringLoop::new(values, cfg)))
             }
@@ -521,6 +530,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Attack(_) => ModuleKind::Attack,
             VoiceProcessorImpl::Grain(_) => ModuleKind::Grain,
             VoiceProcessorImpl::Tract(_) => ModuleKind::Tract,
+            VoiceProcessorImpl::Harmonics(_) => ModuleKind::Harmonics,
         }
     }
 
@@ -553,6 +563,9 @@ impl VoiceProcessorImpl {
             (VoiceProcessorImpl::Attack(a), VoiceProcessorImpl::Attack(b)) => a.copy_state_from(b),
             (VoiceProcessorImpl::Grain(a), VoiceProcessorImpl::Grain(b)) => a.copy_state_from(b),
             (VoiceProcessorImpl::Tract(a), VoiceProcessorImpl::Tract(b)) => a.copy_state_from(b),
+            (VoiceProcessorImpl::Harmonics(a), VoiceProcessorImpl::Harmonics(b)) => {
+                a.copy_state_from(b);
+            }
             _ => return false,
         }
         true
@@ -579,6 +592,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Attack(m) => m.start_voice(start),
             VoiceProcessorImpl::Grain(m) => m.start_voice(start),
             VoiceProcessorImpl::Tract(m) => m.start_voice(start),
+            VoiceProcessorImpl::Harmonics(m) => m.start_voice(start),
         }
     }
 
@@ -603,6 +617,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Attack(m) => m.process(cx),
             VoiceProcessorImpl::Grain(m) => m.process(cx),
             VoiceProcessorImpl::Tract(m) => m.process(cx),
+            VoiceProcessorImpl::Harmonics(m) => m.process(cx),
         }
     }
 
@@ -653,6 +668,7 @@ impl VoiceProcessorImpl {
             VoiceProcessorImpl::Attack(m) => m.subnormals(),
             VoiceProcessorImpl::Grain(m) => m.subnormals(),
             VoiceProcessorImpl::Tract(m) => m.subnormals(),
+            VoiceProcessorImpl::Harmonics(m) => m.subnormals(),
         }
     }
 }
@@ -1060,6 +1076,8 @@ mod tests {
             (Role::GlobalModulator, ModuleKind::Lag),
             // Lane V3F's hidden kind.
             (Role::VoiceProcessor, ModuleKind::Tract),
+            // Lane MRF's hidden kind.
+            (Role::VoiceProcessor, ModuleKind::Harmonics),
         ]
         .into_iter()
         .collect();

@@ -277,6 +277,9 @@ const MODULE_ALIASES: &[(&str, ModuleAlias)] = &[
     // Lane V3F's hidden kind: its key and its name.
     ("tract", ModuleAlias::Kind(ModuleKind::Tract)),
     ("vocal_tract", ModuleAlias::Kind(ModuleKind::Tract)),
+    // Lane MRF's hidden kind: its key and its name.
+    ("harmonics", ModuleAlias::Kind(ModuleKind::Harmonics)),
+    ("harmonic_morph", ModuleAlias::Kind(ModuleKind::Harmonics)),
 ];
 
 /// The keys among `keys` that the guessed parameter name `param` may mean.

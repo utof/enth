@@ -161,6 +161,8 @@ fn first_title(kind: ModuleKind) -> &'static str {
         ModuleKind::Lag => "Lag 1",
         // Hidden (lane V3F), likewise.
         ModuleKind::Tract => "Tract 1",
+        // Hidden (lane MRF), likewise.
+        ModuleKind::Harmonics => "Harmonics 1",
     }
 }
 

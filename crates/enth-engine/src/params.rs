@@ -137,6 +137,10 @@ param_index!(LagParam);
 use enth_patch::catalogue::TractParam;
 
 param_index!(TractParam);
+// Lane MRF (the hidden `harmonics` kind).
+use enth_patch::catalogue::HarmonicsParam;
+
+param_index!(HarmonicsParam);
 
 /// One module's parameters in the per-voice table. Cheap to copy.
 #[derive(Clone, Copy, Debug)]

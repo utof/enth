@@ -959,6 +959,8 @@ fn module_name(patch: &Patch, m: &enth_patch::ModuleInstance) -> String {
         ModuleKind::Lag => numbered(patch, m, "lag", n),
         // Lane V3F's hidden kind.
         ModuleKind::Tract => numbered(patch, m, "vocal tract", n),
+        // Lane MRF's hidden kind.
+        ModuleKind::Harmonics => numbered(patch, m, "harmonic morph", n),
     }
 }
 

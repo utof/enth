@@ -29,7 +29,7 @@ local POINTS = {
   add = { 707, 28 },
   switch = { 761, 673 },
   experimental = { 761, 673 },
-  attack = { 913, 312 },
+  attack = { 913, 284 },
 }
 -- The new attack card's sound ("Attack 1 sound").
 local DROP = { 373, 387 }
